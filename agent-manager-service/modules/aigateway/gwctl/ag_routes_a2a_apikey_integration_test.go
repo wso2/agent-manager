@@ -150,7 +150,7 @@ func TestAGRoutesAgentCardPlatformAgent(t *testing.T) {
 	rec = a.do(http.MethodPost, agAgentPath("/agent-card/refresh"), nil)
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Equal(t, "agent is not an A2A agent", errorMessage(t, rec))
-	rec = a.do(http.MethodPut, agAgentPath("/a2a-proxy"), map[string]any{})
+	rec = a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Equal(t, "only external agents can be routed through the gateway", errorMessage(t, rec))
 }
@@ -160,27 +160,34 @@ func TestAGRoutesAgentCardPlatformAgent(t *testing.T) {
 func TestAGRoutesA2AProxyLifecycle(t *testing.T) {
 	a, _ := agSetup(t)
 
-	rec := a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil)
+	rec := a.do(http.MethodGet, agProxyPath(""), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, "the environment does not route this agent through its gateway", errorMessage(t, rec))
-	rec = a.do(http.MethodPut, agAgentPath("/a2a-proxy"), map[string]any{})
+	rec = a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil))
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	assert.Contains(t, errorMessage(t, rec), "register the agent's card URL")
+	rec = a.do(http.MethodPut, agProxyPath(""), agProxyDoc(nil))
+	require.Equal(t, http.StatusNotFound, rec.Code, "an update does not create: %s", rec.Body.String())
 
 	agSetCardSource(t, a, agCardURL)
-	rec = a.do(http.MethodPut, agAgentPath("/a2a-proxy"), map[string]any{})
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
-	proxy := expect(t, a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil), http.StatusOK)
-	assert.Equal(t, "https://gw.example.com/"+agAgent, proxy["gatewayUrl"])
-	assert.Equal(t, "DEPLOYING", proxy["status"])
-	assert.Empty(t, proxy["upstreamAuthHeader"])
+	proxy := expect(t, a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil)), http.StatusCreated)
+	assert.Equal(t, agAgent, proxy["metadata"].(map[string]any)["name"])
+	status := proxy["status"].(map[string]any)
+	assert.Equal(t, "https://gw.example.com/"+agAgent, status["gatewayUrl"])
+	assert.Equal(t, "DEPLOYING", status["state"])
+	assert.NotContains(t, proxy["spec"], "upstream")
+	rec = a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil))
+	require.Equal(t, http.StatusConflict, rec.Code, "a second create is refused: %s", rec.Body.String())
 
-	rec = a.do(http.MethodPut, agAgentPath("/a2a-proxy"),
-		map[string]any{"upstreamAuth": map[string]any{"header": "X-Upstream-Key", "value": "s3cret"}})
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
-	proxy = expect(t, a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil), http.StatusOK)
-	assert.Equal(t, "X-Upstream-Key", proxy["upstreamAuthHeader"])
-	assert.NotContains(t, rec.Body.String()+a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil).Body.String(), "s3cret")
+	listed := expect(t, a.do(http.MethodGet, "/a2a-proxies?project="+agProject, nil), http.StatusOK)
+	assert.EqualValues(t, 1, listed["count"])
+
+	rec = a.do(http.MethodPut, agProxyPath(""),
+		agProxyDoc(map[string]any{"header": "X-Upstream-Key", "value": "s3cret"}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	proxy = expect(t, a.do(http.MethodGet, agProxyPath(""), nil), http.StatusOK)
+	assert.Equal(t, map[string]any{"auth": map[string]any{"header": "X-Upstream-Key"}}, proxy["spec"].(map[string]any)["upstream"])
+	assert.NotContains(t, rec.Body.String()+a.do(http.MethodGet, agProxyPath(""), nil).Body.String(), "s3cret")
 
 	// The stored credential must not follow the card to another origin.
 	rec = a.do(http.MethodPut, agAgentPath("/agent-card/source"), map[string]any{"url": "https://1.1.1.1/card.json"})
@@ -192,16 +199,16 @@ func TestAGRoutesA2AProxyLifecycle(t *testing.T) {
 	card := expect(t, a.do(http.MethodGet, agAgentPath("/agent-card"), nil), http.StatusOK)
 	assert.Equal(t, agCardURL, card["sourceUrl"], "the refused change kept the old source")
 
-	rec = a.do(http.MethodPost, agAgentPath("/a2a-proxy/refresh"), nil)
+	rec = a.do(http.MethodPost, agProxyPath("/refresh"), nil)
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 	rec = a.do(http.MethodPost, agAgentPath("/agent-card/refresh"), nil)
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 
-	rec = a.do(http.MethodDelete, agAgentPath("/a2a-proxy"), nil)
+	rec = a.do(http.MethodDelete, agProxyPath(""), nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil)
+	rec = a.do(http.MethodGet, agProxyPath(""), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodPost, agAgentPath("/a2a-proxy/refresh"), nil)
+	rec = a.do(http.MethodPost, agProxyPath("/refresh"), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	expect(t, a.do(http.MethodGet, agAgentPath("/agent-card"), nil), http.StatusOK)
 }
@@ -217,31 +224,33 @@ func TestAGRoutesA2AProxyRejections(t *testing.T) {
 		body    any
 		message string
 	}{
-		{"malformed json", "{", "Invalid request body"},
-		{"reserved header", map[string]any{"upstreamAuth": map[string]any{"header": "Host", "value": "v"}}, "the Host header cannot be set upstream"},
-		{"bad header", map[string]any{"upstreamAuth": map[string]any{"header": "X Key", "value": "v"}}, "header may contain only"},
-		{"empty value", map[string]any{"upstreamAuth": map[string]any{"header": "X-Key", "value": ""}}, "value must not be empty"},
-		{"secret over http", map[string]any{"upstreamAuth": map[string]any{"header": "X-Key", "value": "v"}}, "must use https"},
+		{"malformed json", "{", "invalid document"},
+		{"reserved header", agProxyDoc(map[string]any{"header": "Host", "value": "v"}), "the Host header cannot be set upstream"},
+		{"bad header", agProxyDoc(map[string]any{"header": "X Key", "value": "v"}), "header may contain only"},
+		{"empty value", agProxyDoc(map[string]any{"header": "X-Key", "value": ""}), "value must not be empty"},
+		{"secret over http", agProxyDoc(map[string]any{"header": "X-Key", "value": "v"}), "must use https"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := a.do(http.MethodPut, agAgentPath("/a2a-proxy"), tc.body)
+			rec := a.do(http.MethodPost, "/a2a-proxies", tc.body)
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			assert.Contains(t, errorMessage(t, rec), tc.message)
 		})
 	}
-	rec := a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil)
+	rec := a.do(http.MethodGet, agProxyPath(""), nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, "no refused request routed the agent: %s", rec.Body.String())
 
-	noDeploy := withScopes(scope(gwperm.AgentUpdate), scope(gwperm.AgentRead))
-	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		rec := a.do(method, agAgentPath("/a2a-proxy"), map[string]any{}, noDeploy)
-		assert.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", method, rec.Body.String())
+	noDeploy := withScopes(scope(gwperm.A2AProxyCreate), scope(gwperm.A2AProxyUpdate), scope(gwperm.A2AProxyDelete),
+		scope(gwperm.A2AProxyRead))
+	for _, r := range []struct{ method, path string }{
+		{http.MethodPost, "/a2a-proxies"}, {http.MethodPut, agProxyPath("")}, {http.MethodDelete, agProxyPath("")},
+		{http.MethodPost, agProxyPath("/refresh")},
+	} {
+		rec := a.do(r.method, r.path, agProxyDoc(nil), noDeploy)
+		assert.Equal(t, http.StatusForbidden, rec.Code, "%s %s: %s", r.method, r.path, rec.Body.String())
 	}
-	rec = a.do(http.MethodPost, agAgentPath("/a2a-proxy/refresh"), nil, noDeploy)
-	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodGet, agAgentPath("/a2a-proxy"), nil, withScopes(scope(gwperm.AgentUpdate)))
-	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	rec = a.do(http.MethodGet, agProxyPath(""), nil, withScopes(scope(gwperm.AgentRead)))
+	assert.Equal(t, http.StatusForbidden, rec.Code, "the agent's read scope does not read its proxy: %s", rec.Body.String())
 }
 
 // TestAGRoutesAgentAPIKeys issues, lists, rotates and revokes the API keys of
@@ -255,8 +264,8 @@ func TestAGRoutesAgentAPIKeys(t *testing.T) {
 	assert.Equal(t, "Agent not found", errorMessage(t, rec))
 
 	agSetCardSource(t, a, agCardURL)
-	rec = a.do(http.MethodPut, agAgentPath("/a2a-proxy"), map[string]any{})
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	rec = a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	listed := expectInto[[]map[string]any](t, a.do(http.MethodGet, keys(""), nil), http.StatusOK)
 	assert.Empty(t, listed)
@@ -300,8 +309,8 @@ func TestAGRoutesAgentAPIKeyRejections(t *testing.T) {
 	a, gw := agSetup(t)
 	keys := func(p string) string { return agAgentPath("/api-keys" + p) }
 	agSetCardSource(t, a, agCardURL)
-	rec := a.do(http.MethodPut, agAgentPath("/a2a-proxy"), map[string]any{})
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	rec := a.do(http.MethodPost, "/a2a-proxies", agProxyDoc(nil))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	tests := []struct {
 		name    string

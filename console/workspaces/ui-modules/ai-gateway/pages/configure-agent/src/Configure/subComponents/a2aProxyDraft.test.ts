@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { A2AProxyResponse } from "@agent-management-platform/types";
+import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
 import {
   type A2AProxyDraft,
   draftChanged,
@@ -28,7 +28,19 @@ import {
   upstreamAuthError,
 } from "./a2aProxyDraft";
 
-const stored: A2AProxyResponse = { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "X-Key" };
+// A stored A2aProxy document in the shape the API returns.
+const a2aProxy = (
+  { state, reason = "", gatewayUrl = "", header = "" }:
+  { state: A2AProxyStatus; reason?: string; gatewayUrl?: string; header?: string },
+): A2AProxy => ({
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "A2aProxy",
+  metadata: { name: "agent" },
+  spec: { agent: "agent", ...(header ? { upstream: { auth: { header } } } : {}) },
+  status: { state, reason, gatewayUrl },
+});
+
+const stored = a2aProxy({ state: "DEPLOYED", gatewayUrl: "https://gw.example/agent", header: "X-Key" });
 const fresh = (header: string, value: string): A2AProxyDraft => ({ enabled: true, header, value, secret: "replace" });
 
 describe("a2aProxyDraft", () => {

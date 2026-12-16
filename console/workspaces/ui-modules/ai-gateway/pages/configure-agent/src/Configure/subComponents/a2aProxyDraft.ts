@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { A2AProxyResponse, SetA2AProxyRequest } from "@agent-management-platform/types";
+import { a2aProxyAuthHeader, type A2AProxy, type SetA2AProxyRequest } from "@agent-management-platform/types";
 
 /** What a save does with a stored upstream secret. */
 type StoredSecretAction = "keep" | "replace" | "clear";
@@ -45,12 +45,12 @@ export const KEEP_ORIGIN_HINT =
   "A header value is stored for this agent. To move the card to another origin, clear the stored value first.";
 
 /** A non-empty header means the server stores a secret for it. */
-export const hasStoredSecret = (proxy?: A2AProxyResponse) => !!proxy?.upstreamAuthHeader;
+export const hasStoredSecret = (proxy?: A2AProxy) => !!a2aProxyAuthHeader(proxy);
 
-export function draftFromProxy(proxy?: A2AProxyResponse): A2AProxyDraft {
+export function draftFromProxy(proxy?: A2AProxy): A2AProxyDraft {
   return {
     enabled: !!proxy,
-    header: proxy?.upstreamAuthHeader ?? "",
+    header: a2aProxyAuthHeader(proxy),
     value: "",
     secret: hasStoredSecret(proxy) ? "keep" : "replace",
   };
@@ -78,7 +78,7 @@ function hasControlCharacter(value: string): boolean {
  * and a new secret is stored only for an https card URL.
  */
 export function upstreamAuthError(
-  draft: A2AProxyDraft, proxy?: A2AProxyResponse, cardUrl?: string,
+  draft: A2AProxyDraft, proxy?: A2AProxy, cardUrl?: string,
 ): string | null {
   const header = draft.header.trim();
   if (!draft.enabled || draft.secret === "clear" || (header === "" && draft.value === "")) return null;
@@ -102,8 +102,8 @@ export function upstreamAuthError(
   return null;
 }
 
-/** The PUT body: no upstreamAuth clears the stored credential, a header alone keeps its secret. */
-export function proxyRequestOf(draft: A2AProxyDraft, proxy?: A2AProxyResponse): SetA2AProxyRequest {
+/** The routing save: no upstreamAuth clears the credential, a header alone keeps its secret. */
+export function proxyRequestOf(draft: A2AProxyDraft, proxy?: A2AProxy): SetA2AProxyRequest {
   const header = draft.header.trim();
   if (draft.secret === "clear" || header === "") return {};
   if (draft.secret === "keep" && hasStoredSecret(proxy)) return { upstreamAuth: { header } };
@@ -111,13 +111,13 @@ export function proxyRequestOf(draft: A2AProxyDraft, proxy?: A2AProxyResponse): 
 }
 
 /** A save that drops the stored secret is confirmed first. */
-export function dropsStoredSecret(draft: A2AProxyDraft, proxy?: A2AProxyResponse): boolean {
+export function dropsStoredSecret(draft: A2AProxyDraft, proxy?: A2AProxy): boolean {
   return hasStoredSecret(proxy) && (!draft.enabled || draft.secret === "clear" || draft.header.trim() === "");
 }
 
-export function draftChanged(draft: A2AProxyDraft, proxy?: A2AProxyResponse): boolean {
+export function draftChanged(draft: A2AProxyDraft, proxy?: A2AProxy): boolean {
   if (draft.enabled !== !!proxy) return true;
   if (!draft.enabled) return false;
-  if (draft.header.trim() !== (proxy?.upstreamAuthHeader ?? "")) return true;
+  if (draft.header.trim() !== (a2aProxyAuthHeader(proxy))) return true;
   return draft.secret === "clear" || (draft.secret === "replace" && draft.value !== "");
 }

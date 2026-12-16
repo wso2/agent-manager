@@ -8121,26 +8121,128 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /agents/{agentName}/a2a-proxy:
-    parameters: *agentCardPathParams
+  /a2a-proxies:
+    post:
+      x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.created
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was created.
+      tags:
+        - A2A Proxies
+      summary: Route an external agent through the gateway
+      description: >-
+        Creates an A2A proxy for the external agent named by spec.agent, in the project named by the
+        `ai-control-plane.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent.
+        The agent is published through the ingress gateway, with routes derived from its registered card
+        URL. External agents only.
+      operationId: createA2AProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A2aProxyDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: Created; the gateway publication is queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
+        "400":
+          description: >-
+            Invalid document or upstream auth, the agent is not an external agent, or the gateway cannot
+            fetch the card from the registered URL (it must end in /.well-known/agent-card.json with no query)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing the environment tier permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent already has an A2A proxy, or no card URL is registered for it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     get:
       x-amp-module: ai-gateway
       tags:
-        - A2A Proxy
-      summary: Get how an external agent is routed through the environment's gateway
-      description: >-
-        Reports the gateway publication of a proxied environment. The upstream secret is never
-        returned; a non-empty upstreamAuthHeader means one is stored.
-      operationId: getA2AProxy
+        - A2A Proxies
+      summary: List the A2A proxies in a project
+      description: Retrieve a paginated list of the A2A proxies in a project, ordered by name.
+      operationId: listA2AProxies
+      parameters:
+        - name: project
+          in: query
+          required: true
+          description: Handle of the project the proxies belong to.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Proxy state
+          description: Successfully retrieved the A2A proxies
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A2AProxyResponse"
+                $ref: "#/components/schemas/A2AProxyListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
           content:
@@ -8148,7 +8250,58 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /a2a-proxies/{proxyName}:
+    parameters: &a2aProxyPathParams
+      - name: proxyName
+        in: path
+        required: true
+        description: Handle of the A2A proxy (metadata.name), which is the name of the agent it fronts
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Handle of the project the proxy belongs to.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - A2A Proxies
+      summary: Get an A2A proxy
+      description: >-
+        Reports the proxy and its publication on the gateway. The upstream secret is never returned; a
+        non-empty spec.upstream.auth.header means one is stored.
+      operationId: getA2AProxy
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Successfully retrieved the A2A proxy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -8161,29 +8314,44 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     put:
       x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.updated
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was updated.
       tags:
-        - A2A Proxy
-      summary: Route an external agent through the environment's gateway, or change its upstream auth
+        - A2A Proxies
+      summary: Update an A2A proxy
       description: >-
-        Publishes the agent through the environment's ingress gateway, with routes derived from its
-        registered card URL. Omitting upstreamAuth clears the stored credential; upstreamAuth without
-        a value keeps the stored secret; a value replaces it. External agents only.
-      operationId: setA2AProxy
+        Replaces the proxy's upstream auth and republishes it. Omitting spec.upstream.auth clears the
+        stored credential; an auth without a value keeps the stored secret; a value replaces it.
+        metadata.name and spec.agent must name the proxy in the path.
+      operationId: updateA2AProxy
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SetA2AProxyRequest"
+              $ref: "#/components/schemas/A2aProxyDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
-        "202":
+        "200":
           description: Saved; the gateway publication is queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
         "400":
           description: >-
-            Invalid upstream auth, the agent is not an external agent, or the gateway cannot fetch
-            the card from the registered URL (it must end in /.well-known/agent-card.json with no query)
+            Invalid document or upstream auth, the agent is not an external agent, or the gateway cannot
+            fetch the card from the registered URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -8195,13 +8363,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: Agent or environment not found
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: No card URL is registered for the environment
+          description: No card URL is registered for the agent
           content:
             application/json:
               schema:
@@ -8220,20 +8388,31 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     delete:
       x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.deleted
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was deleted.
       tags:
-        - A2A Proxy
-      summary: Stop routing an external agent through the environment's gateway
+        - A2A Proxies
+      summary: Delete an A2A proxy
       description: >-
-        Removes the agent from the gateway, discards the stored upstream secret and fetches the
-        agent's own card again. The environment's API keys are kept.
+        Removes the agent from the gateway, discards the stored upstream secret and fetches the agent's
+        own card again. The agent's API keys are kept.
       operationId: deleteA2AProxy
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: The environment is direct again
+          description: The agent is direct again
         "400":
           description: The agent is not an external agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -8245,7 +8424,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -8263,13 +8442,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /agents/{agentName}/a2a-proxy/refresh:
-    parameters: *agentCardPathParams
+  /a2a-proxies/{proxyName}/refresh:
+    parameters: *a2aProxyPathParams
     post:
       x-amp-module: ai-gateway
       tags:
-        - A2A Proxy
-      summary: Re-derive a proxied agent's routes from its card and republish it
+        - A2A Proxies
+      summary: Re-derive an A2A proxy's routes from its card and republish it
       operationId: refreshA2AProxy
       responses:
         "501":
@@ -8282,6 +8461,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Missing the environment tier permission
           content:
@@ -8289,7 +8474,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -16181,43 +16366,105 @@ components:
           type: string
           maxLength: 2048
           description: Public http(s) URL of the agent card, normally ending in /.well-known/agent-card.json.
-    A2AProxyResponse:
+    A2aProxyDocument:
       type: object
-      description: How an external agent is published through the environment's ingress gateway.
+      description: >-
+        An A2A proxy in a project, as a document: an external agent routed through the ingress gateway.
+        metadata.name is the proxy's handle; today it is always the name of the agent in spec.agent.
       required:
-        - status
-        - statusReason
-        - upstreamAuthHeader
-        - gatewayUrl
+        - apiVersion
+        - kind
+        - metadata
+        - spec
       properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - A2aProxy
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/A2aProxySpec"
         status:
+          $ref: "#/components/schemas/A2aProxyStatus"
+    A2aProxySpec:
+      type: object
+      required:
+        - agent
+      properties:
+        displayName:
+          type: string
+          readOnly: true
+          description: The agent's display name; ignored on input.
+        protocol:
+          type: string
+          enum:
+            - a2a
+          default: a2a
+          description: The protocol the proxy speaks. Only a2a is supported.
+        agent:
+          type: string
+          description: >-
+            Handle of the external agent the proxy fronts. Required, must equal metadata.name, and
+            cannot change. The gateway routes are derived from the agent's registered card URL.
+          example: triage-bot
+        upstream:
+          $ref: "#/components/schemas/A2aProxyUpstream"
+    A2aProxyUpstream:
+      type: object
+      description: How the gateway calls the agent.
+      properties:
+        auth:
+          $ref: "#/components/schemas/A2AProxyUpstreamAuth"
+    A2aProxyStatus:
+      type: object
+      readOnly: true
+      description: Observed state of the proxy's publication. Server-populated and ignored on input.
+      properties:
+        state:
           type: string
           enum: [DEPLOYING, DEPLOYED, UNDEPLOYING, UNDEPLOYED, FAILED]
           description: >-
-            The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway
-            acknowledges the deployment, including while it waits for an input (see statusReason). An environment
-            with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-        statusReason:
+            The agent's deployment status on the ingress gateway. DEPLOYING until the gateway
+            acknowledges the deployment, including while it waits for an input (see reason). With no
+            ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+        reason:
           type: string
           description: >-
-            Why the status is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting
-            for, or "no gateway in this environment". Empty when there is nothing to say.
-        upstreamAuthHeader:
-          type: string
-          description: >-
-            The header the gateway adds upstream; empty when none. A non-empty header means a
-            secret is stored. The secret itself is never returned.
+            Why the state is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is
+            waiting for, or "no gateway in this environment". Absent when there is nothing to say.
         gatewayUrl:
           type: string
           description: >-
-            The agent's base URL on the environment's ingress gateway, where its card is served at
-            /.well-known/agent-card.json once DEPLOYED. Empty while no ingress gateway is mapped to
-            the environment.
-    SetA2AProxyRequest:
+            The agent's base URL on the ingress gateway, where its card is served at
+            /.well-known/agent-card.json once DEPLOYED. Absent while no ingress gateway is mapped.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the proxy last changed.
+    A2AProxyListResponse:
       type: object
+      required:
+        - count
+        - list
+        - pagination
       properties:
-        upstreamAuth:
-          $ref: "#/components/schemas/A2AProxyUpstreamAuth"
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/A2aProxyDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
     A2AProxyUpstreamAuth:
       type: object
       description: A static header the gateway adds to every call to the agent, card fetch included.

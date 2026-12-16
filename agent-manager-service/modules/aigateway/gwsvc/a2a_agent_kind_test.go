@@ -121,7 +121,7 @@ func (f *a2aFixture) registerCard(t *testing.T) {
 // proxy proxies the external agent's environment and returns its artifact.
 func (f *a2aFixture) proxy(t *testing.T) gwmodels.ArtifactRef {
 	t.Helper()
-	require.NoError(t, f.proxies.SetA2AProxy(tierGrantedCtx(t), f.sync.ouID, "proj", f.external.Name, "dev", nil))
+	require.NoError(t, f.proxies.SetA2AProxy(tierGrantedCtx(t), f.sync.ouID, "proj", f.external.Name, "dev", A2AProxyCreate, nil))
 	return f.externalArtifact(t)
 }
 

@@ -54,10 +54,15 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
 	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},
 
+	// They set, replace or clear the upstream credential the gateway sends, so they are fail-closed.
+	"POST /a2a-proxies":                     {modkit.Audit("a2a_proxy:create"), modkit.AuditFailClosed()},
+	"PUT /a2a-proxies/{proxyName}":          {modkit.Audit("a2a_proxy:update"), modkit.AuditFailClosed()},
+	"DELETE /a2a-proxies/{proxyName}":       {modkit.Audit("a2a_proxy:delete"), modkit.AuditFailClosed()},
+	"POST /a2a-proxies/{proxyName}/refresh": {modkit.Audit("a2a_proxy:refresh")},
+
 	"DELETE /agent-identities/groups/{groupID}":                              {modkit.Audit("agent_identity:delete")},
 	"DELETE /agent-identities/roles/{roleID}":                                {modkit.Audit("agent_identity:delete")},
 	"DELETE /llm-providers/{providerId}/api-keys/{keyName}":                  {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/a2a-proxy":                                   {modkit.Audit("agent:remove_a2a_proxy"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/agent-card/source":                           {modkit.Audit("agent:remove_card_source"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/api-keys/{keyName}":                          {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 	"DELETE /agents/{agentName}/mcp-configs/{configId}":                      {modkit.Audit("agent_config:delete")},
@@ -80,7 +85,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /agent-identities/roles/{roleID}/assignments/remove":               {modkit.Audit("agent_identity:unassign_role")},
 	"POST /llm-providers/{providerId}/api-keys":                              {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
 	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider_gateway:restore")},
-	"POST /agents/{agentName}/a2a-proxy/refresh":                             {modkit.Audit("agent:refresh_a2a_proxy")},
 	"POST /agents/{agentName}/agent-card/refresh":                            {modkit.Audit("agent:refresh_card")},
 	"POST /agents/{agentName}/api-keys":                                      {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
 	"POST /agents/{agentName}/api-keys/test":                                 {modkit.Audit("api_key:issue_test")},
@@ -95,7 +99,6 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /agent-identities/roles/{roleID}":                                   {modkit.Audit("agent_identity:update")},
 	"PUT /llm-providers/{providerId}/api-keys/{keyName}":                     {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/deploy-settings":                                {modkit.Audit("agent:update_deploy_settings")},
-	"PUT /agents/{agentName}/a2a-proxy":                                      {modkit.Audit("agent:set_a2a_proxy"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/agent-card/source":                              {modkit.Audit("agent:set_card_source")},
 	"PUT /agents/{agentName}/api-keys/{keyName}":                             {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /agents/{agentName}/mcp-configs/{configId}":                         {modkit.Audit("agent_config:update")},

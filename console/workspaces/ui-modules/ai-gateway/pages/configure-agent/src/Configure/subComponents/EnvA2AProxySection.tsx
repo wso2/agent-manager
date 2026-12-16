@@ -21,7 +21,7 @@ import { Alert, Box, Button, Chip, IconButton, Tooltip, Typography } from "@wso2
 import { Copy, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useDeleteA2AProxy, useRefreshA2AProxy, useSetA2AProxy } from "@agent-management-platform/api-client";
 import { copyToClipboard, useConfirmationDialog } from "@agent-management-platform/shared-component";
-import type { A2AProxyResponse, A2AProxyStatus, AgentCardPathParams } from "@agent-management-platform/types";
+import { a2aProxyAuthHeader, type A2AProxy, type A2AProxyStatus, type AgentCardPathParams } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { A2AProxyFields } from "./A2AProxyFields";
 import {
@@ -52,7 +52,7 @@ interface EnvA2AProxySectionProps {
   /** The registered card URL, which a new upstream secret requires to be https. */
   cardUrl: string;
   /** Undefined while the environment is direct; render only once that is known. */
-  proxy?: A2AProxyResponse;
+  proxy?: A2AProxy;
   /** A routing save for this environment is in flight, from this section or another form. */
   saving?: boolean;
 }
@@ -67,29 +67,31 @@ export function A2AProxyUnknown({ failed }: { failed: boolean }) {
 }
 
 /** The proxied environment's gateway URL once deployed, otherwise why it isn't deployed yet. */
-function ProxyDetail({ proxy }: { proxy: A2AProxyResponse }) {
-  if (proxy.status === "DEPLOYED" || !proxy.gatewayUrl) {
-    return <GatewayUrl url={proxy.gatewayUrl} />;
+function ProxyDetail({ proxy }: { proxy: A2AProxy }) {
+  const { state, reason, gatewayUrl = "" } = proxy.status ?? {};
+  if (state === "DEPLOYED" || !gatewayUrl) {
+    return <GatewayUrl url={gatewayUrl} />;
   }
-  if (proxy.status === "FAILED" || !proxy.statusReason) {
+  if (state === "FAILED" || !reason) {
     return null;
   }
   return (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{proxy.statusReason}</Typography>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{reason}</Typography>
   );
 }
 
 type ProxyProblem = { severity: "error" | "warning"; message: string };
 
 /** What to flag: a failed deploy, or a deployed proxy whose latest update was given up on. */
-function proxyProblemOf(proxy?: A2AProxyResponse): ProxyProblem | null {
-  if (proxy?.status === "FAILED") {
-    return { severity: "error", message: proxy.statusReason || "The gateway deploy failed." };
+function proxyProblemOf(proxy?: A2AProxy): ProxyProblem | null {
+  const { state, reason } = proxy?.status ?? {};
+  if (state === "FAILED") {
+    return { severity: "error", message: reason || "The gateway deploy failed." };
   }
-  if (proxy?.status === "DEPLOYED" && proxy.statusReason) {
+  if (state === "DEPLOYED" && reason) {
     return {
       severity: "warning",
-      message: `serving the previous configuration — last update failed: ${proxy.statusReason}`,
+      message: `serving the previous configuration — last update failed: ${reason}`,
     };
   }
   return null;
@@ -137,7 +139,8 @@ export function EnvA2AProxySection({
   const { canWrite } = useResourceAccess("agent");
   const proxied = !!proxy;
   const proxyProblem = proxyProblemOf(proxy);
-  const savedHeader = proxy?.upstreamAuthHeader ?? "";
+  const proxyState = proxy?.status?.state;
+  const savedHeader = a2aProxyAuthHeader(proxy);
 
   // Re-seed when the saved routing changes, not on every status poll, so typing is not overwritten.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -149,7 +152,7 @@ export function EnvA2AProxySection({
 
   // The secret is write-only: once saved it is forgotten here, so the field cannot resubmit it.
   const submitDraft = () => saveProxy(
-    { params, body: proxyRequestOf(draft, proxy) },
+    { params, body: proxyRequestOf(draft, proxy), create: !proxy },
     {
       onSuccess: () => setDraft((d) => (
         { ...d, value: "", secret: d.header.trim() ? "keep" : "replace" }
@@ -188,8 +191,8 @@ export function EnvA2AProxySection({
     <Box sx={{ mb: 2 }}>
       <Box display="flex" alignItems="center" gap={1} sx={{ mb: 1 }}>
         <Typography variant="overline" color="text.secondary">Gateway routing</Typography>
-        {proxy && (
-          <Chip size="small" variant="outlined" label={PROXY_CHIP[proxy.status].label} color={PROXY_CHIP[proxy.status].color} />
+        {proxyState && (
+          <Chip size="small" variant="outlined" label={PROXY_CHIP[proxyState].label} color={PROXY_CHIP[proxyState].color} />
         )}
         {canWrite && proxy && (
           <Button size="small" variant="text" startIcon={<ShieldCheck size={14} />} onClick={() => setSecurityOpen(true)}>

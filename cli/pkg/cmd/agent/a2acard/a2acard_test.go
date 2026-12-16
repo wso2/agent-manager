@@ -23,7 +23,6 @@ import (
 	"strings"
 	"testing"
 
-	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
@@ -33,8 +32,8 @@ const cardURL = "https://a.example/.well-known/agent-card.json"
 var (
 	target    = Target{Org: "acme", Proj: "triage", Agent: "order-bot"}
 	sourceKey = "PUT " + agentGWPath("agent-card/source")
-	proxyGet  = "GET " + agentGWPath("a2a-proxy")
-	proxyPut  = "PUT " + agentGWPath("a2a-proxy")
+	proxyGet  = "GET /a2a-proxies/order-bot"
+	proxyPut  = "POST /a2a-proxies"
 )
 
 func TestCheckCardURLProxied(t *testing.T) {
@@ -95,7 +94,7 @@ func TestApplySource_proxyFromDirect(t *testing.T) {
 	c := newClient(t, map[string]route{
 		sourceKey: {status: http.StatusAccepted},
 		proxyGet:  {status: http.StatusNotFound, body: map[string]any{"code": "NOT_FOUND", "message": "none"}},
-		proxyPut:  {status: http.StatusAccepted, capture: &body},
+		proxyPut:  {status: http.StatusCreated, capture: &body, body: map[string]any{"kind": "A2aProxy"}},
 	})
 	got, err := ApplySource(context.Background(), c, target, cardURL, true)
 	if err != nil {
@@ -105,18 +104,24 @@ func TestApplySource_proxyFromDirect(t *testing.T) {
 		t.Fatalf("routing = %q", got.Routing)
 	}
 	if body == nil {
-		t.Fatal("proxy PUT body not captured")
+		t.Fatal("proxy POST body not captured")
 	}
-	if _, ok := body["upstreamAuth"]; ok || len(body) != 0 {
-		t.Fatalf("body should be empty, got %v", body)
+	spec, _ := body["spec"].(map[string]any)
+	if body["kind"] != "A2aProxy" || spec["agent"] != "order-bot" {
+		t.Fatalf("body should be the agent's A2aProxy document, got %v", body)
+	}
+	if _, ok := spec["upstream"]; ok {
+		t.Fatalf("body should carry no upstream auth, got %v", body)
 	}
 }
 
 func TestApplySource_alreadyProxiedSendsNoPut(t *testing.T) {
 	c := newClient(t, map[string]route{
 		sourceKey: {status: http.StatusAccepted},
-		proxyGet: {status: http.StatusOK, body: amsvc.A2AProxyResponse{
-			Status: amsvc.A2AProxyResponseStatusDEPLOYED, UpstreamAuthHeader: "Authorization",
+		proxyGet: {status: http.StatusOK, body: map[string]any{
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
+			"metadata": map[string]any{"name": "order-bot"}, "spec": map[string]any{"agent": "order-bot"},
+			"status": map[string]any{"state": "DEPLOYED"},
 		}},
 	})
 	got, err := ApplySource(context.Background(), c, target, cardURL, true)

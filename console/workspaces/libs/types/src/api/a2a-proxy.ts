@@ -17,19 +17,10 @@
  */
 
 import { type AgentCardPathParams } from './agent-card';
+import { type DocumentMetadata } from './common';
 
 /** The agent's deployment status on the environment's ingress gateway. */
 export type A2AProxyStatus = 'DEPLOYING' | 'DEPLOYED' | 'UNDEPLOYING' | 'UNDEPLOYED' | 'FAILED';
-
-export interface A2AProxyResponse {
-  status: A2AProxyStatus;
-  /** Why the status is what it is: a gateway error, what a deploy waits for, or no gateway. */
-  statusReason: string;
-  /** Base URL on the ingress gateway, serving the card once DEPLOYED. Empty with no gateway. */
-  gatewayUrl: string;
-  /** The header the gateway adds upstream; empty when none. Non-empty means a secret is stored. */
-  upstreamAuthHeader: string;
-}
 
 export interface A2AProxyUpstreamAuth {
   header: string;
@@ -37,9 +28,46 @@ export interface A2AProxyUpstreamAuth {
   value?: string;
 }
 
-/** Omitting upstreamAuth clears the stored credential. */
+export interface A2AProxySpec {
+  /** The agent the proxy fronts; equal to metadata.name. */
+  agent: string;
+  /** The agent's display name. Read-only. */
+  displayName?: string;
+  protocol?: 'a2a';
+  /** No auth clears the stored credential; a header alone keeps its secret. */
+  upstream?: { auth?: A2AProxyUpstreamAuth };
+}
+
+export interface A2AProxyDocumentStatus {
+  state: A2AProxyStatus;
+  /** Why the state is what it is: a gateway error, what a deploy waits for, or no gateway. */
+  reason?: string;
+  /** Base URL on the ingress gateway, serving the card once DEPLOYED. Absent with no gateway. */
+  gatewayUrl?: string;
+  updateTimestamp?: string;
+}
+
+/** An agent's A2A proxy, named after the agent; the GET returns upstream.auth.header only. */
+export interface A2AProxy {
+  apiVersion: 'ai-control-plane.choreolabs.com/v1';
+  kind: 'A2aProxy';
+  metadata: DocumentMetadata;
+  spec: A2AProxySpec;
+  status?: A2AProxyDocumentStatus;
+}
+
+export interface A2AProxyListResponse {
+  count: number;
+  list: A2AProxy[];
+  pagination: { count: number; offset: number; limit: number; total: number };
+}
+
+/** A routing save: omitting upstreamAuth clears the stored credential. */
 export interface SetA2AProxyRequest {
   upstreamAuth?: A2AProxyUpstreamAuth;
 }
 
 export type A2AProxyPathParams = AgentCardPathParams;
+
+/** The header the gateway adds upstream; non-empty means a secret is stored. */
+export const a2aProxyAuthHeader = (proxy?: A2AProxy): string => proxy?.spec.upstream?.auth?.header ?? '';

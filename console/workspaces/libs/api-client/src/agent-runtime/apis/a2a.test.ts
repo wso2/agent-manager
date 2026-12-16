@@ -19,7 +19,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
-import { deleteA2AProxy, getA2AProxy, refreshA2AProxy, setA2AProxy } from "./a2a-proxy";
+import {
+  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+} from "./a2a-proxy";
 import {
   deleteAgentCardSource, getAgentCard, refreshAgentCard, setAgentCardSource,
 } from "./agent-card";
@@ -42,26 +44,45 @@ const mocks = {
 const params = { orgName: "acme corp", projName: "p/1", agentName: "bot", envId: "dev" };
 const ENV = "/api/v1/agents/bot";
 const IN_PROJECT = { project: "p/1" };
-const proxy = { status: "DEPLOYED", gatewayUrl: "https://gw.example/a2a" };
+const PROXY = "/api/v1/a2a-proxies/bot";
+const proxy = { kind: "A2aProxy", status: { state: "DEPLOYED", gatewayUrl: "https://gw.example/a2a" } };
+const auth = { header: "X-Key", value: "s3cret" };
+// The document a save sends: named after the agent, its project in the annotation.
+const proxyDoc = {
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "A2aProxy",
+  metadata: { name: "bot", annotations: { "ai-control-plane.choreolabs.com/project-id": "p/1" } },
+  spec: { agent: "bot", upstream: { auth } },
+};
 const card = { source: "external", status: "fetched", sourceUrl: "https://a.example/card" };
 
 // These functions leave non-OK handling to the http helpers, which throw.
 describeHttpCases("A2A proxy API", mocks, [
   {
     name: "getA2AProxy", call: () => getA2AProxy(params, getToken),
-    method: "GET", url: `${ENV}/a2a-proxy`, searchParams: IN_PROJECT, response: proxy, checksOk: false,
+    method: "GET", url: PROXY, searchParams: IN_PROJECT, response: proxy, checksOk: false,
   },
   {
-    name: "setA2AProxy", call: () => setA2AProxy(params, { mode: "gateway" } as never, getToken),
-    method: "PUT", url: `${ENV}/a2a-proxy`, searchParams: IN_PROJECT, body: { mode: "gateway" }, returnsBody: false, checksOk: false,
+    name: "createA2AProxy", call: () => createA2AProxy(params, { upstreamAuth: auth }, getToken),
+    method: "POST", url: "/api/v1/a2a-proxies", body: proxyDoc, returnsBody: false, checksOk: false,
+  },
+  {
+    name: "updateA2AProxy", call: () => updateA2AProxy(params, { upstreamAuth: auth }, getToken),
+    method: "PUT", url: PROXY, searchParams: IN_PROJECT, body: proxyDoc, returnsBody: false, checksOk: false,
+  },
+  {
+    name: "updateA2AProxy without auth",
+    call: () => updateA2AProxy(params, {}, getToken),
+    method: "PUT", url: PROXY, searchParams: IN_PROJECT, body: { ...proxyDoc, spec: { agent: "bot" } },
+    returnsBody: false, checksOk: false,
   },
   {
     name: "deleteA2AProxy", call: () => deleteA2AProxy(params, getToken),
-    method: "DELETE", url: `${ENV}/a2a-proxy`, searchParams: IN_PROJECT, returnsBody: false, checksOk: false,
+    method: "DELETE", url: PROXY, searchParams: IN_PROJECT, returnsBody: false, checksOk: false,
   },
   {
     name: "refreshA2AProxy", call: () => refreshA2AProxy(params, getToken),
-    method: "POST", url: `${ENV}/a2a-proxy/refresh`, searchParams: IN_PROJECT, body: {}, returnsBody: false, checksOk: false,
+    method: "POST", url: `${PROXY}/refresh`, searchParams: IN_PROJECT, body: {}, returnsBody: false, checksOk: false,
   },
 ]);
 

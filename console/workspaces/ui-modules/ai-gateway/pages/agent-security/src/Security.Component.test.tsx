@@ -78,6 +78,19 @@ import {
   useListAgentAPIKeys,
 } from "@agent-management-platform/api-client";
 import { SecurityComponent } from "./Security.Component";
+import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
+
+// A stored A2aProxy document in the shape the API returns.
+const a2aProxy = (
+  { state, reason = "", gatewayUrl = "", header = "" }:
+  { state: A2AProxyStatus; reason?: string; gatewayUrl?: string; header?: string },
+): A2AProxy => ({
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "A2aProxy",
+  metadata: { name: "agent" },
+  spec: { agent: "agent", ...(header ? { upstream: { auth: { header } } } : {}) },
+  status: { state, reason, gatewayUrl },
+});
 
 const renderPage = (canManageKeys = true) =>
   render(
@@ -95,7 +108,7 @@ const renderPage = (canManageKeys = true) =>
 
 const routedProxy = () =>
   vi.mocked(useGetA2AProxy).mockReturnValue({
-    data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "" }, isLoading: false, isError: false, error: null,
+    data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "https://gw.example/agent", header: "" }), isLoading: false, isError: false, error: null,
   } as unknown as ReturnType<typeof useGetA2AProxy>);
 
 const externalA2A = () =>
@@ -121,7 +134,7 @@ describe("SecurityComponent", () => {
   it("manages API keys of an external A2A agent routed through the gateway", () => {
     externalA2A();
     vi.mocked(useGetA2AProxy).mockReturnValue({
-      data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "" }, isLoading: false, isError: false, error: null,
+      data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "https://gw.example/agent", header: "" }), isLoading: false, isError: false, error: null,
     } as unknown as ReturnType<typeof useGetA2AProxy>);
     renderPage();
     expect(screen.getByText("api keys manager")).toBeInTheDocument();
@@ -172,7 +185,7 @@ describe("SecurityComponent", () => {
     externalA2A();
     securityDisabled();
     vi.mocked(useGetA2AProxy).mockReturnValue({
-      data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "" }, isLoading: false, isError: false, error: null,
+      data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "https://gw.example/agent", header: "" }), isLoading: false, isError: false, error: null,
     } as unknown as ReturnType<typeof useGetA2AProxy>);
     renderPage();
     expect(screen.getByText(/gateway security settings under Configure → A2A/)).toBeInTheDocument();

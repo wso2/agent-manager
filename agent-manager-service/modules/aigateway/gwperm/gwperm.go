@@ -79,6 +79,11 @@ const (
 	MCPProxyConnect            = "ai_gateway:mcp_proxy:connect"
 	MCPProxyAPIKeyManage       = "ai_gateway:mcp_proxy:api_key_manage"
 
+	A2AProxyCreate = "ai_gateway:a2a_proxy:create"
+	A2AProxyRead   = "ai_gateway:a2a_proxy:read"
+	A2AProxyUpdate = "ai_gateway:a2a_proxy:update"
+	A2AProxyDelete = "ai_gateway:a2a_proxy:delete"
+
 	ScopeCreate = "ai_gateway:scope:create"
 	ScopeRead   = "ai_gateway:scope:read"
 	ScopeUpdate = "ai_gateway:scope:update"
@@ -139,6 +144,10 @@ var Actions = []Action{
 	{"mcp_proxy:configure_guardrail", "Configure MCP Proxy Guardrails", "Configure guardrails on an MCP proxy"},
 	{"mcp_proxy:connect", "Connect MCP Proxies", "Connect an agent to an MCP proxy"},
 	{"mcp_proxy:api_key_manage", "Manage MCP Proxy API Keys", "Create, update, and delete MCP proxy API keys"},
+	{"a2a_proxy:create", "Create A2A Proxies", "Route an external agent through the gateway"},
+	{"a2a_proxy:read", "Read A2A Proxies", "View A2A proxies and their gateway status"},
+	{"a2a_proxy:update", "Update A2A Proxies", "Change an A2A proxy's upstream auth, or republish it"},
+	{"a2a_proxy:delete", "Delete A2A Proxies", "Stop routing an external agent through the gateway"},
 	{"scope:create", "Create Scopes", "Create a scope"},
 	{"scope:read", "Read Scopes", "View scopes"},
 	{"scope:update", "Update Scopes", "Update a scope"},
@@ -166,6 +175,7 @@ var (
 		"mcp_proxy:create", "mcp_proxy:read", "mcp_proxy:update", "mcp_proxy:delete",
 		"mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 	}
+	a2aAll      = []string{"a2a_proxy:create", "a2a_proxy:read", "a2a_proxy:update", "a2a_proxy:delete"}
 	scopeAll    = []string{"scope:create", "scope:read", "scope:update", "scope:delete"}
 	proxyAll    = []string{"llm_proxy:create", "llm_proxy:read", "llm_proxy:update", "llm_proxy:delete", "llm_proxy:deploy", "llm_proxy:api_key_manage"}
 	identityAll = []string{"agent_identity:create", "agent_identity:read", "agent_identity:update", "agent_identity:delete"}
@@ -184,7 +194,7 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll, costAll,
+	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, a2aAll, scopeAll, identityAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 	// A Developer reads the organization's costs and budgets (cost:read) but cannot change them.
 	RoleDeveloper: join([]string{
@@ -192,9 +202,9 @@ var RoleGrants = map[string][]string{
 		"llm_provider_gateway:read", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
 		"mcp_proxy:read", "mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 		"scope:read",
-	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "cost:read"}),
+	}, proxyAll, a2aAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "cost:read"}),
 	RoleAILead: join(providerGatewayAll, mcpAll, scopeAll, costAll,
-		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production"}),
+		[]string{"a2a_proxy:read", "catalog:read", "agent_api_key:manage", "deploy:non_production"}),
 	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, mcpAll, scopeAll, identityAll, costAll,
-		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
+		[]string{"a2a_proxy:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 }

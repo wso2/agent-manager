@@ -68,12 +68,13 @@ func newAPI(t *testing.T, routes map[string]stub) (func(context.Context) (*amsvc
 		f.bodies[key] = string(raw)
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasPrefix(r.URL.Path, "/agents") && r.Method != http.MethodPost && r.URL.Query().Get("project") != "triage" {
+		projectScoped := strings.HasPrefix(r.URL.Path, "/agents") || strings.HasPrefix(r.URL.Path, "/a2a-proxies")
+		if projectScoped && r.Method != http.MethodPost && r.URL.Query().Get("project") != "triage" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "missing project"})
 			return
 		}
-		if !strings.HasPrefix(r.URL.Path, "/agents") && r.URL.Query().Has("project") {
+		if !projectScoped && r.URL.Query().Has("project") {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "UNEXPECTED_PROJECT", "message": "org-level route sent a project: " + key})
 			return
@@ -126,7 +127,7 @@ func nothingExists() map[string]stub {
 	return map[string]stub{
 		"GET /agents/triage-bot":               notFound,
 		"GET /agents/triage-bot/agent-card":    notFound,
-		"GET /agents/triage-bot/a2a-proxy":     notFound,
+		"GET /a2a-proxies/triage-bot":          notFound,
 		"GET /agents/triage-bot/model-configs": emptyList(),
 	}
 }
@@ -569,10 +570,12 @@ spec:
     type: agent-api
   a2a:
     cardUrl: https://agent.example.com/card.json
-    proxy:
-      upstreamAuth:
-        header: X-Agent-Key
-        value: ${env:%s}
+  a2aProxy:
+    spec:
+      upstream:
+        auth:
+          header: X-Agent-Key
+          value: ${env:%s}
 `
 
 func TestApplyValidationStopsBeforeRequests(t *testing.T) {
@@ -610,7 +613,7 @@ func TestApplyFailureExitsNonZero(t *testing.T) {
 
 func TestApplyEnvFile(t *testing.T) {
 	routes := createRoutes()
-	routes["PUT /agents/triage-bot/a2a-proxy"] = stub{status: 202}
+	routes["POST /a2a-proxies"] = stub{status: 201, body: map[string]any{"kind": "A2aProxy"}}
 	routes["GET /agents/triage-bot/model-configs"] = emptyList()
 	client, api := newAPI(t, routes)
 	file := writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_KEY", 1))
@@ -623,8 +626,8 @@ func TestApplyEnvFile(t *testing.T) {
 	if err := runApply(context.Background(), opts, "triage"); err != nil {
 		t.Fatalf("runApply: %v", err)
 	}
-	if !strings.Contains(api.bodies["PUT /agents/triage-bot/a2a-proxy"], "upstream-secret-value") {
-		t.Errorf("proxy body = %q", api.bodies["PUT /agents/triage-bot/a2a-proxy"])
+	if !strings.Contains(api.bodies["POST /a2a-proxies"], "upstream-secret-value") {
+		t.Errorf("proxy body = %q", api.bodies["POST /a2a-proxies"])
 	}
 	if strings.Contains(out(), "upstream-secret-value") || strings.Contains(errOut(), "upstream-secret-value") {
 		t.Errorf("env value leaked: out=%q err=%q", out(), errOut())
@@ -752,7 +755,7 @@ func TestApplyFailureDoesNotEchoSecrets(t *testing.T) {
 	const secret = "upstream-secret-value"
 	for _, asJSON := range []bool{false, true} {
 		routes := createRoutes()
-		routes["PUT /agents/triage-bot/a2a-proxy"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "rejected header value " + secret}}
+		routes["POST /a2a-proxies"] = stub{status: 400, body: map[string]any{"code": "BAD", "message": "rejected header value " + secret}}
 		routes["GET /agents/triage-bot/model-configs"] = emptyList()
 		client, _ := newAPI(t, routes)
 		file := writeFile(t, strings.Replace(envAgent, "%s", "CHOREO_AM_KEY", 1))

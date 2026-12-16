@@ -29,6 +29,9 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
 
+// annotationProject names the project a document belongs to.
+const annotationProject = "ai-control-plane.choreolabs.com/project-id"
+
 // Routing values describe how an agent's card is reached.
 const (
 	RoutingDirect  = "direct"
@@ -98,13 +101,19 @@ func ApplySource(ctx context.Context, client *amsvc.ClientWithResponses, t Targe
 		return res, nil
 	}
 
-	put, err := client.SetA2AProxyWithResponse(ctx, t.Agent, &amsvc.SetA2AProxyParams{Project: t.Proj}, amsvc.SetA2AProxyRequest{})
+	annotations := map[string]string{annotationProject: t.Proj}
+	created, err := client.CreateA2AProxyWithResponse(ctx, amsvc.A2aProxyDocument{
+		ApiVersion: amsvc.A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1,
+		Kind:       amsvc.A2aProxy,
+		Metadata:   amsvc.GatewayDocumentMetadata{Name: t.Agent, Annotations: &annotations},
+		Spec:       amsvc.A2aProxySpec{Agent: t.Agent},
+	})
 	if err != nil {
 		return res, partialFailure(res, clierr.Newf(clierr.Transport, "%v", err))
 	}
-	if put.StatusCode() != http.StatusAccepted {
-		return res, partialFailure(res, cmdutil.ErrorFromServer(put.HTTPResponse,
-			cmdutil.FirstNonNil(put.JSON400, put.JSON403, put.JSON404, put.JSON409, put.JSON500, put.JSON503)))
+	if created.StatusCode() != http.StatusCreated {
+		return res, partialFailure(res, cmdutil.ErrorFromServer(created.HTTPResponse,
+			cmdutil.FirstNonNil(created.JSON400, created.JSON403, created.JSON404, created.JSON409, created.JSON500, created.JSON503)))
 	}
 	res.Routing = RoutingProxied
 	return res, nil

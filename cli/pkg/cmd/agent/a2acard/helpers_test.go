@@ -39,7 +39,8 @@ func newClient(t *testing.T, routes map[string]route) *amsvc.ClientWithResponses
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.Method + " " + r.URL.Path
-		if got := r.URL.Query().Get("project"); got != "triage" {
+		// A document's create names its project in the body, not the query.
+		if got := r.URL.Query().Get("project"); got != "triage" && key != "POST /a2a-proxies" {
 			w.WriteHeader(http.StatusBadRequest)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NO_PROJECT", "message": "project = " + got})
 			return

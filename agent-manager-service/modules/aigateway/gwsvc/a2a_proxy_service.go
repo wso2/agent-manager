@@ -62,11 +62,25 @@ type A2AProxyHooks interface {
 type A2AProxyService interface {
 	A2AProxyHooks
 	GetA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string) (*gwmodels.A2AProxyStatus, error)
-	// SetA2AProxy enables the proxy or updates its upstream auth; a nil auth clears the stored credential.
-	SetA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string, auth *gwmodels.A2AProxyAuthUpdate) error
+	// ListA2AProxies returns a page of the project's proxies in the environment, ordered by agent name, and their total.
+	ListA2AProxies(ctx context.Context, ouID, projectName, envName string, limit, offset int) ([]gwmodels.A2AProxyStatus, int, error)
+	// SetA2AProxy enables the proxy or updates its upstream auth; a nil auth clears the stored credential. mode
+	// refuses a create for a proxied agent (gwerr.ErrA2AProxyExists) and an update for a direct one
+	// (gwerr.ErrEnvironmentNotProxied).
+	SetA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string, mode A2AProxyWrite, auth *gwmodels.A2AProxyAuthUpdate) error
 	DeleteA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string) error
 	RefreshA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string) error
 }
+
+// A2AProxyWrite says whether SetA2AProxy creates the proxy or updates it.
+type A2AProxyWrite int
+
+const (
+	// A2AProxyCreate refuses an agent that is already proxied.
+	A2AProxyCreate A2AProxyWrite = iota
+	// A2AProxyUpdate refuses an agent that is direct.
+	A2AProxyUpdate
+)
 
 type a2aProxyService struct {
 	perms           *Permissions
@@ -146,6 +160,57 @@ func (s *a2aProxyService) GetA2AProxy(ctx context.Context, ouID, projectName, ag
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the A2A proxy: %w", err)
 	}
+	return s.describe(ctx, t, proxy)
+}
+
+func (s *a2aProxyService) ListA2AProxies(
+	ctx context.Context, ouID, projectName, envName string, limit, offset int,
+) ([]gwmodels.A2AProxyStatus, int, error) {
+	if _, err := LookupProject(ctx, s.ocClient, ouID, projectName); err != nil {
+		return nil, 0, err
+	}
+	env, err := LookupEnvironment(ctx, s.ocClient, ouID, envName)
+	if err != nil {
+		return nil, 0, err
+	}
+	envUUID, err := uuid.Parse(env.ID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("invalid UUID for environment %s: %w", env.Name, err)
+	}
+	// Ordered by project and agent name; a row whose agent is gone has no names and is left out.
+	rows, err := s.proxyRepo.ListForEnvironment(ctx, ouID, envUUID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list the A2A proxies: %w", err)
+	}
+	var inProject []gwmodels.A2AProxy
+	for _, row := range rows {
+		if row.ProjectName == projectName && row.AgentName != "" {
+			inProject = append(inProject, row)
+		}
+	}
+	total := len(inProject)
+	page := inProject[min(offset, total):min(offset+limit, total)]
+	out := make([]gwmodels.A2AProxyStatus, 0, len(page))
+	for i := range page {
+		agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, page[i].AgentName)
+		if err != nil {
+			return nil, 0, err
+		}
+		t, err := newA2AProxyTarget(agent, ouID, projectName, env)
+		if err != nil {
+			return nil, 0, err
+		}
+		status, err := s.describe(ctx, t, &page[i])
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, *status)
+	}
+	return out, total, nil
+}
+
+// describe is the proxy as its routes show it: its agent, its upstream header and its publication on the gateway.
+func (s *a2aProxyService) describe(ctx context.Context, t a2aProxyTarget, proxy *gwmodels.A2AProxy) (*gwmodels.A2AProxyStatus, error) {
 	gatewayURL, err := s.publisher.exposure.GatewayURL(t.key.OUID, t.key.EnvironmentUUID, t.key.AgentName)
 	if err != nil {
 		return nil, err
@@ -155,6 +220,10 @@ func (s *a2aProxyService) GetA2AProxy(ctx context.Context, ouID, projectName, ag
 		return nil, err
 	}
 	return &gwmodels.A2AProxyStatus{
+		AgentName:          t.agent.Name,
+		AgentDisplayName:   t.agent.DisplayName,
+		CreatedAt:          proxy.CreatedAt,
+		UpdatedAt:          proxy.UpdatedAt,
 		Status:             shown.Status,
 		StatusReason:       shown.Reason,
 		UpstreamAuthHeader: proxy.UpstreamAuthHeader,
@@ -163,7 +232,7 @@ func (s *a2aProxyService) GetA2AProxy(ctx context.Context, ouID, projectName, ag
 }
 
 func (s *a2aProxyService) SetA2AProxy(
-	ctx context.Context, ouID, projectName, agentName, envName string, auth *gwmodels.A2AProxyAuthUpdate,
+	ctx context.Context, ouID, projectName, agentName, envName string, mode A2AProxyWrite, auth *gwmodels.A2AProxyAuthUpdate,
 ) error {
 	if err := validateA2AUpstreamAuth(auth); err != nil {
 		return err
@@ -176,7 +245,7 @@ func (s *a2aProxyService) SetA2AProxy(
 	// and locking, under another ID. Stage again for the row that won; the
 	// cleanup job removes the stale staging.
 	for range a2aStageAttempts {
-		err = s.setA2AProxy(ctx, ouID, projectName, agentName, t, auth)
+		err = s.setA2AProxy(ctx, ouID, projectName, agentName, t, mode, auth)
 		if !errors.Is(err, gwrepo.ErrA2AStagedForOtherID) {
 			return err
 		}
@@ -188,7 +257,7 @@ func (s *a2aProxyService) SetA2AProxy(
 const a2aStageAttempts = 3
 
 func (s *a2aProxyService) setA2AProxy(
-	ctx context.Context, ouID, projectName, agentName string, t a2aProxyTarget, auth *gwmodels.A2AProxyAuthUpdate,
+	ctx context.Context, ouID, projectName, agentName string, t a2aProxyTarget, mode A2AProxyWrite, auth *gwmodels.A2AProxyAuthUpdate,
 ) error {
 	var err error
 	var preparedID uuid.UUID
@@ -202,6 +271,12 @@ func (s *a2aProxyService) setA2AProxy(
 		existing, err := s.lockedProxy(ctx, tx, t)
 		if err != nil {
 			return err
+		}
+		switch {
+		case mode == A2AProxyCreate && existing != nil:
+			return gwerr.ErrA2AProxyExists
+		case mode == A2AProxyUpdate && existing == nil:
+			return gwerr.ErrEnvironmentNotProxied
 		}
 		if existing != nil && preparedID != uuid.Nil && existing.ID != preparedID {
 			return gwrepo.ErrA2AStagedForOtherID

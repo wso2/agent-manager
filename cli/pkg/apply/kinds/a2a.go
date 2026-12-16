@@ -28,8 +28,8 @@ import (
 )
 
 // a2aHandler applies AgentA2A documents, the internal kind Expand makes from
-// an Agent's spec.a2a. The document spans two routes: the
-// agent card source and the optional A2A gateway proxy.
+// an Agent's spec.a2a and spec.a2aProxy. The document spans two resources: the
+// agent card source and the optional A2aProxy, which the server orders.
 type a2aHandler struct{ c *amsvc.ClientWithResponses }
 
 // NewA2A returns the handler for AgentA2A documents. An agent is "direct"
@@ -43,7 +43,7 @@ func (h *a2aHandler) Kind() string { return apply.KindAgentA2A }
 // without a second round of reads.
 type a2aState struct {
 	card  *amsvc.AgentCardResponse // nil when the agent has no card source
-	proxy *amsvc.A2AProxyResponse  // nil when the agent is direct
+	proxy *amsvc.A2aProxyDocument  // nil when the agent is direct
 	// writeCard, writeProxy and deleteProxy are the steps Apply performs.
 	writeCard, writeProxy, deleteProxy bool
 	// proxyFirst runs the proxy step before the card step. The server refuses
@@ -66,7 +66,7 @@ func (h *a2aHandler) getCard(ctx context.Context, d apply.Doc) (*amsvc.AgentCard
 	return resp.JSON200, nil
 }
 
-func (h *a2aHandler) getProxy(ctx context.Context, d apply.Doc) (*amsvc.A2AProxyResponse, error) {
+func (h *a2aHandler) getProxy(ctx context.Context, d apply.Doc) (*amsvc.A2aProxyDocument, error) {
 	resp, err := h.c.GetA2AProxyWithResponse(ctx, d.Owner, &amsvc.GetA2AProxyParams{Project: d.Project})
 	if err != nil {
 		return nil, err
@@ -80,22 +80,35 @@ func (h *a2aHandler) getProxy(ctx context.Context, d apply.Doc) (*amsvc.A2AProxy
 	return resp.JSON200, nil
 }
 
-// proxyOf returns the file's proxy block and whether it has one.
+// proxyOf returns the A2aProxy spec the file asks for (Expand put it under spec.proxy) and whether it asks for one.
 func proxyOf(d apply.Doc) (map[string]any, bool) {
 	p, ok := specOf(d)["proxy"].(map[string]any)
 	if !ok {
-		// A bare "proxy:" key means "proxied, no upstream auth".
 		_, present := specOf(d)["proxy"]
 		return map[string]any{}, present
 	}
 	return p, true
 }
 
+// upstreamAuth is the spec's upstream.auth, nil for none.
+func upstreamAuth(spec map[string]any) map[string]any {
+	up, _ := spec["upstream"].(map[string]any)
+	auth, _ := up["auth"].(map[string]any)
+	return auth
+}
+
 // wantHeader is the upstream auth header the file asks for, "" for none.
 func wantHeader(proxy map[string]any) string {
-	ua, _ := proxy["upstreamAuth"].(map[string]any)
-	h, _ := ua["header"].(string)
+	h, _ := upstreamAuth(proxy)["header"].(string)
 	return h
+}
+
+// haveHeader is the upstream auth header the server stores, "" for none.
+func haveHeader(p *amsvc.A2aProxyDocument) string {
+	if p.Spec.Upstream == nil || p.Spec.Upstream.Auth == nil {
+		return ""
+	}
+	return p.Spec.Upstream.Auth.Header
 }
 
 // Plan reads the card source and the proxy once. The upstream auth value
@@ -122,13 +135,13 @@ func (h *a2aHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.
 	switch {
 	case wantProxy && have == nil:
 		st.writeProxy = true
-		fields = append(fields, "spec.proxy")
-	case wantProxy && wantHeader(proxy) != have.UpstreamAuthHeader, wantProxy && resend:
+		fields = append(fields, "spec.a2aProxy")
+	case wantProxy && wantHeader(proxy) != haveHeader(have), wantProxy && resend:
 		st.writeProxy = true
-		fields = append(fields, "spec.proxy.upstreamAuth")
+		fields = append(fields, "spec.a2aProxy.spec.upstream.auth")
 	case !wantProxy && have != nil:
 		st.deleteProxy = true
-		fields = append(fields, "spec.proxy")
+		fields = append(fields, "spec.a2aProxy")
 	}
 	dropsSecret := st.deleteProxy || (st.writeProxy && wantHeader(proxy) == "")
 	st.proxyFirst = st.writeCard && card != nil && have != nil && dropsSecret
@@ -191,9 +204,8 @@ func (h *a2aHandler) applyProxy(ctx context.Context, d apply.Doc, st *a2aState) 
 	switch {
 	case st.writeProxy:
 		proxy, _ := proxyOf(d)
-		ua, _ := proxy["upstreamAuth"].(map[string]any)
-		secret, _ := ua["value"].(string)
-		return redactSecret(h.putProxy(ctx, d, proxy), secret)
+		secret, _ := upstreamAuth(proxy)["value"].(string)
+		return redactSecret(h.writeProxy(ctx, d, proxy, st.proxy == nil), secret)
 	case st.deleteProxy:
 		resp, err := h.c.DeleteA2AProxyWithResponse(ctx, d.Owner, &amsvc.DeleteA2AProxyParams{Project: d.Project})
 		if err != nil {
@@ -206,17 +218,33 @@ func (h *a2aHandler) applyProxy(ctx context.Context, d apply.Doc, st *a2aState) 
 	return nil
 }
 
-// putProxy sends the file's upstreamAuth exactly as written (absent clears it).
-func (h *a2aHandler) putProxy(ctx context.Context, d apply.Doc, proxy map[string]any) error {
-	body := map[string]any{}
-	if ua, ok := proxy["upstreamAuth"]; ok {
-		body["upstreamAuth"] = ua
+// writeProxy creates or replaces the agent's A2aProxy with the file's spec; an absent upstream clears the stored
+// credential, and a header without a value keeps it.
+func (h *a2aHandler) writeProxy(ctx context.Context, d apply.Doc, spec map[string]any, create bool) error {
+	body := map[string]any{
+		"apiVersion": apply.APIVersion,
+		"kind":       "A2aProxy",
+		"metadata": map[string]any{
+			"name":        d.Owner,
+			"annotations": map[string]any{apply.AnnotationProject: d.Project},
+		},
+		"spec": withAgent(spec, d.Owner),
 	}
-	var req amsvc.SetA2AProxyRequest
-	if err := decodeInto(body, &req); err != nil {
+	var doc amsvc.A2aProxyDocument
+	if err := decodeInto(body, &doc); err != nil {
 		return err
 	}
-	resp, err := h.c.SetA2AProxyWithResponse(ctx, d.Owner, &amsvc.SetA2AProxyParams{Project: d.Project}, req)
+	if create {
+		resp, err := h.c.CreateA2AProxyWithResponse(ctx, doc)
+		if err != nil {
+			return err
+		}
+		if !is2xx(resp.HTTPResponse) {
+			return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500, resp.JSON503))
+		}
+		return nil
+	}
+	resp, err := h.c.UpdateA2AProxyWithResponse(ctx, d.Owner, &amsvc.UpdateA2AProxyParams{Project: d.Project}, doc)
 	if err != nil {
 		return err
 	}
@@ -224,6 +252,16 @@ func (h *a2aHandler) putProxy(ctx context.Context, d apply.Doc, proxy map[string
 		return serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON403, resp.JSON404, resp.JSON409, resp.JSON500, resp.JSON503))
 	}
 	return nil
+}
+
+// withAgent is a copy of spec naming agent, which the server requires and the file leaves to the Agent.
+func withAgent(spec map[string]any, agent string) map[string]any {
+	out := make(map[string]any, len(spec)+1)
+	for k, v := range spec {
+		out[k] = v
+	}
+	out["agent"] = agent
+	return out
 }
 
 // partialA2AFailure marks err as a failure after the first step was saved,
@@ -338,16 +376,23 @@ func (h *a2aHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, er
 	if px == nil {
 		return apply.Settled{Done: true}, nil
 	}
-	switch px.Status {
-	case amsvc.A2AProxyResponseStatusDEPLOYED:
-		if px.StatusReason != "" {
-			return apply.Settled{Done: true, Failed: true, Detail: px.StatusReason}, nil
+	if px.Status == nil || px.Status.State == nil {
+		return apply.Settled{}, nil
+	}
+	reason := ""
+	if px.Status.Reason != nil {
+		reason = *px.Status.Reason
+	}
+	switch *px.Status.State {
+	case amsvc.A2aProxyStatusStateDEPLOYED:
+		if reason != "" {
+			return apply.Settled{Done: true, Failed: true, Detail: reason}, nil
 		}
 		return apply.Settled{Done: true}, nil
-	case amsvc.A2AProxyResponseStatusUNDEPLOYED:
+	case amsvc.A2aProxyStatusStateUNDEPLOYED:
 		return apply.Settled{Done: true}, nil
-	case amsvc.A2AProxyResponseStatusFAILED:
-		return apply.Settled{Done: true, Failed: true, Detail: px.StatusReason}, nil
+	case amsvc.A2aProxyStatusStateFAILED:
+		return apply.Settled{Done: true, Failed: true, Detail: reason}, nil
 	}
 	return apply.Settled{}, nil
 }

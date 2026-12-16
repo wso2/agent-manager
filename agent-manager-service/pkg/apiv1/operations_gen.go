@@ -24,6 +24,12 @@ type EventDecl struct {
 
 // Operations are the spec's operations, sorted by path, then method.
 var Operations = []Operation{
+	{Method: "GET", Path: "/a2a-proxies", OperationID: "listA2AProxies", Module: "ai-gateway"},
+	{Method: "POST", Path: "/a2a-proxies", OperationID: "createA2AProxy", Module: "ai-gateway", Event: "ai-gateway.a2a_proxy.created"},
+	{Method: "DELETE", Path: "/a2a-proxies/{proxyName}", OperationID: "deleteA2AProxy", Module: "ai-gateway", Event: "ai-gateway.a2a_proxy.deleted"},
+	{Method: "GET", Path: "/a2a-proxies/{proxyName}", OperationID: "getA2AProxy", Module: "ai-gateway"},
+	{Method: "PUT", Path: "/a2a-proxies/{proxyName}", OperationID: "updateA2AProxy", Module: "ai-gateway", Event: "ai-gateway.a2a_proxy.updated"},
+	{Method: "POST", Path: "/a2a-proxies/{proxyName}/refresh", OperationID: "refreshA2AProxy", Module: "ai-gateway"},
 	{Method: "GET", Path: "/agent-identities/agents", OperationID: "listAgentIdentityAgents", Module: "ai-gateway"},
 	{Method: "GET", Path: "/agent-identities/groups", OperationID: "listAgentIdentityGroups", Module: "ai-gateway"},
 	{Method: "POST", Path: "/agent-identities/groups", OperationID: "createAgentIdentityGroup", Module: "ai-gateway"},
@@ -48,10 +54,6 @@ var Operations = []Operation{
 	{Method: "DELETE", Path: "/agents/{agentName}", OperationID: "deleteAgent", Event: "agent.deleted"},
 	{Method: "GET", Path: "/agents/{agentName}", OperationID: "getAgent"},
 	{Method: "PUT", Path: "/agents/{agentName}", OperationID: "updateAgent", Event: "agent.updated"},
-	{Method: "DELETE", Path: "/agents/{agentName}/a2a-proxy", OperationID: "deleteA2AProxy", Module: "ai-gateway"},
-	{Method: "GET", Path: "/agents/{agentName}/a2a-proxy", OperationID: "getA2AProxy", Module: "ai-gateway"},
-	{Method: "PUT", Path: "/agents/{agentName}/a2a-proxy", OperationID: "setA2AProxy", Module: "ai-gateway"},
-	{Method: "POST", Path: "/agents/{agentName}/a2a-proxy/refresh", OperationID: "refreshA2AProxy", Module: "ai-gateway"},
 	{Method: "GET", Path: "/agents/{agentName}/agent-card", OperationID: "getAgentCard", Module: "ai-gateway"},
 	{Method: "POST", Path: "/agents/{agentName}/agent-card/refresh", OperationID: "refreshAgentCard", Module: "ai-gateway"},
 	{Method: "DELETE", Path: "/agents/{agentName}/agent-card/source", OperationID: "deleteAgentCardSource", Module: "ai-gateway"},
@@ -317,6 +319,9 @@ var EventTypes = []EventDecl{
 	{Type: "agent.created", Scope: "project", Category: "Agents", Description: "An agent was created in the project.", Method: "POST", Path: "/agents"},
 	{Type: "agent.deleted", Scope: "project", Category: "Agents", Description: "An agent was deleted from the project.", Method: "DELETE", Path: "/agents/{agentName}"},
 	{Type: "agent.updated", Scope: "agent", Category: "Agent", Description: "The agent's details were updated. Sent to every environment.", Method: "PUT", Path: "/agents/{agentName}"},
+	{Type: "ai-gateway.a2a_proxy.created", Scope: "project", Category: "AI Gateway", Description: "An A2A proxy was created.", Module: "ai-gateway", Method: "POST", Path: "/a2a-proxies"},
+	{Type: "ai-gateway.a2a_proxy.deleted", Scope: "project", Category: "AI Gateway", Description: "An A2A proxy was deleted.", Module: "ai-gateway", Method: "DELETE", Path: "/a2a-proxies/{proxyName}"},
+	{Type: "ai-gateway.a2a_proxy.updated", Scope: "project", Category: "AI Gateway", Description: "An A2A proxy was updated.", Module: "ai-gateway", Method: "PUT", Path: "/a2a-proxies/{proxyName}"},
 	{Type: "ai-gateway.agent.api_key_created", Scope: "agent", Category: "AI Gateway", Description: "An API key was created for the agent.", NoData: true, Module: "ai-gateway", Method: "POST", Path: "/agents/{agentName}/api-keys"},
 	{Type: "ai-gateway.agent.api_key_revoked", Scope: "agent", Category: "AI Gateway", Description: "An API key was revoked.", Module: "ai-gateway", Method: "DELETE", Path: "/agents/{agentName}/api-keys/{keyName}"},
 	{Type: "ai-gateway.agent.api_key_rotated", Scope: "agent", Category: "AI Gateway", Description: "An API key was rotated.", NoData: true, Module: "ai-gateway", Method: "PUT", Path: "/agents/{agentName}/api-keys/{keyName}"},

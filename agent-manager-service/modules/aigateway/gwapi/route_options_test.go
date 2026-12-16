@@ -31,7 +31,7 @@ func TestCredentialRoutesAreFailClosed(t *testing.T) {
 		"api_key:create": true, "api_key:rotate": true, "api_key:revoke": true,
 		"gateway_token:rotate": true, "gateway_token:revoke": true, "gateway:delete": true,
 		"gateway_span_key:create": true, "gateway_span_key:cancel": true,
-		"agent:set_a2a_proxy": true, "agent:remove_a2a_proxy": true, "agent:remove_card_source": true,
+		"a2a_proxy:create": true, "a2a_proxy:update": true, "a2a_proxy:delete": true, "agent:remove_card_source": true,
 	}
 	for pattern, opts := range routeOptions {
 		o := modkit.Options(opts)

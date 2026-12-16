@@ -71,7 +71,8 @@ export function AgentCardSourceForm({
     onDone?.();
     // The URL stays saved if routing fails; the environment is then left direct.
     if (routes) {
-      await saveProxy({ params, body: proxyRequestOf(proxyDraft) }).catch(alreadyReported);
+      await saveProxy({ params, body: proxyRequestOf(proxyDraft), create: true })
+        .catch(alreadyReported);
     }
   };
 

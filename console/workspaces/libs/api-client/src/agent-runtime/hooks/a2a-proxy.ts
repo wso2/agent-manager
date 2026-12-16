@@ -19,24 +19,26 @@
 import { hashKey, useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
+  A2AProxy,
   A2AProxyPathParams,
-  A2AProxyResponse,
   SetA2AProxyRequest,
 } from "@agent-management-platform/types";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
-import { deleteA2AProxy, getA2AProxy, refreshA2AProxy, setA2AProxy } from "../apis/a2a-proxy";
+import {
+  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+} from "../apis/a2a-proxy";
 import { a2aProxyQueryKey, invalidateA2AQueries } from "./a2a-query-keys";
 import { nullIfNotFound, transitionRefetchInterval } from "../../shared/utils";
 
 /** Resolves to null while the environment is direct (a 404). */
 export function useGetA2AProxy(params: A2AProxyPathParams, options: { enabled?: boolean } = {}) {
   const { getToken } = useAuthHooks();
-  return useApiQuery<A2AProxyResponse | null>({
+  return useApiQuery<A2AProxy | null>({
     queryKey: a2aProxyQueryKey(params),
     queryFn: () => nullIfNotFound(getA2AProxy(params, getToken)),
     enabled: (options.enabled ?? true) &&
       !!(params.orgName && params.projName && params.agentName && params.envId),
-    refetchInterval: (q) => transitionRefetchInterval(q.state.data),
+    refetchInterval: (q) => transitionRefetchInterval({ status: q.state.data?.status?.state }),
     retry: false,
     silent: true,
   });
@@ -59,14 +61,15 @@ export function useIsSavingA2AProxy(params: A2AProxyPathParams): boolean {
 export function useSetA2AProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
-  type Vars = { params: A2AProxyPathParams; body: SetA2AProxyRequest };
+  // create routes a direct agent; otherwise the existing proxy is updated.
+  type Vars = { params: A2AProxyPathParams; body: SetA2AProxyRequest; create: boolean };
   return useApiMutation<void, unknown, Vars>({
     mutationKey: setA2AProxyMutationKey,
     action: { verb: "update", target: "gateway routing" },
     // In mutationFn (onSuccess is not awaited) and in finally, as a card save may defer to it.
-    mutationFn: async ({ params, body }) => {
+    mutationFn: async ({ params, body, create }) => {
       try {
-        await setA2AProxy(params, body, getToken);
+        await (create ? createA2AProxy : updateA2AProxy)(params, body, getToken);
       } finally {
         await invalidateA2AQueries(queryClient, params);
       }

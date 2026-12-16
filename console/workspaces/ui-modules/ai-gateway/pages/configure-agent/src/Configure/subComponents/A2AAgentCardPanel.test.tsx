@@ -47,6 +47,19 @@ import {
   useSetAgentCardSource,
 } from "@agent-management-platform/api-client";
 import { A2AAgentCardPanel } from "./A2AAgentCardPanel";
+import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
+
+// A stored A2aProxy document in the shape the API returns.
+const a2aProxy = (
+  { state, reason = "", gatewayUrl = "", header = "" }:
+  { state: A2AProxyStatus; reason?: string; gatewayUrl?: string; header?: string },
+): A2AProxy => ({
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "A2aProxy",
+  metadata: { name: "agent" },
+  spec: { agent: "agent", ...(header ? { upstream: { auth: { header } } } : {}) },
+  status: { state, reason, gatewayUrl },
+});
 
 const refresh = vi.fn();
 const setSource = vi.fn();
@@ -168,7 +181,7 @@ describe("A2AAgentCardPanel", () => {
       { mutateAsync: setProxy, isPending: false } as unknown as ReturnType<typeof useSetA2AProxy>);
     fillNewUrlAndRoute();
     expect(setSource).toHaveBeenCalledWith(expect.objectContaining({ routingFollows: true }));
-    await waitFor(() => expect(setProxy).toHaveBeenCalledWith({ params, body: {} }));
+    await waitFor(() => expect(setProxy).toHaveBeenCalledWith({ params, body: {}, create: true }));
   });
 
   it("keeps the URL form disabled while the routing save that follows it is in flight", () => {
@@ -213,7 +226,7 @@ describe("A2AAgentCardPanel", () => {
     mockCard({ data: { source: "external", status: "pending", sourceUrl: "https://agent.example/.well-known/agent-card.json", lastError: "" } });
     mockProxy({
       isSuccess: true,
-      data: { status: "FAILED", statusReason: "the agent cannot be proxied through the gateway", gatewayUrl: "", upstreamAuthHeader: "" },
+      data: a2aProxy({ state: "FAILED", reason: "the agent cannot be proxied through the gateway", gatewayUrl: "", header: "" }),
     });
     renderPanel(true);
     expect(screen.getByText("Gateway deploy failed")).toBeInTheDocument();
@@ -250,7 +263,7 @@ describe("A2AAgentCardPanel", () => {
   it("keeps the routing section mounted when a background refetch fails", () => {
     mockCard({ data: registeredCard });
     mockProxy({
-      data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "" },
+      data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "https://gw.example/agent", header: "" }),
       isSuccess: false,
       isError: true,
       error: { status: 500 },
@@ -375,7 +388,7 @@ describe("A2AAgentCardPanel", () => {
 
   const editStoredSecretUrl = () => {
     mockCard({ data: registeredCard });
-    mockProxy({ isSuccess: true, data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "", upstreamAuthHeader: "X-Key" } });
+    mockProxy({ isSuccess: true, data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "", header: "X-Key" }) });
     renderPanel(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit URL" }));
     return screen.getByRole("textbox", { name: "Agent card URL" });
@@ -392,7 +405,7 @@ describe("A2AAgentCardPanel", () => {
 
   it("lets a card with no stored header value move to another origin", () => {
     mockCard({ data: registeredCard });
-    mockProxy({ isSuccess: true, data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "", upstreamAuthHeader: "" } });
+    mockProxy({ isSuccess: true, data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "", header: "" }) });
     renderPanel(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit URL" }));
     expect(screen.queryByText(/clear the stored value first/)).not.toBeInTheDocument();

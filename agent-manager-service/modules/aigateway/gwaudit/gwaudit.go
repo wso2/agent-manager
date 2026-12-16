@@ -50,6 +50,10 @@ const (
 
 // Actions are the module's audit actions, by their manifest names.
 var Actions = withDetails([]modkit.AuditAction{
+	{Name: "a2a_proxy:create", Class: "credential", Severity: "critical", Description: "Create (a2a proxies)"},
+	{Name: "a2a_proxy:delete", Class: "credential", Severity: "critical", Description: "Delete (a2a proxies)"},
+	{Name: "a2a_proxy:refresh", Class: "config", Severity: "info", Description: "Refresh (a2a proxies)"},
+	{Name: "a2a_proxy:update", Class: "credential", Severity: "critical", Description: "Update (a2a proxies)"},
 	{Name: "agent_config:delete", Class: "config", Severity: "notice", Description: "Delete (agent configs)"},
 	{Name: "agent_config:update", Class: "config", Severity: "info", Description: "Update (agent configs)"},
 	{Name: "agent_identity:add_group_member", Class: "credential", Severity: "critical", Description: "Add group member (agent identities)"},
@@ -59,11 +63,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "agent_identity:remove_group_member", Class: "credential", Severity: "critical", Description: "Remove group member (agent identities)"},
 	{Name: "agent_identity:unassign_role", Class: "credential", Severity: "critical", Description: "Unassign role (agent identities)"},
 	{Name: "agent_identity:update", Class: "credential", Severity: "critical", Description: "Update (agent identities)"},
-	{Name: "agent:refresh_a2a_proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
 	{Name: "agent:refresh_card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
-	{Name: "agent:remove_a2a_proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},
 	{Name: "agent:remove_card_source", Class: "config", Severity: "notice", Description: "Remove card source (agents)"},
-	{Name: "agent:set_a2a_proxy", Class: "credential", Severity: "critical", Description: "Set a2a proxy (agents)"},
 	{Name: "agent:set_card_source", Class: "config", Severity: "info", Description: "Set card source (agents)"},
 	{Name: "agent:update_deploy_settings", Class: "config", Severity: "info", Description: "Update deploy settings (agents)"},
 	{Name: "api_key:create", Class: "credential", Severity: "critical", Description: "Create (api keys)"},
@@ -202,8 +203,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.
 		"agent:remove_card_source": a2aProxyFields,
-		"agent:set_a2a_proxy":      a2aProxyFields,
-		"agent:remove_a2a_proxy":   a2aProxyFields,
+		"a2a_proxy:create":         a2aProxyFields,
+		"a2a_proxy:update":         a2aProxyFields,
+		"a2a_proxy:delete":         a2aProxyFields,
 	}
 	for i := range actions {
 		actions[i].Details = details[actions[i].Name]

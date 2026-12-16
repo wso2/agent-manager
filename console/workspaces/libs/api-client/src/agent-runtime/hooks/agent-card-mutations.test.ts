@@ -35,7 +35,7 @@ vi.mock("../apis/agent-card", () => ({
   refreshAgentCard: vi.fn(async () => undefined),
   deleteAgentCardSource: vi.fn(async () => undefined),
 }));
-vi.mock("../apis/a2a-proxy", () => ({ setA2AProxy: vi.fn(async () => undefined) }));
+vi.mock("../apis/a2a-proxy", () => ({ updateA2AProxy: vi.fn(async () => undefined) }));
 
 import { getAgentCard } from "../apis/agent-card";
 import {
@@ -127,7 +127,7 @@ describe("agent card mutations", () => {
     const hook = await mountWith(useSetA2AProxy);
 
     const { early, late } = await settlesBeforeTheRefetch(
-      () => hook.current.mutateAsync({ params, body: {} }),
+      () => hook.current.mutateAsync({ params, body: {}, create: false }),
       card("https://a.example/c"),
     );
 

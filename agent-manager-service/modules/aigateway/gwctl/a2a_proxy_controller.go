@@ -17,23 +17,27 @@
 package gwctl
 
 import (
-	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
-
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
-// A2AProxyController routes an external agent through an environment's gateway.
+// A2AProxyController serves A2A proxies: external agents of a project routed through the gateway.
 type A2AProxyController interface {
+	CreateA2AProxy(w http.ResponseWriter, r *http.Request)
+	ListA2AProxies(w http.ResponseWriter, r *http.Request)
 	GetA2AProxy(w http.ResponseWriter, r *http.Request)
-	SetA2AProxy(w http.ResponseWriter, r *http.Request)
+	UpdateA2AProxy(w http.ResponseWriter, r *http.Request)
 	DeleteA2AProxy(w http.ResponseWriter, r *http.Request)
 	RefreshA2AProxy(w http.ResponseWriter, r *http.Request)
 }
@@ -47,57 +51,118 @@ func NewA2AProxyController(proxyService gwsvc.A2AProxyService) A2AProxyControlle
 	return &a2aProxyController{proxyService: proxyService}
 }
 
-func (c *a2aProxyController) GetA2AProxy(w http.ResponseWriter, r *http.Request) {
-	ouID, projName, agentName, envName := agentCardPath(r)
-	status, err := c.proxyService.GetA2AProxy(r.Context(), ouID, projName, agentName, envName)
-	if err != nil {
-		writeA2AProxyError(w, r, err, "Failed to get the A2A proxy")
-		return
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK,
-		apiv1.NewA2AProxyResponse(string(status.Status), status.StatusReason, status.UpstreamAuthHeader, status.GatewayURL))
+// a2aProxyPath is the organization, project and proxy a /a2a-proxies/{proxyName} request names; the proxy's
+// name is its agent's.
+func a2aProxyPath(r *http.Request) (ouID, projName, agentName string) {
+	return modkit.OrgID(r.Context()), gwutil.Project(r), r.PathValue(gwutil.PathParamProxyName)
 }
 
-func (c *a2aProxyController) SetA2AProxy(w http.ResponseWriter, r *http.Request) {
-	ouID, projName, agentName, envName := agentCardPath(r)
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	var req apiv1.SetA2AProxyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+func (c *a2aProxyController) CreateA2AProxy(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID := modkit.OrgID(ctx)
+	doc, auth, ok := readA2AProxyDocument(w, r, "CreateA2AProxy")
+	if !ok {
 		return
 	}
-	err := c.proxyService.SetA2AProxy(r.Context(), ouID, projName, agentName, envName, toA2AProxyAuthUpdate(req.UpstreamAuth))
+	project, agentName := modkit.ProjectOf(doc.Metadata.Annotations), doc.Spec.Agent
+	err := c.proxyService.SetA2AProxy(ctx, ouID, project, agentName, gwmodels.DefaultEnvironmentName, gwsvc.A2AProxyCreate, auth)
 	if err != nil {
-		writeA2AProxyError(w, r, err, "Failed to set the A2A proxy")
+		writeA2AProxyError(w, r, err, "Failed to create the A2A proxy")
 		return
 	}
-	w.WriteHeader(http.StatusAccepted)
+	c.writeProxy(w, r, ouID, project, agentName, http.StatusCreated)
+}
+
+func (c *a2aProxyController) ListA2AProxies(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ouID, project := modkit.OrgID(ctx), gwutil.Project(r)
+	limit, offset := listBounds(r)
+	proxies, total, err := c.proxyService.ListA2AProxies(ctx, ouID, project, gwmodels.DefaultEnvironmentName, limit, offset)
+	if err != nil {
+		writeA2AProxyError(w, r, err, "Failed to list the A2A proxies")
+		return
+	}
+	list := make([]apiv1.A2aProxyDocument, 0, len(proxies))
+	for _, p := range proxies {
+		list = append(list, gwconv.A2AProxyDocument(project, p))
+	}
+	limit32, offset32, total32 := int32(limit), int32(offset), int32(total) //nolint:gosec // bounded by listBounds and the page
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.A2AProxyListResponse{
+		Count:      int32(len(list)), //nolint:gosec // at most maxListLimit
+		List:       list,
+		Pagination: apiv1.Pagination{Limit: &limit32, Offset: &offset32, Total: &total32},
+	})
+}
+
+func (c *a2aProxyController) GetA2AProxy(w http.ResponseWriter, r *http.Request) {
+	ouID, project, agentName := a2aProxyPath(r)
+	c.writeProxy(w, r, ouID, project, agentName, http.StatusOK)
+}
+
+func (c *a2aProxyController) UpdateA2AProxy(w http.ResponseWriter, r *http.Request) {
+	ouID, project, agentName := a2aProxyPath(r)
+	doc, auth, ok := readA2AProxyDocument(w, r, "UpdateA2AProxy")
+	if !ok {
+		return
+	}
+	if modkit.ProjectOf(doc.Metadata.Annotations) != project {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata annotation project does not match the project query parameter")
+		return
+	}
+	if doc.Metadata.Name != agentName {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the A2A proxy in the path")
+		return
+	}
+	err := c.proxyService.SetA2AProxy(r.Context(), ouID, project, agentName, gwmodels.DefaultEnvironmentName, gwsvc.A2AProxyUpdate, auth)
+	if err != nil {
+		writeA2AProxyError(w, r, err, "Failed to update the A2A proxy")
+		return
+	}
+	c.writeProxy(w, r, ouID, project, agentName, http.StatusOK)
 }
 
 func (c *a2aProxyController) DeleteA2AProxy(w http.ResponseWriter, r *http.Request) {
-	ouID, projName, agentName, envName := agentCardPath(r)
-	if err := c.proxyService.DeleteA2AProxy(r.Context(), ouID, projName, agentName, envName); err != nil {
-		writeA2AProxyError(w, r, err, "Failed to remove the A2A proxy")
+	ouID, project, agentName := a2aProxyPath(r)
+	if err := c.proxyService.DeleteA2AProxy(r.Context(), ouID, project, agentName, gwmodels.DefaultEnvironmentName); err != nil {
+		writeA2AProxyError(w, r, err, "Failed to delete the A2A proxy")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (c *a2aProxyController) RefreshA2AProxy(w http.ResponseWriter, r *http.Request) {
-	ouID, projName, agentName, envName := agentCardPath(r)
-	if err := c.proxyService.RefreshA2AProxy(r.Context(), ouID, projName, agentName, envName); err != nil {
+	ouID, project, agentName := a2aProxyPath(r)
+	if err := c.proxyService.RefreshA2AProxy(r.Context(), ouID, project, agentName, gwmodels.DefaultEnvironmentName); err != nil {
 		writeA2AProxyError(w, r, err, "Failed to refresh the A2A proxy")
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// toA2AProxyAuthUpdate keeps the request's three cases apart: no auth, a header alone, a header and a value.
-func toA2AProxyAuthUpdate(auth *apiv1.A2AProxyUpstreamAuth) *gwmodels.A2AProxyAuthUpdate {
-	if auth == nil {
-		return nil
+// writeProxy answers with the proxy as it now stands.
+func (c *a2aProxyController) writeProxy(w http.ResponseWriter, r *http.Request, ouID, project, agentName string, code int) {
+	status, err := c.proxyService.GetA2AProxy(r.Context(), ouID, project, agentName, gwmodels.DefaultEnvironmentName)
+	if err != nil {
+		writeA2AProxyError(w, r, err, "Failed to get the A2A proxy")
+		return
 	}
-	return &gwmodels.A2AProxyAuthUpdate{Header: auth.Header, Value: auth.Value}
+	httpx.WriteSuccessResponse(w, code, gwconv.A2AProxyDocument(project, *status))
+}
+
+// readA2AProxyDocument reads and checks the body of a create or update; false means the response is written.
+func readA2AProxyDocument(w http.ResponseWriter, r *http.Request, op string) (apiv1.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, bool) {
+	ctx := r.Context()
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return apiv1.A2aProxyDocument{}, nil, false
+	}
+	doc, auth, err := gwconv.A2AProxyFromDocument(body)
+	if err != nil {
+		writeDocumentError(w, ctx, op, modkit.OrgID(ctx), err)
+		return doc, nil, false
+	}
+	return doc, auth, true
 }
 
 // writeA2AProxyError maps the proxy sentinels, then defers to handleCommonErrors (which owns the
@@ -107,7 +172,7 @@ func writeA2AProxyError(w http.ResponseWriter, r *http.Request, err error, fallb
 	switch {
 	case errors.Is(err, gwerr.ErrEnvironmentNotProxied):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, gwerr.ErrA2AProxyNeedsCardSource):
+	case errors.Is(err, gwerr.ErrA2AProxyNeedsCardSource), errors.Is(err, gwerr.ErrA2AProxyExists):
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, gwerr.ErrAgentNotA2A),
 		errors.Is(err, gwerr.ErrA2AProxyAgentNotExternal),

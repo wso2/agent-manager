@@ -61,7 +61,7 @@ func getOpts(client func(context.Context) (*amsvc.ClientWithResponses, error), j
 
 var (
 	agentKey = "GET /agents/order-bot"
-	proxyKey = "GET " + agentGWPath("a2a-proxy")
+	proxyKey = "GET /a2a-proxies/order-bot"
 	cardKey  = "GET " + agentGWPath("agent-card")
 
 	notFound = route{status: http.StatusNotFound, body: map[string]any{"code": "NOT_FOUND", "message": "nope"}}
@@ -104,7 +104,7 @@ func Test_runGet_directJSON(t *testing.T) {
 func Test_runGet_proxied(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED, GatewayUrl: "https://gw.example/order-bot"}),
+		proxyKey: okJSON(proxyDoc(amsvc.A2aProxyStatus{State: ptr(amsvc.A2aProxyStatusStateDEPLOYED), GatewayUrl: ptr("https://gw.example/order-bot")})),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
@@ -120,7 +120,7 @@ func Test_runGet_proxied(t *testing.T) {
 func Test_runGet_proxiedWithoutGateway(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
+		proxyKey: okJSON(proxyDoc(amsvc.A2aProxyStatus{State: ptr(amsvc.A2aProxyStatusStateDEPLOYED)})),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
@@ -134,7 +134,7 @@ func Test_runGet_proxiedWithoutGateway(t *testing.T) {
 func Test_runGet_proxyFailedShowsStatusReason(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusFAILED, StatusReason: "DEPLOYMENT_TIMEOUT"}),
+		proxyKey: okJSON(proxyDoc(amsvc.A2aProxyStatus{State: ptr(amsvc.A2aProxyStatusStateFAILED), Reason: ptr("DEPLOYMENT_TIMEOUT")})),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
@@ -148,7 +148,7 @@ func Test_runGet_proxyFailedShowsStatusReason(t *testing.T) {
 func Test_runGet_pendingWithoutCard(t *testing.T) {
 	o, got := getOpts(newClient(t, map[string]route{
 		agentKey: okJSON(a2aExternal()),
-		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
+		proxyKey: okJSON(proxyDoc(amsvc.A2aProxyStatus{State: ptr(amsvc.A2aProxyStatusStateDEPLOYED)})),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending", SourceUrl: "https://agent.example/card"}),
 	}), false)
 	if err := runGet(context.Background(), o); err != nil {
@@ -316,3 +316,13 @@ func coreClientOf(client func(context.Context) (*amsvc.ClientWithResponses, erro
 		return amsvc.NewClientWithResponses(gw.ClientInterface.(*amsvc.Client).Server)
 	}
 }
+
+// proxyDoc is order-bot's A2aProxy document with status.
+func proxyDoc(status amsvc.A2aProxyStatus) amsvc.A2aProxyDocument {
+	return amsvc.A2aProxyDocument{
+		ApiVersion: amsvc.A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1, Kind: amsvc.A2aProxy,
+		Metadata: amsvc.GatewayDocumentMetadata{Name: "order-bot"}, Spec: amsvc.A2aProxySpec{Agent: "order-bot"}, Status: &status,
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

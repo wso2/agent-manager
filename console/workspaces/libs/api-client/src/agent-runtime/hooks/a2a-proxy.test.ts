@@ -30,12 +30,15 @@ vi.mock("../../acp-core/hooks/telemetry", () => ({
 }));
 vi.mock("../apis/a2a-proxy", () => ({
   getA2AProxy: vi.fn(),
-  setA2AProxy: vi.fn(async () => undefined),
+  createA2AProxy: vi.fn(async () => undefined),
+  updateA2AProxy: vi.fn(async () => undefined),
   deleteA2AProxy: vi.fn(async () => undefined),
   refreshA2AProxy: vi.fn(async () => undefined),
 }));
 
-import { deleteA2AProxy, getA2AProxy, refreshA2AProxy, setA2AProxy } from "../apis/a2a-proxy";
+import {
+  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+} from "../apis/a2a-proxy";
 import {
   useDeleteA2AProxy, useGetA2AProxy, useIsSavingA2AProxy, useRefreshA2AProxy, useSetA2AProxy,
 } from "./a2a-proxy";
@@ -82,7 +85,10 @@ describe("useGetA2AProxy", () => {
     ["UNDEPLOYED", false],
     ["FAILED", false],
   ] as const)("polls while %s only while a transition is in flight", async (status, interval) => {
-    vi.mocked(getA2AProxy).mockResolvedValueOnce({ status, statusReason: "", gatewayUrl: "", upstreamAuthHeader: "" });
+    vi.mocked(getA2AProxy).mockResolvedValueOnce({
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "A2aProxy",
+      metadata: { name: "a" }, spec: { agent: "a" }, status: { state: status },
+    });
     const { qc } = await mount(() => useGetA2AProxy(params));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     const query = qc.getQueryCache().find({ queryKey: a2aProxyQueryKey(params) })!;
@@ -92,14 +98,29 @@ describe("useGetA2AProxy", () => {
 });
 
 describe("useSetA2AProxy", () => {
+  it.each([
+    [true, createA2AProxy, updateA2AProxy],
+    [false, updateA2AProxy, createA2AProxy],
+  ] as const)(
+    "with create=%s calls only its own route", async (create, used, unused) => {
+      vi.mocked(used).mockClear();
+      vi.mocked(unused).mockClear();
+      const { result } = await mount(useSetA2AProxy);
+      const body = { upstreamAuth: { header: "X-Key" } };
+      await act(async () => { await result.current.mutateAsync({ params, body, create }); });
+      expect(used).toHaveBeenCalledWith(params, body, expect.any(Function));
+      expect(unused).not.toHaveBeenCalled();
+    },
+  );
+
   it("refetches the card and routing even when the save fails", async () => {
-    vi.mocked(setA2AProxy).mockRejectedValueOnce(new Error("boom"));
+    vi.mocked(createA2AProxy).mockRejectedValueOnce(new Error("boom"));
     const { result, qc } = await mount(useSetA2AProxy);
     qc.setQueryData(a2aProxyQueryKey(params), null);
     qc.setQueryData(agentCardQueryKey(params), { status: "fetched" });
 
     await act(async () => {
-      await result.current.mutateAsync({ params, body: {} }).catch(() => undefined);
+      await result.current.mutateAsync({ params, body: {}, create: true }).catch(() => undefined);
     });
 
     expect(qc.getQueryState(a2aProxyQueryKey(params))?.isInvalidated).toBe(true);
@@ -110,7 +131,7 @@ describe("useSetA2AProxy", () => {
 describe("useIsSavingA2AProxy", () => {
   it("is true only while a save for the same environment is pending", async () => {
     let finish!: () => void;
-    vi.mocked(setA2AProxy).mockImplementationOnce(
+    vi.mocked(updateA2AProxy).mockImplementationOnce(
       () => new Promise<undefined>((resolve) => { finish = () => resolve(undefined); }),
     );
     const { result: seen } = await mount(() => ({
@@ -121,7 +142,7 @@ describe("useIsSavingA2AProxy", () => {
     expect(seen.current.same).toBe(false);
 
     await act(async () => {
-      void seen.current.save.mutateAsync({ params, body: {} });
+      void seen.current.save.mutateAsync({ params, body: {}, create: false });
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(seen.current.same).toBe(true);

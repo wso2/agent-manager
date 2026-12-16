@@ -57,7 +57,7 @@ type GetOptions struct {
 // CardStatus is the --json payload of card get.
 type CardStatus struct {
 	Card           *amsvc.AgentCardResponse `json:"card"`                     // nil when no card row exists
-	Proxy          *amsvc.A2AProxyResponse  `json:"proxy"`                    // nil when direct, internal or unknown
+	Proxy          *amsvc.A2aProxyDocument  `json:"proxy"`                    // nil when direct, internal or unknown
 	RoutingUnknown bool                     `json:"routingUnknown,omitempty"` // caller may not read the routing
 }
 
@@ -140,7 +140,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 }
 
 // fetchProxy returns nil when the card is direct, and unknown when the caller may not read the routing.
-func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (proxy *amsvc.A2AProxyResponse, unknown bool, err error) {
+func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (proxy *amsvc.A2aProxyDocument, unknown bool, err error) {
 	resp, err := client.GetA2AProxyWithResponse(ctx, o.AgentName, &amsvc.GetA2AProxyParams{Project: o.Proj})
 	if err != nil {
 		return nil, false, clierr.Newf(clierr.Transport, "%v", err)
@@ -198,7 +198,7 @@ func printCardStatus(ios *iostreams.IOStreams, o *GetOptions, external bool, s C
 	fmt.Fprintf(w, "Card: %s\n", cardSummary(s.Card.Card))
 }
 
-func printRouting(w io.Writer, proxy *amsvc.A2AProxyResponse, unknown bool) {
+func printRouting(w io.Writer, proxy *amsvc.A2aProxyDocument, unknown bool) {
 	if unknown {
 		fmt.Fprintln(w, "Routing: unknown (no permission to read gateway routing)")
 		return
@@ -207,14 +207,26 @@ func printRouting(w io.Writer, proxy *amsvc.A2AProxyResponse, unknown bool) {
 		fmt.Fprintf(w, "Routing: %s\n", a2acard.RoutingDirect)
 		return
 	}
-	fmt.Fprintf(w, "Routing: %s (%s)\n", a2acard.RoutingProxied, proxy.Status)
-	if proxy.GatewayUrl == "" {
+	var state, gatewayURL, reason string
+	if st := proxy.Status; st != nil {
+		if st.State != nil {
+			state = string(*st.State)
+		}
+		if st.GatewayUrl != nil {
+			gatewayURL = *st.GatewayUrl
+		}
+		if st.Reason != nil {
+			reason = *st.Reason
+		}
+	}
+	fmt.Fprintf(w, "Routing: %s (%s)\n", a2acard.RoutingProxied, state)
+	if gatewayURL == "" {
 		fmt.Fprintln(w, "Gateway URL: no ingress gateway mapped")
 	} else {
-		fmt.Fprintf(w, "Gateway URL: %s\n", proxy.GatewayUrl)
+		fmt.Fprintf(w, "Gateway URL: %s\n", gatewayURL)
 	}
-	if proxy.StatusReason != "" {
-		fmt.Fprintf(w, "Routing reason: %s\n", proxy.StatusReason)
+	if reason != "" {
+		fmt.Fprintf(w, "Routing reason: %s\n", reason)
 	}
 }
 

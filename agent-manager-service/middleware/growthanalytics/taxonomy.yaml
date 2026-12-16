@@ -466,7 +466,7 @@ features:
 
   - code: "amp.deployment-ops.a2a-proxy"
     name: "A2A Proxy"
-    description: "Expose, refresh, or remove an agent's per-environment A2A (agent-to-agent) proxy."
+    description: "Create, update, refresh, or delete the A2A (agent-to-agent) proxy of a project's external agent."
     category: "deployment-ops"
     tier: "core"
     status: "beta"
@@ -480,7 +480,7 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["configured-a2a-proxy", "refreshed-a2a-proxy", "removed-a2a-proxy"]
+          values: ["created-a2a-proxy", "updated-a2a-proxy", "refreshed-a2a-proxy", "deleted-a2a-proxy"]
           required: true
       aggregations:
         - type: "count"

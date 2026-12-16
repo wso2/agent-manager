@@ -21,15 +21,19 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 )
 
-const a2aProxyBase = "/agents/{agentName}/a2a-proxy"
+const a2aProxyItem = "/a2a-proxies/{proxyName}"
 
-// registerA2AProxyRoutes gates writes like the deploy-settings save and the card-source routes.
+// registerA2AProxyRoutes gates writes like the deploy-settings save and the card-source routes: the resource's own
+// permission, and the environment tier the proxy lands in.
 func registerA2AProxyRoutes(rr Router, ctrl gwctl.A2AProxyController) {
-	rr.HandleFuncWithValidationAndAuthz("GET "+a2aProxyBase, gwperm.AgentRead, inProject(ctrl.GetA2AProxy))
-	rr.HandleFuncWithValidationAndAllAuthz("PUT "+a2aProxyBase, inProject(ctrl.SetA2AProxy),
-		gwperm.AgentUpdate, gwperm.DeployNonProduction)
-	rr.HandleFuncWithValidationAndAllAuthz("DELETE "+a2aProxyBase, inProject(ctrl.DeleteA2AProxy),
-		gwperm.AgentUpdate, gwperm.DeployNonProduction)
-	rr.HandleFuncWithValidationAndAllAuthz("POST "+a2aProxyBase+"/refresh", inProject(ctrl.RefreshA2AProxy),
-		gwperm.AgentUpdate, gwperm.DeployNonProduction)
+	rr.HandleFuncWithValidationAndAllAuthz("POST /a2a-proxies", ctrl.CreateA2AProxy,
+		gwperm.A2AProxyCreate, gwperm.DeployNonProduction)
+	rr.HandleFuncWithValidationAndAuthz("GET /a2a-proxies", gwperm.A2AProxyRead, inProject(ctrl.ListA2AProxies))
+	rr.HandleFuncWithValidationAndAuthz("GET "+a2aProxyItem, gwperm.A2AProxyRead, inProject(ctrl.GetA2AProxy))
+	rr.HandleFuncWithValidationAndAllAuthz("PUT "+a2aProxyItem, inProject(ctrl.UpdateA2AProxy),
+		gwperm.A2AProxyUpdate, gwperm.DeployNonProduction)
+	rr.HandleFuncWithValidationAndAllAuthz("DELETE "+a2aProxyItem, inProject(ctrl.DeleteA2AProxy),
+		gwperm.A2AProxyDelete, gwperm.DeployNonProduction)
+	rr.HandleFuncWithValidationAndAllAuthz("POST "+a2aProxyItem+"/refresh", inProject(ctrl.RefreshA2AProxy),
+		gwperm.A2AProxyUpdate, gwperm.DeployNonProduction)
 }

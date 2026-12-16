@@ -69,9 +69,11 @@ var (
 	ErrAgentCardSourceNotExternal    = errors.New("a card source can be set only for external agents")
 	ErrEnvironmentNotProxied         = errors.New("the environment does not route this agent through its gateway")
 	ErrA2AProxyAgentNotExternal      = errors.New("only external agents can be routed through the gateway")
-	ErrA2AProxyNeedsCardSource       = errors.New("register the agent's card URL for this environment before routing it through the gateway")
-	ErrA2ACardURLNotProxyable        = errors.New("the card URL cannot be routed through the gateway")
-	ErrInvalidUpstreamAuth           = errors.New("invalid upstream auth")
+	// ErrA2AProxyExists refuses creating a proxy for an agent that already has one. Maps to 409.
+	ErrA2AProxyExists          = errors.New("the agent already has an A2A proxy")
+	ErrA2AProxyNeedsCardSource = errors.New("register the agent's card URL for this environment before routing it through the gateway")
+	ErrA2ACardURLNotProxyable  = errors.New("the card URL cannot be routed through the gateway")
+	ErrInvalidUpstreamAuth     = errors.New("invalid upstream auth")
 	// ErrA2AProxyUpstreamAuthNeedsHTTPS keeps a stored upstream credential off an origin that would receive it in cleartext. Maps to 400.
 	ErrA2AProxyUpstreamAuthNeedsHTTPS = errors.New("the card URL must use https before an upstream credential can be stored, as the gateway would otherwise send it in cleartext")
 	ErrScopeNotFound                  = errors.New("scope not found")

@@ -81,6 +81,11 @@ type A2AProxyAuthUpdate struct {
 // A2AProxyStatus is a proxied environment's deployment to its ingress gateway as the A2A proxy API reports it; the
 // secret is never part of it.
 type A2AProxyStatus struct {
+	// AgentName and AgentDisplayName name the agent the proxy fronts.
+	AgentName        string
+	AgentDisplayName string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 	// Status is the shared deployment status the user is shown (UserStatusOf): never PENDING or ARCHIVED.
 	Status DeploymentStatus
 	// StatusReason says why, when there is something to say.

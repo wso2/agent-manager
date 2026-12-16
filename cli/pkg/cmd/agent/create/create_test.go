@@ -782,7 +782,7 @@ func TestCreate_External_CardURL_JSON(t *testing.T) {
 	ios, out, _ := newTestIO(true)
 	routes := externalA2AAgentRoutes()
 	routes["/agents/testing/agent-card/source"] = routeResponse{Status: 202, Body: map[string]string{}}
-	routes["/agents/testing/a2a-proxy"] = routeResponse{Status: 404, Body: amsvc.ErrorResponse{Code: "NOT_FOUND", Message: "none"}}
+	routes["/a2a-proxies/testing"] = routeResponse{Status: 404, Body: amsvc.ErrorResponse{Code: "NOT_FOUND", Message: "none"}}
 	clientFn, captured, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
@@ -875,7 +875,7 @@ func TestCreate_External_CardURL_TokenFailure_JSON(t *testing.T) {
 	routes := externalA2AAgentRoutes()
 	routes["/agents/testing/token"] = routeResponse{Status: 500, Body: amsvc.ErrorResponse{Code: "INTERNAL", Message: "boom"}}
 	routes["/agents/testing/agent-card/source"] = routeResponse{Status: 202, Body: map[string]string{}}
-	routes["/agents/testing/a2a-proxy"] = routeResponse{Status: 404, Body: amsvc.ErrorResponse{Code: "NOT_FOUND", Message: "none"}}
+	routes["/a2a-proxies/testing"] = routeResponse{Status: 404, Body: amsvc.ErrorResponse{Code: "NOT_FOUND", Message: "none"}}
 	clientFn, _, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
