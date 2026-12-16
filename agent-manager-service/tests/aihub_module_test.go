@@ -896,6 +896,43 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 		assert.Equal(t, http.StatusOK, code, "a deleted event for a deprecated plan changes nothing: "+body)
 	})
 
+	// A deprecation dated between a plan's creation and a later change at the portal is out of date: the
+	// plan stays current, and later changes still apply.
+	for _, eventType := range []string{"subscription_plan.deprecated", "subscription_plan.deleted"} {
+		t.Run(eventType+" older than the plan's last change leaves it current", func(t *testing.T) {
+			handle := "mcp-late-" + strings.TrimPrefix(eventType, "subscription_plan.")
+			made := map[string]any{"handle": handle, "display_name": "Late v1"}
+			code, body := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", made, now, now))
+			require.Equal(t, http.StatusOK, code, body)
+			changed := map[string]any{"handle": handle, "display_name": "Late v2"}
+			code, body = send(t, w.internal, delivery(t, w.org, "subscription_plan.updated", changed, now.Add(2*time.Hour), now))
+			require.Equal(t, http.StatusOK, code, body)
+
+			code, body = send(t, w.internal, delivery(t, w.org, eventType, map[string]any{"handle": handle}, now.Add(time.Hour), now))
+			require.Equal(t, http.StatusOK, code, "an out-of-date deprecation is accepted and ignored: "+body)
+			_, got := w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
+			p := decodeAs[planBody](t, got)
+			assert.False(t, p.Deprecated, "the plan changed after that deprecation")
+			assert.Equal(t, "Late v2", p.DisplayName)
+
+			// Its last change was kept, so a later change still applies and an older one still doesn't.
+			code, body = send(t, w.internal, delivery(t, w.org, "subscription_plan.updated",
+				map[string]any{"handle": handle, "display_name": "Late v3"}, now.Add(3*time.Hour), now))
+			require.Equal(t, http.StatusOK, code, body)
+			code, body = send(t, w.internal, delivery(t, w.org, "subscription_plan.updated",
+				map[string]any{"handle": handle, "display_name": "Late stale"}, now.Add(150*time.Minute), now))
+			require.Equal(t, http.StatusOK, code, body)
+			_, got = w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
+			assert.Equal(t, "Late v3", decodeAs[planBody](t, got).DisplayName)
+
+			// A current deprecation still deprecates it.
+			code, body = send(t, w.internal, delivery(t, w.org, eventType, map[string]any{"handle": handle}, now.Add(4*time.Hour), now))
+			require.Equal(t, http.StatusOK, code, body)
+			_, got = w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
+			assert.True(t, decodeAs[planBody](t, got).Deprecated)
+		})
+	}
+
 	t.Run("deleted, from a portal that predates deprecation, deprecates a current plan", func(t *testing.T) {
 		old := map[string]any{"handle": "mcp-legacy-del", "display_name": "Legacy delete"}
 		code, body := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", old, now, now))
