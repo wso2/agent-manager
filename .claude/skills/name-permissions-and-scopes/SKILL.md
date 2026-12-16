@@ -34,7 +34,7 @@ AMP permissions become ThunderID scopes, and ThunderID's 1.0.2 bootstrap importe
 | `connect` | Use the resource from an agent | `llm_provider_gateway`, `mcp_proxy` |
 | `configure_guardrail` | Change guardrail policies | `llm_provider_gateway`, `mcp_proxy` |
 | `rotate` | Replace a credential's value | `webhook_secret` |
-| `mcp_proxy_publish` | Publish, deprecate and unpublish one kind of item's listings on an AI Hub, apart from changing the item or its draft, as the API Control Plane's per-type `ap:api_portal:<type>:manage` | `publication` |
+| `mcp_proxy_publish`, `agent_publish` | Publish, deprecate and unpublish one kind of item's listings on an AI Hub, apart from changing the item or its draft, as the API Control Plane's per-type `ap:api_portal:<type>:manage` | `publication` |
 | `draft_read`, `draft_update` | Read and save the draft of a publication, apart from publishing it, as the API Control Plane's `api_portal:draft:read` / `:draft:update` | `publication` |
 | `token_manage`, `api_key_manage` | Issue, rotate and revoke credentials of the resource | `agent`, `gateway`, `llm_provider_gateway`, `llm_proxy`, `mcp_proxy` |
 | `manage` | One specific management capability, not "everything under this" | `events`, `agent_api_key` |

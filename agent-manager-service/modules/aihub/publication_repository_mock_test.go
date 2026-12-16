@@ -44,11 +44,17 @@ import (
 //			ListByItemFunc: func(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error) {
 //				panic("mock out the ListByItem method")
 //			},
+//			LiveRefTakenByOtherFunc: func(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error) {
+//				panic("mock out the LiveRefTakenByOther method")
+//			},
 //			PromoteFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time, actor string) (*Publication, bool, error) {
 //				panic("mock out the Promote method")
 //			},
 //			PutDraftContentFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time) (time.Time, error) {
 //				panic("mock out the PutDraftContent method")
+//			},
+//			RefTakenByOtherFunc: func(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error) {
+//				panic("mock out the RefTakenByOther method")
 //			},
 //			UpdateDraftFunc: func(ctx context.Context, p *Publication, readAt time.Time) error {
 //				panic("mock out the UpdateDraft method")
@@ -87,11 +93,17 @@ type PublicationRepositoryMock struct {
 	// ListByItemFunc mocks the ListByItem method.
 	ListByItemFunc func(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error)
 
+	// LiveRefTakenByOtherFunc mocks the LiveRefTakenByOther method.
+	LiveRefTakenByOtherFunc func(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error)
+
 	// PromoteFunc mocks the Promote method.
 	PromoteFunc func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time, actor string) (*Publication, bool, error)
 
 	// PutDraftContentFunc mocks the PutDraftContent method.
 	PutDraftContentFunc func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time) (time.Time, error)
+
+	// RefTakenByOtherFunc mocks the RefTakenByOther method.
+	RefTakenByOtherFunc func(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error)
 
 	// UpdateDraftFunc mocks the UpdateDraft method.
 	UpdateDraftFunc func(ctx context.Context, p *Publication, readAt time.Time) error
@@ -191,6 +203,21 @@ type PublicationRepositoryMock struct {
 			// ItemID is the itemID argument value.
 			ItemID uuid.UUID
 		}
+		// LiveRefTakenByOther holds details about calls to the LiveRefTakenByOther method.
+		LiveRefTakenByOther []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// PortalID is the portalID argument value.
+			PortalID uuid.UUID
+			// Kind is the kind argument value.
+			Kind string
+			// Ref is the ref argument value.
+			Ref string
+			// ItemID is the itemID argument value.
+			ItemID uuid.UUID
+		}
 		// Promote holds details about calls to the Promote method.
 		Promote []struct {
 			// Ctx is the ctx argument value.
@@ -221,6 +248,21 @@ type PublicationRepositoryMock struct {
 			// ReadAt is the readAt argument value.
 			ReadAt *time.Time
 		}
+		// RefTakenByOther holds details about calls to the RefTakenByOther method.
+		RefTakenByOther []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// PortalID is the portalID argument value.
+			PortalID uuid.UUID
+			// Kind is the kind argument value.
+			Kind string
+			// Ref is the ref argument value.
+			Ref string
+			// ItemID is the itemID argument value.
+			ItemID uuid.UUID
+		}
 		// UpdateDraft holds details about calls to the UpdateDraft method.
 		UpdateDraft []struct {
 			// Ctx is the ctx argument value.
@@ -231,18 +273,20 @@ type PublicationRepositoryMock struct {
 			ReadAt time.Time
 		}
 	}
-	lockContentKinds    sync.RWMutex
-	lockCreateDraft     sync.RWMutex
-	lockDeleteByItem    sync.RWMutex
-	lockDeleteDraft     sync.RWMutex
-	lockDemote          sync.RWMutex
-	lockDeprecate       sync.RWMutex
-	lockGet             sync.RWMutex
-	lockGetContent      sync.RWMutex
-	lockListByItem      sync.RWMutex
-	lockPromote         sync.RWMutex
-	lockPutDraftContent sync.RWMutex
-	lockUpdateDraft     sync.RWMutex
+	lockContentKinds        sync.RWMutex
+	lockCreateDraft         sync.RWMutex
+	lockDeleteByItem        sync.RWMutex
+	lockDeleteDraft         sync.RWMutex
+	lockDemote              sync.RWMutex
+	lockDeprecate           sync.RWMutex
+	lockGet                 sync.RWMutex
+	lockGetContent          sync.RWMutex
+	lockListByItem          sync.RWMutex
+	lockLiveRefTakenByOther sync.RWMutex
+	lockPromote             sync.RWMutex
+	lockPutDraftContent     sync.RWMutex
+	lockRefTakenByOther     sync.RWMutex
+	lockUpdateDraft         sync.RWMutex
 }
 
 // ContentKinds calls ContentKindsFunc.
@@ -629,6 +673,58 @@ func (mock *PublicationRepositoryMock) ListByItemCalls() []struct {
 	return calls
 }
 
+// LiveRefTakenByOther calls LiveRefTakenByOtherFunc.
+func (mock *PublicationRepositoryMock) LiveRefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error) {
+	if mock.LiveRefTakenByOtherFunc == nil {
+		panic("PublicationRepositoryMock.LiveRefTakenByOtherFunc: method is nil but PublicationRepository.LiveRefTakenByOther was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		OrgID    string
+		PortalID uuid.UUID
+		Kind     string
+		Ref      string
+		ItemID   uuid.UUID
+	}{
+		Ctx:      ctx,
+		OrgID:    orgID,
+		PortalID: portalID,
+		Kind:     kind,
+		Ref:      ref,
+		ItemID:   itemID,
+	}
+	mock.lockLiveRefTakenByOther.Lock()
+	mock.calls.LiveRefTakenByOther = append(mock.calls.LiveRefTakenByOther, callInfo)
+	mock.lockLiveRefTakenByOther.Unlock()
+	return mock.LiveRefTakenByOtherFunc(ctx, orgID, portalID, kind, ref, itemID)
+}
+
+// LiveRefTakenByOtherCalls gets all the calls that were made to LiveRefTakenByOther.
+// Check the length with:
+//
+//	len(mockedPublicationRepository.LiveRefTakenByOtherCalls())
+func (mock *PublicationRepositoryMock) LiveRefTakenByOtherCalls() []struct {
+	Ctx      context.Context
+	OrgID    string
+	PortalID uuid.UUID
+	Kind     string
+	Ref      string
+	ItemID   uuid.UUID
+} {
+	var calls []struct {
+		Ctx      context.Context
+		OrgID    string
+		PortalID uuid.UUID
+		Kind     string
+		Ref      string
+		ItemID   uuid.UUID
+	}
+	mock.lockLiveRefTakenByOther.RLock()
+	calls = mock.calls.LiveRefTakenByOther
+	mock.lockLiveRefTakenByOther.RUnlock()
+	return calls
+}
+
 // Promote calls PromoteFunc.
 func (mock *PublicationRepositoryMock) Promote(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time, actor string) (*Publication, bool, error) {
 	if mock.PromoteFunc == nil {
@@ -730,6 +826,58 @@ func (mock *PublicationRepositoryMock) PutDraftContentCalls() []struct {
 	mock.lockPutDraftContent.RLock()
 	calls = mock.calls.PutDraftContent
 	mock.lockPutDraftContent.RUnlock()
+	return calls
+}
+
+// RefTakenByOther calls RefTakenByOtherFunc.
+func (mock *PublicationRepositoryMock) RefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind string, ref string, itemID uuid.UUID) (bool, error) {
+	if mock.RefTakenByOtherFunc == nil {
+		panic("PublicationRepositoryMock.RefTakenByOtherFunc: method is nil but PublicationRepository.RefTakenByOther was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		OrgID    string
+		PortalID uuid.UUID
+		Kind     string
+		Ref      string
+		ItemID   uuid.UUID
+	}{
+		Ctx:      ctx,
+		OrgID:    orgID,
+		PortalID: portalID,
+		Kind:     kind,
+		Ref:      ref,
+		ItemID:   itemID,
+	}
+	mock.lockRefTakenByOther.Lock()
+	mock.calls.RefTakenByOther = append(mock.calls.RefTakenByOther, callInfo)
+	mock.lockRefTakenByOther.Unlock()
+	return mock.RefTakenByOtherFunc(ctx, orgID, portalID, kind, ref, itemID)
+}
+
+// RefTakenByOtherCalls gets all the calls that were made to RefTakenByOther.
+// Check the length with:
+//
+//	len(mockedPublicationRepository.RefTakenByOtherCalls())
+func (mock *PublicationRepositoryMock) RefTakenByOtherCalls() []struct {
+	Ctx      context.Context
+	OrgID    string
+	PortalID uuid.UUID
+	Kind     string
+	Ref      string
+	ItemID   uuid.UUID
+} {
+	var calls []struct {
+		Ctx      context.Context
+		OrgID    string
+		PortalID uuid.UUID
+		Kind     string
+		Ref      string
+		ItemID   uuid.UUID
+	}
+	mock.lockRefTakenByOther.RLock()
+	calls = mock.calls.RefTakenByOther
+	mock.lockRefTakenByOther.RUnlock()
 	return calls
 }
 

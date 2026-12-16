@@ -43,7 +43,7 @@ type MutationAction =
   | "generate"
   | "promote"
   | "publish"
-  | "release"
+  | "detach"
   | "remove"
   | "restore"
   | "rerun"
@@ -88,7 +88,7 @@ const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
   remove: "removed",
   restore: "restored",
   rerun: "triggered",
-  release: "released",
+  detach: "detached",
   revoke: "revoked",
   rotate: "rotated",
   start: "started",

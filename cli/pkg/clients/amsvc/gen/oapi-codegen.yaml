@@ -6,5 +6,8 @@ generate:
   client: false
   embedded-spec: false
 output-options:
+  nullable-type: true
+  user-templates:
+    imports.tmpl: cli/pkg/clients/amsvc/gen/imports.tmpl
   # Keep schemas no operation references: amctl builds agent manifests from the flat create body.
   skip-prune: true

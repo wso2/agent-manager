@@ -16,9 +16,13 @@
  * under the License.
  */
 
-import { Button } from "@wso2/oxygen-ui";
+import { Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
-import { PageLayout } from "@agent-management-platform/views";
+import {
+  McpServerAnimation,
+  PageLayout,
+  SecondaryText,
+} from "@agent-management-platform/views";
 import { useListMCPServers } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap } from "@agent-management-platform/types";
@@ -32,8 +36,10 @@ export function MCPServersOrganization() {
   const { orgId = "" } = useParams<{ orgId: string }>();
   const { canWrite } = useResourceAccess("mcp_server");
   // Same query as the table (deduped); the header CTA only shows once the list has items.
-  const { data } = useListMCPServers({ orgName: orgId }, { limit: 100 });
+  const { data, isLoading, error } = useListMCPServers({ orgName: orgId }, { limit: 100 });
   const hasItems = (data?.servers.length ?? 0) > 0;
+  // An organization with no servers gets a page-wide invitation instead of an empty table.
+  const isEmpty = !isLoading && !error && !!data && !hasItems;
   const mcpServers = absoluteRouteMap.children.org.children.mcpServers;
 
   const registerButton = (
@@ -54,10 +60,37 @@ export function MCPServersOrganization() {
         element={
           <PageLayout
             title="MCP Servers"
+            description="Register tool servers once and share them with your agents."
             disableIcon
             actions={hasItems && canWrite ? registerButton : undefined}
           >
-            <MCPServerTable createAction={canWrite ? registerButton : undefined} />
+            {isEmpty ? (
+              <Stack alignItems="center" spacing={2} sx={{ pt: { xs: 2, md: 4 }, pb: 6 }}>
+                <McpServerAnimation scale={0.65} />
+                <Stack alignItems="center" spacing={1} sx={{ maxWidth: 560, textAlign: "center" }}>
+                  <Typography variant="h5" component="h2" fontWeight={600}>
+                    Register your first MCP server
+                  </Typography>
+                  <SecondaryText>
+                    Register an MCP server so your agents can use its tools.
+                  </SecondaryText>
+                </Stack>
+                {canWrite && (
+                  <Button
+                    variant="contained"
+                    size="small"
+                    component={Link}
+                    to={generatePath(mcpServers.children.add.path, { orgId })}
+                    startIcon={<Plus size={16} />}
+                    sx={{ mt: 1 }}
+                  >
+                    Register MCP server
+                  </Button>
+                )}
+              </Stack>
+            ) : (
+              <MCPServerTable createAction={canWrite ? registerButton : undefined} />
+            )}
           </PageLayout>
         }
       />

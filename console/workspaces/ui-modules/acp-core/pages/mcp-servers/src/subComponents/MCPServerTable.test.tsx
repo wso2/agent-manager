@@ -68,13 +68,13 @@ beforeEach(() => {
 });
 
 describe("MCPServerTable", () => {
-  it("marks a managed server and keeps it from being deleted, without Release", () => {
+  it("marks a managed server and keeps it from being deleted, without Detach", () => {
     renderTable();
     expect(within(row("Orders")).getByText("Gateway import")).toBeInTheDocument();
     expect(within(row("Weather")).queryByText("Gateway import")).not.toBeInTheDocument();
     expect(within(row("Orders")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Weather")).getByRole("button", { name: "Delete" })).toBeEnabled();
-    expect(within(row("Orders")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+    expect(within(row("Orders")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
   });
 
   it("deletes a server it does not manage after confirmation", async () => {

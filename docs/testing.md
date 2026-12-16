@@ -8,7 +8,7 @@ Which tests a change needs, where their files go, how to run them and which of t
 |---|---|---|---|---|
 | API unit tests | Service logic with mocked repositories and clients, middleware, config, module logic | `*_test.go` next to the code in `agent-manager-service`, **no build tag** | `make test-unit` in `agent-manager-service`; one test with `make test-run RUN=<pattern> PKG=./services/` | PRs that touch `agent-manager-service/**` |
 | Route and permission invariants | Every route is authorized and audited, every permission has an owner and reaches roles and ThunderID, each module's `x-amp-module` operations in the spec match its routes and no core route is tagged | `agent-manager-service/api/*_invariant_test.go`, `api/audit_coverage_test.go`, `rbac/*_test.go` | `make security-test-static` (repository root), or as part of `make test-unit` | Same as unit tests |
-| API integration tests | Repositories, SQL, transactions, migrations, the module host, and requests through the real router | `*_test.go` with `//go:build integration` on line 1; API-level ones in `agent-manager-service/tests/` | `make test-integration` (SQLite); `DB_DRIVER=postgres make test-integration` (the server in `.env.test`) | PRs that touch `agent-manager-service/**`, on SQLite and PostgreSQL |
+| API integration tests | Repositories, SQL, transactions, migrations, the module host, and requests through the real router | `*_test.go` with `//go:build integration` on line 1; API-level ones in `agent-manager-service/tests/` | `make test-integration` (SQLite); `DB_DRIVER=postgres make test-integration` or `DB_DRIVER=sqlserver make test-integration` (the server in `.env.test`) | PRs that touch `agent-manager-service/**`, on SQLite, PostgreSQL, SQL Server 2022 and SQL Server 2025 |
 | End-to-end API tests | User flows over the public API of a running stack, with every module on (a suite whose module is off skips itself) | `test/e2e/tests/<domain>/` | `COMPOSE_PROFILES=observability,ai-hub make up` in ThunderID sign-in mode ([below](#running-the-suites-that-need-a-stack)), then `make e2e-test` (`SUITE=<domain>`, `FOCUS=<regex>`) | Every PR to `amp-2.x` except documentation-only ones; release, promotion and nightly. Not on PRs to `main` |
 | End-to-end CLI tests | `amctl` as a user runs it: exit codes and `--json` envelopes | `test/e2e/tests/cli/<group>/` | `make e2e-test SUITE=cli` | Same as end-to-end API tests |
 | Live security tests | The scope matrix, roles, tokens and agent identity against a running stack | `test/e2e/security/<area>/` | `make security-test-live` (`SUITE=`, `FOCUS=`) | Same as end-to-end API tests |
@@ -34,7 +34,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 | Change | Tests to add | Where |
 |---|---|---|
 | Service logic | A unit test with mocked repositories and clients | `agent-manager-service/services/<service>_unit_test.go`, or the service's existing unit test file |
-| Repository, SQL or migration | An integration test, passing on SQLite and PostgreSQL. Never unit-test a repository with a mocked repository | Next to the repository, `//go:build integration` |
+| Repository, SQL or migration | An integration test, passing on SQLite, PostgreSQL and SQL Server. Never unit-test a repository with a mocked repository | Next to the repository, `//go:build integration` |
 | Core schema (`db_migrations/schema/001_baseline.yaml`) | Run `make schema`; `TestBaselinesAreGenerated` fails if the rendered migrations are stale. Add an integration test when the change carries a constraint or data the code relies on | `agent-manager-service/db_migrations/` |
 | A REST route in the core | A unit test for the service, an API-level integration test when the behaviour spans controller, service and repository, and an e2e spec when it changes a user flow. The spec and code generation steps are in the `add-api-resource` skill | `agent-manager-service/tests/<operation>_test.go`, `test/e2e/tests/<domain>/` |
 | A new permission or scope | The invariants fail until the permission is granted to a role, listed in the ThunderID bootstrap (`ampinit/templates/thunder/bootstrap/50-amp-api-client.yaml` and `60-amp-resource-server.yaml`) and requested by the e2e client (`ampScopes` in `test/e2e/framework/auth.go`). Add the route to the scope matrix when it deletes, disables or archives something, or changes roles, credentials or membership | `test/e2e/security/authz/scope_matrix_test.go` |
@@ -63,6 +63,14 @@ Start from the row that matches the change. A change that spans rows needs each 
 - Route authorization invariants are named `TestSecurityInvariant*`; `make security-test-static` selects them by that prefix.
 - Use `make test-integration`, not `make test`: `make test` runs against the database in `.env`.
 - On PostgreSQL, `scripts/run_tests_isolated.sh` treats the user in `.env.test` as an admin: it recreates the database, applies `deployments/compose/db/postgres/schema.sql` as an owner role, and runs the tests as a role that can only read and write data, as a real install does. A test that needs to create a database or a table (a scratch database, a test-only module) connects as the admin through `db/dbtest` (`PostgresAdmin`, `AdminDB`, `ScratchPostgres`).
+- On SQL Server it does the same through `scripts/sqlserver_provision.sh`: the database with row versioning on, `deployments/compose/db/sqlserver/schema.sql` applied by an owner user, and the tests run as a user that can only read and write data. The scratch helpers are `SQLServerAdmin` and `ScratchSQLServer`. To run it locally, start a server and put its admin login in `.env.test` with `DB_PORT=1433`, then run `DB_DRIVER=sqlserver make test-integration`; with `MSSQL_CONTAINER=<container>` set, `sqlcmd` runs inside that container:
+
+  ```bash
+  docker run -d --name amp-mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='<password>' -p 1433:1433 mcr.microsoft.com/mssql/server:2025-latest
+  ```
+
+  The image is amd64 only: on Apple silicon, run it in a Docker VM with Rosetta (for example `colima start --vm-type vz --vz-rosetta`). The SQL Server container's certificate is self-signed, so set `DB_SSL_MODE=require` in `.env.test`.
+- Write a test's own SQL (a scratch table, a raw update) so it runs on all three databases, or give SQL Server its form: it has no `CREATE TABLE IF NOT EXISTS` (`IF OBJECT_ID(N'name', N'U') IS NULL CREATE TABLE …`), no `TRUE`/`FALSE` literals and no `LIMIT`; its `TIMESTAMP` is a row version, not a time; and text compared with the schema's columns needs their collation, `Latin1_General_100_BIN2`. JSON goes in as text, not `[]byte`.
 
 ### End-to-end and live security (`test/e2e`)
 
@@ -148,7 +156,7 @@ Changed lines are counted against `upstream/amp-2.x` by default; set `BASE=` for
 
 Each part's CI job runs its tests with coverage, then two scripts from `scripts/coverage/`:
 
-1. A summary script turns the raw coverage into one number per area: `go_summary.py` reads the Go cover profiles (for the API, the unit, SQLite and PostgreSQL runs merged, a block counting as covered if any run hit it), `console_summary.py` reads each console package's `coverage/coverage-summary.json`.
+1. A summary script turns the raw coverage into one number per area: `go_summary.py` reads the Go cover profiles (for the API, the unit, SQLite, PostgreSQL and SQL Server 2025 runs merged, a block counting as covered if any run hit it), `console_summary.py` reads each console package's `coverage/coverage-summary.json`.
 2. `gate.py` checks that summary against `coverage-gate.json`, then finds the lines your pull request adds or changes (`git diff` against the merge base with the target branch) and looks each one up in the line-level report: the Go cover profiles, or each console package's `coverage/lcov.info` (`changed_lines.py` does the mapping). A line the report doesn't list, such as a comment or a declaration, isn't counted.
 
 | Part | CI job | Workflow |

@@ -32,6 +32,7 @@ import {
   AgentMap,
   AgentMapSkeleton,
   NESTED_CARD_SX,
+  useAgentOverviewActions,
   useAgentSetupState,
   type AgentMapResource,
 } from "@agent-management-platform/shared-component";
@@ -49,7 +50,6 @@ import {
 import { summarizeAgentCard } from "./agentCardSummary";
 import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
-import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface EnvAgentMapProps {
   orgId: string;
@@ -91,6 +91,10 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("agent");
   const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
+  // Buttons other modules add, such as observability's "Configure instrumentation".
+  const actions = useAgentOverviewActions({
+    orgId, projectId, agentId, envId, external, variant: "outlined",
+  });
   const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
   const isA2A = servesA2A(agent);
   const { data: cardData, isError: cardFailed } = useGetAgentCard(
@@ -219,7 +223,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         onAddModel={canWrite && !modelsFailed ? onAddModel : undefined}
         onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
         onAddInterface={canAddInterface ? onAddInterface : undefined}
-        actions={external ? <ViewApiKeyButton variant="outlined" /> : undefined}
+        actions={actions ?? undefined}
         sx={NESTED_CARD_SX}
       />
     </Stack>

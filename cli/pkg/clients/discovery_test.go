@@ -19,6 +19,7 @@ package clients
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -59,5 +60,63 @@ func TestDiscoverUsesAPIProtectedResourceScopes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(discovery.ScopesSupported, wantScopes) {
 		t.Fatalf("CLI scopes = %v, want %v", discovery.ScopesSupported, wantScopes)
+	}
+}
+
+func TestDiscoverNoAuthorizationServer(t *testing.T) {
+	for name, tc := range map[string]struct {
+		handler http.HandlerFunc
+		want    bool
+	}{
+		"file-mode 503": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"message":"m","code":"IDENTITY_PROVIDER_REQUIRED"}`))
+		}, true},
+		"empty authorization_servers": {func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(ProtectedResourceMetadata{Resource: "r"})
+		}, true},
+		"plain 503": {func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		}, false},
+		"503 with another code": {func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE"}`))
+		}, false},
+		"404": {http.NotFound, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(tc.handler)
+			defer server.Close()
+			_, err := Discover(context.Background(), server.URL)
+			if err == nil {
+				t.Fatal("Discover() succeeded, want an error")
+			}
+			if got := errors.Is(err, ErrNoAuthorizationServer); got != tc.want {
+				t.Errorf("errors.Is(err, ErrNoAuthorizationServer) = %v, want %v (err = %v)", got, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestDiscoverAuthorizationServerMetadataErrors(t *testing.T) {
+	for name, as := range map[string]AuthorizationServerMetadata{
+		"no authorization_endpoint": {TokenEndpoint: "t"},
+		"no token_endpoint":         {AuthorizationEndpoint: "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/.well-known/oauth-protected-resource" {
+					_ = json.NewEncoder(w).Encode(ProtectedResourceMetadata{AuthorizationServers: []string{server.URL}})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(as)
+			}))
+			defer server.Close()
+			if _, err := Discover(context.Background(), server.URL); err == nil {
+				t.Fatal("Discover() succeeded with incomplete authorization-server metadata")
+			}
+		})
 	}
 }

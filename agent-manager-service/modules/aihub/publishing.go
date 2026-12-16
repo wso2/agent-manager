@@ -72,6 +72,9 @@ type DraftInput struct {
 	// Both are absolute http(s) URLs, as on the API Control Plane's publish page.
 	ProductionURL string
 	SandboxURL    string
+	// CardURL is where A2A clients read an agent listing's card, an absolute
+	// http(s) URL; empty for none. MCP listings have none.
+	CardURL string
 	// AgentVisibility is VISIBLE or HIDDEN; empty means VISIBLE.
 	AgentVisibility string
 	Tags            []string
@@ -402,7 +405,15 @@ func (s *publishingService) changeDraft(
 	if err != nil {
 		return time.Time{}, err
 	}
-	draft, err := s.matchedDraft(ctx, orgID, proxy.itemID, portal.ID, match)
+	return s.changeItemDraft(ctx, orgID, proxy.itemID, portal.ID, match, change)
+}
+
+// changeItemDraft saves one change of an item's draft on a portal at the revision the caller asks for,
+// and returns the new revision.
+func (s *publishingService) changeItemDraft(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID, match ListingMatch, change func(*Publication),
+) (time.Time, error) {
+	draft, err := s.matchedDraft(ctx, orgID, itemID, portalID, match)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -810,20 +821,28 @@ func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandl
 		return out, err
 	}
 	out.Plans = plans
-	kinds, err := s.publications.ContentKinds(ctx, p.OrgID, p.ID)
-	if err != nil {
-		return out, fmt.Errorf("failed to read the listing's content: %w", err)
+	if out.HasThumbnail, out.HasLandingPage, err = s.contentFlags(ctx, p); err != nil {
+		return out, err
 	}
 	out.Partial = false
+	return out, nil
+}
+
+// contentFlags says whether a listing has a thumbnail and a landing page.
+func (s *publishingService) contentFlags(ctx context.Context, p *Publication) (thumbnail, landingPage bool, err error) {
+	kinds, err := s.publications.ContentKinds(ctx, p.OrgID, p.ID)
+	if err != nil {
+		return false, false, fmt.Errorf("failed to read the listing's content: %w", err)
+	}
 	for _, kind := range kinds {
 		switch kind {
 		case ContentThumbnail:
-			out.HasThumbnail = true
+			thumbnail = true
 		case ContentLandingPage:
-			out.HasLandingPage = true
+			landingPage = true
 		}
 	}
-	return out, nil
+	return thumbnail, landingPage, nil
 }
 
 // portalError logs a failed portal call with its detail and returns the error

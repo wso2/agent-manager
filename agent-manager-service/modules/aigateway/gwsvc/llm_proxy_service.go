@@ -227,7 +227,7 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	}
 
 	// Update proxy; the repository stores a new upstream auth value in the secret store.
-	if err := s.proxyRepo.Update(updates, proxyID, ouID); err != nil {
+	if err := s.proxyRepo.Update(ctx, updates, proxyID, ouID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}

@@ -76,7 +76,7 @@ const SetupAgentSteps = ({
 // contribute for using it.
 export const SetupAgentDrawer = ({ open, onClose, ...steps }: SetupAgentDrawerProps) => (
   <DrawerWrapper open={open} onClose={onClose} maxWidth={700}>
-    <DrawerHeader icon={<Settings size={24} />} title="Setup Agent" onClose={onClose} />
+    <DrawerHeader icon={<Settings size={24} />} title="Configure instrumentation" onClose={onClose} />
     <DrawerContent>
       {/* Keyed so a key generated for one agent or environment never shows for another. */}
       <SetupAgentSteps

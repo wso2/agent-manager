@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
 # build-compose-bundle.sh — package the Docker Compose bundle attached to a release.
 #
 # The bundle is deployments/compose without the overlays that build from
@@ -37,15 +53,18 @@ done
 command -v zip >/dev/null 2>&1 || { echo "zip is needed to build the .zip bundle" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
-EXCLUDED=(docker-compose.dev.yml docker-compose.build.yml docker-compose.core.yml .env observability/.env gateway-standalone/.env)
+EXCLUDED=(compose/docker-compose.dev.yml compose/docker-compose.build.yml compose/docker-compose.core.yml
+          compose/.env compose/observability/.env compose/gateway-standalone/.env compose/secrets)
 NAME="${DIST}-${VERSION}"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 
 # Stage the bundle under its own folder name, then archive that.
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
-cp -R deployments/compose "$stage/$NAME"
-for f in "${EXCLUDED[@]}"; do rm -f "$stage/$NAME/$f"; done
+tar_excludes=()
+for f in "${EXCLUDED[@]}"; do tar_excludes+=(--exclude "$f"); done
+tar -cf - -C deployments "${tar_excludes[@]}" compose | tar -xf - -C "$stage"
+mv "$stage/compose" "$stage/$NAME"
 
 tar -czf "${OUT_ABS}/${NAME}.tar.gz" -C "$stage" "$NAME"
 

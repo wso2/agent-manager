@@ -165,6 +165,12 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 	assert.Equal(t, audit.ClassCredential, create.Action.Class())
 	assert.Equal(t, audit.Action("ai_hub:publication:unpublish"),
 		byPattern["POST /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish"].Action)
+	// Agents are recorded under the same publishing actions, and gated by their own publish permission.
+	assert.Equal(t, audit.Action("ai_hub:publication:publish"),
+		byPattern["POST /api-portals/{portalHandle}/agents/{agentName}/publish"].Action)
+	assert.Equal(t, audit.Action("ai_hub:publication:replace_definition"),
+		byPattern["PUT /api-portals/{portalHandle}/agents/{agentName}/draft/definition"].Action)
+	assert.Contains(t, byPattern, "GET /agents/{agentName}/publications")
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
 	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)
@@ -277,15 +283,68 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: GET /observability/setup, the module's only
-// route for users, is for any signed-in user.
+// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user; each evaluation route needs its own permission.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
 	}
-	assert.Equal(t, map[string][]rbac.Permission{"GET /observability/setup": nil}, perms)
+	perm := func(full string) []rbac.Permission { return []rbac.Permission{rbac.Permission(full)} }
+	const monitors = "/observability/agents/{agentName}/monitors"
+	const monitor = monitors + "/{monitorName}"
+	assert.Equal(t, map[string][]rbac.Permission{
+		"GET /observability/setup":                      nil,
+		"GET /observability/evaluators":                 perm(observability.EvaluatorRead),
+		"POST /observability/evaluators":                perm(observability.EvaluatorCreate),
+		"GET /observability/evaluators/{identifier}":    perm(observability.EvaluatorRead),
+		"PUT /observability/evaluators/{identifier}":    perm(observability.EvaluatorUpdate),
+		"DELETE /observability/evaluators/{identifier}": perm(observability.EvaluatorDelete),
+		"GET " + monitors:                               perm(observability.MonitorRead),
+		"POST " + monitors:                              perm(observability.MonitorCreate),
+		"GET " + monitor:                                perm(observability.MonitorRead),
+		"PATCH " + monitor:                              perm(observability.MonitorUpdate),
+		"DELETE " + monitor:                             perm(observability.MonitorDelete),
+		"POST " + monitor + "/start":                    perm(observability.MonitorExecute),
+		"POST " + monitor + "/stop":                     perm(observability.MonitorExecute),
+		"GET /observability/judge-connection":           perm(observability.JudgeManage),
+		"PUT /observability/judge-connection":           perm(observability.JudgeManage),
+	}, perms)
+}
+
+// TestObservabilityRoutesAreAudited: the module's routes meet the audit invariant; start and stop are their own actions.
+func TestObservabilityRoutesAreAudited(t *testing.T) {
+	m := observability.New()
+	_, public, _ := mountedModule(t, m)
+	mf := m.Manifest()
+	declared := map[audit.Action]bool{}
+	for _, p := range mf.Permissions {
+		declared[audit.Action(mf.PermissionName(p.Name))] = true
+	}
+	for _, a := range mf.AuditActions {
+		declared[audit.Action(mf.PermissionName(a.Name))] = true
+	}
+	for _, meta := range public {
+		if meta.Method != http.MethodGet {
+			assert.True(t, meta.Audited, "%s changes state but is not audited", meta.Pattern)
+		}
+		if meta.Audited {
+			assert.True(t, declared[meta.Action], "%s is audited as %q, which the manifest does not declare", meta.Pattern, meta.Action)
+		}
+	}
+	actions := map[string]audit.Action{}
+	failClosed := map[string]bool{}
+	for _, meta := range public {
+		actions[meta.Pattern], failClosed[meta.Pattern] = meta.Action, meta.FailClosed
+	}
+	const monitor = "/observability/agents/{agentName}/monitors/{monitorName}"
+	assert.Equal(t, audit.Action("observability:monitor:start"), actions["POST "+monitor+"/start"])
+	assert.Equal(t, audit.Action("observability:monitor:stop"), actions["POST "+monitor+"/stop"])
+	for _, pattern := range []string{"POST /observability/evaluators", "PUT /observability/evaluators/{identifier}", "DELETE /observability/evaluators/{identifier}"} {
+		assert.True(t, failClosed[pattern], "%s changes a custom evaluator, so it refuses to run unrecorded", pattern)
+	}
+	assert.Equal(t, audit.Action("observability:judge:set"), actions["PUT /observability/judge-connection"])
+	assert.True(t, failClosed["PUT /observability/judge-connection"], "setting the judge key refuses to run unrecorded")
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {

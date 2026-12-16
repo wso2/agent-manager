@@ -61,12 +61,14 @@ type listingDetails struct {
 	tags, labels              []string
 	owners                    [4]*string
 	productionURL, sandboxURL *string
+	// cardURL is an agent listing's card URL; nil for none, and for every MCP listing.
+	cardURL *string
 }
 
 func (d listingDetails) applyTo(p *Publication) {
 	p.AgentVisibility, p.Tags, p.Labels = d.agentVisibility, d.tags, d.labels
 	p.BusinessOwner, p.BusinessOwnerEmail, p.TechnicalOwner, p.TechnicalOwnerEmail = d.owners[0], d.owners[1], d.owners[2], d.owners[3]
-	p.ProductionURL, p.SandboxURL = d.productionURL, d.sandboxURL
+	p.ProductionURL, p.SandboxURL, p.CardURL = d.productionURL, d.sandboxURL, d.cardURL
 }
 
 // productionURL is the production URL a listing shows; empty for none.
@@ -76,7 +78,7 @@ func productionURL(p *Publication) string {
 
 // listingURL checks a production or sandbox URL: empty (nil), or an absolute
 // http(s) URL with a host that fits the column. Platform API checks only the
-// length, as it lists every kind of API; an MCP server is reached over HTTP, so
+// length, as it lists every kind of API; an MCP server or A2A agent is reached over HTTP, so
 // any other scheme (javascript:, ws:, a bare path) could never work.
 func listingURL(name, value string) (*string, error) {
 	v := strings.TrimSpace(value)
@@ -112,6 +114,9 @@ func normalizeDetails(in DraftInput) (listingDetails, error) {
 		return out, err
 	}
 	if out.sandboxURL, err = listingURL("sandboxUrl", in.SandboxURL); err != nil {
+		return out, err
+	}
+	if out.cardURL, err = listingURL("cardUrl", in.CardURL); err != nil {
 		return out, err
 	}
 	if out.tags, err = cleanList("tags", in.Tags); err != nil {
@@ -415,7 +420,15 @@ func (s *publishingService) putDraftContent(
 	if err != nil {
 		return time.Time{}, err
 	}
-	draft, err := s.matchedDraft(ctx, orgID, proxy.itemID, portal.ID, match)
+	return s.putItemDraftContent(ctx, orgID, proxy.itemID, portal.ID, kind, c, match)
+}
+
+// putItemDraftContent replaces (nil: removes) the thumbnail or landing page of an item's draft on a portal,
+// and returns its new revision.
+func (s *publishingService) putItemDraftContent(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID, kind string, c *Content, match ListingMatch,
+) (time.Time, error) {
+	draft, err := s.matchedDraft(ctx, orgID, itemID, portalID, match)
 	if err != nil {
 		return time.Time{}, err
 	}

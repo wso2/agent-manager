@@ -247,7 +247,7 @@ export const projectOf = (metadata: DocumentMetadata): string =>
 /**
  * Present on a resource a module manages, keeping it in sync with an outside system such as a
  * gateway: only the editable fields may change, it cannot be deleted, and an administrator may
- * release it.
+ * detach it.
  */
 export interface ManagedStatus {
   /** The managing module, e.g. "ai-gateway". */

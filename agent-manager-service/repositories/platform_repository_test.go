@@ -22,6 +22,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,17 @@ import (
 )
 
 func strp(s string) *string { return &s }
+
+func deleteTestAgent(ctx context.Context, repo PlatformRepository, ou, project, name string) error {
+	target, err := repo.CheckDeleteAgent(ctx, ou, project, name)
+	if err != nil {
+		return err
+	}
+	if err := repo.MarkAgentDeleting(ctx, ou, project, target); err != nil {
+		return err
+	}
+	return repo.DeleteMarkedAgent(ctx, ou, project, target)
+}
 
 // A previously unseen organization gets its default environment on first use, and only once. No organization row
 // is written: the organization is the token's.
@@ -172,7 +184,7 @@ func TestPlatformRepoDeleteProjectRefusedWhileItHasAgents(t *testing.T) {
 	_, err = repo.GetProject(ctx, ou, "busy")
 	require.NoError(t, err, "the project is still there")
 
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "busy", "a1"))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "busy", "a1"))
 	require.NoError(t, repo.DeleteProject(ctx, ou, "busy"))
 	_, err = repo.GetProject(ctx, ou, "busy")
 	require.ErrorIs(t, err, utils.ErrProjectNotFound)
@@ -235,37 +247,68 @@ func TestPlatformRepoAgents(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrProjectNotFound, "a missing project is an error, not false")
 
 	// Labels: nil keeps them, a map replaces them, an empty map clears them.
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "desc", nil))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "desc", nil))
 	got, err := repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, "Bot", got.DisplayName)
 	assert.Equal(t, "desc", got.Description)
 	assert.Equal(t, map[string]string{"team": "core", "tier": ""}, got.Labels)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"env": "prod"}, got.Labels)
 	assert.Empty(t, got.Description)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{}))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Empty(t, got.Labels)
 
-	require.ErrorIs(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
-	require.ErrorIs(t, repo.CheckDeleteAgent(ctx, ou, "p1", "ghost"), utils.ErrAgentNotFound)
-	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "p1", "bot"))
+	require.ErrorIs(t, updateInfo(ctx, repo, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
+	_, err = repo.CheckDeleteAgent(ctx, ou, "p1", "ghost")
+	require.ErrorIs(t, err, utils.ErrAgentNotFound)
+	_, err = repo.CheckDeleteAgent(ctx, ou, "p1", "bot")
+	require.NoError(t, err)
 
 	// Deleting an agent removes its labels with it (ON DELETE CASCADE).
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "p1", "bot"))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "p1", "bot"))
 	_, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
 	var labels int64
 	require.NoError(t, gdb.Model(&models.AgentLabel{}).Where("org_id = ?", ou).Count(&labels).Error)
 	assert.Zero(t, labels)
-	require.ErrorIs(t, repo.DeleteAgent(ctx, ou, "p1", "bot"), utils.ErrAgentNotFound)
+	require.ErrorIs(t, deleteTestAgent(ctx, repo, ou, "p1", "bot"), utils.ErrAgentNotFound)
+}
+
+func TestAgentReadsDoNotQueueBehindSQLiteWriter(t *testing.T) {
+	gdb := db.GetDB()
+	if gdb.Name() != "sqlite" {
+		t.Skip("SQLite writer gate test")
+	}
+	repo := NewPlatformRepo(gdb)
+	ou := newOrg(t)
+	ctx := context.Background()
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "reads"})
+	require.NoError(t, err)
+	_, err = repo.CreateAgent(ctx, ou, "reads", CreateAgentInput{Name: "bot", ProvisioningType: "external", Labels: map[string]string{"team": "core"}})
+	require.NoError(t, err)
+
+	writer := gdb.Begin()
+	require.NoError(t, writer.Error)
+	defer writer.Rollback()
+	// A long-running writer must not keep a read-only snapshot waiting for its turn.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	got, err := repo.GetAgent(ctx, ou, "reads", "bot")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"team": "core"}, got.Labels)
+	list, err := repo.ListAgents(ctx, ou, "reads")
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	_, err = repo.CheckDeleteAgent(ctx, ou, "reads", "bot")
+	require.NoError(t, err)
 }
 
 // recordingHost is a module host whose hooks record what they see and can refuse one phase.
@@ -315,26 +358,30 @@ func TestPlatformRepoAgentHooksAndEvents(t *testing.T) {
 
 	_, err = repo.CreateAgent(ctx, ou, "hooks", CreateAgentInput{Name: "a", ProvisioningType: "internal", Labels: map[string]string{"x": "1"}})
 	require.NoError(t, err)
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "hooks", "a", "A", "", nil))
+	require.NoError(t, updateInfo(ctx, repo, ou, "hooks", "a", "A", "", nil))
 	assert.Empty(t, h.phases, "creates and updates run no hooks")
-	require.Len(t, h.events, 1)
+	require.Len(t, h.events, 2)
 	assert.Equal(t, modkit.EventAgentCreated, h.events[0].Type)
+	assert.Equal(t, modkit.EventAgentUpdated, h.events[1].Type)
+	assert.Contains(t, string(h.events[1].Data), `"identityChanged":false`)
 	assert.Equal(t, "a", h.events[0].Subject)
 	assert.Equal(t, ou, h.events[0].OrgID)
 
-	// CheckDeleteAgent runs validate outside any transaction; DeleteAgent finalizes and emits.
-	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "hooks", "a"))
+	// CheckDeleteAgent runs validate outside any transaction; DeleteMarkedAgent finalizes and emits.
+	target, err := repo.CheckDeleteAgent(ctx, ou, "hooks", "a")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"delete:validate"}, h.phases)
 	assert.Equal(t, []bool{false}, h.withTx)
 	assert.Equal(t, map[string]string{"x": "1"}, h.objects[0]["labels"], "hooks see the stored agent")
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "hooks", "a"))
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "hooks", target))
+	require.NoError(t, repo.DeleteMarkedAgent(ctx, ou, "hooks", target))
 	assert.Equal(t, modkit.EventAgentDeleted, h.events[len(h.events)-1].Type)
 
 	// A finalize failure cannot stop a delete.
 	_, err = repo.CreateAgent(ctx, ou, "hooks", CreateAgentInput{Name: "b", ProvisioningType: "internal"})
 	require.NoError(t, err)
 	h.refuse = modkit.Finalize
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "hooks", "b"))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "hooks", "b"))
 	_, err = repo.GetAgent(ctx, ou, "hooks", "b")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
 }
@@ -370,4 +417,10 @@ func deleteOrg(t *testing.T, ou string) {
 	t.Helper()
 	gdb := db.GetDB()
 	require.NoError(t, gdb.Where("org_id = ?", ou).Delete(&models.Environment{}).Error)
+}
+
+// updateInfo updates an agent's details, keeping it without an identity.
+func updateInfo(ctx context.Context, repo PlatformRepository, ou, project, agent, displayName, description string, labels *map[string]string) error {
+	_, err := repo.UpdateAgentBasicInfo(ctx, ou, project, agent, UpdateAgentInput{DisplayName: displayName, Description: description, Labels: labels})
+	return err
 }

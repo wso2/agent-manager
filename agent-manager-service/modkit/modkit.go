@@ -352,7 +352,10 @@ type HookFunc func(ctx context.Context, req HookRequest) error
 // Core event types. A module subscribes to them by these names; the events a
 // module publishes are named "<module>.<event>".
 const (
-	EventAgentCreated       = "agent.created"
+	EventAgentCreated = "agent.created"
+	// EventAgentUpdated carries the agent as it is after the update, with
+	// identityChanged set when its identity was set, changed or removed.
+	EventAgentUpdated       = "agent.updated"
 	EventAgentDeleted       = "agent.deleted"
 	EventEnvironmentCreated = "environment.created"
 	// The LLM provider and MCP server events carry the resource as
@@ -437,6 +440,25 @@ type Agent struct {
 	// Provisioning is "external" or "internal".
 	Provisioning string    `json:"provisioning"`
 	CreatedAt    time.Time `json:"createdAt"`
+	// Identity is the identity the agent carries from a trusted identity
+	// provider, or nil when it has none.
+	Identity *AgentIdentity `json:"identity,omitempty"`
+}
+
+// AgentIdentity is the identity an agent carries from a trusted identity
+// provider: the exact issuer (iss) of its tokens and the claims that name it
+// there, sorted by claim, then value.
+type AgentIdentity struct {
+	// Source is "trusted_idp".
+	Source string               `json:"source"`
+	Issuer string               `json:"issuer"`
+	Claims []AgentIdentityClaim `json:"claims"`
+}
+
+// AgentIdentityClaim is one claim, with the value it must have.
+type AgentIdentityClaim struct {
+	Claim string `json:"claim"`
+	Value string `json:"value"`
 }
 
 // Environment is an environment of an organization.

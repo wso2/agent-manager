@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -36,6 +35,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -80,21 +80,28 @@ func (p *lockProbe) Run(ctx context.Context, tx *gorm.DB, phase modkit.Phase, _ 
 		return nil
 	}
 	p.ran.Store(true)
-	probeCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	// The lock timeouts below (200ms) are the signal; the context only stops a probe that would wait for ever.
+	probeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	err := db.GetDB().WithContext(probeCtx).Transaction(func(other *gorm.DB) error {
-		if db.GetDB().Name() == "postgres" {
+		switch db.GetDB().Name() {
+		case "postgres":
 			if err := other.Exec("SET LOCAL lock_timeout = '200ms'").Error; err != nil {
 				return err
 			}
+		case "sqlserver":
+			// A session setting: set back before the pool reuses the connection.
+			if err := other.Exec("SET LOCK_TIMEOUT 200").Error; err != nil {
+				return err
+			}
+			defer other.Exec("SET LOCK_TIMEOUT -1")
 		}
 		return other.Table(p.table).Where("org_id = ? AND handle = ?", p.orgID, p.handle).
 			Update("updated_at", gorm.Expr("updated_at")).Error
 	})
-	// Only a lock wait counts: the UPDATE's lock timeout on PostgreSQL, the writer gate on SQLite, where every
-	// writer excludes the others. A connection the pool could not hand out is not a lock.
-	var pgErr *pgconn.PgError
-	p.sawLocked.Store((errors.As(err, &pgErr) && pgErr.Code == "55P03") || errors.Is(err, connpool.ErrWriterBusy))
+	// Only a lock wait counts: the UPDATE's lock timeout on PostgreSQL and SQL Server, the writer gate on SQLite,
+	// where every writer excludes the others. A connection the pool could not hand out is not a lock.
+	p.sawLocked.Store(dberr.IsLockTimeout(err) || errors.Is(err, connpool.ErrWriterBusy))
 	if err != nil && !p.sawLocked.Load() {
 		return fmt.Errorf("probe: %w", err)
 	}
@@ -699,7 +706,7 @@ func TestDeleteOfARowGoneBeforeTheLock(t *testing.T) {
 	}
 }
 
-// A managed row cannot be deleted: it is removed at its source, or released first.
+// A managed row cannot be deleted: it is removed at its source, or detached first.
 func TestDeleteOfAManagedRowIsRefused(t *testing.T) {
 	ou := newOrg(t)
 	orgID := orgUUID(t, ou)
