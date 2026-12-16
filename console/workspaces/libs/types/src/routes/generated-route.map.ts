@@ -265,6 +265,22 @@ export const generatedRouteMap =  {
                   }
                 }
               }
+            },
+            "llmProviderTemplates": {
+              "path": "/org/:orgId/settings/llm-provider-templates",
+              "wildPath": "/org/:orgId/settings/llm-provider-templates/*",
+              "children": {
+                "create": {
+                  "path": "/org/:orgId/settings/llm-provider-templates/create",
+                  "wildPath": "/org/:orgId/settings/llm-provider-templates/create/*",
+                  "children": {}
+                },
+                "detail": {
+                  "path": "/org/:orgId/settings/llm-provider-templates/:templateId",
+                  "wildPath": "/org/:orgId/settings/llm-provider-templates/:templateId/*",
+                  "children": {}
+                }
+              }
             }
           }
         },
