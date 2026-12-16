@@ -29,6 +29,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -175,11 +176,18 @@ type ShadowAgentRepository interface {
 	// CreateConnection fails with utils.ErrShadowConnectionNameTaken on a
 	// duplicate name.
 	CreateConnection(ctx context.Context, c *models.ShadowConnection) error
-	// UpdateConnection saves c. With credentialChanged it first locks the
-	// connection and fails with utils.ErrShadowConnectionCredentialScanActive
-	// while a queued or running scan includes it, since the worker may hold
-	// its old credential and endpoints.
-	UpdateConnection(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error
+	// UpdateConnection locks and reads the org's connection id, lets change
+	// apply an update to it, and saves the result, in one transaction, so the
+	// update starts from the connection as stored, never from a copy another
+	// update has changed since. change reports whether the update changes the
+	// credential or an endpoint: then it fails with
+	// utils.ErrShadowConnectionCredentialScanActive while a queued or running
+	// scan includes the connection, since the worker may hold its old
+	// credential and endpoints. It fails with gorm.ErrRecordNotFound when the
+	// org has no such connection, and with change's error as it is. It
+	// returns the saved connection.
+	UpdateConnection(ctx context.Context, ouID string, id uuid.UUID,
+		change func(c *models.ShadowConnection) (credentialChanged bool, err error)) (*models.ShadowConnection, error)
 	// DeleteConnection deletes the org's connection id with its agents and
 	// evidence, and fails its pending scans with
 	// models.ShadowScanPlatformDeletedMessage in the same transaction. A
@@ -378,30 +386,24 @@ func (r *shadowAgentRepository) CreateConnection(ctx context.Context, c *models.
 }
 
 func (r *shadowAgentRepository) UpdateConnection(
-	ctx context.Context, c *models.ShadowConnection, credentialChanged bool,
-) error {
-	c.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
-	cfg, err := toJSON(c.Config)
-	if err != nil {
-		return err
-	}
-	hints, err := toJSON(c.SecretHints)
-	if err != nil {
-		return err
-	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	ctx context.Context, ouID string, id uuid.UUID,
+	change func(c *models.ShadowConnection) (credentialChanged bool, err error),
+) (*models.ShadowConnection, error) {
+	var c models.ShadowConnection
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The connection is locked as a delete locks it, so the read, the
+		// scan check and the write are serialized with a delete or another
+		// update of the connection on any replica.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("ou_id = ? AND id = ?", ouID, id).Take(&c).Error; err != nil {
+			return err
+		}
+		credentialChanged, err := change(&c)
+		if err != nil {
+			return err
+		}
 		if credentialChanged {
-			// The connection first, as a delete does, so the scan check and
-			// the write are serialized with a delete or another credential
-			// change of the connection on any replica.
-			locked, err := lockShadowConnection(tx, c.OUID, c.ID)
-			if err != nil {
-				return err
-			}
-			if !locked {
-				return gorm.ErrRecordNotFound
-			}
-			active, err := shadowConnectionScanActive(tx, c.OUID, c.ID)
+			active, err := shadowConnectionScanActive(tx, ouID, id)
 			if err != nil {
 				return err
 			}
@@ -409,8 +411,17 @@ func (r *shadowAgentRepository) UpdateConnection(
 				return utils.ErrShadowConnectionCredentialScanActive
 			}
 		}
+		c.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+		cfg, err := toJSON(c.Config)
+		if err != nil {
+			return err
+		}
+		hints, err := toJSON(c.SecretHints)
+		if err != nil {
+			return err
+		}
 		res := tx.Model(&models.ShadowConnection{}).
-			Where("ou_id = ? AND id = ?", c.OUID, c.ID).
+			Where("ou_id = ? AND id = ?", ouID, id).
 			Updates(map[string]any{
 				"name":             c.Name,
 				"config":           gorm.Expr("?::jsonb", cfg),
@@ -429,6 +440,10 @@ func (r *shadowAgentRepository) UpdateConnection(
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
 }
 
 // lockShadowConnection locks the org's connection id for update, and reports

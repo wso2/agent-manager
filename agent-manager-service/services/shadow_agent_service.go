@@ -326,31 +326,63 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 func (s *shadowAgentService) UpdateConnection(
 	ctx context.Context, ouID string, id uuid.UUID, in ShadowConnectionInput,
 ) (*ShadowConnectionView, error) {
-	c, err := s.loadConnection(ctx, ouID, id)
+	// The update applies to the connection as the repository reads it in
+	// its transaction, so it never writes back a credential or endpoint that
+	// another update has changed since.
+	var attempt *audit.Attempt
+	var refused error
+	c, err := s.repo.UpdateConnection(ctx, ouID, id, func(c *models.ShadowConnection) (bool, error) {
+		var credentialChanged bool
+		credentialChanged, attempt, refused = s.applyConnectionChange(ctx, ouID, c, in)
+		return credentialChanged, refused
+	})
+	switch {
+	case err == nil:
+	case refused != nil:
+		// Refused before the change was recorded.
+		return nil, refused
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		err = utils.ErrShadowConnectionNotFound
+	case errors.Is(err, utils.ErrShadowConnectionNameTaken),
+		errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
+	default:
+		err = fmt.Errorf("failed to update connection: %w", err)
+	}
+	attempt.Complete(ctx, err)
 	if err != nil {
 		return nil, err
 	}
+	v := viewOfConnection(c)
+	return &v, nil
+}
+
+// applyConnectionChange applies in to c, the connection as stored, and
+// begins its audit record. It reports whether the update changes the
+// credential or an endpoint.
+func (s *shadowAgentService) applyConnectionChange(
+	ctx context.Context, ouID string, c *models.ShadowConnection, in ShadowConnectionInput,
+) (bool, *audit.Attempt, error) {
 	if in.Provider == "" {
 		in.Provider = c.Provider
 	}
 	if in.Provider != c.Provider {
-		return nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
+		return false, nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
 	}
 	spec, err := validateConnectionBasics(in)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	endpoints, err := resolveEndpoints(spec, c.Config.Endpoints, in.Endpoints)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	stored, err := s.decryptSecret(c.SecretEncrypted)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	before, err := json.Marshal(stored)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the stored secret: %w", err)
+		return false, nil, fmt.Errorf("encoding the stored secret: %w", err)
 	}
 	// The stored credential is sent to the endpoints, so it is kept only while
 	// every endpoint stays on its origin: after a host change the credential
@@ -367,18 +399,19 @@ func (s *shadowAgentService) UpdateConnection(
 		if endpointsChanged {
 			// Name the cause when only the discarded credential is missing.
 			if _, _, kept := applyConnectionUpdate(spec, in, endpoints, stored, false); kept == nil {
-				return nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again", utils.ErrInvalidInput)
+				return false, nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again",
+					utils.ErrInvalidInput)
 			}
 		}
-		return nil, err
+		return false, nil, err
 	}
 	after, err := json.Marshal(secret)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the secret: %w", err)
+		return false, nil, fmt.Errorf("encoding the secret: %w", err)
 	}
 	encrypted, err := s.sealSecret(spec, secret)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	secretChanged := string(before) != string(after)
 	// A queued or running scan may hold the stored credential and endpoints,
@@ -392,23 +425,9 @@ func (s *shadowAgentService) UpdateConnection(
 		append(connectionAuditOpts(ouID, c, secretChanged),
 			audit.Detail("endpointsChanged", endpointsChanged))...)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
-	if err := s.repo.UpdateConnection(ctx, c, credentialChanged); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			err = utils.ErrShadowConnectionNotFound
-		case errors.Is(err, utils.ErrShadowConnectionNameTaken),
-			errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
-		default:
-			err = fmt.Errorf("failed to update connection: %w", err)
-		}
-		attempt.Complete(ctx, err)
-		return nil, err
-	}
-	attempt.Complete(ctx, nil)
-	v := viewOfConnection(c)
-	return &v, nil
+	return credentialChanged, attempt, nil
 }
 
 // shadowCredentialConfigChanged reports whether an update changes any
