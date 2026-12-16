@@ -31,10 +31,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -173,17 +172,11 @@ func (s *a2aCardReconcilerService) fetchOne(ctx context.Context, row gwmodels.A2
 	switch {
 	case errors.Is(err, gwrepo.ErrA2AAgentCardSuperseded):
 		s.logSuperseded(row)
-	case isUnstorableTextError(err):
+	case dberr.IsUntranslatableText(err):
 		s.recordAttemptFailure(ctx, row, fetched.releaseName, newA2APublicError(a2aCardUnstorableError, err))
 	case err != nil:
 		s.recordAttemptFailure(ctx, row, fetched.releaseName, fmt.Errorf("failed to store agent card: %w", err))
 	}
-}
-
-// isUnstorableTextError reports Postgres refusing text it cannot represent: a \u0000 escape or invalid UTF-8.
-func isUnstorableTextError(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && (pgErr.Code == "22P05" || pgErr.Code == "22021")
 }
 
 // agentReplaced reports a card whose agent was deleted, or replaced by a same-named one, since the card was queued:

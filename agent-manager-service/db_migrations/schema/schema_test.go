@@ -152,10 +152,10 @@ tables:
 }
 
 func TestConstraintNamesStayShort(t *testing.T) {
-	long := constraintName("idx", "a_rather_long_table_name", []string{"first_long_column", "second_long_column", "third"})
+	long := ConstraintName("idx", "a_rather_long_table_name", []string{"first_long_column", "second_long_column", "third"})
 	assert.LessOrEqual(t, len(long), maxNameLength)
-	assert.NotEqual(t, long, constraintName("idx", "a_rather_long_table_name", []string{"first_long_column", "second_long_column", "fourth"}))
-	assert.Equal(t, "pk_agents", constraintName("pk", "agents", nil))
+	assert.NotEqual(t, long, ConstraintName("idx", "a_rather_long_table_name", []string{"first_long_column", "second_long_column", "fourth"}))
+	assert.Equal(t, "pk_agents", ConstraintName("pk", "agents", nil))
 }
 
 func TestNullableColumnsRender(t *testing.T) {

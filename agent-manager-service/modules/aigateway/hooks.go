@@ -19,10 +19,12 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -30,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // The module's tables reference core rows by id, without foreign keys. Its
@@ -151,43 +154,63 @@ func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
 // new upstream. A server is deleted only when no proxy fronts it, so its
 // deletion leaves nothing to tear down.
 func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService, issuers gwrepo.MCPProxyIssuerRepository) {
-	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
+	rt.Subscribe(modkit.EventMCPServerUpdated, mcpServerUpdated(rt, proxies, issuers))
+}
+
+// proxyRedeployer redeploys the MCP proxies that front an MCP server.
+type proxyRedeployer interface {
+	RedeployProxiesOn(ctx context.Context, orgID, serverID string) error
+}
+
+func mcpServerUpdated(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) func(context.Context, modkit.Event) error {
+	return func(ctx context.Context, e modkit.Event) error {
 		var d struct {
 			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
-		pruneRulesOfRemovedTools(ctx, rt, issuers, e.OrgID, d.ID)
-		return proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
-	})
+		// The redeploy runs whatever the cleanup does; both errors go back so the dispatcher retries.
+		cleanupErr := pruneRulesOfRemovedTools(ctx, rt, issuers, e.OrgID, d.ID)
+		redeployErr := proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
+		return errors.Join(redeployErr, cleanupErr)
+	}
 }
 
+// pruneSkewMargin is how far before the prune started a rule must have been saved to be pruned. A rule saved within
+// it (the same microsecond, or on a replica whose clock runs behind) is left for the next prune: a leftover rule for a
+// removed tool restricts nothing.
+const pruneSkewMargin = 5 * time.Second
+
+// pruneCutoff is the time before which rules may be pruned, given when the prune started.
+func pruneCutoff(start time.Time) time.Time { return start.Add(-pruneSkewMargin) }
+
 // pruneRulesOfRemovedTools deletes the issuer tool rules for tools the MCP server no longer lists. A server that
-// lists no tools is left alone, as validation treats that as "tools unknown". Best effort: a failure is logged and
-// the redeploy goes on.
-func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) {
+// lists no tools is left alone, as validation treats that as "tools unknown", and so is one whose tool list cannot be
+// parsed (logged; a retry would not help). A failed read or delete is returned. A rule saved within pruneSkewMargin of the
+// tool list being read, or after, is kept: it may have been validated against a newer list.
+func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) error {
+	cutoff := pruneCutoff(dbx.Now()) // the clock the rule writers stamp updated_at with, taken before the tool list is read
 	server, err := rt.Core().GetMCPServerByID(ctx, orgID, serverID)
 	if err != nil {
-		rt.Logger().Warn("MCP server updated: reading its tools failed", "serverId", serverID, "error", err)
-		return
+		return fmt.Errorf("read the tools of MCP server %s: %w", serverID, err)
 	}
 	names, err := gwsvc.MCPServerToolNames(server)
 	if err != nil {
 		rt.Logger().Warn("MCP server updated: reading its tool list failed; tool rules not pruned", "serverId", serverID, "error", err)
-		return
+		return nil
 	}
 	if len(names) == 0 {
-		return
+		return nil
 	}
-	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names)
+	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names, cutoff)
 	if err != nil {
-		rt.Logger().Warn("MCP server updated: pruning tool rules failed", "serverId", serverID, "error", err)
-		return
+		return fmt.Errorf("prune the tool rules of MCP server %s: %w", serverID, err)
 	}
 	if pruned > 0 {
 		rt.Logger().Info("MCP server updated: pruned tool rules of removed tools", "serverId", serverID, "prunedRuleCount", pruned)
 	}
+	return nil
 }
 
 // subscribeLLMProviders has the llm_provider.updated handler redeploy a

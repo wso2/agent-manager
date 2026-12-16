@@ -208,7 +208,7 @@ func (r *llmProviderRepo) Get(ctx context.Context, ouID, handle string) (*models
 
 // sealCredentials stores the new credentials of up, owned by the provider id, and releases those it drops. old is
 // the upstream as stored before, or nil on a create.
-func (r *llmProviderRepo) sealCredentials(tx *gorm.DB, orgID, id uuid.UUID, up *models.LLMProviderUpstream, old *models.LLMProviderUpstream) error {
+func (r *llmProviderRepo) sealCredentials(tx *gorm.DB, orgID, id uuid.UUID, handle string, up *models.LLMProviderUpstream, old *models.LLMProviderUpstream) error {
 	for _, name := range []string{endpointMain, endpointSandbox} {
 		e := endpointOf(up, name)
 		var current *uuid.UUID
@@ -224,7 +224,7 @@ func (r *llmProviderRepo) sealCredentials(tx *gorm.DB, orgID, id uuid.UUID, up *
 				if r.secrets == nil {
 					return ErrNoSecretStore
 				}
-				secretID, err := r.secrets.Put(tx, orgID.String(), llmProviderSecretOwner, id, current, *v)
+				secretID, err := r.secrets.putCredential(tx, credentialSlot{org: orgID.String(), kind: llmProviderSecretOwner, handle: handle, field: name}, id, current, *v)
 				if err != nil {
 					return fmt.Errorf("failed to store the %s credential: %w", name, err)
 				}
@@ -250,7 +250,8 @@ func (r *llmProviderRepo) Create(ctx context.Context, ouID string, in LLMProvide
 		return nil, err
 	}
 	var out *models.LLMProviderResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		var err error
 		out, err = r.CreateTx(ctx, tx, orgID, in)
 		return err
 	})
@@ -278,7 +279,7 @@ func (r *llmProviderRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.
 		return nil, utils.ErrLLMProviderExists
 	}
 	up := in.Upstream
-	if err := r.sealCredentials(tx, orgID, p.ID, &up, nil); err != nil {
+	if err := r.sealCredentials(tx, orgID, p.ID, p.Handle, &up, nil); err != nil {
 		return nil, err
 	}
 	if p.Upstream, err = json.Marshal(up); err != nil {
@@ -303,7 +304,8 @@ func (r *llmProviderRepo) Update(ctx context.Context, ouID string, in LLMProvide
 		return nil, err
 	}
 	var out *models.LLMProviderResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		var err error
 		out, err = r.UpdateTx(ctx, tx, orgID, in)
 		return err
 	})
@@ -341,7 +343,7 @@ func (r *llmProviderRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.
 		return nil, err
 	}
 	up := in.Upstream
-	if err := r.sealCredentials(tx, orgID, p.ID, &up, &stored.Upstream); err != nil {
+	if err := r.sealCredentials(tx, orgID, p.ID, p.Handle, &up, &stored.Upstream); err != nil {
 		return nil, err
 	}
 	if p.Upstream, err = json.Marshal(up); err != nil {

@@ -164,7 +164,13 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
-	issuerFields := map[string]string{"toolRuleCount": "count", "audienceOverridden": "flag"}
+	// Names only: tools with rules and the claim keys they use, never claim values or audiences.
+	issuerFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag",
+	}
+	issuerUpdateFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag", "audienceChanged": "flag",
+	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -195,7 +201,8 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
 		},
 		"mcp_proxy_issuer:create": issuerFields,
-		"mcp_proxy_issuer:update": issuerFields,
+		"mcp_proxy_issuer:update": issuerUpdateFields,
+		"mcp_proxy_issuer:delete": issuerFields,
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

@@ -20,19 +20,24 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // PostgreSQL driver
 	"gorm.io/driver/postgres"
+	"gorm.io/driver/sqlserver"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
@@ -54,7 +59,7 @@ var (
 func instance() *gorm.DB {
 	dbOnce.Do(func() {
 		cfg := config.GetConfig()
-		db = initDbConn(cfg.Database, cfg.POSTGRESQL)
+		db = initDbConn(cfg.Database, cfg.DBServer)
 	})
 	return db
 }
@@ -66,7 +71,7 @@ func (w slogWriter) Printf(format string, v ...interface{}) {
 	slog.Warn(fmt.Sprintf(format, v...), "log_type", "gorm")
 }
 
-func initDbConn(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) *gorm.DB {
+func initDbConn(dbCfg config.DatabaseConfig, cfg config.DBServer) *gorm.DB {
 	gormDB, err := Open(dbCfg, cfg)
 	if err != nil {
 		slog.Error("initDbConn: failed to open the database", "driver", dbCfg.Driver, "error", err)
@@ -77,17 +82,24 @@ func initDbConn(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) *gorm.DB {
 }
 
 // Open connects to the configured database. Pool, logger and GORM settings are the same for every driver.
-func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) {
+func Open(dbCfg config.DatabaseConfig, cfg config.DBServer) (*gorm.DB, error) {
 	var (
 		driverName string
 		dsn        string
 		dialector  func(dsn string, conn gorm.ConnPool) gorm.Dialector
 	)
+	var poolOpts []connpool.Option
 	switch dbCfg.Driver {
 	case config.DBDriverPostgres:
 		driverName, dsn = "pgx", makeConnString(cfg)
 		dialector = func(dsn string, conn gorm.ConnPool) gorm.Dialector {
 			return postgres.New(postgres.Config{DSN: dsn, Conn: conn})
+		}
+	case config.DBDriverSQLServer:
+		driverName, dsn = "sqlserver", makeSQLServerConnString(cfg)
+		poolOpts = append(poolOpts, connpool.WithJSONAsText(), connpool.WithMicrosecondTimes())
+		dialector = func(dsn string, conn gorm.ConnPool) gorm.Dialector {
+			return sqlserver.New(sqlserver.Config{DSN: dsn, Conn: conn})
 		}
 	case config.DBDriverSQLite:
 		if err := os.MkdirAll(filepath.Dir(dbCfg.SQLitePath), 0o750); err != nil {
@@ -110,7 +122,6 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 		_ = sqlConnPool.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
-	var poolOpts []connpool.Option
 	if dbCfg.Driver == config.DBDriverSQLite {
 		// One writer at a time, in turn, for as long as the busy timeout would have waited.
 		poolOpts = append(poolOpts, connpool.WithWriterGate(sqliteBusyTimeout))
@@ -141,8 +152,11 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 		PrepareStmt:            false,
 		FullSaveAssociations:   false,
 		ConnPool:               connPool,
-		// SQLite stores times as text, which sorts correctly only when every value is in the same zone.
-		NowFunc: func() time.Time { return time.Now().UTC() },
+		// SQLite stores times as text, which sorts correctly only when every value is in the same zone. Truncated to
+		// the microseconds every database keeps, so a time reads back as it was written.
+		NowFunc: dbx.Now,
+		// GORM inserts a slice in one statement; SQL Server allows 2,100 parameters in one.
+		CreateBatchSize: createBatchSize(dbCfg.Driver),
 	})
 	if err != nil {
 		_ = sqlConnPool.Close()
@@ -153,6 +167,47 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 
 // sqliteBusyTimeout is how long a SQLite writer waits for the write lock, and for its turn at the writer gate.
 const sqliteBusyTimeout = 5 * time.Second
+
+// sqlServerCreateBatchSize is the most rows GORM inserts in one statement on SQL Server: at the widest table's column
+// count it stays under the 2,100 parameters a statement may have (TestSQLServerBatchFitsParameterLimit).
+const sqlServerCreateBatchSize = 50
+
+func createBatchSize(driver string) int {
+	if driver == config.DBDriverSQLServer {
+		return sqlServerCreateBatchSize
+	}
+	return 0
+}
+
+// makeSQLServerConnString builds go-mssqldb's URL. DB_SSL_MODE maps onto its encrypt settings: disable, require (no
+// certificate check), verify-full (certificate and host name checked) or strict (TDS 8.0); empty leaves the driver's
+// default.
+func makeSQLServerConnString(p config.DBServer) string {
+	params := url.Values{}
+	params.Set("database", p.DBName)
+	switch p.SSLMode {
+	case "disable":
+		params.Set("encrypt", "disable")
+	case "require":
+		params.Set("encrypt", "true")
+		params.Set("TrustServerCertificate", "true")
+	case "verify-full":
+		params.Set("encrypt", "true")
+	case "strict":
+		params.Set("encrypt", "strict")
+	}
+	if p.SSLRootCert != "" {
+		params.Set("certificate", p.SSLRootCert)
+	}
+	conn := &url.URL{
+		Scheme: "sqlserver",
+		User:   url.UserPassword(p.User, p.Password),
+		// An IPv6 host needs brackets before the port; one given with them already keeps them once.
+		Host:     net.JoinHostPort(strings.TrimSuffix(strings.TrimPrefix(p.Host, "["), "]"), strconv.Itoa(p.Port)),
+		RawQuery: params.Encode(),
+	}
+	return conn.String()
+}
 
 // makeSQLiteConnString enables foreign keys and WAL on every connection, and starts every transaction with the write
 // lock (BEGIN IMMEDIATE) so a transaction that reads and then writes never fails to upgrade its lock. _time_format=sqlite
@@ -191,7 +246,7 @@ func GetDB() *gorm.DB {
 	return instance()
 }
 
-func makeConnString(p config.POSTGRESQL) string {
+func makeConnString(p config.DBServer) string {
 	params := url.Values{}
 	// Only set the TLS parameters when configured. Omitting them keeps the DSN
 	// byte-identical to earlier builds, so pgx's libpq-compatible "prefer"

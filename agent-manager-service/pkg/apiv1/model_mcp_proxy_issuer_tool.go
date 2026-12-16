@@ -19,7 +19,7 @@ var _ MappedNullable = &McpProxyIssuerTool{}
 
 // McpProxyIssuerTool The claims a token needs to call one tool. A tool that is not listed is open to any valid token of the issuer.
 type McpProxyIssuerTool struct {
-	// MCP tool name; must be one of the proxy's discovered tools when they are known.
+	// MCP tool name, exactly as the server lists it (spaces included); must be one of the proxy's discovered tools when they are known.
 	Name string `json:"name"`
 	// At most 10 claims; an empty list leaves the tool open.
 	Claims []McpProxyIssuerClaim `json:"claims"`

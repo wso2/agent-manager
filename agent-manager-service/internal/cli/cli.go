@@ -182,7 +182,7 @@ func databaseHasData(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 	}
-	conn, err := db.Open(cfg.Database, cfg.POSTGRESQL)
+	conn, err := db.Open(cfg.Database, cfg.DBServer)
 	if err != nil {
 		return false, err
 	}

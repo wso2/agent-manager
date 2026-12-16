@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -158,8 +157,8 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 	}
 
 	if filters.HasNameFilter() {
-		escapedName := escapeLikeWildcards(filters.Name)
-		baseQuery = baseQuery.Where("LOWER(a.name) LIKE LOWER(?) ESCAPE '\\'", "%"+escapedName+"%")
+		pattern := dbx.LikePattern(filters.Name)
+		baseQuery = baseQuery.Where("LOWER(a.name) LIKE LOWER(?) "+dbx.LikeEscape, pattern)
 	}
 
 	countQuery := baseQuery.Session(&gorm.Session{})
@@ -196,8 +195,8 @@ func (r *CatalogRepo) ListLLMProviders(filters *gwmodels.CatalogListFilters) ([]
 
 	if filters.HasNameFilter() {
 		// Escape LIKE wildcards to prevent SQL injection
-		escapedName := escapeLikeWildcards(filters.Name)
-		query = query.Where("LOWER(a.name) LIKE LOWER(?) ESCAPE '\\'", "%"+escapedName+"%")
+		pattern := dbx.LikePattern(filters.Name)
+		query = query.Where("LOWER(a.name) LIKE LOWER(?) "+dbx.LikeEscape, pattern)
 	}
 
 	// Apply ordering and pagination
@@ -459,15 +458,4 @@ func extractRateLimitingScopeFromConfig(scopeConfig *gwmodels.RateLimitingScopeC
 	}
 
 	return scope
-}
-
-// escapeLikeWildcards escapes LIKE pattern wildcards (% and _) to prevent SQL injection
-// when using user input in LIKE queries
-func escapeLikeWildcards(input string) string {
-	// Escape backslash first to avoid double-escaping
-	escaped := strings.ReplaceAll(input, "\\", "\\\\")
-	// Then escape LIKE wildcards
-	escaped = strings.ReplaceAll(escaped, "%", "\\%")
-	escaped = strings.ReplaceAll(escaped, "_", "\\_")
-	return escaped
 }

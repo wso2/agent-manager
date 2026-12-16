@@ -188,14 +188,14 @@ func (a *MCPProxiesAPIService) CreateMCPProxyExecute(r ApiCreateMCPProxyRequest)
 }
 
 type ApiCreateMCPProxyIssuerRequest struct {
-	ctx                    context.Context
-	ApiService             *MCPProxiesAPIService
-	proxyId                string
-	mcpProxyIssuerDocument *McpProxyIssuerDocument
+	ctx                          context.Context
+	ApiService                   *MCPProxiesAPIService
+	proxyId                      string
+	mcpProxyIssuerCreateDocument *McpProxyIssuerCreateDocument
 }
 
-func (r ApiCreateMCPProxyIssuerRequest) McpProxyIssuerDocument(mcpProxyIssuerDocument McpProxyIssuerDocument) ApiCreateMCPProxyIssuerRequest {
-	r.mcpProxyIssuerDocument = &mcpProxyIssuerDocument
+func (r ApiCreateMCPProxyIssuerRequest) McpProxyIssuerCreateDocument(mcpProxyIssuerCreateDocument McpProxyIssuerCreateDocument) ApiCreateMCPProxyIssuerRequest {
+	r.mcpProxyIssuerCreateDocument = &mcpProxyIssuerCreateDocument
 	return r
 }
 
@@ -242,8 +242,8 @@ func (a *MCPProxiesAPIService) CreateMCPProxyIssuerExecute(r ApiCreateMCPProxyIs
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
-	if r.mcpProxyIssuerDocument == nil {
-		return localVarReturnValue, nil, reportError("mcpProxyIssuerDocument is required and must be specified")
+	if r.mcpProxyIssuerCreateDocument == nil {
+		return localVarReturnValue, nil, reportError("mcpProxyIssuerCreateDocument is required and must be specified")
 	}
 
 	// to determine the Content-Type header
@@ -264,7 +264,7 @@ func (a *MCPProxiesAPIService) CreateMCPProxyIssuerExecute(r ApiCreateMCPProxyIs
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
 	// body params
-	localVarPostBody = r.mcpProxyIssuerDocument
+	localVarPostBody = r.mcpProxyIssuerCreateDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err

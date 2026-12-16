@@ -30,10 +30,10 @@ import (
 
 // fakeUnit records what the typed helpers pass through.
 type fakeUnit struct {
-	applyKind, releaseKind, handle string
-	spec                           any
-	revision                       int64
-	label                          string
+	applyKind, detachKind, handle string
+	spec                          any
+	revision                      int64
+	label                         string
 }
 
 func (u *fakeUnit) Tx() *gorm.DB { return nil }
@@ -43,8 +43,8 @@ func (u *fakeUnit) Apply(kind string, spec any, revision int64, label string) (m
 	return modkit.ApplyResult{ID: "id-1", Outcome: modkit.OutcomeCreated}, nil
 }
 
-func (u *fakeUnit) Release(kind, handle string) error {
-	u.releaseKind, u.handle = kind, handle
+func (u *fakeUnit) Detach(kind, handle string) error {
+	u.detachKind, u.handle = kind, handle
 	return nil
 }
 
@@ -87,14 +87,14 @@ func TestHelpersPassThrough(t *testing.T) {
 		res, err := managedv1.Apply(u, managedv1.MCPServer, managedv1.Item[managedv1.Server]{Spec: spec, Revision: 7, SourceLabel: "prod-eu"})
 		require.NoError(t, err)
 		assert.Equal(t, modkit.ApplyResult{ID: "id-1", Outcome: modkit.OutcomeCreated}, res)
-		return managedv1.Release(u, managedv1.LLMProvider, "p")
+		return managedv1.Detach(u, managedv1.LLMProvider, "p")
 	})
 	require.NoError(t, err)
 	assert.Equal(t, spec, m.unit.spec)
 	assert.EqualValues(t, 7, m.unit.revision)
 	assert.Equal(t, "prod-eu", m.unit.label)
 	assert.Equal(t, "mcp_server/v1", m.unit.applyKind, "the apply's kind")
-	assert.Equal(t, "llm_provider/v1", m.unit.releaseKind, "the release's kind")
+	assert.Equal(t, "llm_provider/v1", m.unit.detachKind, "the detached row's kind")
 	assert.Equal(t, "p", m.unit.handle)
 
 	rows, err := managedv1.List(context.Background(), rt, managedv1.LLMProviderTemplate)

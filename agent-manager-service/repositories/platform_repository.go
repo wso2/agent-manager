@@ -18,7 +18,6 @@ package repositories
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -409,7 +408,9 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 		a.Labels = append(a.Labels, models.AgentLabel{AgentID: a.ID, OrgID: org.ID, LabelKey: k, LabelValue: optional(in.Labels[k])})
 	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Run again on a lock conflict: concurrent creates naming one issuer can deadlock on its lock row (on SQL Server
+	// a failed duplicate insert keeps its shared lock until the transaction ends).
+	err = dbx.RetryTx(ctx, r.db, func(tx *gorm.DB) error {
 		if in.Identity != nil {
 			// Lock first (schema rule 10); writeAgentIdentity takes it again, which is a no-op.
 			if err := lockIdentityIssuer(tx, org.ID, in.Identity.Issuer); err != nil {
@@ -463,36 +464,9 @@ func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentNam
 	return response, err
 }
 
-// withAgentReadSnapshot keeps agent, label and identity reads on one database
-// snapshot. SQLite's configured transactions take a writer turn, so a plain
-// BEGIN on a dedicated connection is needed for read-only work.
+// withAgentReadSnapshot keeps agent, label and identity reads on one database snapshot.
 func (r *platformRepo) withAgentReadSnapshot(ctx context.Context, read func(*gorm.DB) error) error {
-	if r.db.Name() != "sqlite" {
-		return r.db.WithContext(ctx).Transaction(read, r.identityReadOptions())
-	}
-	pool, err := r.db.DB()
-	if err != nil {
-		return fmt.Errorf("opening agent read snapshot: %w", err)
-	}
-	conn, err := pool.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("opening agent read connection: %w", err)
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
-		return fmt.Errorf("beginning agent read snapshot: %w", err)
-	}
-	defer func() { _, _ = conn.ExecContext(context.Background(), "ROLLBACK") }()
-	reader := r.db.Session(&gorm.Session{NewDB: true, Context: ctx})
-	reader.Statement.ConnPool = conn
-	return read(reader)
-}
-
-func (r *platformRepo) identityReadOptions() *sql.TxOptions {
-	if r.db.Name() == "postgres" {
-		return &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
-	}
-	return nil // SQLite holds one read snapshot for the whole transaction.
+	return dbx.ReadSnapshot(r.db.WithContext(ctx), read)
 }
 
 func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (bool, error) {
@@ -502,7 +476,9 @@ func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectNa
 	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
 	identityChanged := false
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Run again on a lock conflict, as CreateAgent does.
+	err = dbx.RetryTx(ctx, r.db, func(tx *gorm.DB) error {
+		identityChanged = false
 		if in.SetIdentity && in.Identity != nil {
 			// Keep the issuer lock before the agent lock, as in agent creation.
 			if err := lockIdentityIssuer(tx, a.OrgID, in.Identity.Issuer); err != nil {

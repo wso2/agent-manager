@@ -36,6 +36,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/agentcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
@@ -165,6 +166,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return modkit.PublishTx(rt, ctx, tx, mcpcatalogv1.ProxyDeleted, d)
 		})
 	}
+	// The AI Hub lists A2A agents on API portals as the gateway serves them: it reads them from this module.
+	modkit.Provide(rt, agentcatalogv1.ID, agentcatalogv1.Catalog(gw.AgentCatalog))
 	rt.Subscribe(modkit.EventAgentUpdated, func(ctx context.Context, e modkit.Event) error {
 		var d struct {
 			ID              string `json:"id"`

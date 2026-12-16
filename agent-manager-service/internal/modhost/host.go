@@ -132,7 +132,7 @@ func (h *Host) Permissions() *rbac.Registry {
 }
 
 // New creates the host for the modules compiled into this binary. driver is
-// the database driver name ("sqlite" or "postgres").
+// the database driver name ("sqlite", "postgres" or "sqlserver").
 func New(db *gorm.DB, driver string, log *slog.Logger) *Host {
 	return NewWith(db, driver, log, modkit.Registered())
 }

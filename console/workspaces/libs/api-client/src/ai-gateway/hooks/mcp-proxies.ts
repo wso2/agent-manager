@@ -45,6 +45,7 @@ import {
 } from "../apis/mcp-proxies";
 import { getMCPServer, mcpServerFromDocument } from "../../acp-core/apis/mcp-servers";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { readAllPages } from "../../shared/pagination";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 export function useListMCPProxies(
@@ -56,6 +57,21 @@ export function useListMCPProxies(
   return useApiQuery<MCPProxyListResponse>({
     queryKey: ["mcp-proxies", params, query],
     queryFn: () => listMCPProxies(params, query, getToken).then(proxyListFromDocuments),
+    enabled: gatewayPresent && !!params.orgName,
+  });
+}
+
+/** Every MCP proxy in the organization, read page by page. */
+export function useListAllMCPProxies(params: ListMCPProxiesPathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyListResponse>({
+    queryKey: ["mcp-proxies", params, "all"],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPProxies(params, { limit, offset }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => proxyListFromDocuments({ list, pagination: { total: list.length } })),
     enabled: gatewayPresent && !!params.orgName,
   });
 }

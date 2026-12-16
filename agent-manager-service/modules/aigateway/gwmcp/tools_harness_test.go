@@ -127,12 +127,22 @@ func (m *MockToolsetHandler) ListLLMGuardrails(
 	}}, nil
 }
 
+func (m *MockToolsetHandler) ListDeployableLLMGuardrails(
+	ctx context.Context, ouID string, providerID string,
+) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	m.recordCall("ListDeployableLLMGuardrails", ouID, providerID)
+	schema := map[string]interface{}{"type": "object", "properties": map[string]interface{}{"mask": map[string]interface{}{"type": "boolean"}}}
+	return &gwmodels.LLMPolicyAvailabilityResponse{Count: 2, List: []gwmodels.LLMPolicyDefinition{
+		{Name: testGuardrailName, Version: "v1", Parameters: schema},
+		{Name: "word-count", Version: "v1", Parameters: schema},
+	}}, nil
+}
+
 func (m *MockToolsetHandler) GetLLMProvider(
 	ctx context.Context, ouID string, providerID string,
-) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error) {
+) (*gwmodels.LLMProvider, error) {
 	m.recordCall("GetLLMProvider", ouID, providerID)
-	status, archived := gwmodels.DeploymentStatusDeployed, gwmodels.DeploymentStatusArchived
-	return testLLMProvider(providerID), []*gwmodels.Deployment{{Status: &status}, {Status: &archived}}, nil
+	return testLLMProvider(providerID), nil
 }
 
 // testLLMProvider is the provider the mock serves: deployed, with an upstream

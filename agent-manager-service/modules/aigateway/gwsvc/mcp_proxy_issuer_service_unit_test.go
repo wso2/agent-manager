@@ -21,8 +21,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -178,14 +180,26 @@ func TestEffectiveAudiences(t *testing.T) {
 	}, effectiveAudiences(defaults, &override))
 }
 
-type fakeProxies struct{ redeployed int }
+type fakeProxies struct {
+	redeployed int
+	// onRedeploy runs when the proxy is re-emitted; its error is returned.
+	onRedeploy func() error
+	// identifierErr is returned by MCPResourceServerIdentifier when set.
+	identifierErr error
+}
 
 func (f *fakeProxies) RedeployMCPProxy(context.Context, *gwmodels.MCPProxy, string) error {
 	f.redeployed++
+	if f.onRedeploy != nil {
+		return f.onRedeploy()
+	}
 	return nil
 }
 
 func (f *fakeProxies) MCPResourceServerIdentifier(context.Context, string, uuid.UUID, *gwmodels.MCPProxy) (string, error) {
+	if f.identifierErr != nil {
+		return "", f.identifierErr
+	}
 	return "https://gw.example.com/ledger/mcp", nil
 }
 
@@ -197,20 +211,36 @@ type issuerFixture struct {
 	logs    *bytes.Buffer
 	agents  map[string]modkit.Agent
 	stored  []gwmodels.MCPProxyIssuer
+	locked  int // WithProxyLock calls
+	// version is the stored version stamp of the proxy; beforeLock runs as the lock is taken.
+	version    time.Time
+	beforeLock func()
 }
 
 func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFixture {
 	t.Helper()
 	f := &issuerFixture{proxies: &fakeProxies{}, logs: &bytes.Buffer{}, agents: map[string]modkit.Agent{}}
-	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New()}
+	f.version = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New(), Artifact: &gwmodels.Artifact{UpdatedAt: f.version}}
 	f.repo = &gwrepomocks.MCPProxyIssuerRepositoryMock{
+		WithProxyLockFunc: func(ctx context.Context, _ string, _ uuid.UUID, fn func(context.Context) error) error {
+			f.locked++
+			if f.beforeLock != nil {
+				f.beforeLock() // a concurrent write that commits before the lock is taken
+			}
+			return fn(ctx)
+		},
+		ProxyVersionFunc: func(context.Context, string, uuid.UUID) (time.Time, error) { return f.version, nil },
 		ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 			return f.stored, nil
 		},
 		GetFunc: func(_ context.Context, _ string, _, id uuid.UUID) (*gwmodels.MCPProxyIssuer, error) {
 			for i := range f.stored {
 				if f.stored[i].UUID == id {
-					return &f.stored[i], nil
+					// A copy, as a database read is: a later write to the stored row must not change what was read.
+					cp := f.stored[i]
+					cp.Rules = slices.Clone(f.stored[i].Rules)
+					return &cp, nil
 				}
 			}
 			return nil, gorm.ErrRecordNotFound
@@ -478,7 +508,7 @@ func identityAgentService(t *testing.T, identity *modkit.AgentIdentity, configur
 				if configured {
 					return []gwmodels.MCPProxyIssuer{{Issuer: testIssuer}}, nil
 				}
-				return nil, nil
+				return []gwmodels.MCPProxyIssuer{}, nil
 			},
 		},
 	}

@@ -134,10 +134,10 @@ func (a subscriptionArtifacts) DeployedProxies(ctx context.Context, orgID string
 
 func (a subscriptionArtifacts) ProxyOf(ctx context.Context, orgID, artifactID string) (string, string, bool, error) {
 	var handles []string
-	if err := a.db.WithContext(ctx).Raw(`SELECT a.handle FROM mod_ai_gateway_artifacts a `+
-		`LEFT JOIN mod_ai_gateway_mcp_proxy_endpoint_environments ee ON ee.mcp_proxy_id = a.id AND ee.org_id = a.org_id `+
-		`WHERE a.org_id = ? AND a.kind = ? AND (ee.artifact_id = ? OR a.id = ?) LIMIT 1`,
-		orgID, gwmodels.KindMCPProxy, artifactID, artifactID).Scan(&handles).Error; err != nil {
+	if err := a.db.WithContext(ctx).Table("mod_ai_gateway_artifacts a").
+		Joins("LEFT JOIN mod_ai_gateway_mcp_proxy_endpoint_environments ee ON ee.mcp_proxy_id = a.id AND ee.org_id = a.org_id").
+		Where("a.org_id = ? AND a.kind = ? AND (ee.artifact_id = ? OR a.id = ?)", orgID, gwmodels.KindMCPProxy, artifactID, artifactID).
+		Order("a.handle").Limit(1).Pluck("a.handle", &handles).Error; err != nil {
 		return "", "", false, fmt.Errorf("find the MCP proxy of artifact %s: %w", artifactID, err)
 	}
 	if len(handles) == 0 {

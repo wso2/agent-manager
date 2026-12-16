@@ -32,9 +32,9 @@ type LLMProvider struct {
 	Description    *string   `gorm:"column:description"`
 	TemplateHandle string    `gorm:"column:template_handle"`
 	// Upstream is the stored LLMProviderUpstream: credentials by secret id only.
-	Upstream json.RawMessage `gorm:"column:upstream"`
+	Upstream json.RawMessage `gorm:"column:upstream;serializer:json"`
 	// ModelProviders is the provider's model list as the API documents it, or nil.
-	ModelProviders json.RawMessage `gorm:"column:model_providers"`
+	ModelProviders json.RawMessage `gorm:"column:model_providers;serializer:json"`
 	OpenAPI        *string         `gorm:"column:openapi"`
 	CreatedBy      *string         `gorm:"column:created_by"`
 	CreatedAt      time.Time       `gorm:"column:created_at"`

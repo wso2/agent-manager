@@ -98,6 +98,8 @@ AMP stores its data in SQLite by default, and the API creates and migrates its t
 
 To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from the bundle's `db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
 
+SQL Server works the same way: SQL Server 2025, or SQL Server 2022 at the oldest. Create the tables from the bundle's `db/sqlserver/schema.sql`, turn on the two row-versioning settings AMP needs (`READ_COMMITTED_SNAPSHOT` and `ALLOW_SNAPSHOT_ISOLATION`), and set `db.driver: sqlserver` in `amp.yaml`; a host alone means PostgreSQL. [The SQL Server README](../deployments/compose/db/sqlserver/README.md) has the steps, the settings and the privileges. AMP never changes a SQL Server schema either, and refuses to start without those settings or against a schema that doesn't match its release.
+
 Switching databases later does not copy data across.
 
 ## Sign in
@@ -136,13 +138,40 @@ Neither username nor password may contain a comma or a colon. The other two role
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. The MCP endpoints sign in through the identity provider, so they need `idp`. `amctl` works in both modes: in file mode it signs in with a username and password instead of a browser.
+Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
 
 ```bash
 amctl login --url http://localhost:9000 --name local --username admin
 ```
 
 It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
+
+### Connecting amctl and MCP clients
+
+Both reach the API with a bearer token. The MCP endpoint at `/mcp` behaves the same in either mode; only how the client gets its token differs.
+
+In **idp** mode the client discovers it. The API's protected-resource metadata points at the identity provider, the client opens a browser to sign in, and the token it gets back refreshes itself:
+
+```bash
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --client-id am-mcp --callback-port 33418
+```
+
+`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI that `amp-init` registers in ThunderID.
+
+In **file** mode there is no authorization server to discover: the API issues the tokens it accepts, so its metadata endpoint answers `503` with a JSON error whose `code` is `IDENTITY_PROVIDER_REQUIRED`, rather than send the client to a sign-in whose token would then be refused. (A plain-text `503 protected resource metadata not configured` is a different case: an `idp` deployment with no authorization server set.) Sign in with `POST /auth/login` and give the client the token:
+
+```bash
+TOKEN=$(curl -sf -X POST http://localhost:9000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again, run `claude mcp remove agent-manager` (the existing registration keeps the expired token, and `claude mcp add` will not replace it), then run the `claude mcp add` command again with the new token. Use `idp` mode if you would rather not.
 
 To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
 
@@ -226,11 +255,11 @@ Run these from the bundle's folder:
 | Start again | `docker compose up -d --wait` |
 | Follow logs | `docker compose logs -f` (or name a service, such as `amp-api`) |
 | See what's running | `docker compose ps` |
-| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL is not touched) |
+| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL or SQL Server is not touched) |
 
 ### Upgrade
 
-Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
+Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL or SQL Server, apply the schema changes the release notes list before starting the new stack.
 
 ### Rotate the encryption key
 
@@ -255,7 +284,7 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite or PostgreSQL), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
 
 ## Troubleshooting
 
@@ -265,7 +294,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of AMP 2.x and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), but monitors don't run yet, so there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

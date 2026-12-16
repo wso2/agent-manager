@@ -140,7 +140,7 @@ func (h finalizeWritesARow) Run(_ context.Context, tx *gorm.DB, phase modkit.Pha
 	return moduleRow(tx, h.org, "teardown-"+uuid.NewString())
 }
 
-func TestApplyVersusDeleteOfReleasedRowDoesNotDeadlock(t *testing.T) {
+func TestApplyVersusDeleteOfDetachedRowDoesNotDeadlock(t *testing.T) {
 	f := newFixture(t)
 	f.sharedRow(t)
 	coreext.Set(finalizeWritesARow{org: f.org})
@@ -149,12 +149,12 @@ func TestApplyVersusDeleteOfReleasedRowDoesNotDeadlock(t *testing.T) {
 		func(round int) error {
 			return f.unit(func(tx *gorm.DB) error {
 				_, err := f.svc.Apply(context.Background(), tx, f.org, "ai-gateway", models.ManagedKindMCPServer,
-					server(fmt.Sprintf("released-%d", round)), 1, "prod-eu")
+					server(fmt.Sprintf("detached-%d", round)), 1, "prod-eu")
 				return err
 			}, fmt.Sprintf("apply-%d", round))
 		},
 		func(round int) error {
-			h := fmt.Sprintf("released-%d", round)
+			h := fmt.Sprintf("detached-%d", round)
 			_, err := f.repos.servers.Create(context.Background(), f.ou, repositories.MCPServerInput{
 				Handle: h, DisplayName: h, Upstream: models.MCPServerUpstream{URL: "https://mcp.example.com"},
 			})
@@ -165,7 +165,7 @@ func TestApplyVersusDeleteOfReleasedRowDoesNotDeadlock(t *testing.T) {
 		})
 }
 
-func TestApplyVersusReleaseSweepDoesNotDeadlock(t *testing.T) {
+func TestApplyVersusDetachSweepDoesNotDeadlock(t *testing.T) {
 	f := newFixture(t)
 	f.sharedRow(t)
 	race(t,
@@ -178,7 +178,7 @@ func TestApplyVersusReleaseSweepDoesNotDeadlock(t *testing.T) {
 		},
 		func(round int) error {
 			return f.unit(func(tx *gorm.DB) error {
-				return f.svc.Release(context.Background(), tx, f.org, "ai-gateway", models.ManagedKindMCPServer, "swept")
+				return f.svc.Detach(context.Background(), tx, f.org, "ai-gateway", models.ManagedKindMCPServer, "swept")
 			}, fmt.Sprintf("sweep-%d", round))
 		})
 }

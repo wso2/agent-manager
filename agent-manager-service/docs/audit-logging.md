@@ -334,7 +334,7 @@ The operations below emit a record describing what actually changed, not just th
 | OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
-| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
+| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:detach` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
@@ -361,6 +361,7 @@ The operations below emit a record describing what actually changed, not just th
 Three of these carry detail worth calling out:
 
 - **Removing the card source of a proxied environment discards the stored upstream secret too**, so `ai_gateway:agent:remove_card_source` is fail-closed and carries the proxy's `upstreamAuthHeader` and `upstreamAuthChanged`.
+- **MCP proxy issuer writes are fail-closed**: a trusted issuer is a privilege change that lands at the gateway. The service annotates the record (`issuer id`, `toolNames`, `claimKeys`, never values or the audience) right after the change commits and before the gateway is re-emitted, so a failed re-emission still leaves the record. Deleting rules for tools an MCP server no longer lists is logged only: the module runtime has no way to record a system-actor event from an event handler.
 - **AI Gateway fail-closed routes are marked on the route** (`modkit.AuditFailClosed`): the core writes the intent record before the handler runs and answers 503 when it cannot; the route's record is the outcome record.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
 
@@ -405,7 +406,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |
 | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
-| `managed_resource:release` | config | 2 notice | `module`, `kind` |
+| `managed_resource:detach` | config | 2 notice | `module`, `kind` |
 | `mcp_server:read` | read | 1 info | — |
 | `oauth2_key:create` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
 | `oauth2_key:delete` | credential | 4 critical | `clientKept`, `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
@@ -486,9 +487,9 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
 | `ai_gateway:mcp_proxy:read` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:update` | config | 1 info | — |
-| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
-| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | — |
-| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceChanged`, `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
 | `ai_gateway:scope:create` | identity | 4 critical | — |
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |
