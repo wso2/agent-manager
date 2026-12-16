@@ -274,7 +274,7 @@ describe("unified OAuth draft", () => {
     expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Platform" })).not.toBeInTheDocument();
   });
-  it("preserves differing rules and other endpoint tools until explicit replacement", async () => {
+  it("keeps each issuer's own rules and other endpoint tools", async () => {
     const a = doc(),
       b = doc("partner", "https://partner.example.com");
     a.spec.tools = [
@@ -288,15 +288,40 @@ describe("unified OAuth draft", () => {
     h.list.data.list = [a, b];
     render(<Harness />);
     await screen.findByRole("checkbox", { name: "Corp" });
+    expect(screen.getAllByText("roles: reader").length).toBeGreaterThan(0);
+    expect(screen.queryAllByText("scope: read")).toHaveLength(0);
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.update).not.toHaveBeenCalled();
-    click("Use first issuer’s rules for all");
+    fireEvent.click(screen.getByRole("button", { name: /^Partner\s*Tools with claims: 1/ }));
+    expect((await screen.findAllByText("scope: read")).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText("roles: reader")).toHaveLength(0);
+    click("Edit");
+    fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value: "write" } });
+    click("Save claim");
     click("Save");
     await waitFor(() => expect(h.update).toHaveBeenCalledOnce());
-    expect(h.update.mock.calls[0][0].body.spec.tools).toContainEqual({
-      name: "hidden",
-      claims: [{ claim: "team", values: ["B"] }],
+    const body = h.update.mock.calls[0][0].body;
+    expect(body.metadata.name).toBe("partner");
+    expect(body.spec.tools).toEqual([
+      { name: "hidden", claims: [{ claim: "team", values: ["B"] }] },
+      { name: "read", claims: [{ claim: "scope", values: ["write"] }] },
+    ]);
+  });
+  it("opens an empty panel for a newly selected issuer and saves only its rules", async () => {
+    const a = doc();
+    a.spec.tools = [{ name: "read", claims: [{ claim: "roles", values: ["reader"] }] }];
+    h.list.data.list = [a];
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    expect(screen.queryAllByText("roles: reader")).toHaveLength(0);
+    addClaim("scope", "write", ["write"]);
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.create.mock.calls[0][0].body.spec).toMatchObject({
+      issuer: "https://partner.example.com",
+      tools: [{ name: "write", claims: [{ claim: "scope", values: ["write"] }] }],
     });
   });
   it("never silently flattens inherited audiences", async () => {
