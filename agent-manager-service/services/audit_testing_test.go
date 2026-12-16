@@ -18,9 +18,15 @@ package services
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
 // auditableCtx returns a context carrying a recorder that discards events.
@@ -36,4 +42,141 @@ import (
 func auditableCtx(t *testing.T) context.Context {
 	t.Helper()
 	return audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
+}
+
+// capturingSink keeps every event written so a test can assert on the record
+// itself rather than on the call that produced it.
+type capturingSink struct {
+	mu     sync.Mutex
+	events []audit.Event
+}
+
+func (c *capturingSink) Name() string { return "capturing" }
+
+func (c *capturingSink) Write(_ context.Context, events []audit.Event) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = append(c.events, events...)
+	return nil
+}
+
+func (c *capturingSink) captured() []audit.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.events)
+}
+
+// capturingAuditCtx returns a context whose recorder writes into the returned
+// sink, plus the flush that has to run before the events can be read. The
+// recorder is buffered, so without the flush a test races the writer goroutine.
+func capturingAuditCtx(t *testing.T) (context.Context, *capturingSink, func()) {
+	t.Helper()
+	sink := &capturingSink{}
+	rec := audit.NewRecorder(sink, discardLogger(), audit.Config{BatchSize: 1})
+	ctx := audit.WithRecorder(context.Background(), rec)
+	return ctx, sink, func() {
+		require.NoError(t, rec.Close(context.Background()))
+	}
+}
+
+func findEvent(events []audit.Event, action audit.Action) (audit.Event, bool) {
+	for _, e := range events {
+		if e.Action == action {
+			return e, true
+		}
+	}
+	return audit.Event{}, false
+}
+
+// TestConfigCreateRecordNamesWhatWasAdded is the record that was missing:
+// adding a config to an agent left only its api-key:create records, which
+// say a key was minted but not that a config was added, to which agent, or
+// what it binds.
+func TestConfigCreateRecordNamesWhatWasAdded(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	req := models.CreateAgentModelConfigRequest{
+		Name: "openai-config",
+		Type: models.AgentConfigTypeLLM,
+		EnvMappings: map[string]models.EnvModelConfigRequest{
+			"production":  {ProviderName: "openai-prod"},
+			"development": {ProviderName: "openai-dev"},
+			"staging":     {ProviderName: "openai-dev"},
+		},
+	}
+	created := &models.AgentModelConfigResponse{UUID: "cfg-1", Name: "openai-config", Type: models.AgentConfigTypeLLM}
+
+	svc.recordConfigCreate(ctx, "ou-1", "proj", "agent", req, created)
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigCreate)
+	require.True(t, ok, "adding a config must be recorded as agent-config:create")
+	require.Equal(t, "agent-config", e.ResourceType)
+	require.Equal(t, "cfg-1", e.ResourceID)
+	require.Equal(t, "openai-config", e.ResourceName)
+	require.Equal(t, "proj", e.ProjectName)
+	require.Equal(t, "agent", e.Details["agentName"])
+	require.Equal(t, "llm", e.Details["configType"])
+	require.EqualValues(t, 3, e.Details["environmentCount"])
+	require.Equal(t, []string{"openai-dev", "openai-prod"}, e.Details["providerNames"],
+		"provider names are listed once each, sorted")
+}
+
+// TestConfigCreateRecordCarriesNoCredential pins what the record may hold. A
+// config's request carries per-environment policies and resilience settings,
+// and creating it mints keys; none of that belongs in this record.
+func TestConfigCreateRecordCarriesNoCredential(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	req := models.CreateAgentModelConfigRequest{
+		Name: "mcp-config", Type: models.AgentConfigTypeMCP,
+		EnvMappings: map[string]models.EnvModelConfigRequest{"dev": {ProviderName: "github-mcp"}},
+	}
+	svc.recordConfigCreate(ctx, "ou-1", "proj", "agent", req,
+		&models.AgentModelConfigResponse{UUID: "cfg-2", Name: "mcp-config", Type: models.AgentConfigTypeMCP})
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigCreate)
+	require.True(t, ok)
+	require.ElementsMatch(t,
+		[]string{"agentName", "configName", "configType", "environmentCount", "providerNames"},
+		keysOf(e.Details), "only names and counts; no policies, keys or secret references")
+	_, dropped := e.Details["_droppedKeys"]
+	require.False(t, dropped, "every detail written must be declared in the action's schema")
+}
+
+// TestConfigDeleteRecordSaysWhichKindOfConfig covers MCP configs, whose removal
+// was recorded only as the route's agent:delete, which reads as if the agent
+// itself was deleted.
+func TestConfigDeleteRecordSaysWhichKindOfConfig(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	config := &models.AgentConfiguration{
+		UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP,
+		EnvMCPMappings: []models.EnvAgentMCPMapping{
+			{EnvironmentUUID: uuid.New(), MCPProxy: &models.MCPProxy{Artifact: &models.Artifact{Handle: "github-mcp"}}},
+			{EnvironmentUUID: uuid.New(), MCPProxy: &models.MCPProxy{Artifact: &models.Artifact{Handle: "github-mcp"}}},
+		},
+	}
+	svc := &agentConfigurationService{logger: discardLogger()}
+	svc.recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 2)
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigDelete)
+	require.True(t, ok)
+	require.Equal(t, "github-tools", e.ResourceName)
+	require.Equal(t, "mcp", e.Details["configType"])
+	require.EqualValues(t, 2, e.Details["environmentCount"])
+	require.Equal(t, []string{"github-mcp"}, e.Details["providerNames"],
+		"the deleted config's proxy is named, once")
+}
+
+func keysOf(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
 }
