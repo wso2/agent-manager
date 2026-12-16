@@ -145,12 +145,13 @@ func replaceRules(tx *gorm.DB, issuer *gwmodels.MCPProxyIssuer) error {
 		rule := &issuer.Rules[i]
 		rule.UUID = uuid.Must(uuid.NewV7())
 		rule.OrgID, rule.IssuerUUID = issuer.OrgID, issuer.UUID
+		rule.ToolNameLength = len(rule.ToolName)
 		rule.CreatedAt, rule.UpdatedAt = now, now
 	}
 	return tx.CreateInBatches(issuer.Rules, ruleInsertBatch).Error
 }
 
-// ruleInsertBatch keeps a multi-row insert under the databases' bind-variable limits (7 columns per row).
+// ruleInsertBatch keeps a multi-row insert under the databases' bind-variable limits (8 columns per row).
 const ruleInsertBatch = 100
 
 func (r *mcpProxyIssuerRepository) ListByProxy(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {

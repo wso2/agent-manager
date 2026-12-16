@@ -173,6 +173,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 	}
 	issuerUpdateFields := map[string]string{
 		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag", "audienceChanged": "flag",
+		"removedToolNames": "name-list", "removedClaimKeys": "name-list",
 	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",

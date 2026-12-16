@@ -51,6 +51,20 @@ func issuerFixtureProxy(t *testing.T, handle string) (string, *gwmodels.MCPProxy
 	return ou, createMCPProxyForTest(t, NewMCPProxyRepo(database, repositories.NewCoreReadAPI(database, nil, nil)), ou, handle, nil, nil, nil)
 }
 
+func TestMCPProxyIssuerStoresDistinctTrailingSpaceToolNames(t *testing.T) {
+	ou, proxy := issuerFixtureProxy(t, "issuer-exact-tools")
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://exact.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("search"), issuerRule("search ")},
+	}
+	require.NoError(t, repo.Create(context.Background(), issuer))
+	got, err := repo.Get(context.Background(), ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	require.Len(t, got.Rules, 2)
+	assert.Equal(t, []string{"search", "search "}, []string{got.Rules[0].ToolName, got.Rules[1].ToolName})
+}
+
 // ListByProxy and Get read the issuers and their rules in one statement, so both come from one snapshot, ordered
 // by creation then id for issuers and by tool name for rules.
 func TestMCPProxyIssuerReadsAreOneStatement(t *testing.T) {
