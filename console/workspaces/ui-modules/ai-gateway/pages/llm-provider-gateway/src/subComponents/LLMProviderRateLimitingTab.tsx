@@ -64,7 +64,10 @@ import {
 } from "../utils/openapiResources";
 import { z } from "zod";
 import { TextInput } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  managedLockReason,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 
 const RESET_UNITS = [
   { value: "minute", label: "Minute(s)" },
@@ -478,7 +481,9 @@ export function LLMProviderRateLimitingTab({
   onUpdate,
   isUpdating,
 }: LLMProviderRateLimitingTabProps) {
-  const { canWrite } = useResourceAccess("llm_provider_gateway");
+  const access = useResourceAccess("llm_provider_gateway");
+  // A provider an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !providerData?.managed;
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Inner tab: 0 = Provider Level, 1 = Consumer Level
@@ -758,6 +763,9 @@ export function LLMProviderRateLimitingTab({
 
   return (
     <Stack spacing={3}>
+      {providerData.managed && (
+        <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+      )}
       {/* Inner tabs */}
       <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
         <Tabs

@@ -53,7 +53,8 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 }));
 
 import type { LLMPolicy, LLMProviderResponse } from "@agent-management-platform/types";
-import { makeProvider, makeSpec, renderWithProviders } from "../__test__/renderWithProviders";
+import { managedLockReason } from "@agent-management-platform/shared-component";
+import { managedByGateway, makeProvider, makeSpec, renderWithProviders } from "../__test__/renderWithProviders";
 import { LLMProviderGuardrailsTab } from "./LLMProviderGuardrailsTab";
 
 const onUpdate = vi.fn();
@@ -230,5 +231,31 @@ describe("LLMProviderGuardrailsTab", () => {
     );
     expect(screen.queryByText("Global Guardrails")).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
+  });
+});
+
+describe("LLMProviderGuardrailsTab of a managed provider", () => {
+  it("hides editing and Save, and says why", () => {
+    renderTab(makeProvider({ policies: [globalPolicy], openapi: spec, managed: managedByGateway }));
+    expect(screen.getByText("PII Masking (v1.0.0)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add guardrail" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(makeProvider({ policies: [globalPolicy], openapi: spec }));
+    expect(save()).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Add guardrail" }).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+
+  it("shows no reason to a read-only user of an unmanaged provider", () => {
+    renderTab(makeProvider({ policies: [globalPolicy], openapi: spec }), {
+      access: { llm_provider_gateway_guardrail_write: false },
+    });
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

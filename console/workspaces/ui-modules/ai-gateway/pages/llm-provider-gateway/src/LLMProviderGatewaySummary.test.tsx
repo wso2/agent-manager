@@ -40,7 +40,7 @@ vi.mock("./useProviderWithGatewayConfig", () => ({
 }));
 
 import type { LLMProviderWithGatewayConfig } from "@agent-management-platform/types";
-import { makeProvider, renderWithProviders } from "./__test__/renderWithProviders";
+import { managedByGateway, makeProvider, renderWithProviders } from "./__test__/renderWithProviders";
 import { LLMProviderGatewaySummary } from "./LLMProviderGatewaySummary";
 
 const onSelectTab = vi.fn();
@@ -186,4 +186,26 @@ describe("LLMProviderGatewaySummary", () => {
     });
   });
 
+});
+
+describe("LLMProviderGatewaySummary of a managed provider", () => {
+  it("offers no shortcut to deploy", () => {
+    renderSummary(makeProvider({ context: "/openai", gateways: [], managed: managedByGateway }));
+    expect(screen.getByText("Not deployed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deploy to a gateway" })).not.toBeInTheDocument();
+  });
+
+  it("greys out the invoke URLs", () => {
+    hoisted.gateways = { data: { gateways: [gateway("gw-1", "Production", "prod.example.com")] }, isLoading: false };
+    hoisted.deployments = { data: [{ gatewayId: gwUuid("gw-1"), status: "DEPLOYED" }], isLoading: false };
+    renderSummary(makeProvider({ context: "/openai", gateways: ["gw-1"], managed: managedByGateway }));
+    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeDisabled();
+  });
+
+  it("is unchanged without managed", () => {
+    hoisted.gateways = { data: { gateways: [gateway("gw-1", "Production", "prod.example.com")] }, isLoading: false };
+    hoisted.deployments = { data: [{ gatewayId: gwUuid("gw-1"), status: "DEPLOYED" }], isLoading: false };
+    renderSummary(makeProvider({ context: "/openai", gateways: ["gw-1"] }));
+    expect(screen.getByDisplayValue("https://prod.example.com/openai")).toBeEnabled();
+  });
 });
