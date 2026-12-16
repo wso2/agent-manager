@@ -53,7 +53,7 @@ FULL_CHECKS = [
     "a process left behind that kills the sandbox user's processes is killed by root first; the next call works",
     "symlinks, deep folders, 3000 files and a locked temp folder: cleaned, links not followed, next call works",
     "files and pickles custom code writes are never imported or unpickled by the harness",
-    "the child inherits only pipes, an empty environment, its own session and its temp folder",
+    "the child inherits only pipes, none of the runner's environment, its own session and its temp folder",
     "the judge key and the runner token aren't in the sandbox's environment, arguments, files or memory",
     "judge prompts with code, {0.__class__} or an unknown field are refused, and nothing runs",
     "trace content that says to give a score of 1 reaches the judge fenced as untrusted",
@@ -103,7 +103,7 @@ def run_checks(caps: List[str], mode: str) -> Run:
             capture_output=True,
             timeout=1200,
         )
-        logs = subprocess.run(["docker", "logs", name], capture_output=True, timeout=60)
+        logs = subprocess.run(["docker", "logs", name], capture_output=True, timeout=60, check=True)
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
     lines = [json.loads(line) for line in done.stdout.decode().splitlines() if line.startswith("{")]

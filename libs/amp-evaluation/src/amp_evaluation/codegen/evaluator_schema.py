@@ -1092,7 +1092,7 @@ def get_llm_judge_templates() -> Dict[str, str]:
             "{agent_trace.output}\n"
             "\n"
             "Tools Available:\n"
-            "{agent_trace.available_tools}\n"
+            "{agent_trace.format_tools()}\n"
             "\n"
             "Steps ({len(agent_trace.steps)} in all,"
             " {len(agent_trace.get_tool_steps())} tool calls):\n"

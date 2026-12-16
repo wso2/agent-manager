@@ -18,15 +18,14 @@
 The sandbox that runs custom code, behind one small interface: Sandbox.run takes the code and its
 items and gives one result for each item, or one error. A stronger sandbox can replace this class.
 
-Each call starts sandbox_child.py as the sandbox user, in the sandbox folder, with an empty
-environment. After each call the harness, as root, kills every process of that user; only then does
+Each call starts sandbox_child.py as the sandbox user, in the sandbox folder, with none of the
+runner's environment. After each call the harness, as root, kills every process of that user; only then does
 a cleaner, run as that user, empty the folder.
 """
 
 import contextlib
 import dataclasses
 import json
-import math
 import os
 import pickle
 import pwd
@@ -97,6 +96,10 @@ def _text(value: Any) -> str:
     return value[:TEXT_LIMIT] if isinstance(value, str) else ""
 
 
+# All the child gets for an environment. numpy starts a thread for each CPU of the host unless told not to.
+CHILD_ENV = {"OPENBLAS_NUM_THREADS": "1"}
+
+
 def read_result(line: bytes) -> dict:
     """One result line from the child, as a score with explanation, a skip reason or an error; raises if it is none."""
     data = json.loads(line)
@@ -109,7 +112,7 @@ def read_result(line: bytes) -> dict:
             raise ValueError("score is not a number")
         if not isinstance(data["explanation"], str):
             raise ValueError("explanation is not text")
-        if not math.isfinite(score) or not 0 <= score <= 1:
+        if not 0 <= score <= 1:
             return {"error": "the score is not a number from 0 to 1"}
         return {"score": float(score), "explanation": _text(data["explanation"])}
     if keys == {"skipReason"} and isinstance(data["skipReason"], str):
@@ -153,7 +156,11 @@ def _stopped(returncode: int) -> str:
     if returncode == -signal.SIGKILL:
         return "the code was killed: it ran out of memory or CPU time"
     if returncode < 0:
-        return f"the code was stopped by signal {signal.Signals(-returncode).name}"
+        try:
+            name = signal.Signals(-returncode).name
+        except ValueError:
+            name = str(-returncode)
+        return f"the code was stopped by signal {name}"
     return f"the code exited with status {returncode}"
 
 
@@ -200,7 +207,7 @@ class Sandbox:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            env={},
+            env=CHILD_ENV,
             cwd=cwd or self.folder,
             user=self.uid,
             group=self.uid,
@@ -257,7 +264,8 @@ class Sandbox:
                 fields = dict(line.split(":", 1) for line in f if ":" in line)
         except OSError:
             return False
-        if fields.get("State", "").split()[:1] == ["Z"]:
+        # A zombie is gone, unless only its main thread ended and other threads still run.
+        if fields.get("State", "").split()[:1] == ["Z"] and fields.get("Threads", "").strip() == "1":
             return False
         return str(self.uid) in fields.get("Uid", "").split()
 
@@ -277,7 +285,8 @@ class Sandbox:
             except OSError as e:
                 return f"the harness can't kill sandbox processes: {type(e).__name__}"
             time.sleep(0.01)
-        return f"{len(self.processes())} sandbox processes are still running"
+        left = len(self.processes())
+        return f"{left} sandbox processes are still running" if left else ""
 
     def _signal(self, pid: int, sig: int) -> None:
         """Sends sig through a pidfd, so a PID that another process has taken since is never signalled."""

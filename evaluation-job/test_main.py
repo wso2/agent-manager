@@ -145,6 +145,13 @@ def gone(pid_file: Path) -> bool:
     return False
 
 
+def running(pid_file: Path, seconds: float = 1.5) -> None:
+    """Waits, for less than a renewal call's time, until the scorer has written its process ID."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not (pid_file.exists() and pid_file.read_text()):
+        time.sleep(0.01)
+
+
 def wait_for(ready, seconds: float = 20) -> None:
     deadline = time.monotonic() + seconds
     while not ready():
@@ -204,9 +211,12 @@ def test_renewals_are_30_seconds_apart_or_half_a_shorter_lease():
     assert main.renew_every(main.Pace(), 20) == 10
 
 
-def test_409_on_a_renewal_stops_the_batch_and_no_result_is_sent(controller, start, fake_scorer, logs):
+@pytest.mark.parametrize("body", [{}, b"x" * (main.SMALL_ANSWER + 1)])
+def test_409_on_a_renewal_stops_the_batch_and_no_result_is_sent(controller, start, fake_scorer, logs, body):
     pid = fake_scorer(60)
     controller.renew_status["job-taken"] = 409
+    controller.renew_body = body
+    controller.on_renew = lambda job_id: running(pid)
     started = time.monotonic()
     start(controller.url)
     controller.add(BATCH, job_id="job-taken")
@@ -305,7 +315,8 @@ def test_answers_that_hold_no_job_are_logged_once_and_the_runner_asks_again(cont
     ]
     _, thread = start(controller.url)
     assert controller.result(controller.add(BATCH), 60) == {"answer": scored(BATCH)[1]}
-    assert thread.is_alive() and len(controller.of("asked")) == 10 and len(controller.of("result")) == 1
+    kinds = [call[0] for call in controller.calls]
+    assert thread.is_alive() and kinds[:11] == ["asked"] * 10 + ["job"] and len(controller.of("result")) == 1
     said = messages(logs())
     assert said.count("the server's answer to a job request was not a job") == 1
     assert said.count("the server answered a job request with an unexpected status") == 1
@@ -623,6 +634,21 @@ def test_a_sandbox_that_cannot_be_cleaned_stops_the_runner_after_its_result_is_s
     thread.join(10)
     assert not thread.is_alive() and len(controller.of("asked")) == 1
     assert loop.runner.health() == (503, {"status": "broken", "reason": "1 sandbox processes are still running"})
+
+
+def test_a_sandbox_that_cannot_be_cleaned_stops_the_runner_when_its_result_is_never_taken(
+    controller, start, fake_scorer, logs
+):
+    fake_scorer(0)
+    controller.result_status = [503] * 1000
+    loop, thread = start(controller.url, off="")
+    loop.runner.sandbox.clean = lambda: "1 sandbox processes are still running"
+    controller.add(BATCH)
+    thread.join(10)
+    assert not thread.is_alive() and controller.of("result") and not controller.results
+    assert loop.runner.health()[0] == 503
+    reasons = [line["reason"] for line in logs() if line["msg"] == "gave up a job"]
+    assert reasons == ["the runner is stopping"]
 
 
 @pytest.mark.parametrize(

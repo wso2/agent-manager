@@ -273,6 +273,10 @@ class LLMSpan:
         """Get tool result messages only."""
         return [m for m in self.input if isinstance(m, ToolMessage)]
 
+    def format_tools(self) -> str:
+        """Format the names of the available tools as a comma-separated list."""
+        return ", ".join(tool.name for tool in self.available_tools) or "(no tools)"
+
     def format_messages(self) -> str:
         """Format conversation messages for LLM-friendly display."""
         lines: list[str] = []
@@ -583,6 +587,10 @@ class AgentTrace:
                 if isinstance(t, AgentTrace):
                     traces.append(t)
         return traces
+
+    def format_tools(self) -> str:
+        """Format the names of the available tools as a comma-separated list."""
+        return ", ".join(tool.name for tool in self.available_tools) or "(no tools)"
 
     def format_steps(self) -> str:
         """Format execution steps as a numbered list for LLM-friendly display."""

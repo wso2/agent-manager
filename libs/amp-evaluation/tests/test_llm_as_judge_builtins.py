@@ -23,6 +23,7 @@ span-dependent behavior (skip vs zero), global config, and builtin() discovery.
 """
 
 import re
+import time
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1406,6 +1407,12 @@ def test_fence_untrusted_neutralises_tags(tag):
     assert fenced.count("<untrusted>") == 1
     assert fenced.count("</untrusted>") == 1
     assert fenced.startswith("<untrusted>\n") and fenced.endswith("\n</untrusted>")
+
+
+def test_fence_untrusted_is_quick_on_a_long_run_of_spaces():
+    started = time.monotonic()
+    assert fence_untrusted("<" + " " * 30_000, limit=40_000).count("<") == 3
+    assert time.monotonic() - started < 1
 
 
 def test_fence_untrusted_truncates():
