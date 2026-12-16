@@ -333,7 +333,7 @@ The operations below emit a record describing what actually changed, not just th
 | A2A proxy | `agent:set-a2a-proxy` / `agent:remove-a2a-proxy` | Fail-closed |
 | Per-config API keys | `api-key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
 | Monitors | `monitor:create` / `:update` / `:delete` / `:start` / `:stop` / `:rerun` | Fail-open |
-| Monitors | `monitor:run-failed` (scheduler, system actor) | Fail-open |
+| Monitors | `monitor:run-started`, `monitor:run-failed` (scheduled runs started or failed to start; scheduler, system actor) | Fail-open |
 
 Three of these carry detail worth calling out:
 
@@ -406,6 +406,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `monitor:delete` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:rerun` | config | 2 notice | `agentName`, `monitorName`, `runId` |
 | `monitor:run-failed` | system | 3 warning | `agentName`, `monitorName`, `reason`, `runId` |
+| `monitor:run-started` | system | 1 info | `agentName`, `evaluators`, `monitorName`, `runId`, `workflowRunName` |
 | `monitor:start` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:stop` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:update` | config | 1 info | `agentName`, `evaluators`, `monitorName`, `monitorType` |
@@ -2135,6 +2136,48 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
       "agentName": "checkout-agent",
       "monitorName": "latency-slo",
       "runId": "run-8d21"
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><code>monitor:run-started</code> — Record · `services/monitor_scheduler.go:302`</summary>
+
+A scheduled run the scheduler started. It is written once the run exists, even if a stop made meanwhile leaves the schedule alone. `evaluators` names each evaluator by identifier; their config is not recorded. A run a user starts is `monitor:rerun`.
+
+```json
+{
+  "log_type": "audit",
+  "event": {
+    "eventId": "a9d4c2e7-58b1-4f03-9e6a-2c7f1b8d4e90",
+    "schemaVersion": 1,
+    "occurredAt": "2026-09-25T08:15:00Z",
+    "action": "monitor:run-started",
+    "actionClass": "system",
+    "severity": 1,
+    "actorType": "system",
+    "actorId": "system:monitor-scheduler",
+    "surface": "system",
+    "correlationId": "-",
+    "ouId": "ou-9f2",
+    "resourceType": "monitor",
+    "resourceId": "5b8e1d2a-4c7f-4a9e-b3d1-7e2f0c6a9b48",
+    "resourceName": "triage-quality",
+    "projectName": "support",
+    "environment": "production",
+    "outcome": "success",
+    "details": {
+      "agentName": "triage-agent",
+      "evaluators": [
+        "answer_relevancy",
+        "toxicity"
+      ],
+      "monitorName": "triage-quality",
+      "runId": "e41c9a07-2d5b-4f8e-a6c3-91b0d7f2e358",
+      "workflowRunName": "triage-quality-run-x7k2p"
     }
   }
 }

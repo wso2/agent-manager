@@ -183,6 +183,9 @@ const (
 	ActionMonitorStop    Action = "monitor:stop"
 	ActionMonitorRerun   Action = "monitor:rerun"
 	ActionMonitorRunFail Action = "monitor:run-failed"
+	// ActionMonitorRunStart is a scheduled run the scheduler started: no user
+	// asked for it, and each one reads the agent's traces and calls its judges.
+	ActionMonitorRunStart Action = "monitor:run-started"
 
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
@@ -693,14 +696,25 @@ func init() {
 		"agentName":   KindName,
 		"runId":       KindIdentifier,
 	})
-	// A scheduled run that failed. Recorded by the executor with a system actor;
-	// successful runs are not, since their scores are the record.
+	// A scheduled run that failed to start. Recorded by the scheduler with a
+	// system actor; a run it started is monitor:run-started.
 	Register(ActionMonitorRunFail, ClassSystem, SeverityWarning)
 	RegisterDetailSchema(ActionMonitorRunFail, map[string]FieldKind{
 		"monitorName": KindName,
 		"agentName":   KindName,
 		"runId":       KindIdentifier,
 		"reason":      KindName,
+	})
+	// A scheduled run the scheduler started, with a system actor. Routine, so
+	// info: it is the record of when a run happened, which its scores alone
+	// do not say.
+	Register(ActionMonitorRunStart, ClassSystem, SeverityInfo)
+	RegisterDetailSchema(ActionMonitorRunStart, map[string]FieldKind{
+		"monitorName":     KindName,
+		"agentName":       KindName,
+		"runId":           KindIdentifier,
+		"workflowRunName": KindName,
+		"evaluators":      KindNameList,
 	})
 
 	Register(ActionSystemAgentIdentityProvisioned, ClassCredential, SeverityNotice)

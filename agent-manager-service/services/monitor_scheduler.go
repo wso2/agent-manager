@@ -232,8 +232,8 @@ func (s *monitorSchedulerService) triggerMonitor(ctx context.Context, monitor *m
 	})
 	if err != nil {
 		// A scheduled run that never started. Recorded with a system actor
-		// because no user asked for this one — successful runs are not
-		// recorded, since their scores are the record.
+		// because no user asked for this one; a run that started is recorded
+		// as monitor:run-started below.
 		audit.Record(
 			ctx, audit.ActionMonitorRunFail,
 			audit.Org(monitor.OUID),
@@ -249,6 +249,8 @@ func (s *monitorSchedulerService) triggerMonitor(ctx context.Context, monitor *m
 		s.backOff(ctx, monitor, interval)
 		return err
 	}
+
+	recordMonitorRunStarted(ctx, monitor, result)
 
 	// Advance the schedule only if it is still the one this cycle selected the monitor with.
 	// A user can stop (next_run_time NULL) or restart the monitor while the run above was
@@ -269,6 +271,34 @@ func (s *monitorSchedulerService) triggerMonitor(ctx context.Context, monitor *m
 		"nextScheduledRun", nextRunTime)
 
 	return nil
+}
+
+// recordMonitorRunStarted records a scheduled run the scheduler started, with a system actor because no user asked
+// for it. It is recorded once the run exists, whether or not the schedule then advances: a stop made meanwhile does
+// not undo the run. Evaluators are named by identifier; their config is not recorded.
+func recordMonitorRunStarted(ctx context.Context, monitor *models.Monitor, result *ExecuteMonitorRunResult) {
+	evaluators := make([]string, 0, len(monitor.Evaluators))
+	for _, e := range monitor.Evaluators {
+		evaluators = append(evaluators, e.Identifier)
+	}
+	opts := []audit.Option{
+		audit.Org(monitor.OUID),
+		audit.ResourceNamed("monitor", monitor.ID.String(), monitor.Name),
+		audit.Project(monitor.ProjectName),
+		audit.Environment(monitor.EnvironmentName),
+		audit.Actor(audit.ActorSystem, systemActorMonitorScheduler, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("monitorName", monitor.Name),
+		audit.Detail("agentName", monitor.AgentName),
+		audit.Detail("evaluators", evaluators),
+	}
+	if result != nil {
+		opts = append(opts, audit.Detail("workflowRunName", result.Name))
+		if result.Run != nil {
+			opts = append(opts, audit.Detail("runId", result.Run.ID.String()))
+		}
+	}
+	audit.Record(ctx, audit.ActionMonitorRunStart, opts...)
 }
 
 // backOff pushes a failed monitor's next_run_time forward so the next cycle does not
