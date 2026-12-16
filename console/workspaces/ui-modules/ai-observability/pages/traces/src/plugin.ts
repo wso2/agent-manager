@@ -101,7 +101,7 @@ export const tracesPlugin: PluginManifest = {
       useActivation: useObservabilityModule,
       load: () =>
         import("./index").then((m) => ({
-          default: m.SetupInstrumentationButton as ComponentType,
+          default: m.ConfigureInstrumentationButton as ComponentType,
         })),
     },
     {

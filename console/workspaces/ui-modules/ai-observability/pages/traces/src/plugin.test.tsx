@@ -25,7 +25,7 @@ import {
   type PluginRouteContribution,
 } from "@agent-management-platform/types";
 import { tracesPlugin } from "./plugin";
-import { SetupInstrumentationButton } from "./overview/SetupInstrumentationButton";
+import { ConfigureInstrumentationButton } from "./overview/ConfigureInstrumentationButton";
 
 describe("tracesPlugin", () => {
   const byId = Object.fromEntries(tracesPlugin.contributions.map((c) => [c.id, c]));
@@ -57,7 +57,7 @@ describe("tracesPlugin", () => {
       (byId["setup-agent-steps"] as PluginPanelContribution).useActivation,
     );
     const { default: Button } = await action.load();
-    expect(Button).toBe(SetupInstrumentationButton);
+    expect(Button).toBe(ConfigureInstrumentationButton);
   });
 
   it("loads the coming-soon page without a further chunk", async () => {

@@ -19,7 +19,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { SetupInstrumentationButton } from "./SetupInstrumentationButton";
+import { ConfigureInstrumentationButton } from "./ConfigureInstrumentationButton";
 
 const BASE = "/org/o/project/p/agents/a";
 const ids = { orgId: "o", projectId: "p", agentId: "a", envId: "dev" };
@@ -32,12 +32,12 @@ const Where = () => {
 const renderButton = (external: boolean, variant: "text" | "outlined" = "text") =>
   render(
     <MemoryRouter initialEntries={[`${BASE}?env=dev`]}>
-      <SetupInstrumentationButton {...ids} external={external} variant={variant} />
+      <ConfigureInstrumentationButton {...ids} external={external} variant={variant} />
       <Where />
     </MemoryRouter>,
   );
 
-describe("SetupInstrumentationButton", () => {
+describe("ConfigureInstrumentationButton", () => {
   it("opens the Set up agent drawer for an external agent, keeping the URL's other params", () => {
     renderButton(true);
 

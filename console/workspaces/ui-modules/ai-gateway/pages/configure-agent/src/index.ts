@@ -29,7 +29,6 @@ export const metaData: PageMetadata = {
 };
 
 export { ConfigureComponent } from './Configure.Component';
-export { AddLLMConfigRedirect, EditLLMConfigRedirect } from './LLMConfigRedirects';
 export { ProviderDisplay } from './Configure/subComponents/ProviderDisplay';
 export { ViewLLMProviderComponent } from './ViewLLMProvider.Component';
 export { ViewMCPServerComponent } from './ViewMCPServer.Component';

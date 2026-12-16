@@ -24,7 +24,7 @@ import type { AgentOverviewActionProps } from "./panelProps";
 
 /**
  * The buttons modules contribute at agentOverviewActions for an externally hosted
- * agent's overview headers, in a row, such as observability's Set up instrumentation.
+ * agent's overview headers, in a row, such as observability's Configure instrumentation.
  * Null for a platform-hosted agent, or when no module contributes one, so a header
  * can leave its actions slot out.
  */

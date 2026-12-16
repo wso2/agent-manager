@@ -374,23 +374,13 @@ describe("every project's agents (no project in the URL)", () => {
     expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
   });
 
-  it("creates the first agent in a project picked from the empty state", () => {
+  it("offers no New agent in the org-wide empty state, since agents are created in a project", () => {
     hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
     renderOrgLevel(<AgentList showCreateAction />);
     expect(
-      screen.getByText("Agents live in a project. Pick one to create the first."),
+      screen.getByText("Agents live in a project. Open a project to create one."),
     ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "New agent" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "billing" }));
-    expect(screen.getByText(/^at \/org\/acme\/project\/billing\/newAgent/)).toBeInTheDocument();
-  });
-
-  it("waits for the projects before offering the project picker", () => {
-    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
-    hoisted.projects = { data: undefined, error: null };
-    renderOrgLevel(<AgentList showCreateAction />);
-    expect(screen.getByRole("button", { name: "New agent" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
   });
 
   it("offers no New agent in the empty state without agent_create", () => {

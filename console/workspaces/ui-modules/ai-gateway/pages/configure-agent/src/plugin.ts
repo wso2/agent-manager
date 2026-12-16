@@ -69,26 +69,6 @@ export const configureAgentPlugin: PluginManifest = {
     },
     {
       type: "route",
-      id: "add-llm-provider-page",
-      level: "agent",
-      path: llmProviders.children.add.path,
-      load: () =>
-        import("./index").then((m) => ({
-          default: m.AddLLMConfigRedirect as ComponentType,
-        })),
-    },
-    {
-      type: "route",
-      id: "edit-llm-provider-page",
-      level: "agent",
-      path: llmProviders.children.edit.path,
-      load: () =>
-        import("./index").then((m) => ({
-          default: m.EditLLMConfigRedirect as ComponentType,
-        })),
-    },
-    {
-      type: "route",
       id: "view-llm-provider-page",
       level: "agent",
       path: llmProviders.children.view.path,
