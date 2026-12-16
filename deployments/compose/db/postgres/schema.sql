@@ -1166,11 +1166,9 @@ CREATE TABLE mod_ai_hub_publications (
     kind VARCHAR(20) NOT NULL,
     is_draft BOOLEAN NOT NULL,
     status VARCHAR(16),
-    portal_ref VARCHAR(255) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     description VARCHAR(1023),
-    endpoint_url VARCHAR(2048) NOT NULL,
     production_url VARCHAR(255),
     sandbox_url VARCHAR(255),
     agent_visibility VARCHAR(10) NOT NULL,
@@ -1344,7 +1342,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '7c0f614c737e8892be56978f45c8c7ed35d17a392387dde05263a04eeb70f1b2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_mcp_proxy_issuers', '2cf8708d8210a38ddf342b53c859a137afe03d170e98fe19a139127a3d180f17', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '074073e0c394d0fcb402934906470244111b1957ac5fa46e7d2645d181ac206a', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '6b6df32757e89dc0549a6bfde33870a0d0cd59a5dd6f81f75843f4eaea1961c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
 

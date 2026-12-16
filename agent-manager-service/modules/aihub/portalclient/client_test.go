@@ -124,7 +124,7 @@ func TestRejectionKeepsOnlyTheErrorCode(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"ERR_SUB_EXIST","errors":[{"message":"internal detail"}]}`))
 	})
-	err := c.Delete(context.Background(), target(srv), MCPServer, "deepwiki")
+	_, err := c.Delete(context.Background(), target(srv), MCPServer, "deepwiki")
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureRejected, portalErr.Failure)
@@ -144,12 +144,15 @@ func TestRejectionIgnoresFreeTextMessage(t *testing.T) {
 	assert.Empty(t, portalErr.Code)
 }
 
+// A 404 on delete is not an error, but is reported: a portal with the kind off answers it too.
 func TestDeleteTreatsMissingAsDone(t *testing.T) {
 	srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodDelete, r.Method)
 		w.WriteHeader(http.StatusNotFound)
 	})
-	require.NoError(t, c.Delete(context.Background(), target(srv), MCPServer, "gone"))
+	existed, err := c.Delete(context.Background(), target(srv), MCPServer, "gone")
+	require.NoError(t, err)
+	assert.False(t, existed)
 }
 
 func TestIdempotentCallsRetryOnServerErrors(t *testing.T) {
@@ -245,16 +248,15 @@ func TestEveryCallReportsFailures(t *testing.T) {
 	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
 	ctx, plans := context.Background(), []Plan{{Handle: "gold"}}
 	calls := map[string]func(Target) error{
-		"exists":           func(t Target) error { _, err := c.Exists(ctx, t, MCPServer, "x"); return err },
-		"create":           func(t Target) error { return c.Create(ctx, t, MCPServer, Listing{Handle: "x"}) },
-		"update":           func(t Target) error { return c.Update(ctx, t, MCPServer, Listing{Handle: "x"}) },
-		"delete":           func(t Target) error { return c.Delete(ctx, t, MCPServer, "x") },
-		"put content":      func(t Target) error { return c.PutContent(ctx, t, MCPServer, "x", []byte("zip")) },
-		"find plans":       func(t Target) error { _, err := c.FindPlans(ctx, t, []string{"gold"}); return err },
-		"create plans":     func(t Target) error { return c.CreatePlans(ctx, t, plans) },
-		"update plans":     func(t Target) error { return c.UpdatePlans(ctx, t, plans) },
-		"delete plan":      func(t Target) error { return c.DeletePlan(ctx, t, "gold") },
-		"check the portal": func(t Target) error { return c.CheckConnection(ctx, t) },
+		"exists":       func(t Target) error { _, err := c.Exists(ctx, t, MCPServer, "x"); return err },
+		"create":       func(t Target) error { return c.Create(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"update":       func(t Target) error { return c.Update(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"delete":       func(t Target) error { _, err := c.Delete(ctx, t, MCPServer, "x"); return err },
+		"put content":  func(t Target) error { return c.PutContent(ctx, t, MCPServer, "x", []byte("zip")) },
+		"find plans":   func(t Target) error { _, err := c.FindPlans(ctx, t, []string{"gold"}); return err },
+		"create plans": func(t Target) error { return c.CreatePlans(ctx, t, plans) },
+		"update plans": func(t Target) error { return c.UpdatePlans(ctx, t, plans) },
+		"delete plan":  func(t Target) error { return c.DeletePlan(ctx, t, "gold") },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {

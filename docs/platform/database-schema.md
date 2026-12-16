@@ -771,11 +771,9 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | kind | short text (20) | no | `mcp-proxy` or `agent` |
 | is_draft | boolean | no | |
 | status | short text (16) | yes | `PUBLISHED` or `DEPRECATED` on the live listing; null on a draft |
-| portal_ref | short text (255) | no | The listing's handle on the portal, also sent as its `referenceId` |
 | display_name | short text (255) | no | |
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
-| endpoint_url | short text (2048) | no | The gateway URL; for an agent, the URL it was reached on when the listing was saved (the gateway's, or its own when the gateway doesn't serve it), empty when neither was known |
 | production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
 | agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |

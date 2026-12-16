@@ -102,11 +102,9 @@ tables:
       - {name: kind, type: text, size: 20}
       - {name: is_draft, type: bool}
       - {name: status, type: text, size: 16, nullable: true}
-      - {name: portal_ref, type: text, size: 255}
       - {name: display_name, type: text, size: 255}
       - {name: version, type: text, size: 30}
       - {name: description, type: text, size: 1023, nullable: true}
-      - {name: endpoint_url, type: text, size: 2048}
       # The URLs the listing shows; NULL shows none.
       - {name: production_url, type: text, size: 255, nullable: true}
       - {name: sandbox_url, type: text, size: 255, nullable: true}

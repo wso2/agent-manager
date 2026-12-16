@@ -20,7 +20,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
@@ -30,11 +29,11 @@ import (
 // mcpPublicationBase is where an MCP proxy's listing on one portal lives. The
 // organization is the caller's, from the access token, as on the AI Gateway's
 // document routes.
-const mcpPublicationBase = "/api-portals/{portalHandle}/mcp-proxies/{proxyId}"
+const mcpPublicationBase = "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}"
 
 // agentPublicationBase is where an agent's listing on one portal lives; the agent's project is the
 // project query parameter, as on the core's agent routes.
-const agentPublicationBase = "/api-portals/{portalHandle}/agents/{agentName}"
+const agentPublicationBase = "/ai-hubs/{portalHandle}/agents/{agentName}"
 
 // routeOptions are the options of routes that do more than need their
 // permission. Registering, changing and removing a portal sets the shared key
@@ -48,12 +47,9 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"GET " + agentPublicationBase + "/draft/definition":       {modkit.AlsoRequires(coreAgentRead)},
 	"GET " + agentPublicationBase + "/publication":            {modkit.AlsoRequires(coreAgentRead)},
 	"GET " + agentPublicationBase + "/publication/definition": {modkit.AlsoRequires(coreAgentRead)},
-	"POST /api-portals":                                       {modkit.AuditFailClosed()},
-	"PUT /api-portals/{portalHandle}":                         {modkit.AuditFailClosed()},
-	"DELETE /api-portals/{portalHandle}":                      {modkit.AuditFailClosed()},
-	// The portal page checks the connection on every view: one record per caller every 15
-	// minutes is enough.
-	"POST /api-portals/{portalHandle}/check-connection":      {modkit.Audit(ActionCheckPortal), modkit.AuditCoalesce(15 * time.Minute)},
+	"POST /ai-hubs":                                          {modkit.AuditFailClosed()},
+	"PUT /ai-hubs/{portalHandle}":                            {modkit.AuditFailClosed()},
+	"DELETE /ai-hubs/{portalHandle}":                         {modkit.AuditFailClosed()},
 	"PUT " + mcpPublicationBase + "/draft":                   {modkit.Audit(ActionSaveDraft)},
 	"PUT " + mcpPublicationBase + "/draft/definition":        {modkit.Audit(ActionReplaceDefinition)},
 	"PUT " + mcpPublicationBase + "/draft/synced-definition": {modkit.Audit(ActionReplaceDefinition)},
@@ -77,13 +73,11 @@ var routeOptions = map[string][]modkit.RouteOption{
 
 // RegisterRoutes mounts the API portal registry, under /api/v1.
 func RegisterRoutes(rr Router, c Controller) {
-	rr.HandleFuncWithValidationAndAuthz("GET /api-portals", portalperm.APIPortalRead, c.ListAPIPortals)
-	rr.HandleFuncWithValidationAndAuthz("POST /api-portals", portalperm.APIPortalCreate, c.CreateAPIPortal)
-	rr.HandleFuncWithValidationAndAuthz("GET /api-portals/{portalHandle}", portalperm.APIPortalRead, c.GetAPIPortal)
-	rr.HandleFuncWithValidationAndAuthz("PUT /api-portals/{portalHandle}", portalperm.APIPortalUpdate, c.UpdateAPIPortal)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /api-portals/{portalHandle}", portalperm.APIPortalDelete, c.DeleteAPIPortal)
-	rr.HandleFuncWithValidationAndAuthz("POST /api-portals/{portalHandle}/check-connection", portalperm.APIPortalRead,
-		c.CheckAPIPortalConnection)
+	rr.HandleFuncWithValidationAndAuthz("GET /ai-hubs", portalperm.APIPortalRead, c.ListAPIPortals)
+	rr.HandleFuncWithValidationAndAuthz("POST /ai-hubs", portalperm.APIPortalCreate, c.CreateAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("GET /ai-hubs/{portalHandle}", portalperm.APIPortalRead, c.GetAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("PUT /ai-hubs/{portalHandle}", portalperm.APIPortalUpdate, c.UpdateAPIPortal)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /ai-hubs/{portalHandle}", portalperm.APIPortalDelete, c.DeleteAPIPortal)
 }
 
 // RegisterMCPRoutes mounts the publishing of organization MCP proxies to API

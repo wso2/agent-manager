@@ -227,7 +227,7 @@ func (c *agentController) PublishAgent(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/api-portals/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
+		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
 			"/publication?"+url.Values{QueryParamProject: {agent.Project}}.Encode())
 	}
 	httpx.WriteSuccessResponse(w, status, toAgentPublicationResponse(pub))
@@ -490,7 +490,6 @@ func toAgentDraftResponse(pub *AgentListing) apiv1.AgentPublicationDraftResponse
 		Tags:            nonNilList(p.Tags),
 		Labels:          nonNilList(p.Labels),
 		Owners:          toOwners(p),
-		EndpointUrl:     p.EndpointURL,
 		ProductionUrl:   productionURL(p),
 		SandboxUrl:      valueOrEmpty(p.SandboxURL),
 		CardUrl:         valueOrEmpty(p.CardURL),
@@ -516,7 +515,6 @@ func toAgentPublicationResponse(pub *AgentListing) apiv1.AgentPublicationRespons
 		Tags:            nonNilList(p.Tags),
 		Labels:          nonNilList(p.Labels),
 		Owners:          toOwners(p),
-		EndpointUrl:     p.EndpointURL,
 		ProductionUrl:   productionURL(p),
 		SandboxUrl:      valueOrEmpty(p.SandboxURL),
 		CardUrl:         valueOrEmpty(p.CardURL),

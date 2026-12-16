@@ -195,10 +195,11 @@ func cleanList(name string, items []string) ([]string, error) {
 }
 
 // portalListing is what the portal is sent for a listing, with status, and
-// without its definition.
-func portalListing(p *Publication, status string) portalclient.Listing {
+// without its definition. handle is the item's own, which names the listing on the
+// portal, as Platform API: handles are unique in the organization and never change.
+func portalListing(p *Publication, handle, status string) portalclient.Listing {
 	return portalclient.Listing{
-		Handle:          p.PortalRef,
+		Handle:          handle,
 		DisplayName:     p.DisplayName,
 		Version:         p.Version,
 		Description:     valueOrEmpty(p.Description),
@@ -282,7 +283,7 @@ func (s *publishingService) Deprecate(
 	// with the new status, without the definition, which the portal keeps.
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
-	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, StatusDeprecated)); err != nil {
+	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, proxy.Handle, StatusDeprecated)); err != nil {
 		return nil, s.portalError(ctx, orgID, portal, "deprecate the listing", err)
 	}
 	rctx, recorded := recordContext(ctx)

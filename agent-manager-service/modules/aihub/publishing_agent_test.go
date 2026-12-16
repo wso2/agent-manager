@@ -69,13 +69,6 @@ type agentFixture struct {
 func newAgentFixture(t *testing.T) *agentFixture {
 	t.Helper()
 	base := newFixture(t)
-	// No other agent's listing holds a handle unless a test says so.
-	base.pubs.RefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) {
-		return false, nil
-	}
-	base.pubs.LiveRefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) {
-		return false, nil
-	}
 	return &agentFixture{
 		fixture: base,
 		agents: &stubAgentCatalog{agent: &agentcatalogv1.Agent{
@@ -102,8 +95,8 @@ func (f *agentFixture) itemID() uuid.UUID { return uuid.MustParse(f.agents.agent
 func (f *agentFixture) agentDraft(card *string) *Publication {
 	return &Publication{
 		ID: uuid.New(), OrgID: testPortalOU, PortalID: f.portal.ID, ItemID: f.itemID(),
-		Kind: KindAgent, IsDraft: true, PortalRef: "triage", DisplayName: "Invoice Triage", Version: "1.2.0",
-		EndpointURL: "https://gw.example.com/triage", ProductionURL: ptr("https://gw.example.com/triage"), Definition: card,
+		Kind: KindAgent, IsDraft: true, DisplayName: "Invoice Triage", Version: "1.2.0",
+		ProductionURL: ptr("https://gw.example.com/triage"), Definition: card,
 		UpdatedAt: time.Now().UTC().Truncate(time.Microsecond),
 	}
 }
@@ -169,9 +162,7 @@ func TestAgentSaveDraftCreatesWhatWasSent(t *testing.T) {
 	assert.True(t, p.IsDraft)
 	assert.Equal(t, f.itemID(), p.ItemID)
 	assert.Equal(t, f.portal.ID, p.PortalID)
-	assert.Equal(t, "triage", p.PortalRef, "the handle is the agent name")
 	assert.Equal(t, "Invoice Triage", p.DisplayName)
-	assert.Equal(t, "https://gw.example.com/triage", p.EndpointURL, "where the agent is reached, from the catalog")
 	assert.Nil(t, p.Definition, "the server does not fill the Agent Card")
 	assert.Equal(t, "https://gw.example.com/triage/.well-known/agent-card.json", valueOrEmpty(p.CardURL))
 	assert.Equal(t, "https://agent.example.com/a2a", valueOrEmpty(p.ProductionURL))
@@ -208,19 +199,8 @@ func TestAgentSaveDraftWhateverItsState(t *testing.T) {
 			_, serr := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
 			require.NoError(t, serr)
 			require.NotNil(t, *saved)
-			assert.Equal(t, f.agents.agent.URL, (*saved).EndpointURL)
 		})
 	}
-}
-
-// An agent URL too long for the column is refused, before anything is stored.
-func TestAgentSaveDraftRefusesAnEndpointTooLong(t *testing.T) {
-	f := newAgentFixture(t)
-	f.agents.agent.URL = "https://gw.example.com/" + strings.Repeat("x", maxGatewayURL)
-	f.savesNew()
-	_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
-	assert.Empty(t, f.pubs.CreateDraftCalls())
 }
 
 func TestAgentSaveDraftRefusals(t *testing.T) {
@@ -258,11 +238,10 @@ func TestAgentSaveDraftRefusals(t *testing.T) {
 	})
 }
 
-// Saving an existing draft changes what was sent and keeps its Agent Card and handle.
+// Saving an existing draft changes what was sent and keeps its Agent Card.
 func TestAgentSaveDraftUpdatesExisting(t *testing.T) {
 	f := newAgentFixture(t)
 	existing := f.agentDraft(ptr(triageCard))
-	existing.PortalRef = "kept-handle"
 	readAt := existing.UpdatedAt
 	f.onlyDraft(existing)
 	var stored *Publication
@@ -279,7 +258,6 @@ func TestAgentSaveDraftUpdatesExisting(t *testing.T) {
 	assert.Equal(t, "new", valueOrEmpty(stored.Description))
 	assert.Equal(t, "https://a.example.com/card.json", valueOrEmpty(stored.CardURL))
 	assert.JSONEq(t, triageCard, *stored.Definition, "the card is not touched")
-	assert.Equal(t, "kept-handle", stored.PortalRef)
 	assert.Equal(t, "Invoice Triage", l.Card.Name)
 	require.Len(t, l.Card.Skills, 2)
 	assert.Equal(t, AgentCardSkill{ID: "flag", Name: "Flag problems", Description: "Finds wrong totals."}, l.Card.Skills[0])
@@ -550,44 +528,6 @@ func TestAgentPublishWhenItsCardFailed(t *testing.T) {
 	_, err = saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
 	require.NoError(t, err, "a draft can be saved too")
 	assert.NotNil(t, *saved)
-}
-
-// Two first drafts saved at once can take one handle: the second to publish is refused rather
-// than update the other agent's listing.
-func TestAgentPublishRefusesAHandleAnotherLiveListingHolds(t *testing.T) {
-	t.Run("taken", func(t *testing.T) {
-		f := newAgentFixture(t)
-		d := f.agentDraft(ptr(triageCard))
-		f.onlyDraft(d)
-		f.pubs.LiveRefTakenByOtherFunc = func(_ context.Context, orgID string, portalID uuid.UUID, kind, ref string, item uuid.UUID) (bool, error) {
-			assert.Equal(t, testPortalOU, orgID)
-			assert.Equal(t, f.portal.ID, portalID)
-			assert.Equal(t, KindAgent, kind)
-			assert.Equal(t, d.PortalRef, ref)
-			assert.Equal(t, f.itemID(), item)
-			return true, nil
-		}
-		// Client funcs nil: the portal is not called.
-		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		assert.ErrorIs(t, err, ErrListingHandleTaken)
-		assert.Empty(t, f.pubs.PromoteCalls())
-	})
-	t.Run("the check fails", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.onlyDraft(f.agentDraft(ptr(triageCard)))
-		down := errors.New("db down")
-		f.pubs.LiveRefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) { return false, down }
-		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		require.ErrorIs(t, err, down)
-		assert.NotErrorIs(t, err, ErrListingHandleTaken)
-	})
-	t.Run("checked after the card and production URL", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.onlyDraft(f.agentDraft(nil))
-		f.pubs.LiveRefTakenByOtherFunc = nil // never called
-		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		assert.ErrorIs(t, err, ErrDefinitionInvalid)
-	})
 }
 
 // The portal lists an A2A agent only with the endpoint developers call.
@@ -871,10 +811,10 @@ func TestAgentUnpublish(t *testing.T) {
 	f.agents.err = agentcatalogv1.ErrNotExposed
 	live := f.liveListing(StatusPublished)
 	f.onlyLive(live)
-	f.client.DeleteFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind, handle string) error {
+	f.client.DeleteFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
 		assert.Equal(t, portalclient.Agent, kind)
 		assert.Equal(t, "triage", handle)
-		return nil
+		return true, nil
 	}
 	f.pubs.DemoteFunc = func(_ context.Context, _ string, id uuid.UUID, _ string) error {
 		assert.Equal(t, live.ID, id)
@@ -901,8 +841,8 @@ func TestAgentUnpublishRefusals(t *testing.T) {
 	t.Run("the portal refuses", func(t *testing.T) {
 		f := newAgentFixture(t)
 		f.onlyLive(f.liveListing(StatusPublished))
-		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error {
-			return &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 409, Code: "ERR_SUB_EXIST"}
+		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+			return false, &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 409, Code: "ERR_SUB_EXIST"}
 		}
 		// DemoteFunc nil: the live listing stays recorded.
 		assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{}), ErrPortalRejected)
@@ -910,14 +850,18 @@ func TestAgentUnpublishRefusals(t *testing.T) {
 	t.Run("unpublished by another request", func(t *testing.T) {
 		f := newAgentFixture(t)
 		f.onlyLive(f.liveListing(StatusPublished))
-		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+			return true, nil
+		}
 		f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return gorm.ErrRecordNotFound }
 		assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{}), ErrStateConflict)
 	})
 	t.Run("agent deleted meanwhile", func(t *testing.T) {
 		f := newAgentFixture(t)
 		f.onlyLive(f.liveListing(StatusPublished))
-		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+			return true, nil
+		}
 		f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error {
 			f.agents.err = agentcatalogv1.ErrNotFound
 			return gorm.ErrRecordNotFound
@@ -1045,80 +989,55 @@ func TestAgentDeprecateRefusals(t *testing.T) {
 	})
 }
 
-// Unpublish asks first whether the portal serves agents: one with agents off answers 404 to the
-// delete too, which the client takes as done, and the record would be dropped while the listing stays.
+// A portal with agents switched off answers 404 to the delete too, which alone reads as "already gone";
+// the listing is only hidden, so on a 404 unpublish asks whether the portal serves agents before it drops
+// the record. A delete that removed the listing asks nothing.
 func TestAgentUnpublishOnAPortalWithoutAgents(t *testing.T) {
-	setup := func(t *testing.T, serves bool, servesErr error) *agentFixture {
+	setup := func(t *testing.T, existed bool, serves bool, servesErr error) *agentFixture {
 		t.Helper()
 		f := newAgentFixture(t)
 		f.onlyLive(f.liveListing(StatusPublished))
+		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+			return existed, nil
+		}
 		f.client.ServesFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind) (bool, error) {
 			assert.Equal(t, portalclient.Agent, kind)
 			return serves, servesErr
 		}
-		// DeleteFunc and DemoteFunc nil: neither the listing nor the record is touched.
+		f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
 		return f
 	}
-	t.Run("agents off", func(t *testing.T) {
-		f := setup(t, false, nil)
-		err := f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		assert.ErrorIs(t, err, ErrAgentsNotEnabled)
-		assert.Empty(t, f.pubs.DemoteCalls(), "the record is not demoted")
-	})
-	t.Run("the key lacks the agent scopes", func(t *testing.T) {
-		f := setup(t, false, &portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: http.StatusForbidden})
-		err := f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		require.ErrorIs(t, err, ErrPortalRejected)
-		assert.Contains(t, err.Error(), "agent scopes")
-		assert.Empty(t, f.pubs.DemoteCalls())
-	})
-	t.Run("the portal can't be reached", func(t *testing.T) {
-		f := setup(t, false, &portalclient.Error{Failure: portalclient.FailureUnreachable})
-		err := f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		assert.ErrorIs(t, err, ErrPortalUnavailable)
-		assert.Empty(t, f.pubs.DemoteCalls())
-	})
-	t.Run("agents on: removed and recorded", func(t *testing.T) {
-		f := setup(t, true, nil)
-		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
-		f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
-		require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{}))
-		assert.Len(t, f.client.ServesCalls(), 2, "asked before the delete and again after it")
+	unpublish := func(f *agentFixture) error {
+		return f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
+	}
+	t.Run("removed: recorded without asking", func(t *testing.T) {
+		f := setup(t, true, false, nil)
+		require.NoError(t, unpublish(f))
 		assert.Len(t, f.client.DeleteCalls(), 1)
+		assert.Empty(t, f.client.ServesCalls(), "one call, as for MCP")
 		assert.Len(t, f.pubs.DemoteCalls(), 1)
 	})
-	// Agents switched off between the check and the delete: the delete's 404 read as done, but the
-	// listing is still there, so it is not recorded as removed.
-	afterDelete := func(t *testing.T, second func() (bool, error)) (*agentFixture, error) {
-		t.Helper()
-		f := newAgentFixture(t)
-		f.onlyLive(f.liveListing(StatusPublished))
-		calls := 0
-		f.client.ServesFunc = func(context.Context, portalclient.Target, portalclient.ListingKind) (bool, error) {
-			calls++
-			if calls == 1 {
-				return true, nil
-			}
-			return second()
-		}
-		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
-		// DemoteFunc nil: the record is not touched.
-		err := f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		return f, err
-	}
-	t.Run("agents switched off during the delete", func(t *testing.T) {
-		f, err := afterDelete(t, func() (bool, error) { return false, nil })
-		assert.ErrorIs(t, err, ErrAgentsNotEnabled)
-		assert.Len(t, f.client.DeleteCalls(), 1)
-		assert.Len(t, f.client.ServesCalls(), 2)
+	t.Run("404 with agents on: already gone, recorded", func(t *testing.T) {
+		f := setup(t, false, true, nil)
+		require.NoError(t, unpublish(f))
+		assert.Len(t, f.client.ServesCalls(), 1)
+		assert.Len(t, f.pubs.DemoteCalls(), 1)
+	})
+	t.Run("404 with agents off: the record is kept", func(t *testing.T) {
+		f := setup(t, false, false, nil)
+		assert.ErrorIs(t, unpublish(f), ErrAgentsNotEnabled)
 		assert.Empty(t, f.pubs.DemoteCalls(), "not demoted")
 	})
-	t.Run("the check after the delete fails", func(t *testing.T) {
-		f, err := afterDelete(t, func() (bool, error) {
-			return false, &portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: http.StatusForbidden}
-		})
+	t.Run("404 and the key lacks the agent scopes", func(t *testing.T) {
+		f := setup(t, false, false, &portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: http.StatusForbidden})
+		err := unpublish(f)
 		require.ErrorIs(t, err, ErrPortalRejected)
 		assert.Contains(t, err.Error(), "agent scopes")
+		assert.Empty(t, f.pubs.DemoteCalls())
+	})
+	t.Run("404 and the portal can't be reached", func(t *testing.T) {
+		f := setup(t, false, false, &portalclient.Error{Failure: portalclient.FailureUnreachable})
+		assert.ErrorIs(t, unpublish(f), ErrPortalUnavailable)
 		assert.Empty(t, f.pubs.DemoteCalls())
 	})
 }
@@ -1375,191 +1294,6 @@ func TestAgentDraftChangesNameWhatTheyChanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{KindAgent, f.agents.agent.ID, "triage"}, rec.resource)
 	assert.Equal(t, map[string]any{"portal": "partners"}, rec.details)
-}
-
-func TestAgentHandle(t *testing.T) {
-	for _, tc := range []struct{ name, suffix, want string }{
-		{"triage", "", "triage"},
-		{" Invoice_Triage ", "", "invoice-triage"},
-		{"a--b", "", "a--b"},
-		{".triage.", "", "triage"},
-		{"agent v2!", "", "agent-v2"},
-		{"ünï", "", "n"},
-		{"bot", "3f9c2a", "bot-3f9c2a"},
-		{"bot.", "3f9c2a", "bot-3f9c2a"},
-	} {
-		got, err := agentHandle(tc.name, tc.suffix)
-		require.NoError(t, err, "%q %q", tc.name, tc.suffix)
-		assert.Equal(t, tc.want, got, "%q %q", tc.name, tc.suffix)
-	}
-	for _, name := range []string{"", " ", "---", "__"} {
-		_, err := agentHandle(name, "")
-		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "%q", name)
-		_, err = agentHandle(name, "3f9c2a")
-		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "%q with a suffix", name)
-	}
-	got, err := agentHandle(strings.Repeat("n", maxAgentHandle), "")
-	require.NoError(t, err, "255 characters fit")
-	assert.Len(t, got, maxAgentHandle)
-	_, err = agentHandle(strings.Repeat("n", maxAgentHandle+1), "")
-	assert.ErrorIs(t, err, httpx.ErrInvalidInput, "256 don't")
-
-	got, err = agentHandle(strings.Repeat("n", maxAgentHandle), "3f9c2a")
-	require.NoError(t, err, "a long name is trimmed to fit its suffix")
-	assert.Len(t, got, maxAgentHandle)
-	assert.True(t, strings.HasSuffix(got, "-3f9c2a"))
-	got, err = agentHandle(strings.Repeat("n", maxAgentHandle-8)+".-"+strings.Repeat("n", 10), "3f9c2a")
-	require.NoError(t, err)
-	assert.Equal(t, strings.Repeat("n", maxAgentHandle-8)+"-3f9c2a", got, "no dot or hyphen is left before the suffix's hyphen")
-}
-
-// A new draft's handle is the agent's name; when another agent's listing on the portal holds it,
-// a piece of this agent's ID is added.
-func TestNewAgentHandle(t *testing.T) {
-	t.Run("the name only", func(t *testing.T) {
-		f := newAgentFixture(t)
-		saved := f.savesNew()
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "triage", (*saved).PortalRef)
-		calls := f.pubs.RefTakenByOtherCalls()
-		require.Len(t, calls, 1)
-		assert.Equal(t, testPortalOU, calls[0].OrgID)
-		assert.Equal(t, f.portal.ID, calls[0].PortalID)
-		assert.Equal(t, KindAgent, calls[0].Kind)
-		assert.Equal(t, "triage", calls[0].Ref)
-		assert.Equal(t, f.itemID(), calls[0].ItemID, "this agent's own listings don't count")
-	})
-	// Agent ids are time-ordered (UUIDv7): the suffix comes from their random end.
-	takenUntil := func(free func(ref string) bool) func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) {
-		return func(_ context.Context, _ string, _ uuid.UUID, _, ref string, _ uuid.UUID) (bool, error) {
-			return !free(ref), nil
-		}
-	}
-	const clashID = "01937a2b-0000-7000-8000-a1b2c3d4e5f6"
-	t.Run("a clash adds the last 6 hex of the agent's id", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.agents.agent.ID = clashID
-		saved := f.savesNew()
-		f.pubs.RefTakenByOtherFunc = takenUntil(func(ref string) bool { return ref != "triage" })
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "triage-d4e5f6", (*saved).PortalRef)
-		assert.Len(t, f.pubs.RefTakenByOtherCalls(), 2)
-	})
-	t.Run("more of the id while that is taken too", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.agents.agent.ID = clashID
-		saved := f.savesNew()
-		f.pubs.RefTakenByOtherFunc = takenUntil(func(ref string) bool { return len(ref) > len("triage-d4e5f6") })
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "triage-a1b2c3d4e5f6", (*saved).PortalRef, "12 hex")
-
-		f = newAgentFixture(t)
-		f.agents.agent.ID = clashID
-		saved = f.savesNew()
-		f.pubs.RefTakenByOtherFunc = takenUntil(func(ref string) bool { return len(ref) > len("triage-a1b2c3d4e5f6") })
-		_, err = saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "triage-01937a2b000070008000a1b2c3d4e5f6", (*saved).PortalRef, "then the whole id")
-	})
-	t.Run("every candidate taken", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.savesNew()
-		f.pubs.RefTakenByOtherFunc = takenUntil(func(string) bool { return false })
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		assert.ErrorIs(t, err, ErrListingHandleTaken)
-		assert.Len(t, f.pubs.RefTakenByOtherCalls(), 4)
-		assert.Empty(t, f.pubs.CreateDraftCalls())
-	})
-	t.Run("a live listing keeps its handle", func(t *testing.T) {
-		f := newAgentFixture(t)
-		live := f.liveListing(StatusPublished)
-		live.PortalRef = "finance-triage" // made under an older rule, or with a suffix
-		f.onlyLive(live)
-		var saved *Publication
-		f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error {
-			saved = p
-			return nil
-		}
-		f.pubs.RefTakenByOtherFunc = nil // never called
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "finance-triage", saved.PortalRef)
-	})
-	t.Run("the published listing can't be read", func(t *testing.T) {
-		f := newAgentFixture(t)
-		down := errors.New("db down")
-		f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
-			if isDraft {
-				return nil, gorm.ErrRecordNotFound
-			}
-			return nil, down
-		}
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		assert.ErrorIs(t, err, down)
-		assert.Empty(t, f.pubs.CreateDraftCalls())
-	})
-	t.Run("the check fails", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.savesNew()
-		down := errors.New("db down")
-		f.pubs.RefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) { return false, down }
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.ErrorIs(t, err, down)
-		assert.Contains(t, err.Error(), "portal handle")
-		assert.Empty(t, f.pubs.CreateDraftCalls())
-	})
-	t.Run("a re-saved draft whose handle another agent published under takes a free one", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.agents.agent.ID = clashID
-		d := f.agentDraft(ptr(triageCard))
-		d.PortalRef = "triage"
-		f.onlyDraft(d)
-		f.pubs.LiveRefTakenByOtherFunc = func(_ context.Context, _ string, _ uuid.UUID, _, ref string, item uuid.UUID) (bool, error) {
-			assert.Equal(t, f.itemID(), item)
-			return ref == "triage", nil
-		}
-		f.pubs.RefTakenByOtherFunc = takenUntil(func(ref string) bool { return ref != "triage" })
-		var stored string
-		f.pubs.UpdateDraftFunc = func(_ context.Context, p *Publication, _ time.Time) error {
-			stored = p.PortalRef
-			return nil
-		}
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1", ProductionURL: "https://gw.example.com/triage"})
-		require.NoError(t, err)
-		assert.Equal(t, "triage-d4e5f6", stored)
-		assert.Empty(t, f.pubs.CreateDraftCalls())
-
-		// It can be published now.
-		f.pushes(false)
-		f.promotes(true)
-		_, _, err = f.service().Publish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
-		require.NoError(t, err)
-		require.Len(t, f.client.CreateAgentCalls(), 1)
-		assert.Equal(t, "triage-d4e5f6", f.client.CreateAgentCalls()[0].L.Handle)
-	})
-	t.Run("the live check fails on a re-save", func(t *testing.T) {
-		f := newAgentFixture(t)
-		f.onlyDraft(f.agentDraft(nil))
-		down := errors.New("db down")
-		f.pubs.LiveRefTakenByOtherFunc = func(context.Context, string, uuid.UUID, string, string, uuid.UUID) (bool, error) { return false, down }
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.ErrorIs(t, err, down)
-		assert.Empty(t, f.pubs.UpdateDraftCalls())
-	})
-	t.Run("an existing draft whose handle no one else published under keeps it", func(t *testing.T) {
-		f := newAgentFixture(t)
-		d := f.agentDraft(nil)
-		d.PortalRef = "kept"
-		f.onlyDraft(d)
-		f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return nil }
-		f.pubs.RefTakenByOtherFunc = nil // never called
-		_, err := saveTriage(f, DraftInput{DisplayName: "T", Version: "v1"})
-		require.NoError(t, err)
-		assert.Equal(t, "kept", d.PortalRef)
-	})
 }
 
 func TestNormalizeAgentCard(t *testing.T) {

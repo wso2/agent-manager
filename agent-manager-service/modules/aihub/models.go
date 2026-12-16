@@ -115,16 +115,10 @@ type Publication struct {
 	Kind     string    `gorm:"column:kind"`
 	IsDraft  bool      `gorm:"column:is_draft"`
 	// Status is set on the live listing only.
-	Status *string `gorm:"column:status"`
-	// PortalRef is the listing's handle on the portal.
-	PortalRef   string  `gorm:"column:portal_ref"`
+	Status      *string `gorm:"column:status"`
 	DisplayName string  `gorm:"column:display_name"`
 	Version     string  `gorm:"column:version"`
 	Description *string `gorm:"column:description"`
-	// EndpointURL is the item's URL when the draft was saved: the gateway's, or an agent's own when the gateway
-	// does not serve it; empty for an MCP proxy not deployed. It is what the console offers; the draft's own
-	// URLs are only what the page sent.
-	EndpointURL string `gorm:"column:endpoint_url"`
 	// ProductionURL is the production URL the listing shows; nil for none (an agent can't be published then).
 	ProductionURL *string `gorm:"column:production_url"`
 	// SandboxURL is the sandbox URL the listing shows; nil for none.

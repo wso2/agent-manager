@@ -63,19 +63,6 @@ export interface APIPortalUpdateRequest {
   sharedKey?: string;
 }
 
-/** What calling a portal once with its credential showed. */
-export interface APIPortalConnectionCheck {
-  ok: boolean;
-  failure?:
-    | "unreachable"
-    | "tls"
-    | "unauthorized"
-    | "rejected"
-    | "unexpected_status";
-  /** What happened, and what to fix when it failed. */
-  message: string;
-}
-
 /** One version of a webhook secret; its value is never returned after it is made. */
 export interface WebhookSecretVersion {
   version: number;
@@ -214,7 +201,6 @@ export interface MCPProxyPublicationDraft extends ListingDetails {
   displayName: string;
   version: string;
   description: string;
-  endpointUrl: string;
   definition: MCPDefinitionSummary;
   /** Left out when a change succeeded but the content couldn't be read back. */
   hasThumbnail?: boolean;
@@ -234,7 +220,6 @@ export interface MCPProxyPublication extends ListingDetails {
   displayName: string;
   version: string;
   description: string;
-  endpointUrl: string;
   /** DEPRECATED: still listed, marked as deprecated, until unpublished or published again. */
   status: MCPProxyPublicationStatus;
   definition: MCPDefinitionSummary;
@@ -327,8 +312,6 @@ export interface AgentPublicationDraft extends ListingDetails {
   displayName: string;
   version: string;
   description: string;
-  /** Where the agent was reached when the draft was last saved; empty when unknown. */
-  endpointUrl: string;
   /** Where A2A clients read the agent's card, as saved; empty for none. */
   cardUrl: string;
   agentCard: AgentCardSummary;
@@ -347,7 +330,6 @@ export interface AgentPublication extends ListingDetails {
   displayName: string;
   version: string;
   description: string;
-  endpointUrl: string;
   cardUrl: string;
   /** DEPRECATED: still listed, marked as deprecated, until unpublished or published again. */
   status: MCPProxyPublicationStatus;

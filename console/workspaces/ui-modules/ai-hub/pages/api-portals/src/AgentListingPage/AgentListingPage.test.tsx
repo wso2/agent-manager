@@ -84,7 +84,6 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
   return {
     useTrack: () => ({ track: vi.fn() }),
     isListingChangedError: real.isListingChangedError,
-    isListingHandleTakenError: real.isListingHandleTakenError,
     isNestedTooDeeply: real.isNestedTooDeeply,
     CARD_TOO_DEEP_MESSAGE: real.CARD_TOO_DEEP_MESSAGE,
     MAX_AGENT_CARD_DEPTH: real.MAX_AGENT_CARD_DEPTH,
@@ -160,7 +159,6 @@ const listing = {
   tags: ["finance"],
   labels: [],
   owners: {},
-  endpointUrl: "https://gw.example.com/a2a/triage",
   agentCard: { name: "Invoice triage", version: "2.1.0", description: "", skills: [] },
   hasThumbnail: false,
   hasLandingPage: false,
@@ -659,47 +657,6 @@ describe("AgentListingPage", () => {
     fireEvent.click(button("Load the current Agent Card"));
     expect(button("Publish")).toBeEnabled();
     expect(screen.getByLabelText("Name")).toHaveValue("My triage");
-  });
-
-  const handleTaken = Object.assign(new Error("HTTP error! status: 409"), {
-    status: 409,
-    body: { code: "API_PORTAL_LISTING_HANDLE_TAKEN" },
-  });
-
-  it("saves the draft again for a new handle when another agent's listing holds it, then publishes", async () => {
-    state.draft = listing;
-    state.draftCard = card;
-    state.save.mockResolvedValue({ updatedAt: "r5" });
-    state.publish.mockRejectedValueOnce(handleTaken).mockResolvedValueOnce(undefined);
-    renderPage();
-    fireEvent.click(button("Publish"));
-    expect(await screen.findByText("elsewhere")).toBeInTheDocument();
-    // Untouched draft: published as shown, then saved once as it is, then published from there.
-    expect(state.publish.mock.calls[0][0].from).toBe(listing.updatedAt);
-    expect(state.save).toHaveBeenCalledTimes(1);
-    expect(state.save.mock.calls[0][0]).toMatchObject({
-      from: listing.updatedAt,
-      body: { displayName: "Triage", version: "v1", tags: ["finance"] },
-    });
-    expect(state.publish.mock.calls[1][0].from).toBe("r5");
-  });
-
-  it("says why when publishing still fails after saving for a new handle", async () => {
-    state.draft = listing;
-    state.draftCard = card;
-    state.save.mockResolvedValue({ updatedAt: "r5" });
-    state.publish.mockRejectedValue(handleTaken);
-    renderPage();
-    fireEvent.click(button("Publish"));
-    expect(
-      await screen.findByText(
-        "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
-      ),
-    ).toBeInTheDocument();
-    // Once only.
-    expect(state.save).toHaveBeenCalledTimes(1);
-    expect(state.publish).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText("elsewhere")).not.toBeInTheDocument();
   });
 
   it("says the card changed above the tabs to someone who can't load it, without the button", () => {

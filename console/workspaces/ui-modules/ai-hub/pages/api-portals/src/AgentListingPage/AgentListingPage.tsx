@@ -38,7 +38,6 @@ import {
 import {
   apiPortalErrorMessage,
   isListingChangedError,
-  isListingHandleTakenError,
   isNestedTooDeeply,
   CARD_TOO_DEEP_MESSAGE,
   MAX_AGENT_CARD_DEPTH,
@@ -755,16 +754,7 @@ function ListingEditor() {
       "publishing",
       async () => {
         const from = isDirty || !draft ? await save() : draft.updatedAt;
-        try {
-          await publish.mutateAsync({ params, from });
-        } catch (err) {
-          if (!isListingHandleTakenError(err)) throw err;
-          // Another agent's listing holds the draft's handle: saving the draft again, as it is,
-          // gives it a free one. Once; if publishing still fails, the page says why.
-          const saved = await saveDraft.mutateAsync({ params, from, body: draftBody() });
-          ownRevision.current = saved.updatedAt ?? true;
-          await publish.mutateAsync({ params, from: saved.updatedAt });
-        }
+        await publish.mutateAsync({ params, from });
       },
       () => done(`Published to ${portal?.name}.`),
     );
@@ -882,7 +872,7 @@ function ListingEditor() {
     formatRelativeTime,
   );
   // Offered for the URLs: where the agent is reached now, else where it was when last saved.
-  const offeredUrl = agentNow?.agentUrl || draft?.endpointUrl || live?.endpointUrl || undefined;
+  const offeredUrl = agentNow?.agentUrl || undefined;
   const offeredLabel = agentNow?.direct ? "Agent" : "Gateway";
 
   const publishedDetails: ListingDetails | undefined = live
@@ -1051,7 +1041,6 @@ function ListingEditor() {
                       value={publishedDetails}
                       onChange={noop}
                       errors={{}}
-                      gatewayUrl={live?.endpointUrl}
                       thumbnail={publishedThumbnail}
                       itemNoun="agent"
                       productionUrlRequired

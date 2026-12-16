@@ -41,7 +41,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('A2A agent listing', () => {
   let project = '';
-  const listing = () => `${hub}/api-portals/${portalHandle}/agents/${agentName}`;
+  const listing = () => `${hub}/ai-hubs/${portalHandle}/agents/${agentName}`;
   const q = () => `?project=${encodeURIComponent(project)}`;
   const publishTab = () => `/org/${orgName}/project/${project}/agents/${agentName}`;
   const listingPage = () =>
@@ -50,7 +50,7 @@ test.describe('A2A agent listing', () => {
   test.beforeAll(async ({ api, workerProject }) => {
     test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
     project = workerProject;
-    const res = await api.ctx.post(`${hub}/api-portals`, {
+    const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'ApiPortal',
@@ -59,8 +59,6 @@ test.describe('A2A agent listing', () => {
       },
     });
     expect(res.status(), await res.text()).toBe(201);
-    const check = await (await api.ctx.post(`${hub}/api-portals/${portalHandle}/check-connection`)).json();
-    test.skip(!check.ok, `the portal is not reachable: ${check.message}`);
     await api.createExternalAgent(project, agentName, `UI e2e ${agentName}`);
   });
 
@@ -82,7 +80,7 @@ test.describe('A2A agent listing', () => {
     });
     await step(() => api.delete(api.agentPath(project, agentName)));
     await step(async () => {
-      const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+      const res = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
       expect([204, 404], await res.text()).toContain(res.status());
     });
     if (failures.length > 0) throw failures[0];

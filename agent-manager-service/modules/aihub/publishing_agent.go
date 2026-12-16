@@ -38,11 +38,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-const (
-	viewPathAgent = "/views/default/agent/"
-	// maxAgentHandle is the portal's limit on a listing's handle.
-	maxAgentHandle = 255
-)
+const viewPathAgent = "/views/default/agent/"
 
 // The states of what a new agent listing starts from (AgentSource.Status).
 const (
@@ -57,7 +53,7 @@ const (
 	AgentNotExposed = "NOT_EXPOSED"
 )
 
-// AgentRef names an agent: agent names are unique within a project.
+// AgentRef names an agent, with the project it is in, as the agent routes do.
 type AgentRef struct {
 	Project string
 	Name    string
@@ -217,10 +213,6 @@ func (s *agentPublishingService) SaveDraft(
 	if err != nil {
 		return nil, err
 	}
-	endpoint := agent.URL
-	if utf8.RuneCountInString(endpoint) > maxGatewayURL {
-		return nil, fmt.Errorf("%w: the agent's URL is too long to list", httpx.ErrInvalidInput)
-	}
 	existing, err := s.publications.Get(ctx, orgID, agent.itemID, portal.ID, true)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to read the draft listing: %w", err)
@@ -246,10 +238,6 @@ func (s *agentPublishingService) SaveDraft(
 		desc = &description
 	}
 	if existing == nil {
-		handle, herr := s.newAgentHandle(ctx, orgID, portal, agent)
-		if herr != nil {
-			return nil, herr
-		}
 		// A new draft holds only what the caller sent, as for MCP proxies: the publish page
 		// fills in the agent's URLs and its Agent Card, which publishing needs.
 		draft := &Publication{
@@ -258,11 +246,9 @@ func (s *agentPublishingService) SaveDraft(
 			ItemID:      agent.itemID,
 			Kind:        KindAgent,
 			IsDraft:     true,
-			PortalRef:   handle,
 			DisplayName: displayName,
 			Version:     version,
 			Description: desc,
-			EndpointURL: endpoint,
 			CreatedBy:   actor,
 			UpdatedBy:   actor,
 		}
@@ -297,17 +283,8 @@ func (s *agentPublishingService) SaveDraft(
 		return s.recordedAgentView(ctx, portal, agent, draft), nil
 	}
 	readAt := existing.UpdatedAt
-	// A first draft whose handle another agent's listing has since published under (two first
-	// drafts saved at once) takes a free one now, so it can be published.
-	if taken, err := s.publications.LiveRefTakenByOther(ctx, orgID, portal.ID, KindAgent, existing.PortalRef, agent.itemID); err != nil {
-		return nil, fmt.Errorf("failed to check the portal handle: %w", err)
-	} else if taken {
-		if existing.PortalRef, err = s.newAgentHandle(ctx, orgID, portal, agent); err != nil {
-			return nil, err
-		}
-	}
 	existing.DisplayName, existing.Version, existing.Description = displayName, version, desc
-	existing.EndpointURL, existing.UpdatedBy = endpoint, actor
+	existing.UpdatedBy = actor
 	details.applyTo(existing)
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
 		err = in.Match.conflict(err)
@@ -391,15 +368,6 @@ func (s *agentPublishingService) Publish(
 	if productionURL(draft) == "" {
 		return nil, false, fmt.Errorf("%w: the draft has no production URL; set the agent's A2A endpoint first", httpx.ErrInvalidInput)
 	}
-	// Two first drafts saved at once can take the same handle; publishing would then update the
-	// other agent's listing.
-	taken, err := s.publications.LiveRefTakenByOther(ctx, orgID, portal.ID, KindAgent, draft.PortalRef, agent.itemID)
-	if err != nil {
-		return nil, false, fmt.Errorf("failed to check the portal handle: %w", err)
-	}
-	if taken {
-		return nil, false, ErrListingHandleTaken
-	}
 	archive, err := s.contentArchive(ctx, orgID, draft)
 	if err != nil {
 		return nil, false, err
@@ -408,7 +376,7 @@ func (s *agentPublishingService) Publish(
 	if err != nil {
 		return nil, false, err
 	}
-	listing := agentPortalListing(draft, StatusPublished)
+	listing := agentPortalListing(draft, agent.Name, StatusPublished)
 	listing.Card = []byte(card)
 	// Only the portal calls share the deadline: what they did is recorded after it, and after
 	// the caller has gone (recordContext).
@@ -475,22 +443,19 @@ func (s *agentPublishingService) Unpublish(
 	}
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
-	// The client takes a 404 on delete as done, which a portal with agents off also answers; the
-	// listing would stay there, hidden, and show again once agents are back on.
-	if serves, err := s.client.Serves(pctx, target, portalclient.Agent); err != nil {
-		return s.agentPortalError(ctx, orgID, portal, "check the portal's agents", err, false)
-	} else if !serves {
-		return ErrAgentsNotEnabled
-	}
-	if err := s.client.Delete(pctx, target, portalclient.Agent, live.PortalRef); err != nil {
+	existed, err := s.client.Delete(pctx, target, portalclient.Agent, agent.Name)
+	if err != nil {
 		return s.agentPortalError(ctx, orgID, portal, "remove the listing", err, false)
 	}
-	// Agents may have been switched off between the two calls, and the delete's 404 then left
-	// the listing there: ask again before recording it as removed.
-	if serves, err := s.client.Serves(pctx, target, portalclient.Agent); err != nil {
-		return s.agentPortalError(ctx, orgID, portal, "check the portal's agents", err, false)
-	} else if !serves {
-		return ErrAgentsNotEnabled
+	// A portal with agents switched off answers 404 to every agent route, so a 404 can't tell
+	// "already gone" from "off". Off, the listing is only hidden and shows again once agents are
+	// back on: keep the record, so the agent can still be unpublished then.
+	if !existed {
+		if serves, err := s.client.Serves(pctx, target, portalclient.Agent); err != nil {
+			return s.agentPortalError(ctx, orgID, portal, "check the portal's agents", err, false)
+		} else if !serves {
+			return ErrAgentsNotEnabled
+		}
 	}
 	rctx, recorded := recordContext(ctx)
 	defer recorded()
@@ -536,7 +501,7 @@ func (s *agentPublishingService) Deprecate(
 	// status, without the card, which the portal keeps.
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
-	if err := s.client.UpdateAgent(pctx, target, agentPortalListing(live, StatusDeprecated)); err != nil {
+	if err := s.client.UpdateAgent(pctx, target, agentPortalListing(live, agent.Name, StatusDeprecated)); err != nil {
 		// A 404 is the listing gone, or agents switched off on the portal: ask which.
 		var portalErr *portalclient.Error
 		if errors.As(err, &portalErr) && portalErr.StatusCode == http.StatusNotFound {
@@ -639,7 +604,7 @@ func (s *agentPublishingService) ListForAgent(
 	if agent.status == AgentCardReady {
 		source.Card = agent.Card
 	}
-	return summarize(rows, agentListingViewURL), source, nil
+	return summarize(rows, agent.Name, agentListingViewURL), source, nil
 }
 
 // RemoveAgentListings removes every draft and listing record of an agent being deleted, in the
@@ -760,7 +725,7 @@ func (s *agentPublishingService) agentView(
 		Card:        parseAgentCard(p.Definition),
 	}
 	if !p.IsDraft {
-		out.ViewURL = agentListingViewURL(portal, p.PortalRef)
+		out.ViewURL = agentListingViewURL(portal, agent.Name)
 	}
 	// Until the content is read, it is unknown (Partial), not absent.
 	out.Partial = true
@@ -811,82 +776,20 @@ func (s *agentPublishingService) agentPortalError(
 }
 
 // agentPortalListing is what the portal is sent for an agent listing, with status, and without
-// its card. Its referenceId is the listing's handle, as Platform API sends the artifact's handle
-// for every kind; portal events name the agent by it (api.ref_id).
-func agentPortalListing(p *Publication, status string) portalclient.AgentListing {
+// its card. The agent's name is the listing's handle and referenceId, as Platform API sends the
+// artifact's handle for every kind: it is unique in the organization and never changes.
+// Portal events name the agent by it (api.ref_id).
+func agentPortalListing(p *Publication, name, status string) portalclient.AgentListing {
 	return portalclient.AgentListing{
-		Listing:     portalListing(p, status),
-		ReferenceID: p.PortalRef,
+		Listing:     portalListing(p, name, status),
+		ReferenceID: name,
 		CardURL:     valueOrEmpty(p.CardURL),
 	}
 }
 
-// newAgentHandle is the portal handle of a new draft. A published listing keeps its own, so the
-// draft can't rename it. Otherwise it is the agent's name, as the portal takes handles; agent names
-// are unique only in a project, so when another agent's listing on this portal holds that name, a
-// short piece of this agent's ID is added (more of it while that is taken too). Listings made outside this control plane aren't seen:
-// as for MCP proxies, publishing updates a portal listing with the handle, whoever made it.
-func (s *agentPublishingService) newAgentHandle(ctx context.Context, orgID string, portal *Portal, agent *describedAgent) (string, error) {
-	live, err := s.publications.Get(ctx, orgID, agent.itemID, portal.ID, false)
-	switch {
-	case err == nil:
-		return live.PortalRef, nil
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return "", fmt.Errorf("failed to read the published listing: %w", err)
-	}
-	handle, err := agentHandle(agent.Name, "")
-	if err != nil {
-		return "", err
-	}
-	// Agent ids are time-ordered (UUIDv7), so the suffix comes from their random end, longer
-	// while it is still taken.
-	id := strings.ReplaceAll(agent.itemID.String(), "-", "")
-	for _, n := range []int{0, 6, 12, len(id)} {
-		candidate := handle
-		if n > 0 {
-			if candidate, err = agentHandle(agent.Name, id[len(id)-n:]); err != nil {
-				return "", err
-			}
-		}
-		taken, err := s.publications.RefTakenByOther(ctx, orgID, portal.ID, KindAgent, candidate, agent.itemID)
-		if err != nil {
-			return "", fmt.Errorf("failed to check the portal handle: %w", err)
-		}
-		if !taken {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("%w: no free portal handle for the agent", ErrListingHandleTaken)
-}
-
-// agentHandle is a portal handle made from an agent's name, as the portal takes handles
-// (lower-case letters, digits, dots and hyphens), with suffix after a hyphen when it is set.
-func agentHandle(name, suffix string) (string, error) {
-	var b strings.Builder
-	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '.', r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('-')
-		}
-	}
-	handle := strings.Trim(b.String(), ".-")
-	if handle == "" {
-		return "", fmt.Errorf("%w: the agent's name makes no portal handle", httpx.ErrInvalidInput)
-	}
-	if suffix != "" {
-		handle = strings.TrimRight(handle[:min(len(handle), maxAgentHandle-len(suffix)-1)], ".-") + "-" + suffix
-	}
-	if len(handle) > maxAgentHandle {
-		return "", fmt.Errorf("%w: the agent's name is too long for a portal handle", httpx.ErrInvalidInput)
-	}
-	return handle, nil
-}
-
 // agentListingViewURL is the agent listing's page on the portal.
-func agentListingViewURL(portal *Portal, ref string) string {
-	return portal.LinkBase() + viewPathAgent + url.PathEscape(ref)
+func agentListingViewURL(portal *Portal, name string) string {
+	return portal.LinkBase() + viewPathAgent + url.PathEscape(name)
 }
 
 // checkAgentDetails refuses what the portal refuses in an agent listing, so it fails on save

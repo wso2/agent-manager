@@ -54,7 +54,7 @@ const params = {
   projectName: "finance team",
   agentName: "invoice-triage",
 };
-const listing = `https://api.test${SERVICE_BASE}/api-portals/partners/agents/invoice-triage`;
+const listing = `https://api.test${SERVICE_BASE}/ai-hubs/partners/agents/invoice-triage`;
 
 /** Runs a call to completion, skipping the helpers' built-in settle delay. */
 async function settle<T>(promise: Promise<T>): Promise<T> {

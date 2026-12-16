@@ -291,22 +291,22 @@ export const generatedRouteMap =  {
           }
         },
         "apiPortals": {
-          "path": "/org/:orgId/api-portals",
-          "wildPath": "/org/:orgId/api-portals/*",
+          "path": "/org/:orgId/ai-hubs",
+          "wildPath": "/org/:orgId/ai-hubs/*",
           "children": {
             "create": {
-              "path": "/org/:orgId/api-portals/create",
-              "wildPath": "/org/:orgId/api-portals/create/*",
+              "path": "/org/:orgId/ai-hubs/create",
+              "wildPath": "/org/:orgId/ai-hubs/create/*",
               "children": {}
             },
             "view": {
-              "path": "/org/:orgId/api-portals/:portalHandle",
-              "wildPath": "/org/:orgId/api-portals/:portalHandle/*",
+              "path": "/org/:orgId/ai-hubs/:portalHandle",
+              "wildPath": "/org/:orgId/ai-hubs/:portalHandle/*",
               "children": {}
             },
             "edit": {
-              "path": "/org/:orgId/api-portals/:portalHandle/edit",
-              "wildPath": "/org/:orgId/api-portals/:portalHandle/edit/*",
+              "path": "/org/:orgId/ai-hubs/:portalHandle/edit",
+              "wildPath": "/org/:orgId/ai-hubs/:portalHandle/edit/*",
               "children": {}
             }
           }

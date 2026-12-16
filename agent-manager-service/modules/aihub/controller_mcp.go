@@ -247,7 +247,7 @@ func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) 
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/api-portals/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
+		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/mcp-proxies/"+url.PathEscape(proxy)+"/publication")
 	}
 	httpx.WriteSuccessResponse(w, status, toPublicationResponse(pub))
 }
@@ -466,7 +466,6 @@ func toDraftResponse(pub *Listing) apiv1.MCPProxyPublicationDraftResponse {
 		Tags:              nonNilList(p.Tags),
 		Labels:            nonNilList(p.Labels),
 		Owners:            toOwners(p),
-		EndpointUrl:       p.EndpointURL,
 		ProductionUrl:     productionURL(p),
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Definition:        toDefinitionSummary(pub.Counts),
@@ -491,7 +490,6 @@ func toPublicationResponse(pub *Listing) apiv1.MCPProxyPublicationResponse {
 		Tags:              nonNilList(p.Tags),
 		Labels:            nonNilList(p.Labels),
 		Owners:            toOwners(p),
-		EndpointUrl:       p.EndpointURL,
 		ProductionUrl:     productionURL(p),
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Status:            valueOrEmpty(p.Status),

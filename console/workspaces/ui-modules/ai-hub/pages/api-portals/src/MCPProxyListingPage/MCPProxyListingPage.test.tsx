@@ -144,7 +144,6 @@ const listing = {
   tags: ["docs"],
   labels: [],
   owners: {},
-  endpointUrl: "https://gw.example.com/wiki/mcp",
   definition: { tools: 2, resources: 0, prompts: 0 },
   hasThumbnail: false,
   hasLandingPage: false,

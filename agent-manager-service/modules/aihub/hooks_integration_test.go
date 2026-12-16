@@ -69,7 +69,7 @@ func TestAgentFinalizeRemovesOnlyItsListings(t *testing.T) {
 	draft := func(orgID string, portal *Portal, item uuid.UUID, kind string) *Publication {
 		p := &Publication{
 			OrgID: orgID, PortalID: portal.ID, ItemID: item, Kind: kind,
-			PortalRef: "finance-triage", DisplayName: "Triage", Version: "v1", Definition: &card,
+			DisplayName: "Triage", Version: "v1", Definition: &card,
 		}
 		require.NoError(t, pubs.CreateDraft(ctx, p, ListingMatch{}))
 		return p
@@ -123,7 +123,7 @@ func TestAgentFinalizeRollsBackWithTheDelete(t *testing.T) {
 	require.NoError(t, portals.Create(ctx, p, nil))
 	agentID := newID()
 	require.NoError(t, pubs.CreateDraft(ctx, &Publication{
-		OrgID: org, PortalID: p.ID, ItemID: agentID, Kind: KindAgent, PortalRef: "finance-triage", DisplayName: "T", Version: "v1",
+		OrgID: org, PortalID: p.ID, ItemID: agentID, Kind: KindAgent, DisplayName: "T", Version: "v1",
 	}, ListingMatch{}))
 
 	finalize := captureHubHooks(g).hooks[modkit.ResourceAgent+"/"+string(modkit.Finalize)]
@@ -149,7 +149,7 @@ func TestAgentFinalizeIgnoresTheHookContext(t *testing.T) {
 	require.NoError(t, portals.Create(ctx, p, nil))
 	agentID := newID()
 	require.NoError(t, pubs.CreateDraft(ctx, &Publication{
-		OrgID: org, PortalID: p.ID, ItemID: agentID, Kind: KindAgent, PortalRef: "finance-triage", DisplayName: "T", Version: "v1",
+		OrgID: org, PortalID: p.ID, ItemID: agentID, Kind: KindAgent, DisplayName: "T", Version: "v1",
 	}, ListingMatch{}))
 	finalize := captureHubHooks(g).hooks[modkit.ResourceAgent+"/"+string(modkit.Finalize)]
 	cancelled, cancel := context.WithCancel(ctx)
@@ -171,116 +171,4 @@ func TestRemoveAgentListingsRefusesAnUnexpectedID(t *testing.T) {
 	assert.Error(t, g.Transaction(func(tx *gorm.DB) error {
 		return finalize(context.Background(), modkit.HookRequest{Resource: modkit.ResourceAgent, OrgID: uuid.NewString(), ID: "not-a-uuid", Tx: tx})
 	}), "the delete is refused rather than leave records behind unseen")
-}
-
-// RefTakenByOther tells whether another item's draft or live listing of the kind holds a handle
-// on the portal, in the organization: what decides whether a new agent handle needs a suffix.
-func TestPublicationRepositoryRefTakenByOther(t *testing.T) {
-	g := migratedHub(t)
-	ctx := context.Background()
-	portals, pubs := NewPortalRepository(g), NewPublicationRepository(g)
-	org, otherOrg := uuid.NewString(), uuid.NewString()
-	newPortal := func(orgID, handle string) *Portal {
-		p := &Portal{OrgID: orgID, Handle: handle, DisplayName: handle, URL: "https://" + handle + ".example.com", Status: PortalStatusActive}
-		require.NoError(t, portals.Create(ctx, p, nil))
-		return p
-	}
-	portal, otherPortal, elsewhere := newPortal(org, "one"), newPortal(org, "two"), newPortal(otherOrg, "one")
-	holder, otherItem := newID(), newID()
-	listing := func(orgID string, p *Portal, item uuid.UUID, kind, ref string) *Publication {
-		pub := &Publication{OrgID: orgID, PortalID: p.ID, ItemID: item, Kind: kind, PortalRef: ref, DisplayName: ref, Version: "v1"}
-		require.NoError(t, pubs.CreateDraft(ctx, pub, ListingMatch{}))
-		return pub
-	}
-	taken := func(orgID string, p *Portal, kind, ref string, item uuid.UUID) bool {
-		t.Helper()
-		got, err := pubs.RefTakenByOther(ctx, orgID, p.ID, kind, ref, item)
-		require.NoError(t, err)
-		return got
-	}
-
-	held := listing(org, portal, holder, KindAgent, "bot")
-	assert.True(t, taken(org, portal, KindAgent, "bot", otherItem), "another item's draft holds it")
-	assert.False(t, taken(org, portal, KindAgent, "bot", holder), "the item's own listing doesn't count")
-	assert.False(t, taken(org, portal, KindAgent, "bot-2", otherItem), "another handle")
-	assert.False(t, taken(org, otherPortal, KindAgent, "bot", otherItem), "another portal")
-	assert.False(t, taken(org, portal, KindMCPProxy, "bot", otherItem), "another kind")
-	assert.False(t, taken(otherOrg, elsewhere, KindAgent, "bot", otherItem), "another organization")
-	assert.False(t, taken(otherOrg, portal, KindAgent, "bot", otherItem), "the portal of another organization")
-
-	// A live listing holds it as much as a draft does.
-	_, _, err := pubs.Promote(ctx, org, held.ID, held.UpdatedAt, "alice")
-	require.NoError(t, err)
-	assert.True(t, taken(org, portal, KindAgent, "bot", otherItem), "another item's live listing holds it")
-	// MCP listings hold handles of their own kind only.
-	listing(org, otherPortal, otherItem, KindMCPProxy, "weather")
-	assert.False(t, taken(org, otherPortal, KindAgent, "weather", holder))
-	assert.True(t, taken(org, otherPortal, KindMCPProxy, "weather", holder))
-}
-
-// LiveRefTakenByOther counts only live listings: a draft holds no handle on the portal yet.
-func TestPublicationRepositoryLiveRefTakenByOther(t *testing.T) {
-	g := migratedHub(t)
-	ctx := context.Background()
-	portals, pubs := NewPortalRepository(g), NewPublicationRepository(g)
-	org := uuid.NewString()
-	portal := &Portal{OrgID: org, Handle: "one", DisplayName: "one", URL: "https://one.example.com", Status: PortalStatusActive}
-	require.NoError(t, portals.Create(ctx, portal, nil))
-	holder, other := newID(), newID()
-	live := func(ref string, item uuid.UUID) (bool, error) {
-		return pubs.LiveRefTakenByOther(ctx, org, portal.ID, KindAgent, ref, item)
-	}
-	d := &Publication{OrgID: org, PortalID: portal.ID, ItemID: holder, Kind: KindAgent, PortalRef: "bot", DisplayName: "Bot", Version: "v1"}
-	require.NoError(t, pubs.CreateDraft(ctx, d, ListingMatch{}))
-	got, err := live("bot", other)
-	require.NoError(t, err)
-	assert.False(t, got, "a draft-only holder doesn't hold it live")
-
-	_, _, err = pubs.Promote(ctx, org, d.ID, d.UpdatedAt, "alice")
-	require.NoError(t, err)
-	got, err = live("bot", other)
-	require.NoError(t, err)
-	assert.True(t, got, "a live holder does")
-	got, err = live("bot", holder)
-	require.NoError(t, err)
-	assert.False(t, got, "the item's own live listing doesn't count")
-	got, err = pubs.LiveRefTakenByOther(ctx, org, portal.ID, KindMCPProxy, "bot", other)
-	require.NoError(t, err)
-	assert.False(t, got, "another kind")
-}
-
-// UpdateDraft stores the handle with the rest: a re-saved agent draft can take a new one, and an
-// MCP draft, saved from its loaded row, keeps its own.
-func TestPublicationRepositoryUpdateDraftStoresTheHandle(t *testing.T) {
-	g := migratedHub(t)
-	ctx := context.Background()
-	portals, pubs := NewPortalRepository(g), NewPublicationRepository(g)
-	org := uuid.NewString()
-	portal := &Portal{OrgID: org, Handle: "one", DisplayName: "one", URL: "https://one.example.com", Status: PortalStatusActive}
-	require.NoError(t, portals.Create(ctx, portal, nil))
-
-	agent := newID()
-	d := &Publication{OrgID: org, PortalID: portal.ID, ItemID: agent, Kind: KindAgent, PortalRef: "bot", DisplayName: "Bot", Version: "v1"}
-	require.NoError(t, pubs.CreateDraft(ctx, d, ListingMatch{}))
-	loaded, err := pubs.Get(ctx, org, agent, portal.ID, true)
-	require.NoError(t, err)
-	readAt := loaded.UpdatedAt
-	loaded.PortalRef = "bot-a1b2c3"
-	require.NoError(t, pubs.UpdateDraft(ctx, loaded, readAt))
-	again, err := pubs.Get(ctx, org, agent, portal.ID, true)
-	require.NoError(t, err)
-	assert.Equal(t, "bot-a1b2c3", again.PortalRef)
-
-	proxy := newID()
-	def := `{"tools":[]}`
-	m := &Publication{OrgID: org, PortalID: portal.ID, ItemID: proxy, Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v1", Definition: &def}
-	require.NoError(t, pubs.CreateDraft(ctx, m, ListingMatch{}))
-	loaded, err = pubs.Get(ctx, org, proxy, portal.ID, true)
-	require.NoError(t, err)
-	loaded.DisplayName = "Weather 2"
-	require.NoError(t, pubs.UpdateDraft(ctx, loaded, loaded.UpdatedAt))
-	again, err = pubs.Get(ctx, org, proxy, portal.ID, true)
-	require.NoError(t, err)
-	assert.Equal(t, "weather", again.PortalRef, "an MCP draft keeps its handle")
-	assert.Equal(t, "Weather 2", again.DisplayName)
 }

@@ -77,9 +77,10 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 			w.listed[l.Handle] = l
 			return nil
 		},
-		DeleteFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string) error {
+		DeleteFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string) (bool, error) {
+			_, existed := w.listed[handle]
 			delete(w.listed, handle)
-			return nil
+			return existed, nil
 		},
 		PutContentFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string, archive []byte) error {
 			w.content[handle] = archive
@@ -104,7 +105,7 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 // call sends body to a route below the proxy's listing on the portal and checks the status.
 func (w *publishingWorld) call(t *testing.T, method, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
-	return w.send(t, httptest.NewRequest(method, "/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki"+path, strings.NewReader(body)), want)
+	return w.send(t, httptest.NewRequest(method, "/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki"+path, strings.NewReader(body)), want)
 }
 
 func (w *publishingWorld) send(t *testing.T, r *http.Request, want int) *httptest.ResponseRecorder {
@@ -124,7 +125,7 @@ func (w *publishingWorld) thumbnail(t *testing.T, part string, data []byte, want
 	_, err = file.Write(data)
 	require.NoError(t, err)
 	require.NoError(t, mw.Close())
-	r := httptest.NewRequest(http.MethodPut, "/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki/draft/thumbnail", &buf)
+	r := httptest.NewRequest(http.MethodPut, "/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/draft/thumbnail", &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	w.send(t, r, want)
 }
@@ -145,7 +146,6 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	draft := decodeBody(t, w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK))
 	assert.Empty(t, draft["productionUrl"], "a new draft holds only what was sent")
-	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", draft["endpointUrl"])
 	assert.Equal(t, map[string]any{"tools": 0.0, "resources": 0.0, "prompts": 0.0}, draft["definition"])
 	assert.Equal(t, "HIDDEN", draft["agentVisibility"])
 
@@ -167,7 +167,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// Published for the first time, then found on the portal and in the API.
 	published := w.call(t, http.MethodPost, "/publish", "", http.StatusCreated)
-	assert.Equal(t, "/api/v1/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
+	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
 	first := decodeBody(t, published)
 	assert.Equal(t, StatusPublished, first["status"])
 	assert.Equal(t, []string{"partners"}, w.listed["deepwiki"].Labels)

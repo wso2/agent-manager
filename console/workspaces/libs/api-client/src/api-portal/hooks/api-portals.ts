@@ -27,7 +27,6 @@ import type {
   AgentPublicationPathParams,
   AgentPublicationsPathParams,
   APIPortal,
-  APIPortalConnectionCheck,
   APIPortalCreateRequest,
   APIPortalListResponse,
   APIPortalPathParams,
@@ -48,7 +47,6 @@ import type {
 } from "@agent-management-platform/types";
 import {
   apiPortalErrorMessage,
-  checkAPIPortalConnection,
   createAPIPortal,
   getPortalWebhookSecret,
   createWebhookSecret,
@@ -151,10 +149,9 @@ export function useCreateAPIPortal() {
     onSuccess: (created, { params }) => {
       queryClient.invalidateQueries({ queryKey: ["api-portals"] });
       // The handle may have belonged to a portal deleted moments ago: its page opens on
-      // the new registration, and its connection is checked afresh.
+      // the new registration.
       const portalParams = { orgName: params.orgName, portalHandle: created.handle };
       queryClient.setQueryData(["api-portal", portalParams], created);
-      queryClient.removeQueries({ queryKey: ["api-portal-connection", portalParams] });
     },
   });
 }
@@ -173,14 +170,9 @@ export function useUpdateAPIPortal() {
     mutationFn: ({ params, body }) =>
       updateAPIPortal(params, documentFromPortalUpdate(params.portalHandle, body), getToken)
         .then(portalFromDocument),
-    onSuccess: (_, { params }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["api-portals"] });
       queryClient.invalidateQueries({ queryKey: ["api-portal"] });
-      // A check still running was made with the old URL or key: drop it and its answer,
-      // so the portal's page checks the new registration.
-      const connection = { queryKey: ["api-portal-connection", params] };
-      void queryClient.cancelQueries(connection);
-      queryClient.removeQueries(connection);
     },
   });
 }
@@ -198,30 +190,13 @@ export function useDeleteAPIPortal() {
     onSuccess: (_, params) => {
       queryClient.invalidateQueries({ queryKey: ["api-portals"] });
       // Gone with it: what was read about it, so a portal added again with the same
-      // handle never shows the old one's details or connection.
+      // handle never shows the old one's details.
       queryClient.removeQueries({ queryKey: ["api-portal", params] });
-      queryClient.removeQueries({ queryKey: ["api-portal-connection", params] });
       // The portal's webhook secret is deleted with it.
       queryClient.invalidateQueries({ queryKey: ["webhook-secret"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
       queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
     },
-  });
-}
-
-/**
- * The portal's live connection: calls it once with its key (read only) when the
- * page opens, and again on refetch. Not retried: a refusal is an answer.
- */
-export function useAPIPortalConnection(params: APIPortalPathParams) {
-  const portalPresent = useUIModulePresent("ai-hub");
-  const { getToken } = useAuthHooks();
-  return useApiQuery<APIPortalConnectionCheck>({
-    queryKey: ["api-portal-connection", params],
-    queryFn: () => checkAPIPortalConnection(params, getToken),
-    enabled: portalPresent && !!params.orgName && !!params.portalHandle,
-    retry: false,
-    staleTime: 30_000,
   });
 }
 

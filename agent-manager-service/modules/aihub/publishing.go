@@ -45,8 +45,6 @@ const (
 	maxListingDesc     = 1023
 	// maxListingURL bounds a production or sandbox URL: the portal keeps no more.
 	maxListingURL = 255
-	// maxGatewayURL bounds the gateway URL kept with a listing.
-	maxGatewayURL = 2048
 	// portalOperationTimeout bounds all the portal calls of one publish, unpublish or
 	// deprecate together, as Platform API does: below the API server's default write
 	// timeout (90s), so the caller gets the outcome.
@@ -257,9 +255,6 @@ func (s *publishingService) SaveDraft(
 	if err != nil {
 		return nil, err
 	}
-	if utf8.RuneCountInString(proxy.URL) > maxGatewayURL {
-		return nil, fmt.Errorf("%w: the MCP proxy's URL is too long to list", httpx.ErrInvalidInput)
-	}
 	existing, err := s.publications.Get(ctx, orgID, proxy.itemID, portal.ID, true)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to read the draft listing: %w", err)
@@ -321,11 +316,9 @@ func (s *publishingService) SaveDraft(
 			ItemID:      proxy.itemID,
 			Kind:        KindMCPProxy,
 			IsDraft:     true,
-			PortalRef:   proxy.Handle,
 			DisplayName: displayName,
 			Version:     version,
 			Description: desc,
-			EndpointURL: proxy.URL,
 			CreatedBy:   actor,
 			UpdatedBy:   actor,
 			Plans:       plans,
@@ -363,7 +356,7 @@ func (s *publishingService) SaveDraft(
 	}
 	readAt := existing.UpdatedAt
 	existing.DisplayName, existing.Version, existing.Description = displayName, version, desc
-	existing.EndpointURL, existing.UpdatedBy = proxy.URL, actor
+	existing.UpdatedBy = actor
 	existing.Plans = plans
 	details.applyTo(existing)
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
@@ -566,7 +559,7 @@ func (s *publishingService) Publish(
 	if err != nil {
 		return nil, false, err
 	}
-	listing := portalListing(draft, StatusPublished)
+	listing := portalListing(draft, proxy.Handle, StatusPublished)
 	listing.Definition = []byte(definition)
 	// Only the portal calls share the deadline: what they did is recorded after it, and
 	// after the caller has gone (recordContext).
@@ -640,7 +633,7 @@ func (s *publishingService) Unpublish(
 	// after the caller has gone (recordContext).
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
-	if err := s.client.Delete(pctx, target, portalclient.MCPServer, live.PortalRef); err != nil {
+	if _, err := s.client.Delete(pctx, target, portalclient.MCPServer, proxy.Handle); err != nil {
 		return s.portalError(ctx, orgID, portal, "remove the listing", err)
 	}
 	rctx, recorded := recordContext(ctx)
@@ -674,12 +667,12 @@ func (s *publishingService) ListForProxy(ctx context.Context, orgID, proxyHandle
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to list the MCP proxy's listings: %w", err)
 	}
-	return summarize(rows, mcpListingViewURL), gatewayURL, nil
+	return summarize(rows, proxy.Handle, mcpListingViewURL), gatewayURL, nil
 }
 
-// summarize groups an item's listings by portal, in the order the rows come:
+// summarize groups the listings of the item with the handle by portal, in the order the rows come:
 // at most one draft and one live listing per portal.
-func summarize(rows []PublicationWithPortal, viewURL func(*Portal, string) string) []ListingSummary {
+func summarize(rows []PublicationWithPortal, handle string, viewURL func(*Portal, string) string) []ListingSummary {
 	byPortal := map[uuid.UUID]*ListingSummary{}
 	order := []uuid.UUID{}
 	for i := range rows {
@@ -696,7 +689,7 @@ func summarize(rows []PublicationWithPortal, viewURL func(*Portal, string) strin
 			summary.Draft = &pub
 		} else {
 			summary.Live = &pub
-			summary.ViewURL = viewURL(summary.Portal, pub.PortalRef)
+			summary.ViewURL = viewURL(summary.Portal, handle)
 		}
 	}
 	out := make([]ListingSummary, 0, len(order))
@@ -812,7 +805,7 @@ func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandl
 		}
 	}
 	if !p.IsDraft {
-		out.ViewURL = mcpListingViewURL(portal, p.PortalRef)
+		out.ViewURL = mcpListingViewURL(portal, proxyHandle)
 	}
 	// Until the plan names and content are read, they are unknown (Partial), not absent.
 	out.Partial = true
@@ -883,8 +876,8 @@ var portalConflictReasons = map[string]string{
 }
 
 // mcpListingViewURL is the listing's page on the portal.
-func mcpListingViewURL(portal *Portal, ref string) string {
-	return portal.LinkBase() + viewPathMCP + url.PathEscape(ref)
+func mcpListingViewURL(portal *Portal, handle string) string {
+	return portal.LinkBase() + viewPathMCP + url.PathEscape(handle)
 }
 
 // definitionOrNotFound is a listing's definition; one it has none of is not found, as on Platform API.
@@ -994,8 +987,7 @@ const defaultView = "default"
 
 // target reads the portal's key for a call to it. An edit writes the portal's URL and key
 // in one transaction, but the portal was read before the key here, so it is read again: if it
-// changed in between, the call is refused rather than send the new key to the old URL (as
-// the connection check does, which reads again instead).
+// changed in between, the call is refused rather than send the new key to the old URL.
 func (s *publishingService) target(ctx context.Context, orgID string, portal *Portal) (portalclient.Target, error) {
 	target, err := s.credentials.Target(ctx, portal)
 	if err != nil {

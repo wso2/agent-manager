@@ -33,8 +33,6 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 
 import { SERVICE_BASE } from "../../shared/utils";
 import {
-  apiPortalErrorMessage,
-  isListingHandleTakenError,
   deleteAgentDraftContent,
   deprecateAgent,
   getAgentListingCard,
@@ -61,7 +59,7 @@ const params = {
   agentName: "invoice-triage",
 };
 // The organization comes from the token; the project is a query parameter, after the path.
-const base = `${SERVICE_BASE}/api-portals/partners/agents/invoice-triage`;
+const base = `${SERVICE_BASE}/ai-hubs/partners/agents/invoice-triage`;
 const project = "?project=finance+team";
 const searchParams = { project: "finance team" };
 
@@ -233,22 +231,5 @@ describe("agent changes based on a revision", () => {
       new Response(null, { status: 204, headers: { ETag: '"2026-12-14T09:31:00Z"' } }),
     );
     expect(await changes["the card"]()).toBe("2026-12-14T09:31:00Z");
-  });
-});
-
-describe("a listing handle another agent holds", () => {
-  const taken = { status: 409, body: { code: "API_PORTAL_LISTING_HANDLE_TAKEN" } };
-
-  it("is told from other refusals", () => {
-    expect(isListingHandleTakenError(taken)).toBe(true);
-    expect(isListingHandleTakenError({ body: { code: "PUBLICATION_CHANGED" } })).toBe(false);
-    expect(isListingHandleTakenError(new Error("offline"))).toBe(false);
-    expect(isListingHandleTakenError(null)).toBe(false);
-  });
-
-  it("is said in the console's words", () => {
-    expect(apiPortalErrorMessage(taken)).toBe(
-      "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
-    );
   });
 });

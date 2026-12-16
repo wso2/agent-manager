@@ -269,11 +269,6 @@ type PublicationRepository interface {
 	// ListByItem returns an item's drafts and live listings with their portals, without what is kept in
 	// tables of its own (definition, card URL and plans).
 	ListByItem(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error)
-	// RefTakenByOther reports whether another item's draft or live listing of that kind holds
-	// the portal reference (handle) on the portal.
-	RefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID) (bool, error)
-	// LiveRefTakenByOther is RefTakenByOther for live listings only.
-	LiveRefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID) (bool, error)
 	// DeleteByItem removes every listing of an item, draft and live, with their content.
 	DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error
 	// DeleteDraft removes one draft, with its content, only as it was at readAt: a draft another
@@ -490,27 +485,6 @@ func (r *publicationRepository) ListByItem(
 	return out, nil
 }
 
-func (r *publicationRepository) RefTakenByOther(
-	ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID,
-) (bool, error) {
-	var n int64
-	err := r.db.WithContext(ctx).Model(&Publication{}).
-		Where("org_id = ? AND portal_id = ? AND kind = ? AND portal_ref = ? AND item_id <> ?", orgID, portalID, kind, ref, itemID).
-		Count(&n).Error
-	return n > 0, err
-}
-
-func (r *publicationRepository) LiveRefTakenByOther(
-	ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID,
-) (bool, error) {
-	var n int64
-	err := r.db.WithContext(ctx).Model(&Publication{}).
-		Where("org_id = ? AND portal_id = ? AND kind = ? AND portal_ref = ? AND item_id <> ? AND is_draft = ?",
-			orgID, portalID, kind, ref, itemID, false).
-		Count(&n).Error
-	return n > 0, err
-}
-
 func (r *publicationRepository) DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error {
 	return r.db.WithContext(ctx).Where("org_id = ? AND item_id = ?", orgID, itemID).Delete(&Publication{}).Error
 }
@@ -589,11 +563,9 @@ func (r *publicationRepository) UpdateDraft(ctx context.Context, p *Publication,
 			return err
 		}
 		if err := tx.Model(&Publication{}).Where(where, p.OrgID, p.ID, true).Updates(map[string]any{
-			"portal_ref":            p.PortalRef,
 			"display_name":          p.DisplayName,
 			"version":               p.Version,
 			"description":           p.Description,
-			"endpoint_url":          p.EndpointURL,
 			"production_url":        p.ProductionURL,
 			"sandbox_url":           p.SandboxURL,
 			"agent_visibility":      p.AgentVisibility,
@@ -673,11 +645,9 @@ func (r *publicationRepository) Promote(
 		// Republish: the draft's contents replace the live listing's, and the draft goes.
 		if err := tx.Model(&Publication{}).Where("org_id = ? AND id = ?", orgID, live.ID).Updates(map[string]any{
 			"status":                status,
-			"portal_ref":            draft.PortalRef,
 			"display_name":          draft.DisplayName,
 			"version":               draft.Version,
 			"description":           draft.Description,
-			"endpoint_url":          draft.EndpointURL,
 			"production_url":        draft.ProductionURL,
 			"sandbox_url":           draft.SandboxURL,
 			"agent_visibility":      draft.AgentVisibility,

@@ -49,8 +49,8 @@ func newTestDraft(t *testing.T, repo PublicationRepository, orgID string, portal
 	def := `{"tools":[]}`
 	p := &Publication{
 		OrgID: orgID, PortalID: portalID, ItemID: itemID, Kind: KindMCPProxy,
-		PortalRef: "weather", DisplayName: "Weather", Version: version,
-		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
+		DisplayName: "Weather", Version: version,
+		Definition: &def,
 	}
 	require.NoError(t, repo.CreateDraft(context.Background(), p, ListingMatch{}))
 	return p
@@ -192,7 +192,7 @@ func TestCreateDraftChecksThePublishedListing(t *testing.T) {
 	create := func(match ListingMatch) error {
 		return repo.CreateDraft(ctx, &Publication{
 			OrgID: orgID, PortalID: portal.ID, ItemID: itemID,
-			Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v2", EndpointURL: "https://x",
+			Kind: KindMCPProxy, DisplayName: "W", Version: "v2",
 		}, match)
 	}
 	publish := func() time.Time {
@@ -231,7 +231,7 @@ func TestPublicationRepositoryDraftPublishRepublishUnpublish(t *testing.T) {
 	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
 	assert.ErrorIs(t, repo.CreateDraft(ctx, &Publication{
 		OrgID: orgID, PortalID: portal.ID, ItemID: itemID,
-		Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v1", EndpointURL: "https://x",
+		Kind: KindMCPProxy, DisplayName: "W", Version: "v1",
 	}, ListingMatch{}),
 		httpx.ErrConflict, "one draft per artifact and portal")
 
@@ -304,8 +304,8 @@ func TestPublicationRepositoryDeleteByItem(t *testing.T) {
 	card := `{"name":"Triage"}`
 	live := &Publication{
 		OrgID: orgID, PortalID: p1.ID, ItemID: agentID, Kind: KindAgent,
-		PortalRef: "finance-triage", DisplayName: "Triage", Version: "v1",
-		EndpointURL: "https://gw.example.com/triage", Definition: &card,
+		DisplayName: "Triage", Version: "v1",
+		Definition: &card,
 	}
 	require.NoError(t, repo.CreateDraft(ctx, live, ListingMatch{}))
 	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, live.ID, ContentMarketing,
@@ -573,8 +573,8 @@ func TestPublicationRepositoryDraftForADeletedPortal(t *testing.T) {
 	def := `{"tools":[]}`
 	err = repo.CreateDraft(ctx, &Publication{
 		OrgID: orgID, PortalID: p.ID, ItemID: newID(), Kind: KindMCPProxy,
-		PortalRef: "weather", DisplayName: "Weather", Version: "v1",
-		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
+		DisplayName: "Weather", Version: "v1",
+		Definition: &def,
 	}, ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalNotFound)
 }
@@ -666,8 +666,8 @@ func TestPublicationRepositoryKeepsPartsInTheirTables(t *testing.T) {
 	agentID := newID()
 	cardURL := "https://gw.example.com/triage/.well-known/agent-card.json"
 	draft := &Publication{
-		OrgID: orgID, PortalID: portal.ID, ItemID: agentID, Kind: KindAgent, PortalRef: "triage",
-		DisplayName: "Triage", Version: "v1", EndpointURL: "https://gw.example.com/triage", CardURL: &cardURL,
+		OrgID: orgID, PortalID: portal.ID, ItemID: agentID, Kind: KindAgent,
+		DisplayName: "Triage", Version: "v1", CardURL: &cardURL,
 		CreatedBy: ptr("alice"), UpdatedBy: ptr("alice"),
 	}
 	require.NoError(t, repo.CreateDraft(ctx, draft, ListingMatch{}))

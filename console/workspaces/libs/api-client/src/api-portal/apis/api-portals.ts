@@ -25,7 +25,6 @@ import type {
   AgentPublicationPathParams,
   AgentPublicationsPathParams,
   APIPortal,
-  APIPortalConnectionCheck,
   APIPortalCreateRequest,
   APIPortalDocument,
   APIPortalDocumentList,
@@ -118,7 +117,7 @@ export async function listAPIPortals(
 ): Promise<APIPortalDocumentList> {
   const token = getToken ? await getToken() : undefined;
   const query = params.query?.trim();
-  const res = await httpGET(`${SERVICE_BASE}/api-portals`, {
+  const res = await httpGET(`${SERVICE_BASE}/ai-hubs`, {
     searchParams: {
       limit: String(params.limit ?? PORTAL_PAGE_LIMIT),
       ...(params.offset ? { offset: String(params.offset) } : {}),
@@ -134,7 +133,7 @@ export async function listAPIPortals(
 
 function portalPath(params: APIPortalPathParams): string {
   const portal = encodeRequired(params.portalHandle, "portalHandle");
-  return `${SERVICE_BASE}/api-portals/${portal}`;
+  return `${SERVICE_BASE}/ai-hubs/${portal}`;
 }
 
 export async function getAPIPortal(
@@ -153,7 +152,7 @@ export async function createAPIPortal(
   getToken?: () => Promise<string>,
 ): Promise<APIPortalDocument> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${SERVICE_BASE}/api-portals`, body, { token });
+  const res = await httpPOST(`${SERVICE_BASE}/ai-hubs`, body, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -179,17 +178,6 @@ export async function deleteAPIPortal(
   if (!res.ok) throw await res.json();
 }
 
-/** Calls the portal once with its credential; nothing changes on the portal. */
-export async function checkAPIPortalConnection(
-  params: APIPortalPathParams,
-  getToken?: () => Promise<string>,
-): Promise<APIPortalConnectionCheck> {
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${portalPath(params)}/check-connection`, {}, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
 /** Where an MCP proxy is listed or drafted, one entry per portal. */
 export async function listMCPProxyPublications(
   params: MCPProxyPublicationsPathParams,
@@ -205,7 +193,7 @@ export async function listMCPProxyPublications(
 function publicationBase(params: MCPProxyPublicationPathParams): string {
   const portal = encodeRequired(params.portalHandle, "portalHandle");
   const proxyId = encodeRequired(params.proxyId, "proxyId");
-  return `${SERVICE_BASE}/api-portals/${portal}/mcp-proxies/${proxyId}`;
+  return `${SERVICE_BASE}/ai-hubs/${portal}/mcp-proxies/${proxyId}`;
 }
 
 /**
@@ -229,15 +217,6 @@ function revisionOf(res: Response): string | undefined {
 export function isListingChangedError(error: unknown): boolean {
   const code = (error as { body?: { code?: unknown } } | null)?.body?.code;
   return code === "PUBLICATION_CHANGED" || code === "PUBLICATION_DRAFT_CHANGED";
-}
-
-/**
- * Whether a publish failed because another agent's listing on the portal holds the draft's
- * handle (409). Saving the draft again gives it a free one.
- */
-export function isListingHandleTakenError(error: unknown): boolean {
-  const code = (error as { body?: { code?: unknown } } | null)?.body?.code;
-  return code === "API_PORTAL_LISTING_HANDLE_TAKEN";
 }
 
 export async function saveMCPProxyPublicationDraft(
@@ -479,7 +458,7 @@ export async function listAgentPublications(
 function agentListingPath(params: AgentPublicationPathParams, part: string): string {
   const portal = encodeRequired(params.portalHandle, "portalHandle");
   const agent = encodeRequired(params.agentName, "agentName");
-  return `${SERVICE_BASE}/api-portals/${portal}/agents/${agent}/${part}`;
+  return `${SERVICE_BASE}/ai-hubs/${portal}/agents/${agent}/${part}`;
 }
 
 /**
@@ -796,8 +775,6 @@ const PORTAL_ERROR_MESSAGES: Record<string, string> = {
   CONFLICT: "This AI Hub was changed at the same time. Reload the page and try again.",
   API_PORTAL_AGENTS_NOT_ENABLED:
     "This AI Hub doesn't take agents. Turn on agents in the portal first, then try again.",
-  API_PORTAL_LISTING_HANDLE_TAKEN:
-    "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
 };
 
 export function apiPortalErrorMessage(error: unknown): string | undefined {

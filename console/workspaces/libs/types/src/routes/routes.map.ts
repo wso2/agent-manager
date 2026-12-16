@@ -310,7 +310,7 @@ export const rootRouteMap: AppRoute = {
                     },
                 },
                 apiPortals: {
-                    path: 'api-portals',
+                    path: 'ai-hubs',
                     index: true,
                     children: {
                         create: {

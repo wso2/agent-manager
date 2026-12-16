@@ -189,7 +189,7 @@ func TestChangeDuringTheWrite(t *testing.T) {
 func TestListingMatchOverHTTP(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterMCPRoutes(muxRouter{mux}, NewMCPController(failingPublishing{err: ErrListingChanged}))
-	const base = "/api-portals/partners/mcp-proxies/deepwiki"
+	const base = "/ai-hubs/partners/mcp-proxies/deepwiki"
 	for _, route := range []string{
 		"PUT " + base + "/draft", "PUT " + base + "/draft/definition", "PUT " + base + "/draft/synced-definition",
 		"PUT " + base + "/draft/landing-page", "DELETE " + base + "/draft/thumbnail", "POST " + base + "/publish",
@@ -222,7 +222,9 @@ func TestUnpublishAndDeprecateTheListingSeen(t *testing.T) {
 	assert.Empty(t, f.client.DeleteCalls())
 	assert.Empty(t, f.client.UpdateCalls())
 
-	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
+	}
 	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
 	require.NoError(t, s.Unpublish(ctx, testPortalOU, "partners", "deepwiki", at(now)))
 

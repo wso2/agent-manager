@@ -881,7 +881,7 @@ function ListingEditor() {
   // The gateway URL, offered for the production URL: where the server is served now, else
   // where it was when the listing was last saved.
   const gatewayUrl =
-    listingsQuery.data?.gatewayUrl || draft?.endpointUrl || live?.endpointUrl || undefined;
+    listingsQuery.data?.gatewayUrl || undefined;
 
   // The published version, read-only.
   const publishedDetails: ListingDetails | undefined = live
@@ -995,7 +995,6 @@ function ListingEditor() {
                       value={publishedDetails}
                       onChange={noop}
                       errors={{}}
-                      gatewayUrl={live?.endpointUrl}
                       thumbnail={publishedThumbnail}
                       disabled
                     />
