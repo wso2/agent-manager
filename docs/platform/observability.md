@@ -8,6 +8,8 @@ The observability module stores your agents' traces and shows them in the consol
   - **observability-query** signs agents' span keys and serves their public keys to the collector, serves traces to signed-in users, whose tokens it checks itself, deletes a deleted agent's spans and reports the store's health;
   - `amp-observability init` writes each container's files, and `amp-observability migrate` applies the trace store's schema.
 
+Each organization's spans go to one data plane: the install's **shared plane**, which serves every organization with no plane of its own, or a plane the organization connected or joined ([An organization's own plane](#an-organizations-own-plane)). An install may have no shared plane.
+
 The trace store is ClickHouse. There are two ways to run it:
 
 - **The bundled ClickHouse**, the default: one ClickHouse in the stack, so traces work on a first run. It keeps its data in a Docker volume you back up yourself.
@@ -175,7 +177,7 @@ On the data plane's machine, from the bundle's `observability` folder:
    clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password --multiquery < observability-setup.sql
    ```
 
-Optional: when a certificate of step 1 is from your company's CA, observability-query has to trust that CA: until then it can't reach `amp-api`, so it signs no span key and answers 503 to every read. Mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there; the folder's `docker-compose.yml` has neither, so add both to its `observability-query` service.
+Optional: when a certificate of step 1 is from your company's CA, observability-query has to trust that CA: until then it can't reach `amp-api`, so it signs no span key and answers 503 to every read. Put the CA's PEM file in a folder and name the folder in `.env` as `OBSERVABILITY_CORE_CA_DIR`, such as `./ca`: observability-query trusts it beside the system's CAs, as a standalone AI Gateway does with `GATEWAY_CONTROLPLANE_CA_DIR`.
 
 8. Start:
 
@@ -187,7 +189,59 @@ Optional: when a certificate of step 1 is from your company's CA, observability-
 
 The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder. This folder's collector also publishes its gateway port, 4319 (`AMP_GATEWAY_OTLP_PORT`), on `127.0.0.1` only and without TLS, as it does 4318, so AI gateways on other machines can send it spans ([Gateway spans](#gateway-spans)).
 
-Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
+Check it connected, on Agent Manager's machine: in `docker compose exec amp-api amp module health observability`, observability-query's line lists an instance and the report's `channel` line says `connected` ([Health](#health)).
+
+## An organization's own plane
+
+An organization can send its spans to a data plane it runs itself, on its own machine and ClickHouse, from the same `observability` folder as [hybrid mode](#hybrid-mode). Other organizations can join that plane. Each organization is served by one plane:
+
+1. the plane it connected or joined, once that plane has opened its channel;
+2. else the shared plane, if the install has one;
+3. else none: a span key can't be made (409, which the console shows), gateways get no gateway key and send no spans, and the console hides the trace pages.
+
+`GET /api/v1/observability/setup` says which one: `plane` is `own`, `shared` or `none`, with the plane's addresses for the first two.
+
+**A shared plane or none.** The install has a shared plane when the module's `otlp-endpoint` and `query-url` are both set in `amp.yaml`. The Compose stack sets both, so one machine and hybrid mode keep their shared plane as before. For none, remove the two lines, and `gateway-otlp-endpoint`, from the observability entry in `amp.yaml` and restart `amp-api`. `amp-api` doesn't start with only one of the two, or with `gateway-otlp-endpoint` alone. With no shared plane the module's health stays `ok`, and its `channel` line says `no shared plane`.
+
+**Connect a plane.** An admin of the organization does it; the routes need `observability:plane:manage`, which only Agent Manager Admin has:
+
+1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane.
+2. On the plane's machine, set up the `observability` folder as in hybrid mode's steps 5 to 9, with that credential as `OBSERVABILITY_QUERY_CREDENTIAL` in `.env`.
+3. Start it. When its observability-query first opens its channel, the organization moves onto the plane. Until then the organization stays where it was.
+
+**Share it.** Joining is for organizations that trust each other, such as two of one company: the people who run a plane can read the traces of every organization on it, and they receive its users' sign-in tokens, which browsers send to the plane's read address. The owner makes a join code, `POST /api/v1/observability/plane/join-codes`, once the plane has opened its channel. The code is shown once, works for an hour and once, and a new one ends the last. An admin of another organization joins with it, `POST /api/v1/observability/plane/join`, and that organization moves onto the plane at once. An organization that connected a plane of its own can't join another. A member leaves with `DELETE /api/v1/observability/plane`; the owner removes one with `DELETE /api/v1/observability/plane/organizations/{orgId}`. Either moves the organization back at once.
+
+**Disconnect it.** The owner disconnects with `DELETE /api/v1/observability/plane` once no other organization is on it. That moves the owner back, deletes the plane's waiting messages and revokes its credential, which closes its channel. `POST /api/v1/observability/plane/credential` makes a new credential and revokes the old one.
+
+**What a move changes.** Only where new spans go and where reads go:
+
+- Traces stay on the plane that stored them. The console reads only the plane that serves the organization now.
+- Agents need the new plane's endpoint and a span key it signs: get both from the agent's **Configure instrumentation** panel again. A span key the old plane signed keeps working there until it expires.
+- The old plane is told to cancel all of the organization's gateway keys. `amp-api` drops them and asks the new plane for new ones, and tells each gateway whose controller accepts it the new address, or that tracing is off when no plane serves the organization. Restart the bundled `gateway-runtime` to pick up its new key.
+
+**On the plane.** A connected plane serves only its organizations. The full copy on its channel lists them, a `plane.orgs` message tells it of each change, and observability-query keeps the list in `query.orgs-file` (`/amp/state/plane-orgs.json`, in the `observability-state` volume), so a restart keeps it. When that file can't be written, it holds the list in memory and logs a warning; after a restart, reads then wait until `amp-api` answers. Each copy of a plane keeps its own list, so `amp-api` sends `plane.orgs` to every connection of the plane. It refuses a user token, a span key request and an agent delete for any other organization: a read answers 403, and every read answers 503 until it has the list. It still takes a gateway key cancel for an organization that left. The shared plane serves every organization.
+
+The keys of a connected plane:
+
+| Key | Made by | Kept | Changed |
+|---|---|---|---|
+| The plane's credential, which opens its channel | `amp-api`, when the admin connects the plane; shown once | `amp-api` keeps a hash only; the plane keeps it in its folder's `.env`, which only observability-query gets, as a file | A new credential: the old one stops at once, and the next ping closes the channel. Put the new one in `.env` and recreate observability-query. Messages wait meanwhile, and spans and reads go on |
+| The plane's signing key, which signs span keys and gateway keys | observability-query, on its first start | In a volume only observability-query mounts. Its public half is at the plane's keys URL, which only its own collector reads | Not changed. A new one ends every key signed before it, so back up the volume |
+| A span key or a gateway key | The plane that serves the organization, asked over the channel | With the agent or gateway; nowhere on Agent Manager's side | A new key. After a move each agent and gateway needs a new address and a new key |
+| The keys that check users' tokens | Agent Manager's signing key with file login, or the identity provider | The plane downloads the public keys every 5 minutes | As in [Rotating Agent Manager's signing key](#rotating-agent-managers-signing-key) |
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/observability/setup` | The plane that serves the caller's organization and its addresses. Any signed-in user |
+| `GET /api/v1/observability/plane` | The organization's plane, never its credential: its addresses, whether its channel is open, when it was last seen, who connected it and when, and its newest health report; for the owner also the credential's ID and the organizations on it. 404 with none |
+| `POST /api/v1/observability/plane` | Connect a plane; returns its credential once |
+| `DELETE /api/v1/observability/plane` | A member leaves; the owner disconnects |
+| `POST /api/v1/observability/plane/credential` | The owner makes a new credential; the old one is revoked |
+| `POST /api/v1/observability/plane/join-codes` | The owner makes a join code |
+| `POST /api/v1/observability/plane/join` | Join a plane with a join code |
+| `DELETE /api/v1/observability/plane/organizations/{orgId}` | The owner removes an organization |
+
+All but the first need `observability:plane:manage`. Each change is written to the audit log before it is made, and refused when it can't be; a record holds the credential's ID, never the credential or a join code ([audit actions](../../agent-manager-service/docs/audit-logging.md#action-reference)).
 
 ### On Kubernetes
 
@@ -260,7 +314,7 @@ Only the control part's own settings, `otlp-endpoint`, `query-url` and `gateway-
 
 ## Send traces
 
-Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Configure instrumentation** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and gets the key ([Span keys](#span-keys)).
+Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Configure instrumentation** panel on an agent's page shows the endpoint of the plane that serves the organization (from `GET /api/v1/observability/setup`: the module's `otlp-endpoint` setting for the shared plane) and gets the key ([Span keys](#span-keys)).
 
 ### Span keys
 
@@ -274,6 +328,7 @@ POST /api/v1/observability/agents/{agentName}/span-key?project=<project>
 - It needs the `agent:token_manage` permission, takes the organization from the caller's token, and answers 404 for an agent not in that organization's project. The body is optional and holds only `expires_in`: 90 days by default, at most 10 years. The answer (`token`, `expires_at`, `issued_at`, `token_type`) is shown once and stored nowhere.
 - The observability module writes a key request, a row in `mod_observability_key_requests`, and waits up to 10 seconds. It asks observability-query over [the channel](#the-channel-to-amp-api) with a `key.sign` message. observability-query signs the key and answers with a `key.signed` message that holds it sealed to a one-time public key only the waiting call holds, so the database never holds a key it could read; whichever copy of `amp-api` the answer comes back to, the waiting call opens it. The row and the message are deleted when the key is read or the wait ends, so nothing is left behind: `amp-api` doesn't send a request whose wait has ended, and ignores an answer nobody waits for.
 - The key names the agent's organization, project and agent, and the default environment, by name and ID, which stored spans are labelled with; its issuer is `amp-obs-plane`.
+- The plane that serves the agent's organization signs it ([An organization's own plane](#an-organizations-own-plane)). With no plane the route answers 409.
 - When observability-query doesn't answer in time, such as while it is stopped, the route answers 503, and the console says the data plane didn't answer, with **Try again**. `create_external_agent` and `amctl agent create` each wait 5 seconds and return the agent without a key, with one line on how to get one later. An organization with 20 requests waiting gets 429: try again. With the module off the route answers 501; the console says observability is off, and `create_external_agent` and `amctl` create the agent with no key.
 - Keys signed before keep working after observability-query restarts, as long as its signing key is kept. While it is stopped, the collector accepts them only on the public keys it already holds, for at most 5 minutes.
 
@@ -395,8 +450,8 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 
 observability-query keeps one WebSocket open to `amp-api`, the way an AI Gateway controller does. Everything `amp-api` tells the data plane, and everything the data plane tells `amp-api`, goes over it. observability-query makes no timed calls to `amp-api` for work.
 
-1. **Connect.** observability-query opens `query.channel-url` (`GET /api/internal/v1/ws/observability/connect` on `amp-api`'s internal port) with its credential in the `Authorization: Bearer` header, never in the URL. `amp-api` checks the credential before it upgrades the connection: a wrong one, none, or another workload's is answered `401`. It checks the credential again every 20 seconds while the connection is open, so a revoked credential closes it.
-2. **Full copy.** Every connection starts with a full copy of what the data plane must hold, so a data plane that was away never works from old data. The copy holds the [evaluation settings](#evaluation-settings) of the organizations the data plane serves: their custom evaluators, monitors and judge connections. It replaces what the data plane holds, so a setting deleted while it was away is gone. `amp-api` sends the copy as `copy` messages of about 1 MiB each, one organization after the other, so its size is not limited by what one message holds. The data plane replaces an organization's settings in one step once it has all of them, and drops the organizations the copy doesn't hold when the copy ends; a copy that stops before its end drops nothing. Deletes and span key requests are single messages.
+1. **Connect.** observability-query opens `query.channel-url` (`GET /api/internal/v1/ws/observability/connect` on `amp-api`'s internal port) with its credential in the `Authorization: Bearer` header, never in the URL. `amp-api` checks the credential before it upgrades the connection: a wrong one, none, another workload's, or a disconnected plane's is answered `401`. The credential says which plane is connecting: the shared plane's observability-query credential, or a connected plane's own. It checks the credential again every 20 seconds while the connection is open, so a revoked credential closes it. Each plane's messages are its own, and each plane has its own sender, so a slow plane holds up no other.
+2. **Full copy.** Every connection starts with a full copy of what the data plane must hold, so a data plane that was away never works from old data. The copy holds the organizations the plane serves, all of them for the shared plane, first, then the [evaluation settings](#evaluation-settings) of those organizations: their custom evaluators, monitors and judge connections. It replaces what the data plane holds, so a setting deleted while it was away is gone. `amp-api` sends the copy as `copy` messages of about 1 MiB each, one organization after the other, so its size is not limited by what one message holds. The data plane replaces an organization's settings in one step once it has all of them, and drops the organizations the copy doesn't hold when the copy ends; a copy that stops before its end drops nothing. Deletes, key requests and gateway key cancels are single messages.
 3. **Messages.** A message has an ID, a kind and a number. `amp-api` writes each message for the data plane into its database, in the transaction of the change it tells of or, as for [a deleted agent](#deleted-agents), when it handles the change's event, and keeps it until the data plane confirms it by ID. The data plane confirms a message only after the work is done. A run report goes the other way in the same manner: observability-query keeps it in its own database and sends it until `amp-api` confirms it by ID.
 4. **Away.** While no observability-query is connected, messages wait in the table. When it connects they are sent in order. After a reconnect, every message not yet confirmed is sent again; observability-query remembers the IDs it has handled and confirms a repeat without doing the work twice.
 5. **More than one `amp-api`.** Any copy of `amp-api` can write a message. The copy the data plane is connected to reads the table every second and sends it.
@@ -410,7 +465,8 @@ The message kinds:
 | `agent.deleted` | `amp-api` | An agent was deleted: delete its spans |
 | `key.sign` | `amp-api` | A call waits for an agent's span key or a gateway key: sign it. Dropped unsent once the call's wait has ended |
 | `key.signed` | observability-query | The signed key, sealed to the waiting call |
-| `key.cancel` | `amp-api` | Cancel one gateway key, or all of a gateway's keys: stop serving their public keys. Waits until it is confirmed |
+| `key.cancel` | `amp-api` | Cancel one gateway key, all of a gateway's keys, or all of an organization's when it leaves the plane: stop serving their public keys. Waits until it is confirmed |
+| `plane.orgs` | `amp-api` | The organizations a connected plane serves now, after a change, to every connection of the plane. The plane handles it before the next message |
 | `setting.changed` | `amp-api` | One evaluator, monitor or judge connection was created, changed or deleted. The waiting message names the setting only; `amp-api` adds the setting as it is, and the judge connection's key, when it sends the message. When the secret store can't give an organization's judge key, the message and the full copy say the judge connection is unread: the data plane keeps the one it has, and every other message goes on |
 | `run.report` | observability-query | A monitor's run ended: its state, time window, error and totals for each evaluator. Sent again until confirmed |
 | `run.rerun` | `amp-api` | A user asked for a run of a monitor again: make a new run over its window, with its evaluators |
@@ -419,7 +475,7 @@ The message kinds:
 | `names.found` | `amp-api` | The project's and the agent's IDs, `not_found`, or `unavailable` when amp-api can't look them up just now, on the connection the lookup came on |
 | `confirm` | either | The message with this ID was handled |
 
-`amp-api` allows a data plane 30 connections a minute, and refuses a message from the data plane over 64 KiB.
+`amp-api` allows a data plane 30 connections a minute and 8 open connections to each `amp-api` copy, refusing the next with `429` before it opens, and refuses a message from the data plane over 64 KiB.
 
 ## Evaluation settings
 
@@ -607,7 +663,7 @@ Deleting an agent deletes its monitors in the same transaction, also while the m
 
 ## Health
 
-`amp module health observability` is degraded while no observability-query is connected. Its `channel` line says whether [the channel](#the-channel-to-amp-api) is open: `connected`, or `not connected` with the number of messages that wait. The collector opens no channel, so it isn't listed as a workload; the detail names it from observability-query's last report by its newest span (`"otel-collector": "newest span 12 s ago"`), says when observability-query last downloaded good the public keys that check user tokens, Agent Manager's with file login or the identity provider's, counting from observability-query's start until the first download (`"keys": "fetched, or observability-query started, 4 s ago"`), or says there is no report yet. Until those keys arrive, reads answer 503. The detail also says when an evaluation runner last asked observability-query for work (`"evaluation-runner": "a runner asked for work 12 s ago"`) and how many runs wait (`runsWaiting`), with a note when runs wait and no runner has asked in the last 2 minutes ([How a run is scored](#how-a-run-is-scored)). The rest of the detail is that report, sent over the channel every 30 seconds: the store, whether it answered, its newest span of the last day and how long ago the keys were last fetched (`keysFileAgeSeconds`), with a note when the report is stale, when the keys weren't fetched in the last 10 minutes, or when no span arrived for a day. Reports hold aggregates only, never span content or a store's error text.
+`amp module health observability` shows the shared plane. Neither of its workloads, `observability-query` for the shared plane and `observability-plane` for connected planes, is required, so the status stays `ok` while no plane is connected; its `channel` line says whether the shared plane's [channel](#the-channel-to-amp-api) is open: `connected`, or `not connected` with the number of messages that wait, or `no shared plane`. A connected plane's report is kept with that plane and shows on `GET /api/v1/observability/plane`, with whether its channel is open; it never changes the shared plane's health. The collector opens no channel, so it isn't listed as a workload; the detail names it from observability-query's last report by its newest span (`"otel-collector": "newest span 12 s ago"`), says when observability-query last downloaded good the public keys that check user tokens, Agent Manager's with file login or the identity provider's, counting from observability-query's start until the first download (`"keys": "fetched, or observability-query started, 4 s ago"`), or says there is no report yet. Until those keys arrive, reads answer 503. The detail also says when an evaluation runner last asked observability-query for work (`"evaluation-runner": "a runner asked for work 12 s ago"`) and how many runs wait (`runsWaiting`), with a note when runs wait and no runner has asked in the last 2 minutes ([How a run is scored](#how-a-run-is-scored)). The rest of the detail is that report, sent over the channel every 30 seconds: the store, whether it answered, its newest span of the last day and how long ago the keys were last fetched (`keysFileAgeSeconds`), with a note when the report is stale, when the keys weren't fetched in the last 10 minutes, or when no span arrived for a day. Reports hold aggregates only, never span content or a store's error text.
 
 ## TLS to amp-api's internal port
 
@@ -620,7 +676,7 @@ If observability-query logs that `amp-api` doesn't accept its credential (after 
 In [hybrid mode](#hybrid-mode), where the channel leaves the machine, the check is on:
 
 - Put a CA-signed certificate that names the host in observability-query's channel URL (`query.channel-url`, or `query.core-host` when that stands for it) into `amp-api`'s `INTERNAL_SERVER_CERT_DIR` (`cert.pem`, with any intermediates, and its key in `key.pem`), in step 1. With `amp-api`'s own self-signed one, observability-query can't connect and stands by.
-- For a certificate from your company's CA, mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there.
+- For a certificate from your company's CA, put the CA's PEM file in a folder and name it in the folder's `.env` as `OBSERVABILITY_CORE_CA_DIR`.
 
 ## Before exposing the data plane beyond localhost
 
@@ -641,6 +697,7 @@ The collector's two ports and observability-query listen on `127.0.0.1` only. Be
 - When the secret store can't give a judge key as `amp-api` sends a judge connection, observability-query keeps the judge connection it has until that connection is saved again or observability-query connects again; `amp-api` logs it once each time.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
 - On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
+- After an organization moves to another plane, the plane it left keeps its traces and accepts the span keys it signed until they expire. A connected plane stops serving the organization's reads when it hears of the move; the shared plane serves every organization, so it still serves the traces left there to a user of that organization who knows its address. Deleting an agent deletes its spans only on the plane that serves its organization now: a delete queued for the old plane just before the move may be dropped there, and spans on a plane the organization left stay until that plane's TTL removes them.
 - After the module is turned off, a running data plane serves reads until `amp-api` has refused observability-query's channel twice in a row, a few seconds after it starts with the module off, and the collector accepts span keys for up to 5 minutes more; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
 
 ## The trace store
@@ -657,7 +714,7 @@ The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`]
 
 ## Turn it off
 
-Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (from a release bundle, `docker compose --profile observability down`, then `docker compose up -d --wait`): that stops the data plane and turns the module off, since both follow the same list. A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected; its messages wait.
+Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (from a release bundle, `docker compose --profile observability down`, then `docker compose up -d --wait`): that stops the data plane and turns the module off, since both follow the same list. A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on with no observability-query connected; its `channel` line says `not connected`, and its messages wait.
 
 Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, taking it out of `COMPOSE_PROFILES` as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 
