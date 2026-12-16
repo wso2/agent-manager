@@ -25,6 +25,7 @@ import {
   useListAllAgentModelConfigs,
   useListCatalogLLMProviders,
   useListLLMProviderTemplates,
+  useListIdentityProviders,
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { Alert, Stack } from "@wso2/oxygen-ui";
@@ -92,6 +93,10 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const { canWrite } = useResourceAccess("agent");
   const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
   const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
+  const { data: identityProviders } = useListIdentityProviders(
+    { orgName: orgId },
+    { enabled: !!agent?.identity, silent: true },
+  );
   const isA2A = servesA2A(agent);
   const { data: cardData, isError: cardFailed } = useGetAgentCard(
     { orgName: orgId, projName: projectId, agentName: agentId, envId },
@@ -158,11 +163,17 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     const subType = isExternalAgent(agent) && isA2A
       ? "A2A"
       : displayAgentSubType(agent?.agentType?.subType);
+    const issuer = agent?.identity?.issuer;
+    const providerName = issuer
+      ? identityProviders?.list.find((provider) => provider.issuer === issuer)?.displayName
+        ?? issuer
+      : undefined;
     return {
       name: agent?.displayName ?? agentId,
       subtitle: [kind, subType].filter(Boolean).join(" · ") || undefined,
+      ...(providerName ? { identityProviderName: providerName } : {}),
     };
-  }, [agent, agentId, isA2A]);
+  }, [agent, agentId, identityProviders, isA2A]);
 
   const onAddModel = useCallback(
     () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "llm")),

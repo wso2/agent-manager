@@ -183,7 +183,7 @@ describe("AgentIdentitySection", () => {
     fireEvent.click(screen.getByRole("switch"));
     expect(
       screen.getByRole("button", { name: "Add claim" }),
-    ).not.toHaveTextContent("Add claim");
+    ).toHaveTextContent("Add claim");
     expect(
       screen.getByRole("button", { name: "Remove claim 1" }),
     ).not.toHaveTextContent("Remove");

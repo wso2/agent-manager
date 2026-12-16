@@ -279,27 +279,16 @@ export function AgentIdentitySection({
                 >
                   Fill from token
                 </Button>
-                <Tooltip title="Add claim">
-                  <span>
-                    <IconButton
-                      size="small"
-                      color="primary"
-                      sx={{ border: 1, borderColor: "divider" }}
-                      aria-label="Add claim"
-                      disabled={
-                        disabled ||
-                        value.claims.length >= AGENT_IDENTITY_LIMITS.claims
-                      }
-                      onClick={() =>
-                        update({
-                          claims: [...value.claims, { claim: "", value: "" }],
-                        })
-                      }
-                    >
-                      <Plus size={18} />
-                    </IconButton>
-                  </span>
-                </Tooltip>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="primary"
+                  startIcon={<Plus size={16} />}
+                  disabled={disabled || value.claims.length >= AGENT_IDENTITY_LIMITS.claims}
+                  onClick={() => update({ claims: [...value.claims, { claim: "", value: "" }] })}
+                >
+                  Add claim
+                </Button>
               </Stack>
             </Stack>
             {!trusted && <Typography variant="body2" color="text.secondary">Select a trusted identity provider before setting identifying claims.</Typography>}

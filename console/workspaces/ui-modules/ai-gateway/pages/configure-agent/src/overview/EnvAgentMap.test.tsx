@@ -35,11 +35,13 @@ const state = vi.hoisted(() => ({
   llmList: { data: undefined as unknown, isError: false },
   mcpList: { data: undefined as unknown, isError: false },
   fullListsPending: false,
+  identityProviders: { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } },
   mapProps: undefined as undefined | Record<string, unknown>,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: () => ({ data: state.agent }),
+  useListIdentityProviders: () => state.identityProviders,
   // Like the real hook, a disabled query (not an A2A agent) has no data.
   useGetAgentCard: (_params: unknown, options?: { enabled?: boolean }) =>
     options?.enabled === false ? { data: undefined, isLoading: false, isError: false } : state.card,
@@ -144,9 +146,22 @@ beforeEach(() => {
   state.mcpList = list([]);
   state.mapProps = undefined;
   state.fullListsPending = false;
+  state.identityProviders = { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } };
 });
 
 describe("EnvAgentMap", () => {
+  it("shows the configured identity provider name on the agent", () => {
+    state.agent = { ...EXTERNAL, identity: { issuer: "https://login.example.com" } };
+    renderPanel();
+    expect(map().agent).toMatchObject({ identityProviderName: "Contoso Entra ID" });
+  });
+
+  it("keeps the issuer visible if its provider is no longer listed", () => {
+    state.agent = { ...EXTERNAL, identity: { issuer: "https://old.example.com" } };
+    renderPanel();
+    expect(map().agent).toMatchObject({ identityProviderName: "https://old.example.com" });
+  });
+
   it("draws the agent with its card's interfaces and skills", () => {
     renderPanel();
     expect(map().agent).toEqual({ name: "Notes Agent", subtitle: "External · A2A" });
