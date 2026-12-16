@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
+	"regexp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -81,7 +81,8 @@ func (c *gatewayInternalController) GetSecretValue(w http.ResponseWriter, r *htt
 	writeSecretJSON(w, r, gatewaySecretValue{Value: value})
 }
 
-// auditSecretHandle records the handle a gateway asked for in two parts, acp-<id> and its version. A whole handle is
+// auditSecretHandle records the handle a gateway asked for in two parts, acp-<id> and its version; a value of any other
+// shape is recorded whole. A whole handle is
 // long enough for the audit trail's high-entropy scrubber to redact it, though it is a keyed digest that reveals
 // nothing; each part is short enough to be kept, and secretId matches every version of one credential.
 func auditSecretHandle(r *http.Request, handle string) {
@@ -92,10 +93,14 @@ func auditSecretHandle(r *http.Request, handle string) {
 	}
 }
 
-// splitSecretHandle splits acp-<id>-<version> at its last dash. A handle with no dash is all id.
+// secretHandleFormat is the shape of a handle the gateway was sent: acp-<id>-<version>.
+var secretHandleFormat = regexp.MustCompile(`^(acp-[0-9a-f]{24})-([0-9a-f]{16})$`)
+
+// splitSecretHandle splits a handle into its id and version. Anything else is returned whole as the id, so the audit
+// trail's scrubber still sees the whole value: a secret sent in place of a handle must not pass it in short pieces.
 func splitSecretHandle(handle string) (id, version string) {
-	if i := strings.LastIndexByte(handle, '-'); i > 0 {
-		return handle[:i], handle[i+1:]
+	if m := secretHandleFormat.FindStringSubmatch(handle); m != nil {
+		return m[1], m[2]
 	}
 	return handle, ""
 }

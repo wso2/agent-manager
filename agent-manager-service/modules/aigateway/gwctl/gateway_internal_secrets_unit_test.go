@@ -188,9 +188,11 @@ func TestSecretEndpointsNeedTheGatewaysToken(t *testing.T) {
 func TestSplitSecretHandle(t *testing.T) {
 	for _, tc := range []struct{ handle, id, version string }{
 		{"acp-d302bd762d87ed3036664559-55ef9a791ff9413a", "acp-d302bd762d87ed3036664559", "55ef9a791ff9413a"},
+		// Not a handle: kept whole, so the scrubber sees all of it.
+		{"A1b2C3d4E5f6G7h8I9j0-K1l2M3n4O5p6Q7r8S9t0", "A1b2C3d4E5f6G7h8I9j0-K1l2M3n4O5p6Q7r8S9t0", ""},
+		{"acp-D302BD762D87ED3036664559-55EF9A791FF9413A", "acp-D302BD762D87ED3036664559-55EF9A791FF9413A", ""},
+		{"acp-d302bd762d87ed3036664559-55ef9a791ff9413a-x", "acp-d302bd762d87ed3036664559-55ef9a791ff9413a-x", ""},
 		{"nodash", "nodash", ""},
-		{"-leading", "-leading", ""},
-		{"trailing-", "trailing", ""},
 	} {
 		id, version := splitSecretHandle(tc.handle)
 		if id != tc.id || version != tc.version {
