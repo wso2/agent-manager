@@ -24,7 +24,6 @@ package repositories
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -1302,7 +1301,7 @@ func newPendingScan(t *testing.T, repo ShadowAgentRepository, org string, connID
 	return s
 }
 
-// scanPublish is what a scan command publishes for a pending scan: findings,
+// scanPublish is an uploaded results file for a pending scan: findings,
 // the repositories it scanned and those it failed on.
 func scanPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []ShadowFindingInput,
 	scanned []string, failed []string,
@@ -1345,8 +1344,6 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 	pending := newPendingScan(t, repo, org, c.ID)
 	now := dbx.Now()
 	in := scanPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:kept", "a", now)}, []string{"a"}, []string{"b"})
-	bodySum := sha256.Sum256([]byte("publish body"))
-	in.BodySHA256 = bodySum[:]
 	n, err := repo.PublishScanResults(ctx, in)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
@@ -1354,7 +1351,6 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 	got, err := repo.GetScan(ctx, org, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPartial, got.Status)
-	assert.Equal(t, bodySum[:], got.PublishBodySHA256, "the publish's body hash is stored with the scan")
 	assert.Equal(t, 1, got.FindingsCount)
 	require.NotNil(t, got.StartedAt)
 	assert.True(t, got.StartedAt.Equal(got.CreatedAt), "a pending scan started when it was created")
@@ -1599,30 +1595,6 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	got, err = repo.GetScan(ctx, org, otherScan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
-}
-
-// A pending scan older than the life of its token takes no publish with a
-// scan token, and stays pending for a console upload.
-func TestShadowPublishScanResultsRefusesAScanPastItsTokenLife(t *testing.T) {
-	ctx := context.Background()
-	repo := NewShadowAgentRepository(db.GetDB())
-	org := newOrg(t)
-	c := newSourceConnection(t, repo, org, "repos")
-	pending := newPendingScan(t, repo, org, c.ID)
-	got, err := repo.GetScan(ctx, org, pending.ID)
-	require.NoError(t, err)
-
-	in := scanPublish(got, c, nil, []string{"a"}, nil)
-	in.TokenExpiredCreatedBy = got.CreatedAt
-	_, err = repo.PublishScanResults(ctx, in)
-	require.ErrorIs(t, err, models.ErrShadowScanTokenExpired)
-	got, err = repo.GetScan(ctx, org, pending.ID)
-	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanPending, got.Status, "the scan keeps waiting for an upload")
-
-	in.TokenExpiredCreatedBy = got.CreatedAt.Add(-time.Microsecond)
-	_, err = repo.PublishScanResults(ctx, in)
-	require.NoError(t, err, "a scan created after the cut-off can still be published")
 }
 
 // Evidence a publish saves is dated when its scan was created, so a newer
@@ -1917,17 +1889,6 @@ func TestShadowCreatePendingScan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 	assert.False(t, got.CreatedAt.IsZero())
-	assert.Empty(t, got.ScanTokenSHA256, "a scan created without a token has no token hash")
-
-	hash := sha256.Sum256([]byte("scan-token"))
-	withToken := &models.ShadowScan{
-		OrgID: org, Status: models.ShadowScanPending,
-		ConnectionIDs: []string{c.ID.String()}, ScanTokenSHA256: hash[:],
-	}
-	require.NoError(t, repo.CreatePendingScan(ctx, withToken))
-	got, err = repo.GetScan(ctx, org, withToken.ID)
-	require.NoError(t, err)
-	assert.Equal(t, hash[:], got.ScanTokenSHA256, "the token hash is stored with the scan")
 
 	other := &models.ShadowScan{
 		OrgID: uuid.NewString(), Status: models.ShadowScanPending,

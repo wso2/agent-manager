@@ -21,8 +21,6 @@ var _ MappedNullable = &ShadowScanOptions{}
 type ShadowScanOptions struct {
 	// Matches the rules cannot prove go to the customer's LLM for review.
 	AiReview *bool `json:"aiReview,omitempty"`
-	// The scan command was given a scan token to publish its results with.
-	DirectUpload *bool `json:"directUpload,omitempty"`
 }
 
 // NewShadowScanOptions instantiates a new ShadowScanOptions object
@@ -74,38 +72,6 @@ func (o *ShadowScanOptions) SetAiReview(v bool) {
 	o.AiReview = &v
 }
 
-// GetDirectUpload returns the DirectUpload field value if set, zero value otherwise.
-func (o *ShadowScanOptions) GetDirectUpload() bool {
-	if o == nil || IsNil(o.DirectUpload) {
-		var ret bool
-		return ret
-	}
-	return *o.DirectUpload
-}
-
-// GetDirectUploadOk returns a tuple with the DirectUpload field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *ShadowScanOptions) GetDirectUploadOk() (*bool, bool) {
-	if o == nil || IsNil(o.DirectUpload) {
-		return nil, false
-	}
-	return o.DirectUpload, true
-}
-
-// HasDirectUpload returns a boolean if a field has been set.
-func (o *ShadowScanOptions) HasDirectUpload() bool {
-	if o != nil && !IsNil(o.DirectUpload) {
-		return true
-	}
-
-	return false
-}
-
-// SetDirectUpload gets a reference to the given bool and assigns it to the DirectUpload field.
-func (o *ShadowScanOptions) SetDirectUpload(v bool) {
-	o.DirectUpload = &v
-}
-
 func (o ShadowScanOptions) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -118,9 +84,6 @@ func (o ShadowScanOptions) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	if !IsNil(o.AiReview) {
 		toSerialize["aiReview"] = o.AiReview
-	}
-	if !IsNil(o.DirectUpload) {
-		toSerialize["directUpload"] = o.DirectUpload
 	}
 	return toSerialize, nil
 }

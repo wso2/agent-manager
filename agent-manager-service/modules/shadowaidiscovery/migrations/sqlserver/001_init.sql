@@ -41,8 +41,6 @@ CREATE TABLE mod_shadow_ai_discovery_scans (
     options NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     inventory_upload BIT NOT NULL,
     end_reason NVARCHAR(40) COLLATE Latin1_General_100_BIN2 NULL,
-    scan_token_sha256 VARBINARY(MAX) NULL,
-    publish_body_sha256 VARBINARY(MAX) NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_shadow_ai_discovery_scans PRIMARY KEY (id),

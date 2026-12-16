@@ -96,8 +96,9 @@ type ShadowConnectionApply struct {
 	Attempt int
 }
 
-// ShadowScanPublish is what a source code scan command published for its
-// pending scan of one connection.
+// ShadowScanPublish is the results file of a source code scan of one
+// connection, uploaded from the console. (The scan command cannot send its
+// results itself in this version: they are always uploaded.)
 type ShadowScanPublish struct {
 	// Apply is the connection's result; Apply.ScanID is the scan.
 	Apply ShadowConnectionApply
@@ -107,15 +108,6 @@ type ShadowScanPublish struct {
 	// to the number of agents written.
 	Result     models.ShadowScanConnectionResult
 	FinishedAt time.Time
-	// TokenExpiredCreatedBy is, for a publish with a scan token, when a scan
-	// created at or before it has outlived its own scan token, so its results
-	// may only be uploaded from the console. The zero time (a console upload)
-	// limits none.
-	TokenExpiredCreatedBy time.Time
-	// BodySHA256 is, for a publish with a scan token, the SHA-256 of its
-	// request body, stored with the scan so a repeat of the same publish can
-	// be told apart from a different one. Nil (a console upload) stores none.
-	BodySHA256 []byte
 }
 
 // ShadowFindingFilter selects agents.
@@ -251,15 +243,13 @@ type ShadowAgentRepository interface {
 	// ApplyConnectionResult writes one connection's scan in one transaction
 	// and returns how many agents it wrote.
 	ApplyConnectionResult(ctx context.Context, in ShadowConnectionApply) (int, error)
-	// PublishScanResults finishes a pending source code scan with what its
-	// scan command found, in one transaction, and returns how many agents it
+	// PublishScanResults finishes a pending source code scan with its
+	// uploaded results file, in one transaction, and returns how many agents it
 	// wrote. It locks the connection and the scan, so publishes of one
 	// connection run one at a time. It fails with gorm.ErrRecordNotFound when
 	// the org has no such scan or connection, models.ErrShadowScanNotPending
 	// when the scan was published, cancelled or expired already, or its
-	// connection was deleted, models.ErrShadowScanTokenExpired for a scan
-	// created at or before in.TokenExpiredCreatedBy, and
-	// models.ErrShadowScanSuperseded when a newer scan of the connection has
+	// connection was deleted, and models.ErrShadowScanSuperseded when a newer scan of the connection has
 	// published its results. In the same transaction it fails every older
 	// pending scan of the connection with models.ShadowScanSupersededMessage:
 	// their publish would be refused.
@@ -1438,9 +1428,6 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		if err := ShadowScanNotPendingError(scan); err != nil {
 			return err
 		}
-		if !in.TokenExpiredCreatedBy.IsZero() && !scan.CreatedAt.After(in.TokenExpiredCreatedBy) {
-			return models.ErrShadowScanTokenExpired
-		}
 		// A newer scan that expired, was cancelled or was superseded
 		// published nothing, so it does not stop this one.
 		newer, err := newerScanFinished(tx, ap.OrgID, ap.ConnectionID, ap.ScanID.String(), scan.CreatedAt, true)
@@ -1472,14 +1459,13 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		written = n
 		return tx.Table(models.TableScans).Where("org_id = ? AND id = ?", ap.OrgID, ap.ScanID).
 			Updates(map[string]any{
-				"status":              in.Status,
-				"results":             dbx.JSON([]models.ShadowScanConnectionResult{result}),
-				"findings_count":      n,
-				"started_at":          gorm.Expr("COALESCE(started_at, created_at)"),
-				"finished_at":         in.FinishedAt,
-				"claimed_until":       nil,
-				"updated_at":          dbx.Now(),
-				"publish_body_sha256": in.BodySHA256,
+				"status":         in.Status,
+				"results":        dbx.JSON([]models.ShadowScanConnectionResult{result}),
+				"findings_count": n,
+				"started_at":     gorm.Expr("COALESCE(started_at, created_at)"),
+				"finished_at":    in.FinishedAt,
+				"claimed_until":  nil,
+				"updated_at":     dbx.Now(),
 			}).Error
 	})
 	return written, err

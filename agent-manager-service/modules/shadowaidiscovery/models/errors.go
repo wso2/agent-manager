@@ -49,15 +49,7 @@ var (
 	// the scan stopped running: the user cancelled it, or another worker took
 	// it over.
 	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
-	// ErrShadowScanTokenExpired is a publish with a scan token to a scan
-	// created longer ago than a scan token lives: its own token has expired,
-	// so its results file must be uploaded from the console.
-	ErrShadowScanTokenExpired = errors.New(
-		"the scan token of this scan has expired; upload the results file from the console")
 	// ErrShadowScanSuperseded is a publish to a source code scan after a
 	// newer scan of the same connection published its results.
 	ErrShadowScanSuperseded = errors.New("a newer scan of this platform has already published results")
-	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
-	// not issued for the scan it publishes to. Maps to 403.
-	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
 )

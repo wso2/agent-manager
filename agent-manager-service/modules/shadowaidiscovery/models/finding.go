@@ -218,9 +218,6 @@ type ShadowConnectionCheck struct {
 type ShadowScanOptions struct {
 	// AIReview sends the matches the rules cannot prove to the customer's LLM.
 	AIReview bool `json:"aiReview,omitempty"`
-	// DirectUpload gave the scan command a scan token to publish its results
-	// with. Without it the results file is uploaded from the console.
-	DirectUpload bool `json:"directUpload,omitempty"`
 	// InventoryUpload marks a scan created by uploading a Bring your own
 	// inventory file. It is finished when created, and is never the latest
 	// scan of the org.

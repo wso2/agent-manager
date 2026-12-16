@@ -563,8 +563,7 @@ func (c *shadowAgentController) writeShadowError(w http.ResponseWriter, r *http.
 	case errors.Is(err, models.ErrShadowScanInProgress):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "A scan is already queued or running")
 	case errors.Is(err, models.ErrShadowScanNotPending), errors.Is(err, models.ErrShadowScanSuperseded),
-		errors.Is(err, models.ErrShadowScanTokenExpired), errors.Is(err, models.ErrShadowScanFinished),
-		errors.Is(err, models.ErrShadowScanActive):
+		errors.Is(err, models.ErrShadowScanFinished), errors.Is(err, models.ErrShadowScanActive):
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, models.ErrShadowNoConnections):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Add a platform before running a scan")
@@ -830,7 +829,7 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.Sha
 		RequestedBy:   deref(s.RequestedBy), StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, CreatedAt: s.CreatedAt,
 		InventoryUpload: s.Options.InventoryUpload,
 		Options: &apiv1.ShadowScanOptions{
-			AiReview: &s.Options.AIReview, DirectUpload: &s.Options.DirectUpload,
+			AiReview: &s.Options.AIReview,
 		},
 	}
 	if resp.ConnectionIds == nil {

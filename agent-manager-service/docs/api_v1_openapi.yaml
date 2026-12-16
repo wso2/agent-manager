@@ -22270,9 +22270,6 @@ components:
         aiReview:
           type: boolean
           description: Matches the rules cannot prove go to the customer's LLM for review.
-        directUpload:
-          type: boolean
-          description: The scan command was given a scan token to publish its results with.
     ShadowScanListResponse:
       type: object
       required: [scans, total, limit, offset]

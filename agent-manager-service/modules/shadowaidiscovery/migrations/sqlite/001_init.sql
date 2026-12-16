@@ -37,8 +37,6 @@ CREATE TABLE mod_shadow_ai_discovery_scans (
     options TEXT NOT NULL,
     inventory_upload INTEGER NOT NULL,
     end_reason TEXT,
-    scan_token_sha256 BLOB,
-    publish_body_sha256 BLOB,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_shadow_ai_discovery_scans PRIMARY KEY (id),

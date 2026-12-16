@@ -49,9 +49,6 @@ tables:
       - {name: inventory_upload, type: bool}
       # Why the scan ended early: expired, cancelled or superseded; NULL for a scan that ran to its end.
       - {name: end_reason, type: text, size: 20, nullable: true}
-      - {name: scan_token_sha256, type: binary, nullable: true}
-      # The hash of the publish that finished the scan, so a repeat of it gets the saved outcome.
-      - {name: publish_body_sha256, type: binary, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
