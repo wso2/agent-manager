@@ -48,6 +48,7 @@ import {
   type MonitorRunResponse,
   absoluteRouteMap,
 } from "@agent-management-platform/types";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import ScoreChip from "./ScoreChip";
 
 const getRunScoreDisplay = (scores?: EvaluatorScoreSummary[]) => {
@@ -90,6 +91,8 @@ export default function RunSummaryCard() {
     monitorId: string;
   }>();
   const theme = useTheme();
+  // A run's means are scores, shown only to users who may read them.
+  const canReadScores = useScoreAccess();
 
   const { data, isLoading, error } = useListMonitorRuns(
     {
@@ -210,9 +213,11 @@ export default function RunSummaryCard() {
                 <TableCell>
                   <Typography variant="caption">Window Start</Typography>
                 </TableCell>
-                <TableCell>
-                  <Typography variant="caption">Run Score</Typography>
-                </TableCell>
+                {canReadScores && (
+                  <TableCell>
+                    <Typography variant="caption">Run Score</Typography>
+                  </TableCell>
+                )}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -244,25 +249,27 @@ export default function RunSummaryCard() {
                         {traceStart}
                       </Typography>
                     </TableCell>
-                    <TableCell>
-                      {isInProgress ? (
-                        "--"
-                      ) : averageScore == null ? (
-                        <Typography variant="caption" color="text.secondary">
-                          N/A
-                        </Typography>
-                      ) : (
-                        <Tooltip title={tooltipContent}>
-                          <span>
-                            <ScoreChip
-                              score={averageScore / 100}
-                              variant="text"
-                              decimals={2}
-                            />
-                          </span>
-                        </Tooltip>
-                      )}
-                    </TableCell>
+                    {canReadScores && (
+                      <TableCell>
+                        {isInProgress ? (
+                          "--"
+                        ) : averageScore == null ? (
+                          <Typography variant="caption" color="text.secondary">
+                            N/A
+                          </Typography>
+                        ) : (
+                          <Tooltip title={tooltipContent}>
+                            <span>
+                              <ScoreChip
+                                score={averageScore / 100}
+                                variant="text"
+                                decimals={2}
+                              />
+                            </span>
+                          </Tooltip>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

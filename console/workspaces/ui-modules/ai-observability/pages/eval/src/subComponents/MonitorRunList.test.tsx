@@ -31,7 +31,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: vi.fn(),
 }));
-vi.mock("@agent-management-platform/views", () => ({
+vi.mock("@agent-management-platform/views", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@agent-management-platform/views")>()),
   DrawerWrapper: (p: { open: boolean; children: ReactNode }) =>
     p.open ? <div role="dialog">{p.children}</div> : null,
   DrawerHeader: (p: { title: string }) => <h2>{p.title}</h2>,
@@ -66,9 +67,10 @@ function setUp({
   runs = [run("r-1")],
   opened,
   execute = true,
-}: { runs?: unknown[]; opened?: unknown; execute?: boolean } = {}) {
-  vi.mocked(useFeatureAccess).mockImplementation(
-    (feature: string) => feature !== "monitor_execute" || execute,
+  scores = true,
+}: { runs?: unknown[]; opened?: unknown; execute?: boolean; scores?: boolean } = {}) {
+  vi.mocked(useFeatureAccess).mockImplementation((feature: string) =>
+    feature === "monitor_execute" ? execute : feature !== "score_read" || scores,
   );
   vi.mocked(useListMonitorRuns).mockReturnValue(
     mocked({ data: { runs, total: runs.length }, isLoading: false, error: null, refetch: vi.fn() }),
@@ -122,6 +124,32 @@ describe("MonitorRunList", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Run Details")).toBeInTheDocument();
     expect(screen.getByText("no runner took the run")).toBeInTheDocument();
+  });
+
+  const SCORED = {
+    scores: [
+      { evaluatorName: "Tone", level: "trace", count: 4, skippedCount: 0, aggregations: { mean: 0.8 } },
+    ],
+  };
+
+  it("shows each run's score and the open run's scores to users who may read scores", () => {
+    setUp({ runs: [run("r-1", SCORED)], opened: run("r-1", SCORED) });
+    renderList("?runId=r-1");
+    expect(screen.getByText("Score")).toBeInTheDocument();
+    expect(screen.getAllByText("80.0%").length).toBeGreaterThan(0);
+    expect(screen.getByRole("tab", { name: "Scores" })).toBeInTheDocument();
+    expect(screen.getByText("Avg Score")).toBeInTheDocument();
+  });
+
+  it("hides every run score without the permission to read scores", () => {
+    setUp({ runs: [run("r-1", SCORED)], opened: run("r-1", SCORED), scores: false });
+    renderList("?runId=r-1");
+    expect(screen.getByText("Run Details")).toBeInTheDocument();
+    expect(screen.queryByText("Score")).not.toBeInTheDocument();
+    expect(screen.queryByText("80.0%")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Scores" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Avg Score")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Evaluator Configs" })).toBeInTheDocument();
   });
 
   it("says when there are no runs yet", () => {

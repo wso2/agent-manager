@@ -50,6 +50,7 @@ import {
 } from "@agent-management-platform/types";
 import { DrawerWrapper } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import { MonitorRunDrawer } from "./MonitorRunDrawer";
 import ScoreChip from "./ScoreChip";
 
@@ -152,6 +153,8 @@ export default function MonitorRunList() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { mutate: rerunMonitor, isPending: isRerunning } = useRerunMonitor();
   const canExecute = useFeatureAccess("monitor_execute");
+  // A run's means are scores, shown only to users who may read them.
+  const canReadScores = useScoreAccess();
 
   const dateFormatter = useMemo(
     () =>
@@ -318,7 +321,7 @@ export default function MonitorRunList() {
               <ListingTable.Cell align="center">Status</ListingTable.Cell>
               <ListingTable.Cell>Trace Window</ListingTable.Cell>
               <ListingTable.Cell>Evaluators</ListingTable.Cell>
-              <ListingTable.Cell align="center">Score</ListingTable.Cell>
+              {canReadScores && <ListingTable.Cell align="center">Score</ListingTable.Cell>}
               <ListingTable.Cell>Started</ListingTable.Cell>
               <ListingTable.Cell align="right">Duration</ListingTable.Cell>
               <ListingTable.Cell align="center">Actions</ListingTable.Cell>
@@ -371,35 +374,37 @@ export default function MonitorRunList() {
                       )}
                     </Stack>
                   </ListingTable.Cell>
-                  <ListingTable.Cell align="center">
-                    {run.status === "running" || run.status === "pending" ? (
-                      <Typography variant="caption" color="text.secondary">
-                        --
-                      </Typography>
-                    ) : (
-                      (() => {
-                        const avg = getRunAvgScore(run.scores);
-                        const tip = getScoreTooltip(run.scores);
-                        return avg != null ? (
-                          <Tooltip
-                            title={
-                              <span style={{ whiteSpace: "pre-line" }}>
-                                {tip}
+                  {canReadScores && (
+                    <ListingTable.Cell align="center">
+                      {run.status === "running" || run.status === "pending" ? (
+                        <Typography variant="caption" color="text.secondary">
+                          --
+                        </Typography>
+                      ) : (
+                        (() => {
+                          const avg = getRunAvgScore(run.scores);
+                          const tip = getScoreTooltip(run.scores);
+                          return avg != null ? (
+                            <Tooltip
+                              title={
+                                <span style={{ whiteSpace: "pre-line" }}>
+                                  {tip}
+                                </span>
+                              }
+                            >
+                              <span>
+                                <ScoreChip score={avg} variant="text" />
                               </span>
-                            }
-                          >
-                            <span>
-                              <ScoreChip score={avg} variant="text" />
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <Typography variant="caption" color="text.secondary">
-                            N/A
-                          </Typography>
-                        );
-                      })()
-                    )}
-                  </ListingTable.Cell>
+                            </Tooltip>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              N/A
+                            </Typography>
+                          );
+                        })()
+                      )}
+                    </ListingTable.Cell>
+                  )}
                   <ListingTable.Cell>
                     {formatDateTime(run.startedAt)}
                   </ListingTable.Cell>

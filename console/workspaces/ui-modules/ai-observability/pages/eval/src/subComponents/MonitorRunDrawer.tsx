@@ -40,6 +40,7 @@ import {
   type MonitorRunResponse,
   type MonitorRunStatus,
 } from "@agent-management-platform/types";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import ScoreChip, { scoreColor } from "./ScoreChip";
 import { LEVEL_CONFIG, levelChipSx } from "./levelConfig";
 
@@ -99,7 +100,9 @@ export function MonitorRunDrawer({
           0,
         ) / scoredEvaluators.length
       : null;
-  const hasScores = run.status === "success" && scores.length > 0;
+  // A run's means are scores, shown only to users who may read them.
+  const canReadScores = useScoreAccess();
+  const hasScores = canReadScores && run.status === "success" && scores.length > 0;
 
   const statCards = [
     {
