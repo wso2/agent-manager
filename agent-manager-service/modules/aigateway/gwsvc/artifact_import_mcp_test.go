@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
@@ -306,6 +307,114 @@ func TestImportOrgMCPCoreRefusal(t *testing.T) {
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
 	assert.Equal(t, "Invalid MCP server: upstream.url must be an absolute URL", resp.Artifacts[it.DPID].Error)
 	assert.Empty(t, f.managed.Applied)
+}
+
+// fakeProber answers every probe with offers, or err, and records url|header|value of each.
+type fakeProber struct {
+	offers mcpprobev1.Offers
+	err    error
+	calls  []string
+}
+
+func (p *fakeProber) Probe(_ context.Context, _, url, header, value string) (mcpprobev1.Offers, error) {
+	p.calls = append(p.calls, url+"|"+header+"|"+value)
+	return p.offers, p.err
+}
+
+// probedBy has the fixture's imports probe through prober.
+func (f *mcpImportFixture) probedBy(prober *fakeProber) {
+	f.svc.probe = NewMCPProbe()
+	f.svc.probe.Use(func() (mcpprobev1.Prober, bool) { return prober, true })
+}
+
+// storedServer is a core that holds the organization MCP server s.
+type storedServer struct {
+	modkit.CoreAPI
+	s modkit.MCPServer
+}
+
+func (c storedServer) GetMCPServer(_ context.Context, _, handle string) (modkit.MCPServer, error) {
+	if handle != c.s.Handle {
+		return modkit.MCPServer{}, modkit.ErrNotFound
+	}
+	return c.s, nil
+}
+
+func lastServerSpec(t *testing.T, f *mcpImportFixture) managedv1.Server {
+	t.Helper()
+	require.NotEmpty(t, f.managed.Applied)
+	spec, ok := f.managed.Applied[len(f.managed.Applied)-1].Spec.(managedv1.Server)
+	require.True(t, ok)
+	return spec
+}
+
+func TestImportOrgMCPStoresWhatTheServerOffers(t *testing.T) {
+	f := newMCPImportFixture(t)
+	prober := &fakeProber{offers: mcpprobev1.Offers{
+		Tools: json.RawMessage(`[{"name":"ask"}]`), Resources: json.RawMessage(`[{"uri":"wiki://index"}]`),
+	}}
+	f.probedBy(prober)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+
+	spec := lastServerSpec(t, f)
+	assert.JSONEq(t, `[{"name":"ask"}]`, string(spec.Tools))
+	assert.JSONEq(t, `[{"uri":"wiki://index"}]`, string(spec.Resources))
+	assert.Nil(t, spec.Prompts)
+	assert.Equal(t, []string{"http://deepwiki:8080/mcp|X-Key|s3cret"}, prober.calls, "probed with the pushed credential")
+
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success, "the same revision again")
+	other, _ := f.otherGateway(t)
+	require.Equal(t, 1, f.runOn(other, f.item(t, "deepwiki", "", at.Add(-time.Minute))).Success, "an older revision")
+	assert.Len(t, prober.calls, 1, "a push that can't change the row probes nothing")
+}
+
+func TestImportOrgMCPKeepsTheStoredOffersWhenTheProbeFails(t *testing.T) {
+	f := newMCPImportFixture(t)
+	prober := &fakeProber{err: errors.New("connection refused")}
+	f.probedBy(prober)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success, "a failed probe still imports")
+	assert.Nil(t, lastServerSpec(t, f).Tools)
+	f.svc.core = storedServer{CoreAPI: f.svc.core, s: modkit.MCPServer{
+		Handle: "deepwiki", Tools: json.RawMessage(`[{"name":"kept"}]`), Prompts: json.RawMessage(`[]`),
+	}}
+
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at.Add(time.Minute))).Success)
+
+	spec := lastServerSpec(t, f)
+	assert.JSONEq(t, `[{"name":"kept"}]`, string(spec.Tools), "a server that is briefly down keeps its lists")
+	assert.JSONEq(t, `[]`, string(spec.Prompts))
+	assert.Len(t, prober.calls, 2)
+}
+
+func TestImportOrgMCPProbesWithoutACredentialTheGatewayResolves(t *testing.T) {
+	f := newMCPImportFixture(t)
+	prober := &fakeProber{}
+	f.probedBy(prober)
+	it := f.itemWith(t, "deepwiki", "", time.Now().UTC(), func(spec map[string]any) {
+		spec["upstream"].(map[string]any)["auth"] = map[string]any{"type": "api-key", "header": "X-Key", "value": `{{ env "KEY" }}`}
+	})
+
+	require.Equal(t, 1, f.run(it).Success)
+
+	assert.Equal(t, []string{"http://deepwiki:8080/mcp||"}, prober.calls)
+}
+
+func TestImportOrgMCPProbesWithinThePushBudget(t *testing.T) {
+	f := newMCPImportFixture(t)
+	prober := &fakeProber{offers: mcpprobev1.Offers{Tools: json.RawMessage(`[{"name":"ask"}]`)}}
+	f.probedBy(prober)
+	in := importInput{
+		OUID: f.ouID, Handle: "deepwiki", Revision: 1, ProbeUntil: time.Now().Add(-time.Second),
+		Snapshot: &importSnapshot{Managed: map[string]map[string]modkit.ManagedRow{}},
+	}
+
+	tools, _, _ := (&mcpImporter{svc: f.svc}).offers(context.Background(), in, &managedv1.Endpoint{URL: "http://deepwiki:8080/mcp"})
+
+	assert.Nil(t, tools)
+	assert.Empty(t, prober.calls, "a push past its probe budget probes nothing")
 }
 
 func TestImportOrgMCPOpensNoSavepoint(t *testing.T) {

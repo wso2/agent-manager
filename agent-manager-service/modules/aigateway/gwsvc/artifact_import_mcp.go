@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -199,6 +200,7 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 		},
 		Revision: in.Revision, SourceLabel: in.SourceLabel,
 	}
+	item.Spec.Tools, item.Spec.Prompts, item.Spec.Resources = i.offers(ctx, in, endpoint)
 	s := i.svc
 	var id string
 	var itemErr error
@@ -233,6 +235,43 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 		return importOutcome{Err: err}
 	}
 	return importOutcome{ID: id, Err: itemErr, RepairBindings: itemErr == nil}
+}
+
+// offers is what the organization server at endpoint offers, probed when the push may change its core row. With no
+// probe, or a failed one (an upstream that isn't public is refused, as in the console), the row keeps its lists.
+func (i *mcpImporter) offers(
+	ctx context.Context, in importInput, endpoint *managedv1.Endpoint,
+) (tools, prompts, resources json.RawMessage) {
+	s := i.svc
+	row, known := in.Snapshot.Managed[coreKindName(string(managedv1.MCPServer))][in.Handle]
+	if (!known || row.Revision < in.Revision) && time.Now().Before(in.ProbeUntil) {
+		header, value := endpoint.AuthHeader, ""
+		// A credential the gateway resolves, such as {{ env "NAME" }}, can't be sent as it is.
+		if endpoint.Credential != nil && !strings.Contains(*endpoint.Credential, "{{") {
+			value = *endpoint.Credential
+		}
+		if value == "" {
+			header = ""
+		}
+		probeCtx, cancel := context.WithDeadline(ctx, in.ProbeUntil)
+		got, ok, err := s.probe.Probe(probeCtx, in.OUID, endpoint.URL, header, value)
+		cancel()
+		if ok && err == nil {
+			return got.Tools, got.Prompts, got.Resources
+		}
+		if err != nil {
+			s.logger.InfoContext(ctx, "Kept the stored offers of an imported MCP server; probing it failed",
+				"ouID", in.OUID, "handle", in.Handle, "error", err)
+		}
+	}
+	if !known {
+		return nil, nil, nil
+	}
+	current, err := s.core.GetMCPServer(ctx, in.OUID, in.Handle)
+	if err != nil {
+		return nil, nil, nil
+	}
+	return current.Tools, current.Prompts, current.Resources
 }
 
 // removedSince is the core id of the organization server when this gateway removed it after the push's revision, and

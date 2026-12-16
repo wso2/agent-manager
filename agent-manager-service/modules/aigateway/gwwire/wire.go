@@ -97,6 +97,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsecret.NewStore,
 	wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)),
 	gwsvc.NewNotifications,
+	gwsvc.NewMCPProbe,
 	wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)),
 	wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)),
 	gwsvc.NewMCPProxyScopeService,
@@ -317,11 +318,12 @@ func ProvideArtifactImportService(
 	providers gwrepo.LLMProviderRepository, proxies gwrepo.LLMProxyRepository, gateways *gwsvc.PlatformGatewayService,
 	mcp *gwsvc.MCPProxyService, core modkit.CoreAPI, secrets modkit.Secrets, logger *slog.Logger,
 	providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
-	proxyDeployments *gwsvc.LLMProxyDeploymentService, agents gwsvc.AgentConfigurationService,
+	proxyDeployments *gwsvc.LLMProxyDeploymentService, agents gwsvc.AgentConfigurationService, probe *gwsvc.MCPProbe,
 ) *gwsvc.ArtifactImportService {
 	return gwsvc.NewArtifactImportService(
 		db, managed, deployments, imports, templateConfigs, providers, proxies, gateways, mcp, core, secrets, logger,
-	).WithProxySync(providerService, proxyService, proxyDeployments).WithBindingRepair(agents)
+	).WithProxySync(providerService, proxyService, proxyDeployments).WithBindingRepair(agents).
+		WithMCPProbe(probe)
 }
 
 // ProvideLLMProviderDeploymentService builds the provider deployment service behind the import guard.

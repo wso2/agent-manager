@@ -20,12 +20,13 @@ import (
 	"slices"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 )
 
 // CoreCapabilities are the capabilities the core provides to every module; no module may provide one. The server
 // supplies the implementations in Deps.Capabilities; a host without them (a CLI command) resolves them as missing.
-var CoreCapabilities = []string{identityv1.ID.ID(), notifyv1.ID.ID()}
+var CoreCapabilities = []string{identityv1.ID.ID(), notifyv1.ID.ID(), mcpprobev1.ID.ID()}
 
 // coreProvider is the provider name a core capability resolves to.
 const coreProvider = "core"

@@ -44,6 +44,9 @@ const (
 	msgImportFailed = "import failed"
 	// bindingRepairTimeout bounds one proxy's binding repair, as a console edit's does.
 	bindingRepairTimeout = 2 * time.Minute
+	// importProbeBudget is how long one push may spend probing MCP servers, well inside the internal server's
+	// write timeout.
+	importProbeBudget = 30 * time.Second
 )
 
 // importKindOrder imports templates first, then providers, LLM proxies and MCP, so what an item refers to is
@@ -88,6 +91,8 @@ type importInput struct {
 	SourceLabel   string
 	UpdatedAt     time.Time
 	Snapshot      *importSnapshot
+	// ProbeUntil is when the push stops asking MCP servers what they offer.
+	ProbeUntil time.Time
 }
 
 // importOutcome is what an importer did with an item: the id the gateway records for it, or the error.
@@ -139,6 +144,8 @@ type ArtifactImportService struct {
 	proxySync func(ctx context.Context, providerID uuid.UUID, ouID string)
 	// bindingRepair binds the agents already promoted into an MCP proxy's environments to it; nil skips it.
 	bindingRepair func(ctx context.Context, ouID, proxyHandle string)
+	// probe asks an imported organization MCP server what it offers; nil probes nothing.
+	probe *MCPProbe
 }
 
 // NewArtifactImportService creates the import service. Each kind importer registers itself in importers.
@@ -165,6 +172,12 @@ func NewArtifactImportService(
 	s.register(&providerImporter{svc: s})
 	s.register(&llmProxyImporter{svc: s})
 	s.register(&mcpImporter{svc: s})
+	return s
+}
+
+// WithMCPProbe has an organization MCP import store what its server offers, as the console's register flow does.
+func (s *ArtifactImportService) WithMCPProbe(probe *MCPProbe) *ArtifactImportService {
+	s.probe = probe
 	return s
 }
 
@@ -255,6 +268,7 @@ func (s *ArtifactImportService) Import(
 
 	// The snapshot predates the push, so it can't vouch for a handle an earlier item of the push wrote.
 	written := map[[2]string]bool{}
+	probeUntil := time.Now().Add(importProbeBudget)
 	var resync []uuid.UUID
 	var repair []string
 	for _, p := range pushed {
@@ -262,7 +276,7 @@ func (s *ArtifactImportService) Import(
 		in := importInput{
 			OUID: ouID, Gateway: gw, EnvironmentID: envID, Handle: p.handle, Config: p.Configuration, Status: p.status,
 			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
-			UpdatedAt: p.UpdatedAt, Snapshot: snapshot,
+			UpdatedAt: p.UpdatedAt, Snapshot: snapshot, ProbeUntil: probeUntil,
 		}
 		key := [2]string{p.kind, p.handle}
 		if !p.removal && !written[key] {
