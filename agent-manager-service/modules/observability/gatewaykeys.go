@@ -37,12 +37,20 @@ var _ spankeyv1.GatewayIssuer = gatewayKeys{}
 // gatewayKeys is the gateway keys capability: key requests, and the collector's address for gateways.
 type gatewayKeys struct {
 	keyRequests
-	endpoint string
+	setup setupRoute
 }
 
-// GatewayEndpoint is the module's gateway-otlp-endpoint setting, the same for every organization.
-func (g gatewayKeys) GatewayEndpoint(context.Context, string) (string, error) {
-	return g.endpoint, nil
+// GatewayEndpoint is the gateway address of the plane that serves the organization: its connected plane's, else the
+// shared plane's setting, which may be ""; ErrNoPlane with neither.
+func (g gatewayKeys) GatewayEndpoint(ctx context.Context, orgID string) (string, error) {
+	setup, err := g.setup.of(ctx, orgID)
+	switch {
+	case err != nil:
+		return "", err
+	case setup.Plane == setupNone:
+		return "", spankeyv1.ErrNoPlane
+	}
+	return setup.GatewayOTLPEndpoint, nil
 }
 
 // GatewayKey asks the gateway's plane for a gateway key on the channel and waits for it, as AgentKey does. The request's ID is the key's: the signer names its key pair after it, so a key nobody read can be cancelled.
@@ -54,8 +62,15 @@ func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 	if err != nil {
 		return spankeyv1.GatewayKey{}, err
 	}
+	planeID, err := k.hub.planeFor(ctx, k.db(), req.OrgID)
+	if err != nil {
+		return spankeyv1.GatewayKey{}, err
+	}
+	if planeID == "" {
+		return spankeyv1.GatewayKey{}, spankeyv1.ErrNoPlane
+	}
 	now := dbx.Now()
-	row := keyRequest{ID: uuid.NewString(), OrgID: req.OrgID, PlaneID: planeFor(req.OrgID), CreatedAt: now}
+	row := keyRequest{ID: uuid.NewString(), OrgID: req.OrgID, PlaneID: planeID, CreatedAt: now}
 	ask := obsproto.KeySign{Kind: obsproto.KeyKindGateway, OrgID: req.OrgID, GatewayID: req.GatewayID, SealKey: pair.Public()}
 	if err := k.insert(ctx, row); err != nil {
 		return spankeyv1.GatewayKey{}, err
@@ -82,14 +97,20 @@ func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 	return key, nil
 }
 
-// CancelGatewayKeys queues a key.cancel for the plane of the gateway's organization in tx, or on its own when tx is nil. It has no expiry: it waits until the plane confirms it.
+// CancelGatewayKeys queues a key.cancel for the plane that serves the gateway's organization in tx, or on its own when tx is nil. It has no expiry: it waits until the plane confirms it. With no plane there is nothing to cancel: a plane the organization left was asked to cancel all its gateway keys when it left.
 func (k keyRequests) CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c spankeyv1.GatewayKeyCancel) error {
 	if !isUUID(c.OrgID) || !isUUID(c.GatewayID) || (c.KeyID != "" && !isUUID(c.KeyID)) {
 		return fmt.Errorf("%w: a cancel needs the organization's and the gateway's IDs, and a key's ID if it names one", spankeyv1.ErrInvalid)
 	}
-	plane := planeFor(c.OrgID)
+	db := tx
+	if db == nil {
+		db = k.db()
+	}
+	plane, err := k.hub.planeFor(ctx, db, c.OrgID)
+	if err != nil || plane == "" {
+		return err
+	}
 	out := outbound{ID: uuid.NewString(), Kind: obsproto.KindKeyCancel, Body: obsproto.KeyCancel{OrgID: c.OrgID, GatewayID: c.GatewayID, KeyID: c.KeyID}}
-	var err error
 	if tx == nil {
 		err = k.hub.queue(ctx, plane, out)
 	} else {

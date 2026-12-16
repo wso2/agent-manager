@@ -41,14 +41,14 @@
 #   - with the bundled gateway, a call it refuses for want of an API key,
 #     carrying that span in traceparent, adds one gateway span under it;
 #   - `amp module health observability` shows observability-query connected,
-#     and no other workload, the store answering and a newest span no older
+#     no connected plane, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
 #     its report;
 #   - the collector refuses (401) no key, a user token, a tampered key, the
 #     key amp-api's own agent key route signs, keys from other issuers or
 #     signed by another key, an expired span key and a key with an unknown kid;
 #   - with amp-api stopped, the user token still reads; with
-#     observability-query stopped, the module is degraded;
+#     observability-query stopped, the channel line says not connected;
 #   - with the module off (amp-api recreated without it in AMP_MODULES), the
 #     span key route answers 501, the keys URL serves no key, so the
 #     collector, restarted to drop the keys it keeps for 5 minutes, refuses
@@ -416,6 +416,16 @@ status_becomes() {
   done
   printf '%s' "$got"
 }
+# The health report's channel line, waiting up to 60 seconds for one that starts with WANT: WANT.
+channel_becomes() {
+  local _ got=
+  for _ in $(seq 30); do
+    got=$(module_health | sed -n '/^{/,/^}/p' | jq -r '.channel // ""' 2>/dev/null)
+    case "$got" in "$1"*) break ;; esac
+    sleep 2
+  done
+  printf '%s' "$got"
+}
 
 cleanup() {
   if [ "$QUERY_STOPPED" = yes ]; then docker start "$QUERY_C" >/dev/null; healthy "$QUERY_C"; fi
@@ -560,6 +570,7 @@ check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | an
 signin
 if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
 check setup 200 "$(api "$API/api/v1/observability/setup")"
+check setup-plane shared "$(jq -r '.plane' "$BODY")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
 check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
@@ -638,8 +649,8 @@ check naming-our-org-reads-none-either no "$(LIST="$LIST&organization=$(claim or
 # --- Health ------------------------------------------------------------------------
 # observability-query reports every 30 seconds; waits for a report with the
 # span sent above.
-check health-query-connected yes "$(yes_no grep -Eq '^observability +ok +observability-query \(required\) +[^- ]' <(module_health))"
-check health-lists-only-query 1 "$(module_health | awk '$1 == "observability" && $2 != "reports:"' | wc -l | tr -d ' ')"
+check health-query-connected yes "$(yes_no grep -Eq '^observability +ok +observability-query +[^- ]' <(module_health))"
+check health-no-connected-plane yes "$(yes_no grep -Eq '^observability +ok +observability-plane +- ' <(module_health))"
 # Both are UTC YYYY-MM-DDTHH:MM:SSZ once the fraction is dropped, so they compare as strings.
 for _ in $(seq 25); do
   HEALTH=$(module_health | sed -n '/^{/,/^}/p')
@@ -722,13 +733,14 @@ if [ "$KUBERNETES" = no ]; then
   healthy "$API_C"
   signin
 
-  # --- observability-query down: the module is degraded ---------------------------------------
+  # --- observability-query down: the channel line says so; no workload is required --------------
   echo "== stopping observability-query"
   docker stop "$QUERY_C" >/dev/null && QUERY_STOPPED=yes
-  check health-degraded-without-query degraded "$(status_becomes degraded)"
+  check health-channel-down-without-query "not connected" "$(channel_becomes "not connected" | cut -c1-13)"
+  check health-status-stays-ok ok "$(status_becomes ok)"
   docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
   healthy "$QUERY_C"
-  check health-ok-with-query-back ok "$(status_becomes ok)"
+  check health-channel-back-with-query connected "$(channel_becomes connected)"
 
   # --- The module off: the data plane refuses ---------------------------------------------
   # amp-api recreated without the module in its list: observability-query hears

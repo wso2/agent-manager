@@ -103,7 +103,7 @@ func newTraceServers(t *testing.T) *traceServers {
 
 // setupBody is the observability module's setup, with queryURL.
 func setupBody(queryURL string) string {
-	return fmt.Sprintf(`{"otlpEndpoint":"http://localhost:4318","queryUrl":%q}`, queryURL)
+	return fmt.Sprintf(`{"plane":"shared","otlpEndpoint":"http://localhost:4318","queryUrl":%q}`, queryURL)
 }
 
 // documentBody is a project's or an agent's document; an empty uid leaves the ID out.
@@ -161,6 +161,7 @@ func TestTracesExplainsARefusal(t *testing.T) {
 		message string
 	}{
 		"module not on":      {setupPath, answer{http.StatusNotImplemented, `{"code":"module_disabled","module":"observability","message":"The observability module is not on in this deployment."}`}, clierr.FeatureUnavailable, "not on in this deployment"},
+		"no plane":           {setupPath, answer{http.StatusOK, `{"plane":"none"}`}, clierr.FeatureUnavailable, "no observability plane serves this organization"},
 		"signed out":         {setupPath, answer{http.StatusUnauthorized, `{"error":"Unauthorized","message":"sign in"}`}, clierr.Unauthorized, "amctl login"},
 		"unknown project":    {projectPath, answer{http.StatusNotFound, `{"code":"PROJECT_NOT_FOUND","message":"project not found"}`}, "PROJECT_NOT_FOUND", "project not found"},
 		"unknown agent":      {agentPath, answer{http.StatusNotFound, `{"code":"AGENT_NOT_FOUND","message":"agent not found"}`}, "AGENT_NOT_FOUND", "agent not found"},

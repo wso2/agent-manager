@@ -115,6 +115,7 @@ func latestRuns(db *gorm.DB, orgID string, monitorIDs []string) (map[string]last
 // lastRuns keeps the last run report of each monitor and sends the alerts each report raises.
 type lastRuns struct {
 	db     func() *gorm.DB
+	hub    *hub
 	log    *slog.Logger
 	alerts monitorAlerts
 }
@@ -129,7 +130,11 @@ func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Mess
 		l.log.WarnContext(ctx, "observability: a plane sent a run report that is not one; dropped", "plane", from.plane, "message", msg.ID)
 		return nil
 	}
-	if planeFor(row.OrgID) != from.plane {
+	serving, err := l.hub.planeFor(ctx, l.db(), row.OrgID)
+	if err != nil {
+		return err
+	}
+	if serving != from.plane {
 		l.log.WarnContext(ctx, "observability: a plane sent a run report for an organization it doesn't serve; dropped", "plane", from.plane, "org", row.OrgID)
 		return nil
 	}

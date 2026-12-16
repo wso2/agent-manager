@@ -17,7 +17,6 @@
 package observability
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +32,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -257,13 +255,16 @@ func TestGatewayKeyMessagesGoToTheGatewaysPlane(t *testing.T) {
 	h := startHub(t, db, core, func(h *hub) {
 		k.hub = h
 		h.on(obsproto.KindKeySigned, k.signed)
-		h.planeOf = func(wl modkit.Workload) (string, bool) { return cmp.Or(wl.OrgID, obsproto.SharedPlane), true }
 	})
-	own := h.connect(t, core.newCredential(QueryWorkload, orgB), "q-0", true)
-	own.fullCopy()
 	shared := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
 	shared.fullCopy()
-	require.Eventually(t, func() bool { return h.connected() == 2 }, 5*time.Second, 10*time.Millisecond)
+	planeB, credential := addPlane(t, db, core, orgB)
+	own := h.connect(t, credential, "q-0", true)
+	assert.Equal(t, planeB, own.fullCopy().Plane)
+	assert.Equal(t, obsproto.KindPlaneOrgs, own.next().Kind, "the plane's organizations changed as its owner moved onto it")
+	moved := shared.next()
+	assert.Equal(t, obsproto.KindKeyCancel, moved.Kind, "the shared plane cancels the gateway keys of the organization that left it")
+	assert.JSONEq(t, `{"orgId":"`+orgB+`"}`, string(moved.Body))
 	require.Eventually(t, func() bool {
 		connected, err := seenConnected(context.Background(), h.db(), obsproto.SharedPlane, dbx.Now())
 		return connected && err == nil
@@ -283,7 +284,7 @@ func TestGatewayKeyMessagesGoToTheGatewaysPlane(t *testing.T) {
 		assert.Equal(t, orgA, named.OrgID, "a message doesn't name its organization")
 	}
 	own.quiet("another plane got a message about organization A's gateway")
-	var planes []string
-	require.NoError(t, db.Model(&planeMessage{}).Distinct("plane_id").Pluck("plane_id", &planes).Error)
-	assert.Equal(t, []string{planeFor(orgA)}, planes)
+	var kinds []string
+	require.NoError(t, db.Model(&planeMessage{}).Where("plane_id = ?", planeB).Pluck("kind", &kinds).Error)
+	assert.Equal(t, []string{obsproto.KindPlaneOrgs}, kinds)
 }

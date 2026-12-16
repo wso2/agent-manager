@@ -103,8 +103,8 @@ func newNotifier() *fakeNotifier {
 }
 
 // reportHandler is the run report handler as the module sets it up, sending alerts through notify.
-func (w evalWorld) reportHandler(notify func() (notifyv1.Notifier, bool)) inbound {
-	return lastRuns{db: w.rt.DB, log: w.rt.Logger(), alerts: monitorAlerts{core: w.rt.Core, notify: notify}}.report
+func (w evalWorld) reportHandler(h *hub, notify func() (notifyv1.Notifier, bool)) inbound {
+	return lastRuns{db: w.rt.DB, hub: h, log: w.rt.Logger(), alerts: monitorAlerts{core: w.rt.Core, notify: notify}}.report
 }
 
 // alertWorld is lastRunWorld with the core's notifications: the routes check channels with it, and run reports alert
@@ -115,7 +115,7 @@ func alertWorld(t *testing.T) (evalWorld, *testPlane, *fakeNotifier) {
 	w.rt.notifier = newNotifier()
 	core := &fakeCore{}
 	h := startHub(t, w.db, core, func(h *hub) {
-		h.on(obsproto.KindRunReport, w.reportHandler(notifierOf(w.rt)))
+		h.on(obsproto.KindRunReport, w.reportHandler(h, notifierOf(w.rt)))
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	p.fullCopy()
@@ -202,7 +202,7 @@ func TestAlertOnceFromTwoAmpAPICopies(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make([]error, len(copies))
 	for i, n := range copies {
-		handle := w.reportHandler(func() (notifyv1.Notifier, bool) { return n, true })
+		handle := w.reportHandler(newHub(w.rt.DB, w.rt.Logger(), nil), func() (notifyv1.Notifier, bool) { return n, true })
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

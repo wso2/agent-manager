@@ -39,6 +39,8 @@ const (
 	maxInbound = obsproto.MaxPlaneMessageBytes
 	// connectsPerMinute caps how often one plane may open the channel.
 	connectsPerMinute = 30
+	// connsPerPlane caps a plane's open connections to one amp-api copy, so one plane can't fill the hub.
+	connsPerPlane = 8
 	// WebSocket close codes the hub uses.
 	closeNormal    = websocket.CloseNormalClosure
 	closeGoingAway = websocket.CloseGoingAway
@@ -118,7 +120,10 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wl, err := h.checkIn(ctx, in)
-	plane, known := h.planeOf(wl)
+	plane, known := "", false
+	if err == nil {
+		plane, known, err = h.planeOf(ctx, wl)
+	}
 	switch {
 	case errors.Is(err, modkit.ErrInvalidCredential), err == nil && !known:
 		refuse(w, http.StatusUnauthorized, obsproto.CredentialRefused, "the credential opens no observability plane's channel")
@@ -137,6 +142,23 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	if !h.mayConnect(plane) {
 		w.Header().Set("Retry-After", "60")
 		refuse(w, http.StatusTooManyRequests, "rate_limited", "the plane opened the channel too often; retry in a minute")
+		return
+	}
+	if !h.reserve(plane, wl.Instance) {
+		h.log.WarnContext(ctx, "observability: a plane has as many open connections as it may; refusing another", "plane", plane, "instance", wl.Instance, "limit", connsPerPlane)
+		w.Header().Set("Retry-After", "60")
+		refuse(w, http.StatusTooManyRequests, "too_many_connections", "the plane has as many open connections as it may; retry in a minute")
+		return
+	}
+	reserved := true
+	defer func() {
+		if reserved {
+			h.release(plane)
+		}
+	}()
+	if err := h.opened(ctx, plane); err != nil {
+		h.log.ErrorContext(ctx, "observability: recording a plane's first connection failed", "plane", plane, "error", err)
+		refuse(w, http.StatusServiceUnavailable, "unavailable", "the connection could not be recorded; retry")
 		return
 	}
 	ws, err := upgrader.Upgrade(w, r, nil)
@@ -160,6 +182,8 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	// Seen before it can get a message, so a call that gives up on a message sent to it cancels what it asked for.
 	h.seen(ctx, plane)
 	h.register(c)
+	h.release(plane)
+	reserved = false
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)
 	stop := make(chan struct{})
 	go h.keepAlive(ctx, c, in, stop)
@@ -186,6 +210,35 @@ func (h *hub) mayConnect(plane string) bool {
 	}
 	h.tries[plane] = append(recent, now)
 	return true
+}
+
+// reserve holds one of plane's connsPerPlane places on this copy for a connection being opened; one that replaces an
+// open connection of the same instance needs no new place.
+func (h *hub) reserve(plane, instance string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := h.opening[plane]
+	if p := h.planes[plane]; p != nil {
+		for _, c := range p.conns {
+			if c.instance != instance {
+				n++
+			}
+		}
+	}
+	if n >= connsPerPlane {
+		return false
+	}
+	h.opening[plane]++
+	return true
+}
+
+// release gives back the place reserve held, once the connection is registered or failed to open.
+func (h *hub) release(plane string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.opening[plane]--; h.opening[plane] <= 0 {
+		delete(h.opening, plane)
+	}
 }
 
 // read handles what the plane sends until the connection ends.
@@ -234,17 +287,32 @@ func (h *hub) keepAlive(ctx context.Context, c *planeConn, in modkit.CheckIn, st
 			c.close(closeGoingAway, "no pong")
 			return
 		}
-		if _, err := h.checkIn(ctx, in); errors.Is(err, modkit.ErrInvalidCredential) {
-			h.log.WarnContext(ctx, "observability: a connected plane's credential is no longer accepted; closing its connection", "plane", c.plane, "instance", c.instance)
+		if !h.stillTrusted(ctx, c, in) {
 			c.close(closeRefused, "the credential is no longer accepted")
 			return
-		} else if err != nil {
-			h.log.WarnContext(ctx, "observability: checking a connected plane failed", "plane", c.plane, "error", err)
 		}
-		h.seen(ctx, c.plane)
+		h.mark(ctx, c.plane, false)
 		if err := c.frame(websocket.PingMessage, nil); err != nil {
 			c.close(closeGoingAway, "ping failed")
 			return
 		}
 	}
+}
+
+// stillTrusted reports whether c's credential is still accepted and still names c's plane; a check that fails for
+// another reason keeps the connection.
+func (h *hub) stillTrusted(ctx context.Context, c *planeConn, in modkit.CheckIn) bool {
+	wl, err := h.checkIn(ctx, in)
+	plane, known := c.plane, true
+	if err == nil {
+		plane, known, err = h.planeOf(ctx, wl)
+	}
+	switch {
+	case errors.Is(err, modkit.ErrInvalidCredential), err == nil && (!known || plane != c.plane):
+		h.log.WarnContext(ctx, "observability: a connected plane's credential is no longer accepted; closing its connection", "plane", c.plane, "instance", c.instance)
+		return false
+	case err != nil:
+		h.log.WarnContext(ctx, "observability: checking a connected plane failed", "plane", c.plane, "error", err)
+	}
+	return true
 }

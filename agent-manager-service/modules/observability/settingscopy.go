@@ -45,13 +45,65 @@ type settingsCopy struct {
 	hub     *hub
 }
 
-// changed queues, in tx, the message that one setting of orgID changed or was deleted. It carries only the setting's
-// name and ID: what the setting is, and the judge key, are read when the message is sent.
+// changed queues, in tx, the message that one setting of orgID changed or was deleted, for the plane that serves
+// orgID, or none when no plane does. It carries only the setting's name and ID: what the setting is, and the judge
+// key, are read when the message is sent.
 func (s settingsCopy) changed(ctx context.Context, tx *gorm.DB, orgID, setting, id string) error {
-	return s.hub.queueTx(ctx, tx, planeFor(orgID), outbound{
+	plane, err := s.hub.planeFor(ctx, tx, orgID)
+	if err != nil || plane == "" {
+		return err
+	}
+	return s.changedOn(ctx, tx, plane, orgID, setting, id)
+}
+
+// changedOn queues the setting.changed message for plane in tx.
+func (s settingsCopy) changedOn(ctx context.Context, tx *gorm.DB, plane, orgID, setting, id string) error {
+	return s.hub.queueTx(ctx, tx, plane, outbound{
 		ID: uuid.NewString(), Kind: obsproto.KindSettingChanged,
 		Body: obsproto.SettingChanged{OrgID: orgID, Setting: setting, ID: id},
 	})
+}
+
+// moved queues, in tx, a change of every setting of orgID for the plane it left and the plane it is on now: the one it
+// left gets each as deleted, so it stops running the organization's monitors and drops its judge key, and the one it
+// is on gets each as it is.
+func (s settingsCopy) moved(ctx context.Context, tx *gorm.DB, orgID, from string) error {
+	now, err := s.hub.planeFor(ctx, tx, orgID)
+	if err != nil {
+		return err
+	}
+	db := tx.WithContext(ctx)
+	var evaluators, monitors, judges []string
+	if err := db.Model(&evaluatorRow{}).Where("org_id = ?", orgID).Order("id").Pluck("id", &evaluators).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&monitorRow{}).Where("org_id = ?", orgID).Order("id").Pluck("id", &monitors).Error; err != nil {
+		return err
+	}
+	if err := db.Model(&judgeConnectionRow{}).Where("org_id = ?", orgID).Pluck("org_id", &judges).Error; err != nil {
+		return err
+	}
+	for _, plane := range []string{from, now} {
+		if plane == "" {
+			continue
+		}
+		for _, id := range evaluators {
+			if err := s.changedOn(ctx, tx, plane, orgID, obsproto.SettingEvaluator, id); err != nil {
+				return err
+			}
+		}
+		for _, id := range monitors {
+			if err := s.changedOn(ctx, tx, plane, orgID, obsproto.SettingMonitor, id); err != nil {
+				return err
+			}
+		}
+		if len(judges) > 0 {
+			if err := s.changedOn(ctx, tx, plane, orgID, obsproto.SettingJudge, ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // current completes a setting.changed message with the setting as it is now; one that is gone, or whose organization
@@ -63,11 +115,14 @@ func (s settingsCopy) current(ctx context.Context, plane string, body json.RawMe
 		return nil, fmt.Errorf("reading a setting.changed message: %w", err)
 	}
 	c.Deleted, c.Evaluator, c.Monitor, c.Judge = true, nil, nil, nil
-	if planeFor(c.OrgID) != plane {
+	db := s.db().WithContext(ctx)
+	serving, err := s.hub.planeFor(ctx, db, c.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	if serving != plane {
 		return json.Marshal(c)
 	}
-	db := s.db().WithContext(ctx)
-	var err error
 	switch c.Setting {
 	case obsproto.SettingEvaluator:
 		var rows []evaluatorRow
@@ -101,6 +156,10 @@ func (s settingsCopy) current(ctx context.Context, plane string, body json.RawMe
 // its judge connection, which the plane then keeps as it holds it.
 func (s settingsCopy) full(ctx context.Context, plane string, send func(piece any) error) error {
 	db := s.db().WithContext(ctx)
+	serves, err := s.hub.serves(ctx, db, plane)
+	if err != nil {
+		return err
+	}
 	byOrg := map[string]*obsproto.Settings{}
 	of := func(orgID string) *obsproto.Settings {
 		if byOrg[orgID] == nil {
@@ -147,7 +206,7 @@ func (s settingsCopy) full(ctx context.Context, plane string, send func(piece an
 		return nil
 	}
 	for _, orgID := range slices.Sorted(maps.Keys(byOrg)) {
-		if planeFor(orgID) != plane {
+		if !serves(orgID) {
 			continue
 		}
 		for _, ev := range byOrg[orgID].Evaluators {
