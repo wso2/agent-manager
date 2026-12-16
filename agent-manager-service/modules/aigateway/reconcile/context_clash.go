@@ -45,6 +45,13 @@ func (c *Core) WithGateways(gateways Gateways) *Core {
 	return c
 }
 
+// WithImports makes the core refuse to deploy, undeploy or restore an artifact that a gateway created. A core
+// without imports refuses nothing.
+func (c *Core) WithImports(imports gwrepo.GatewayImportRepository) *Core {
+	c.imports = imports
+	return c
+}
+
 // Route is where a gateway serves an artifact: its normalized context on its effective vhost.
 type Route struct {
 	Context string

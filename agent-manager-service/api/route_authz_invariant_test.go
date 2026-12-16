@@ -152,6 +152,7 @@ var gatewayInternalRoutes = []string{
 	"GET /deployments",
 	"POST /deployments/fetch-batch",
 	"POST /artifacts/exists",
+	"POST /artifacts/import-gateway-artifacts",
 	"GET /applications",
 	"POST /gateways/{gatewayId}/manifest",
 	"POST /gateways/{gatewayId}/pricing",

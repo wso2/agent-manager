@@ -119,13 +119,14 @@ const syncWindow = 5 * time.Minute
 // internalRouteOptions are the audit actions of the controller-facing routes
 // below /api/internal/v1. Reads not listed are not recorded.
 var internalRouteOptions = map[string][]modkit.RouteOption{
-	"GET /llm-providers/api-keys":         {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /llm-proxies/api-keys":           {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /apis/api-keys":                  {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"POST /deployments/fetch-batch":       {modkit.Audit("deployment:sync")},
-	"POST /artifacts/exists":              {modkit.Audit("artifact:check_exists")},
-	"POST /gateways/{gatewayId}/manifest": {modkit.Audit("gateway:push_manifest")},
-	"POST /gateways/{gatewayId}/pricing":  {modkit.Audit("gateway:push_pricing")},
-	"GET /secrets":                        {modkit.Audit("secret:sync")},
-	"GET /secrets/{handle}/value":         {modkit.Audit("secret:read")},
+	"GET /llm-providers/api-keys":              {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /llm-proxies/api-keys":                {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /apis/api-keys":                       {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"POST /deployments/fetch-batch":            {modkit.Audit("deployment:sync")},
+	"POST /artifacts/exists":                   {modkit.Audit("artifact:check_exists")},
+	"POST /artifacts/import-gateway-artifacts": {modkit.Audit("artifact:import")},
+	"POST /gateways/{gatewayId}/manifest":      {modkit.Audit("gateway:push_manifest")},
+	"POST /gateways/{gatewayId}/pricing":       {modkit.Audit("gateway:push_pricing")},
+	"GET /secrets":                             {modkit.Audit("secret:sync")},
+	"GET /secrets/{handle}/value":              {modkit.Audit("secret:read")},
 }

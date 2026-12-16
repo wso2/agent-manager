@@ -57,6 +57,7 @@ type GatewayInternalController interface {
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
 	PushPricing(w http.ResponseWriter, r *http.Request)
 	GetBudgets(w http.ResponseWriter, r *http.Request)
+	ImportGatewayArtifacts(w http.ResponseWriter, r *http.Request)
 	GetSecrets(w http.ResponseWriter, r *http.Request)
 	GetSecretValue(w http.ResponseWriter, r *http.Request)
 }
@@ -70,6 +71,7 @@ type gatewayInternalController struct {
 	pricingService         gwsvc.PricingService
 	plans                  *gwsvc.SubscriptionPlans
 	subscriptionArtifacts  gwsvc.SubscriptionArtifacts
+	importService          *gwsvc.ArtifactImportService
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -82,6 +84,7 @@ func NewGatewayInternalController(
 	pricingService gwsvc.PricingService,
 	plans *gwsvc.SubscriptionPlans,
 	subscriptionArtifacts gwsvc.SubscriptionArtifacts,
+	importService *gwsvc.ArtifactImportService,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
@@ -92,6 +95,7 @@ func NewGatewayInternalController(
 		pricingService:         pricingService,
 		plans:                  plans,
 		subscriptionArtifacts:  subscriptionArtifacts,
+		importService:          importService,
 	}
 }
 

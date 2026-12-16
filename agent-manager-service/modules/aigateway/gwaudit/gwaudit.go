@@ -73,6 +73,7 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "api_key:rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
 	{Name: "api_key:sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
 	{Name: "artifact:check_exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
+	{Name: "artifact:import", Class: "config", Severity: "notice", Description: "Import (artifacts)"},
 	{Name: "budget:create", Class: "config", Severity: "info", Description: "Create (budgets)"},
 	{Name: "budget:delete", Class: "config", Severity: "notice", Description: "Delete (budgets)"},
 	{Name: "budget:import", Class: "config", Severity: "notice", Description: "Import (budgets)"},
@@ -193,6 +194,8 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"budget:import": {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
 		},
+		// A gateway pushing the artifacts it created: the items it sent and the ones that failed.
+		"artifact:import": {"artifactCount": "count", "failedCount": "count"},
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

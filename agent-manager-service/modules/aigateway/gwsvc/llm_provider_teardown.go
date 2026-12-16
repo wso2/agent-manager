@@ -52,6 +52,16 @@ func (LLMProviderTeardown) TableName() string { return "mod_ai_gateway_llm_provi
 // the gateways to drop the provider from and deletes its gateway config and artifact. A provider the gateway kept
 // no config of has nothing to tear down.
 func RecordLLMProviderTeardown(ctx context.Context, tx *gorm.DB, orgID, providerID string) error {
+	return recordLLMProviderTeardown(ctx, tx, orgID, providerID, false)
+}
+
+// RecordImportedLLMProviderTeardown is RecordLLMProviderTeardown for a provider a gateway pushed: it names only
+// the gateways the control plane sent the provider to, never one that holds it as its own.
+func RecordImportedLLMProviderTeardown(ctx context.Context, tx *gorm.DB, orgID, providerID string) error {
+	return recordLLMProviderTeardown(ctx, tx, orgID, providerID, true)
+}
+
+func recordLLMProviderTeardown(ctx context.Context, tx *gorm.DB, orgID, providerID string, sentOnly bool) error {
 	id, err := uuid.Parse(providerID)
 	if err != nil {
 		return fmt.Errorf("invalid LLM provider id %q: %w", providerID, err)
@@ -65,7 +75,13 @@ func RecordLLMProviderTeardown(ctx context.Context, tx *gorm.DB, orgID, provider
 	if artifacts == 0 {
 		return nil
 	}
-	gateways, err := gwrepo.NewDeploymentRepo(db).DeleteEventGateways(ctx, orgID, id)
+	deployments := gwrepo.NewDeploymentRepo(db)
+	var gateways []string
+	if sentOnly {
+		gateways, err = deployments.SentGateways(ctx, orgID, id)
+	} else {
+		gateways, err = deployments.DeleteEventGateways(ctx, orgID, id)
+	}
 	if err != nil {
 		return err
 	}
