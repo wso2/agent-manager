@@ -69,8 +69,8 @@ class OutOfTime(Exception):
     """The batch has no time left for another judge call."""
 
 
-# The skip reason that marks a judge call the batch had no time left for.
-OUT_OF_TIME = "out of time"
+class Failed(str):
+    """A skip reason that is one item's error."""
 
 
 @dataclass
@@ -286,6 +286,8 @@ def _probe(level: str) -> Any:
 
 
 def _result(score: Any) -> Dict[str, Any]:
+    if isinstance(score.skip_reason, Failed):
+        return {"error": str(score.skip_reason)}
     if score.skip_reason is not None:
         return {"skipReason": score.skip_reason}
     value = score.score
@@ -354,17 +356,19 @@ class Scorer:
             return
         if isinstance(instance, LLMAsJudgeEvaluator):
             instance._gateway_kwargs = self.judge_call(instance.max_retries + 1)  # type: ignore[assignment]
-            call = instance._call_llm_with_retry
+            late = f"the batch ran out of time before this {'trace' if level == 'trace' else 'span'}"
+            evaluate = instance.evaluate
 
-            def in_time(prompt: str) -> Any:
-                """One judge call; out of time is a skip for its item, so the items scored before it are kept."""
+            def one_item(*args: Any) -> Any:
+                """Judges one item; what stops it is that item's error, so the items scored before it are kept."""
                 try:
-                    return call(prompt)
+                    return evaluate(*args)
                 except OutOfTime:
-                    return EvalResult.skip(OUT_OF_TIME)
+                    return EvalResult.skip(Failed(late))
+                except Exception as e:
+                    return EvalResult.skip(Failed(f"{type(e).__name__}: {e}"))
 
-            instance._call_llm_with_retry = in_time  # type: ignore[method-assign]
-        late = {"error": f"the batch ran out of time before this {'trace' if level == 'trace' else 'span'}"}
+            instance.evaluate = one_item  # type: ignore[method-assign]
         for trace_id, trace in traces:
             if isinstance(trace, str):
                 batch.add(spec, level, trace_id, None, {"error": trace})
@@ -373,8 +377,7 @@ class Scorer:
             else:
                 try:
                     for s in instance.run(trace):
-                        result = late if s.skip_reason == OUT_OF_TIME else _result(s)
-                        batch.add(spec, level, trace_id, s.span_context, result)
+                        batch.add(spec, level, trace_id, s.span_context, _result(s))
                 except Exception as e:
                     batch.add(spec, level, trace_id, None, {"error": f"{type(e).__name__}: {e}"})
 

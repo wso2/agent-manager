@@ -27,6 +27,7 @@ from typing import Any, List
 
 import pytest
 
+import prompts
 import scorer
 import settings
 from sandbox import Outcome
@@ -265,6 +266,23 @@ def test_out_of_time_part_way_through_a_trace_keeps_the_spans_already_scored(llm
         ("s4", late),
     ]
     assert len(llm.requests) == 1 and out["errors"] == []
+
+
+def test_a_span_whose_prompt_cannot_be_filled_in_keeps_the_other_spans_scores(llm, monkeypatch):
+    monkeypatch.setattr(prompts, "MAX_PROMPT_CHARS", 1000)
+    trace = small_trace("t1")
+    answer = {"role": "assistant", "content": "y" * 5000}
+    long = {**trace["spans"][1], "spanId": "s3"}
+    long["ampAttributes"] = {**long["ampAttributes"], "output": [answer]}
+    trace["spans"] += [long, {**trace["spans"][1], "spanId": "s4"}]
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    out = score(body([custom_judge("Polite", "Rate: {llm_span.output}", "llm")], [trace], judge=judge))
+    assert [(e["spanId"], e.get("score", e.get("error"))) for e in out["scores"]] == [
+        ("s2", 0.75),
+        ("s3", "PromptError: the filled-in prompt is longer than 1000 characters"),
+        ("s4", 0.75),
+    ]
+    assert len(llm.requests) == 2 and out["errors"] == []
 
 
 def test_a_batch_out_of_time_says_so():
