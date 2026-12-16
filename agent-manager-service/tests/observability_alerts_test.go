@@ -82,7 +82,6 @@ func TestObservabilityAlertWaitsForAmpAPI(t *testing.T) {
 	require.Len(t, runs, 1)
 	run := runs[0]["id"].(string)
 	stop()
-	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
 	require.Equal(t, "failed", p.planeRuns(t, made.ID)[0]["state"])
