@@ -664,7 +664,8 @@ CreateShadowScan Run a scan
 
 Queues a scan of the given connections (all of them when empty): each
 connection's platform agent listings are read. It runs in the
-background; poll the scan for its status.
+background; poll the scan for its status. An organization can start
+SHADOW_AGENTS_SCANS_PER_HOUR scans an hour (10 by default).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -768,6 +769,17 @@ func (a *ShadowAgentDiscoveryAPIService) CreateShadowScanExecute(r ApiCreateShad
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 429 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

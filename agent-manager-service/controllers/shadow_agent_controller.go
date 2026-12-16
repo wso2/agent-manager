@@ -1198,7 +1198,8 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrShadowSourceTestLimit):
 		utils.WriteErrorResponse(w, http.StatusTooManyRequests,
 			"Too many source tests in the last minute, at most 5 per source and 20 per organization. Try again in a minute")
-	case errors.Is(err, utils.ErrShadowInventoryUploadLimit), errors.Is(err, utils.ErrShadowResultUploadLimit):
+	case errors.Is(err, utils.ErrShadowInventoryUploadLimit), errors.Is(err, utils.ErrShadowResultUploadLimit),
+		errors.Is(err, utils.ErrShadowScanLimit):
 		// The message names the limit and when to try again, and Retry-After
 		// says it in whole seconds. The scan command waits at most 60
 		// seconds, so with a longer Retry-After it stops at once.

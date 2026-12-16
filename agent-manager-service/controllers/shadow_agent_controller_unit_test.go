@@ -1586,6 +1586,32 @@ func (s *uploadCountService) CountResultUpload(ouID string) error {
 	return s.err
 }
 
+// createScanService answers CreateScan only, with err.
+type createScanService struct {
+	services.ShadowAgentService
+	err error
+}
+
+func (s *createScanService) CreateScan(context.Context, string, []uuid.UUID) (*models.ShadowScan, error) {
+	return nil, s.err
+}
+
+// Scan now over its organization's hourly limit is refused with 429, the
+// limit's message and Retry-After in whole seconds.
+func TestShadowCreateScan_OverTheHourlyLimitIs429(t *testing.T) {
+	msg := "This organization started 10 scans in the last hour, the most it can. Try again after 11:00 UTC."
+	svc := &createScanService{err: &utils.ShadowLimitError{
+		Sentinel: utils.ErrShadowScanLimit, Message: msg, RetryAfter: 90*time.Second + time.Millisecond,
+	}}
+	r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/scans", strings.NewReader(`{}`))
+	r = r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: "ou-acme"}))
+	w := httptest.NewRecorder()
+	NewShadowAgentController(svc).CreateScan(w, r)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+	assert.Equal(t, msg, errorMessage(t, w))
+	assert.Equal(t, "91", w.Header().Get("Retry-After"))
+}
+
 // An upload over its organization's hourly limit is refused with 429 and the
 // limit's message before the body is read, and gives its upload slot back;
 // the publisher routes count against the scan token's organization.

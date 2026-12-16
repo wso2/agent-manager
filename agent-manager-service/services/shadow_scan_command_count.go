@@ -100,6 +100,27 @@ func (c *windowCount) takeOrg(perOrg int, ouID string, now time.Time) (time.Time
 	return time.Time{}, true
 }
 
+// checkOrg reports, counting nothing, whether ouID has had fewer than perOrg
+// uses this window at now. When it has not, it also returns when the window
+// ends.
+func (c *windowCount) checkOrg(perOrg int, ouID string, now time.Time) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startWindow(now)
+	if c.counts["org:"+ouID] >= perOrg {
+		return c.started.Add(c.length()), false
+	}
+	return time.Time{}, true
+}
+
+// addOrg counts one use by ouID at now, whatever its count.
+func (c *windowCount) addOrg(ouID string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startWindow(now)
+	c.counts["org:"+ouID]++
+}
+
 // startWindow starts the counts again once the window has passed. c.mu must
 // be held.
 func (c *windowCount) startWindow(now time.Time) {

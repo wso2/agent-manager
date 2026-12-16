@@ -201,6 +201,7 @@ func NewShadowAgentServiceWithScanRunner(
 	return &shadowAgentService{
 		repo: repo, connectors: connectors, agents: agents, encryptionKey: encryptionKey, logger: logger, now: time.Now,
 		runner: runner, inventoryUploads: newShadowUploadCount(), resultUploads: newShadowUploadCount(),
+		scans: newShadowScanCount(),
 	}
 }
 

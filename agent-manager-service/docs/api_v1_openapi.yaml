@@ -15512,7 +15512,8 @@ paths:
       description: |
         Queues a scan of the given connections (all of them when empty): each
         connection's platform agent listings are read. It runs in the
-        background; poll the scan for its status.
+        background; poll the scan for its status. An organization can start
+        SHADOW_AGENTS_SCANS_PER_HOUR scans an hour (10 by default).
       operationId: createShadowScan
       requestBody:
         required: true
@@ -15541,6 +15542,20 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "413":
           description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The organization started as many scans in the last hour as it may
+            (SHADOW_AGENTS_SCANS_PER_HOUR, 10 by default); no scan was created. The message says
+            when to try again
+          headers:
+            Retry-After:
+              description: Whole seconds until the hour's count starts again
+              schema:
+                type: integer
           content:
             application/json:
               schema:

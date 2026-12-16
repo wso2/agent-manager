@@ -730,6 +730,11 @@ assert_cm "an organization can upload 30 scan results an hour by default" \
 assert_cm "an install can change the scan results uploads an hour" \
   SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "60" \
   --set agentManagerService.config.shadowAgents.resultUploadsPerHour=60
+assert_cm "an organization can start 10 platform scans an hour by default" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "10"
+assert_cm "an install can change the platform scans an hour" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "20" \
+  --set agentManagerService.config.shadowAgents.scansPerHour=20
 # A values file gives numbers as floats: a large one must still render as an
 # integer, which the service parses, not as 1e+06.
 SHADOW_LIMITS_VALUES="$(mktemp)"
@@ -739,11 +744,14 @@ agentManagerService:
     shadowAgents:
       inventoryUploadsPerHour: 1000000
       resultUploadsPerHour: 2000000
+      scansPerHour: 3000000
 EOF
 assert_cm "a large inventory uploads an hour from a values file renders as an integer" \
   SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "1000000" -f "$SHADOW_LIMITS_VALUES"
 assert_cm "a large scan results uploads an hour from a values file renders as an integer" \
   SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "2000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large scans an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_SCANS_PER_HOUR "3000000" -f "$SHADOW_LIMITS_VALUES"
 rm -f "$SHADOW_LIMITS_VALUES"
 
 # --- shadow stored agents ------------------------------------------------------

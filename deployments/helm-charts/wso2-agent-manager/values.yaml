@@ -323,6 +323,10 @@ agentManagerService:
       # discarded unread. An upload answered 503 as busy does not count.
       # Each pod keeps its own count.
       resultUploadsPerHour: 30
+      # How many platform scans (Scan now) an organization can start in an
+      # hour (SHADOW_AGENTS_SCANS_PER_HOUR). One more is answered 429 with
+      # Retry-After. Each pod keeps its own count.
+      scansPerHour: 10
       # How many discovered agents an organization can store, once for each
       # source that found an agent, present or not
       # (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads
