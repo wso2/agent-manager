@@ -176,6 +176,17 @@ func (s *ModuleSecretStore) Get(ctx context.Context, tx *gorm.DB, orgID, kind st
 	return string(value), true, nil
 }
 
+// Version is the stored version of the owner's secret, read without opening the vault; ok is false when there is
+// none.
+func (s *ModuleSecretStore) Version(ctx context.Context, tx *gorm.DB, orgID, kind string, owner uuid.UUID) (string, bool, error) {
+	db := s.conn(ctx, tx)
+	ids, err := s.ownerRows(db, orgID, kind, owner)
+	if err != nil || len(ids) == 0 {
+		return "", false, err
+	}
+	return s.secrets.VersionTag(ctx, db, ids[0])
+}
+
 // Delete removes the owner's secret, if any. An external value it had is destroyed after tx commits.
 func (s *ModuleSecretStore) Delete(ctx context.Context, tx *gorm.DB, orgID, kind string, owner uuid.UUID) error {
 	return s.conn(ctx, tx).Transaction(func(db *gorm.DB) error {

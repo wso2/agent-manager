@@ -19,6 +19,7 @@ package gwtest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 
 	"gorm.io/gorm"
@@ -29,20 +30,37 @@ import (
 // Secrets is an in-memory modkit.Secrets for tests, keyed by org and path.
 // It ignores transactions: a rolled-back write stays.
 type Secrets struct {
-	mu sync.Mutex
-	m  map[string]string
+	mu       sync.Mutex
+	m        map[string]string
+	versions map[string]int
+	// VersionErr, when set, is what Version returns.
+	VersionErr error
 }
 
 var _ modkit.Secrets = (*Secrets)(nil)
 
 // NewSecrets returns an empty store.
-func NewSecrets() *Secrets { return &Secrets{m: map[string]string{}} }
+func NewSecrets() *Secrets { return &Secrets{m: map[string]string{}, versions: map[string]int{}} }
 
 func (s *Secrets) Put(_ context.Context, orgID, path, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[orgID+"|"+path] = value
+	s.versions[orgID+"|"+path]++
 	return nil
+}
+
+// Version is a tag that changes with every write of path; see modkit.SecretVersioner.
+func (s *Secrets) Version(_ context.Context, orgID, path string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.VersionErr != nil {
+		return "", s.VersionErr
+	}
+	if _, ok := s.m[orgID+"|"+path]; !ok {
+		return "", modkit.ErrNotFound
+	}
+	return fmt.Sprintf("%s.%d", path, s.versions[orgID+"|"+path]), nil
 }
 
 func (s *Secrets) Get(_ context.Context, orgID, path string) (string, error) {
@@ -70,6 +88,7 @@ func (s *Secrets) Create(_ context.Context, orgID, path, value string) (string, 
 		return v, nil
 	}
 	s.m[orgID+"|"+path] = value
+	s.versions[orgID+"|"+path]++
 	return value, nil
 }
 

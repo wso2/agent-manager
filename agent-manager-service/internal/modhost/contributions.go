@@ -339,6 +339,28 @@ func (s moduleSecrets) Get(ctx context.Context, orgID, path string) (string, err
 	return v, nil
 }
 
+// Version is the stored version of the value at path; see modkit.SecretVersioner.
+func (s moduleSecrets) Version(ctx context.Context, orgID, path string) (string, error) {
+	st, tx, kind, owner, err := s.check(ctx, orgID, path, false)
+	if err != nil {
+		return "", err
+	}
+	versioner, ok := st.(interface {
+		Version(context.Context, *gorm.DB, string, string, uuid.UUID) (string, bool, error)
+	})
+	if !ok {
+		return "", modkit.ErrNotImplemented
+	}
+	v, found, err := versioner.Version(ctx, tx, orgID, kind, owner)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", modkit.ErrNotFound
+	}
+	return v, nil
+}
+
 func (s moduleSecrets) Delete(ctx context.Context, orgID, path string) error {
 	st, tx, kind, owner, err := s.check(ctx, orgID, path, true)
 	if errors.Is(err, modkit.ErrNotFound) {

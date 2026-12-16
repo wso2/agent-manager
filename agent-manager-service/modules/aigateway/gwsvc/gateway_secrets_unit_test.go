@@ -158,7 +158,7 @@ func TestGatewaySecretValueIsScopedToTheGateway(t *testing.T) {
 	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
 	_, err = f.svc.GetGatewaySecretValue(ctx, "ou-2", "gw-1", handle)
 	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
-	_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "amp-unknown")
+	_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "acp-unknown")
 	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
 }
 
@@ -205,7 +205,7 @@ func TestGatewaySecretHandleIsSafeForTheGateway(t *testing.T) {
 	key := make([]byte, gatewaySecretHandleKeyBytes)
 	handle, hash := gatewaySecretHandle(key, "mcp-proxies/x/endpoints/y/upstream-auth", "v")
 	// The gateway puts the handle in a URL path and matches it with [^"\\]+.
-	assert.Regexp(t, `^amp-[0-9a-f]{24}-[0-9a-f]{16}$`, handle)
+	assert.Regexp(t, `^acp-[0-9a-f]{24}-[0-9a-f]{16}$`, handle)
 	assert.Len(t, hash, 64)
 	assert.NotContains(t, handle, "v")
 }
@@ -308,14 +308,22 @@ func newMultiSecretFixture(t *testing.T, refs []string, stored map[string]string
 	return svc, secrets
 }
 
-// handleFor is the handle the gateway is sent for ref holding value.
-func handleFor(t *testing.T, secrets *trackedSecrets, ref, value string) string {
+// handleFor is the handle the gateway is sent for ref's stored version. A ref the store does not hold gets a handle of
+// a version it never had.
+func handleFor(t *testing.T, secrets *trackedSecrets, ref string) string {
 	t.Helper()
-	stored, err := secrets.Secrets.Get(context.Background(), "ou-1", gatewaySecretHandleKeyPath)
+	ctx := context.Background()
+	stored, err := secrets.Secrets.Get(ctx, "ou-1", gatewaySecretHandleKeyPath)
 	require.NoError(t, err)
 	key, err := hex.DecodeString(stored)
 	require.NoError(t, err)
-	handle, _ := gatewaySecretHandle(key, ref, value)
+	version, err := secrets.Secrets.Version(ctx, "ou-1", ref)
+	if errors.Is(err, modkit.ErrNotFound) {
+		version = "never-stored"
+	} else {
+		require.NoError(t, err)
+	}
+	handle, _ := gatewaySecretHandle(key, ref, version)
 	return handle
 }
 
@@ -335,7 +343,7 @@ func TestMissingSecretDoesNotBlockTheGatewaysOtherSecrets(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "s3cret", value)
 
-	_, err = svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handleFor(t, secrets, removed, "old"))
+	_, err = svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handleFor(t, secrets, removed))
 	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
 }
 
@@ -348,14 +356,14 @@ func TestGatewaySecretValueReadsOnlyTheNamedSecret(t *testing.T) {
 	ctx := context.Background()
 	_, err := svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
 	require.NoError(t, err)
-	handle := handleFor(t, secrets, refs[1], "two")
+	handle := handleFor(t, secrets, refs[1])
 
 	secrets.failing[refs[0]] = errors.New("vault unavailable")
 	secrets.reads = map[string]int{}
 	value, err := svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handle)
 	require.NoError(t, err)
 	assert.Equal(t, "two", value)
-	assert.Equal(t, map[string]int{gatewaySecretHandleKeyPath: 1, refs[1]: 1}, secrets.reads)
+	assert.Equal(t, map[string]int{refs[1]: 1}, secrets.reads, "the cached handle key and SQL versions need no vault read")
 
 	// The list still fails on an error other than a missing secret: a partial list would hide an outage.
 	_, err = svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", true)
@@ -463,7 +471,7 @@ func TestGatewaySecretHandleKeyFailuresAreReported(t *testing.T) {
 
 			_, err = f.svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
 			assert.ErrorContains(t, err, "vault sealed")
-			_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "amp-unknown")
+			_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "acp-unknown")
 			assert.ErrorContains(t, err, "vault sealed")
 			got, err := f.svc.GetActiveAgentDeploymentByGateway(ctx, testArtifactID, "ou-1", "gw-1")
 			assert.ErrorContains(t, err, "vault sealed")
@@ -498,7 +506,7 @@ func TestGatewaySecretsNeedTheGateway(t *testing.T) {
 
 			_, err := f.svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", true)
 			assert.ErrorIs(t, err, tc.want)
-			_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "amp-unknown")
+			_, err = f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", "acp-unknown")
 			assert.ErrorIs(t, err, tc.want)
 			_, err = f.svc.GetActiveAgentDeploymentByGateway(ctx, testArtifactID, "ou-1", "gw-1")
 			assert.ErrorIs(t, err, tc.want)
@@ -514,7 +522,7 @@ func TestGatewaySecretValueReportsAnUnreadableSecret(t *testing.T) {
 	ctx := context.Background()
 	_, err := svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
 	require.NoError(t, err)
-	handle := handleFor(t, secrets, ref, "s3cret")
+	handle := handleFor(t, secrets, ref)
 
 	secrets.failing[ref] = errors.New("vault unavailable")
 	_, err = svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handle)
@@ -567,7 +575,7 @@ func TestGatewaySecretRefsFromDeployments(t *testing.T) {
 	contentFails.ListContentForGatewayFunc = func(context.Context, string, string, []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
 		return nil, errors.New("db down")
 	}
-	_, err = newSvc(contentFails).GetGatewaySecretValue(ctx, "ou-1", "gw-1", "amp-unknown")
+	_, err = newSvc(contentFails).GetGatewaySecretValue(ctx, "ou-1", "gw-1", "acp-unknown")
 	assert.ErrorContains(t, err, "db down")
 }
 
@@ -647,4 +655,34 @@ func TestDeploymentSecretsExcludeInternalKeysAndForeignCredentials(t *testing.T)
 		assert.ErrorContains(t, err, "organization mismatch")
 		assert.Empty(t, got)
 	}
+}
+
+// While the vault is unreachable, artifacts still render and the connection sync still lists handles: both come from
+// SQL versions and the cached handle key, so the gateway keeps serving the values it holds. Only a fetch of a value
+// fails, and it fails as an error the gateway retries, not as not found.
+func TestRenderingAndSyncNeedNoVault(t *testing.T) {
+	refs := []string{"a2a-proxies/1/upstream-auth", "a2a-proxies/2/upstream-auth"}
+	svc, secrets := newMultiSecretFixture(t, refs, map[string]string{refs[0]: "one", refs[1]: "two"})
+	ctx := context.Background()
+	before, err := svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
+	require.NoError(t, err)
+	require.Len(t, before, 2)
+
+	down := errors.New("vault unavailable")
+	for _, ref := range append(refs, gatewaySecretHandleKeyPath) {
+		secrets.failing[ref] = down
+	}
+	secrets.reads = map[string]int{}
+
+	after, err := svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	placeholder, err := svc.secretReplacerFor(ctx, "ou-1", "gw-1")(deploymentSecret{path: refs[0]})
+	require.NoError(t, err)
+	assert.Equal(t, secretPlaceholder(handleFor(t, secrets, refs[0])), placeholder)
+	assert.Empty(t, secrets.reads, "nothing was read from the vault")
+
+	_, err = svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", after[0].Handle)
+	assert.ErrorIs(t, err, down)
+	assert.NotErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
 }

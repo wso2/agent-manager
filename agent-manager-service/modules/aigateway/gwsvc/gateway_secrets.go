@@ -62,6 +62,38 @@ func (s *GatewayInternalAPIService) readDeploymentSecret(ctx context.Context, ou
 	return s.infraResourceMgr.ReadCredential(ctx, ref.core)
 }
 
+// deploymentSecretVersion is the store's tag for the stored version of ref, read from SQL without opening the vault. A
+// store that keeps no versions is read instead, and the value's digest is its version, so handles still change
+// with the value.
+func (s *GatewayInternalAPIService) deploymentSecretVersion(ctx context.Context, ouID string, ref deploymentSecret) (string, error) {
+	var version string
+	err := modkit.ErrNotImplemented
+	if ref.core.IsZero() {
+		if ref.path == gatewaySecretHandleKeyPath {
+			return "", modkit.ErrNotFound
+		}
+		if v, ok := s.secrets.(modkit.SecretVersioner); ok {
+			version, err = v.Version(ctx, ouID, ref.path)
+		}
+	} else {
+		if ref.core.OrgID != ouID {
+			return "", errors.New("credential organization mismatch")
+		}
+		if v, ok := s.infraResourceMgr.(modkit.CredentialVersioner); ok {
+			version, err = v.CredentialVersion(ctx, ref.core)
+		}
+	}
+	if !errors.Is(err, modkit.ErrNotImplemented) {
+		return version, err
+	}
+	value, err := s.readDeploymentSecret(ctx, ouID, ref)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(value))
+	return "value:" + hex.EncodeToString(sum[:]), nil
+}
+
 // gatewaySecretStatus is the status the gateway syncs a secret in; it skips any other.
 const gatewaySecretStatus = "ACTIVE"
 
@@ -97,20 +129,22 @@ const gatewaySecretHandleKeyPath = "gateway/secret-handle-key"
 // gatewaySecretHandleKeyBytes is the length of a handle key.
 const gatewaySecretHandleKeyBytes = 32
 
-// gatewaySecretHandle names the secret at path, holding value, as the gateway stores it, under the organization's
-// handle key. The handle changes with the value, so a gateway that cached the old one fetches the new one when the
-// artifact is redeployed; the gateway never refetches a handle it already holds. hash is what the gateway compares
-// on its reconnect sync. Both are keyed, so a handle seen in an artifact or a gateway log can't be used to check a
-// guess at the value.
-func gatewaySecretHandle(key []byte, path, value string) (handle, hash string) {
-	version := keyedDigest(key, "amp-gateway-secret-value\x00"+path+"\x00"+value)
-	return gatewaySecretHandlePrefix(key, path) + version[:16], version
+// gatewaySecretHandle names version of the secret at path, as the gateway stores it, under the organization's handle
+// key. version is the store's tag for the stored value (deploymentSecretVersion), read from SQL, so an artifact is
+// rendered without opening the vault, and a gateway keeps fetching artifacts, and serving the values it already
+// holds, while the vault is unreachable. The handle changes with every write of the secret, so a gateway that cached
+// the old one fetches the new one when the artifact is redeployed; the gateway never refetches a handle it already
+// holds. hash is what the gateway compares on its reconnect sync. Both are keyed, so a handle seen in an artifact or
+// a gateway log reveals nothing about the secret.
+func gatewaySecretHandle(key []byte, path, version string) (handle, hash string) {
+	digest := keyedDigest(key, "acp-gateway-secret-version\x00"+path+"\x00"+version)
+	return gatewaySecretHandlePrefix(key, path) + digest[:16], digest
 }
 
-// gatewaySecretHandlePrefix is the part of path's handle that does not depend on its value, so a handle can be
+// gatewaySecretHandlePrefix is the part of path's handle that does not depend on its version, so a handle can be
 // matched to its path without reading any secret.
 func gatewaySecretHandlePrefix(key []byte, path string) string {
-	return "amp-" + keyedDigest(key, "amp-gateway-secret-id\x00"+path)[:24] + "-"
+	return "acp-" + keyedDigest(key, "acp-gateway-secret-id\x00"+path)[:24] + "-"
 }
 
 func keyedDigest(key []byte, message string) string {
@@ -120,10 +154,13 @@ func keyedDigest(key []byte, message string) string {
 }
 
 // gatewaySecretHandleKey returns the organization's handle key, creating it the first time one of its secrets is
-// sent by reference. It is kept in the organization's secret store, with its credentials, and read once per request
-// rather than cached, so replicas agree on it. It is created only if absent, so replicas creating it at the same
+// sent by reference. It is kept in the organization's secret store, with its credentials, and cached once read: it is
+// never replaced, so replicas agree on it, and only the first use after a start needs the vault. It is created only if absent, so replicas creating it at the same
 // moment all use the one that was stored first; a key one of them overwrote would leave handles no gateway can fetch.
 func (s *GatewayInternalAPIService) gatewaySecretHandleKey(ctx context.Context, ouID string) ([]byte, error) {
+	if cached, ok := s.handleKeys.Load(ouID); ok {
+		return cached.([]byte), nil
+	}
 	stored, err := s.secrets.Get(ctx, ouID, gatewaySecretHandleKeyPath)
 	if errors.Is(err, modkit.ErrNotFound) {
 		creator, ok := s.secrets.(modkit.SecretCreator)
@@ -146,6 +183,8 @@ func (s *GatewayInternalAPIService) gatewaySecretHandleKey(ctx context.Context, 
 	if err != nil || len(key) != gatewaySecretHandleKeyBytes {
 		return nil, errors.New("the gateway secret handle key is malformed")
 	}
+	// The key is created once and never replaced, so every replica may keep it: rendering then needs no vault read.
+	s.handleKeys.Store(ouID, key)
 	return key, nil
 }
 
@@ -168,19 +207,19 @@ func (s *GatewayInternalAPIService) secretReplacerFor(ctx context.Context, ouID,
 			}
 			delivery = d
 		}
-		plaintext, err := s.readDeploymentSecret(ctx, ouID, ref)
+		if delivery != gwmodels.SecretDeliveryReference {
+			return s.readDeploymentSecret(ctx, ouID, ref)
+		}
+		version, err := s.deploymentSecretVersion(ctx, ouID, ref)
 		if err != nil {
 			return "", err
-		}
-		if delivery != gwmodels.SecretDeliveryReference {
-			return plaintext, nil
 		}
 		if key == nil {
 			if key, err = s.gatewaySecretHandleKey(ctx, ouID); err != nil {
 				return "", err
 			}
 		}
-		handle, _ := gatewaySecretHandle(key, ref.path, plaintext)
+		handle, _ := gatewaySecretHandle(key, ref.path, version)
 		return secretPlaceholder(handle), nil
 	}
 }
@@ -208,7 +247,7 @@ func (s *GatewayInternalAPIService) gatewaySecretDelivery(ctx context.Context, o
 func (s *GatewayInternalAPIService) ListGatewaySecrets(
 	ctx context.Context, ouID, gatewayID string, includeValues bool,
 ) ([]GatewaySecret, error) {
-	secrets, err := s.gatewaySecrets(ctx, ouID, gatewayID)
+	secrets, err := s.gatewaySecrets(ctx, ouID, gatewayID, includeValues)
 	if err != nil {
 		return nil, err
 	}
@@ -262,19 +301,23 @@ func (s *GatewayInternalAPIService) GetGatewaySecretValue(ctx context.Context, o
 		if !strings.HasPrefix(handle, gatewaySecretHandlePrefix(key, ref.path)) {
 			continue
 		}
-		value, err := s.readDeploymentSecret(ctx, ouID, ref)
+		version, err := s.deploymentSecretVersion(ctx, ouID, ref)
 		if errors.Is(err, modkit.ErrNotFound) {
 			return "", gwerr.ErrGatewaySecretNotFound
 		}
 		if err != nil {
 			return "", err
 		}
-		// A handle of an earlier value of this secret is not found: the gateway fetches the current one when the
+		// A handle of an earlier version of this secret is not found: the gateway fetches the current one when the
 		// artifact naming it is redeployed.
-		if current, _ := gatewaySecretHandle(key, ref.path, value); current != handle {
+		if current, _ := gatewaySecretHandle(key, ref.path, version); current != handle {
 			return "", gwerr.ErrGatewaySecretNotFound
 		}
-		return value, nil
+		value, err := s.readDeploymentSecret(ctx, ouID, ref)
+		if errors.Is(err, modkit.ErrNotFound) {
+			return "", gwerr.ErrGatewaySecretNotFound
+		}
+		return value, err
 	}
 	return "", gwerr.ErrGatewaySecretNotFound
 }
@@ -283,10 +326,11 @@ type gatewaySecret struct {
 	handle, hash, value string
 }
 
-// gatewaySecrets reads the secrets the gateway's deployed artifacts refer to, in handle order. A reference whose
+// gatewaySecrets lists the secrets the gateway's deployed artifacts refer to, in handle order, reading their values
+// only when includeValues is set: without them the list comes from SQL alone. A reference whose
 // secret is gone, such as a credential cleared after the artifact was deployed, is left out, so it does not stop
 // the gateway restoring the others; any other failure to read one fails the list.
-func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, gatewayID string) ([]gatewaySecret, error) {
+func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, gatewayID string, includeValues bool) ([]gatewaySecret, error) {
 	refs, err := s.gatewaySecretRefs(ctx, ouID, gatewayID, nil)
 	if err != nil || len(refs) == 0 {
 		return nil, err
@@ -297,7 +341,11 @@ func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, ga
 	}
 	out := make([]gatewaySecret, 0, len(refs))
 	for _, ref := range refs {
-		value, err := s.readDeploymentSecret(ctx, ouID, ref)
+		version, err := s.deploymentSecretVersion(ctx, ouID, ref)
+		var value string
+		if err == nil && includeValues {
+			value, err = s.readDeploymentSecret(ctx, ouID, ref)
+		}
 		if errors.Is(err, modkit.ErrNotFound) {
 			slog.WarnContext(ctx, "GatewayInternalAPIService: a deployed artifact refers to a secret that no longer exists",
 				"gatewayID", gatewayID, "secretRef", ref.path)
@@ -306,7 +354,7 @@ func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, ga
 		if err != nil {
 			return nil, err
 		}
-		handle, hash := gatewaySecretHandle(key, ref.path, value)
+		handle, hash := gatewaySecretHandle(key, ref.path, version)
 		out = append(out, gatewaySecret{handle: handle, hash: hash, value: value})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].handle < out[j].handle })

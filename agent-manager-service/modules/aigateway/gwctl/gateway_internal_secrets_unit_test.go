@@ -162,7 +162,7 @@ func TestGetSecretsFailsWhenTheSecretsCannotBeListed(t *testing.T) {
 func TestGetSecretValueOfAnUnknownHandleIsNotFound(t *testing.T) {
 	f := newSecretsFixture(t, noDeployments)
 
-	recorder := f.value(f.token, "amp-unknown")
+	recorder := f.value(f.token, "acp-unknown")
 
 	assert.Equal(t, http.StatusNotFound, recorder.Code)
 	assert.Empty(t, recorder.Header().Get("Cache-Control"))
@@ -171,7 +171,7 @@ func TestGetSecretValueOfAnUnknownHandleIsNotFound(t *testing.T) {
 func TestGetSecretValueFailsWhenTheSecretCannotBeRead(t *testing.T) {
 	f := newSecretsFixture(t, failingDeployments)
 
-	recorder := f.value(f.token, "amp-unknown")
+	recorder := f.value(f.token, "acp-unknown")
 
 	assert.Equal(t, http.StatusInternalServerError, recorder.Code)
 	assert.NotContains(t, recorder.Body.String(), "database unavailable")
@@ -181,6 +181,6 @@ func TestSecretEndpointsNeedTheGatewaysToken(t *testing.T) {
 	f := newSecretsFixture(t, noDeployments)
 
 	assert.Equal(t, http.StatusUnauthorized, f.list("", "").Code)
-	assert.Equal(t, http.StatusUnauthorized, f.value("", "amp-unknown").Code)
-	assert.Equal(t, http.StatusUnauthorized, f.value(uuid.NewString()+"-wrong", "amp-unknown").Code)
+	assert.Equal(t, http.StatusUnauthorized, f.value("", "acp-unknown").Code)
+	assert.Equal(t, http.StatusUnauthorized, f.value(uuid.NewString()+"-wrong", "acp-unknown").Code)
 }

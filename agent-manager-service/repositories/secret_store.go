@@ -400,6 +400,19 @@ func (s *SecretStore) open(ctx context.Context, row *models.Secret) ([]byte, err
 // ErrSecretUnreadable is a stored value the configured keys cannot open. Retrying does not help.
 var ErrSecretUnreadable = errors.New("secret cannot be opened with the configured keys")
 
+// VersionTag names the stored version of the secret id, "<id>.<version>", from its row alone: the vault is not
+// opened. found is false when there is no such secret.
+func (s *SecretStore) VersionTag(ctx context.Context, tx *gorm.DB, id uuid.UUID) (tag string, found bool, err error) {
+	var rows []models.Secret
+	if err := tx.WithContext(ctx).Select("id", "version").Where("id = ?", id).Limit(1).Find(&rows).Error; err != nil {
+		return "", false, fmt.Errorf("failed to read secret %s: %w", id, err)
+	}
+	if len(rows) == 0 {
+		return "", false, nil
+	}
+	return fmt.Sprintf("%s.%d", rows[0].ID, rows[0].Version), true, nil
+}
+
 // UpstreamCredential snapshots a deployment credential without accessing its vault.
 type UpstreamCredential struct {
 	store *SecretStore

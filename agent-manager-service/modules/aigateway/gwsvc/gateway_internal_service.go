@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -45,7 +46,9 @@ type GatewayInternalAPIService struct {
 	gatewayRepo      gwrepo.GatewayRepository
 	infraResourceMgr modkit.CoreAPI
 	secrets          modkit.Secrets
-	artifacts        GatewayArtifacts
+	// handleKeys caches each organization's gateway secret handle key, which is never replaced.
+	handleKeys sync.Map
+	artifacts  GatewayArtifacts
 }
 
 // GatewayArtifacts names an artifact as the gateway knows it: the kind, and the id it stores it under; ok is false

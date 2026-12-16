@@ -90,6 +90,23 @@ func (t txStore) Create(ctx context.Context, orgID, path, value string) (string,
 	return creator.Create(ctx, orgID, path, value)
 }
 
+// Version is the stored version of the value at path; see modkit.SecretVersioner.
+func (st *Store) Version(ctx context.Context, orgID, path string) (string, error) {
+	return txStore{st: st, tx: nil}.Version(ctx, orgID, path)
+}
+
+func (t txStore) Version(ctx context.Context, orgID, path string) (string, error) {
+	s, err := t.secrets()
+	if err != nil {
+		return "", err
+	}
+	versioner, ok := s.(modkit.SecretVersioner)
+	if !ok {
+		return "", modkit.ErrNotImplemented
+	}
+	return versioner.Version(ctx, orgID, path)
+}
+
 func (st *Store) Delete(ctx context.Context, orgID, path string) error {
 	return st.In(nil).Delete(ctx, orgID, path)
 }

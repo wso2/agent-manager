@@ -237,12 +237,45 @@ func TestINTRoutesAPISubscriptionsAreEmpty(t *testing.T) {
 	require.NotNil(t, subs, "an empty JSON array, not null")
 }
 
+// secretHandle is the handle a {{ secret }} placeholder in a deployment names.
+func (a *intAPI) secretHandle(placeholder string) string {
+	a.t.Helper()
+	match := regexp.MustCompile(`^{{ secret "(acp-[a-f0-9]{24}-[a-f0-9]{16})" }}$`).FindStringSubmatch(placeholder)
+	require.Len(a.t, match, 2, "expected a secret reference in the artifact")
+	return match[1]
+}
+
+// secretValue is the gateway's fetch of handle's value: its status code and, on 200, the value.
+func (a *intAPI) secretValue(handle, token string) (int, string) {
+	a.t.Helper()
+	rec := a.call(http.MethodGet, "/secrets/"+handle+"/value", nil, intKey(token))
+	if rec.Code != http.StatusOK {
+		return rec.Code, ""
+	}
+	return rec.Code, expectInto[struct {
+		Value string `json:"value"`
+	}](a.t, rec, http.StatusOK).Value
+}
+
+// listedHandles is the handles the gateway's connection sync lists.
+func (a *intAPI) listedHandles(token string) []string {
+	a.t.Helper()
+	list := expectInto[struct {
+		List []struct {
+			Handle string `json:"handle"`
+		} `json:"list"`
+	}](a.t, a.call(http.MethodGet, "/secrets", nil, intKey(token)), http.StatusOK)
+	handles := []string{}
+	for _, s := range list.List {
+		handles = append(handles, s.Handle)
+	}
+	return handles
+}
+
 // pullSecret follows the same placeholder the gateway receives in a deployment.
 func (a *intAPI) pullSecret(placeholder, token string) string {
 	a.t.Helper()
-	match := regexp.MustCompile(`^{{ secret "(amp-[a-f0-9]+-[a-f0-9]+)" }}$`).FindStringSubmatch(placeholder)
-	require.Len(a.t, match, 2, "expected a secret reference in the artifact")
-	rec := a.call(http.MethodGet, "/secrets/"+match[1]+"/value", nil, intKey(token))
+	rec := a.call(http.MethodGet, "/secrets/"+a.secretHandle(placeholder)+"/value", nil, intKey(token))
 	require.Equal(a.t, "no-store", rec.Header().Get("Cache-Control"))
 	return expectInto[struct {
 		Value string `json:"value"`
