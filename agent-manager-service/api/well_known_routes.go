@@ -72,23 +72,24 @@ func protectedResourceMetadataHandler(mcpResource bool, modules Modules) http.Ha
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := config.GetConfig()
 
+		// File sign-in has no authorization server by design: the 503 is the
+		// answer, not a fault, so it is not logged as one. It comes before the
+		// public-URL check, which file mode does not need. Its code tells a
+		// client such as amctl to sign in with a username instead, which a 503
+		// from a failing proxy or IdP setup must not.
+		if cfg.AuthMode == config.AuthModeFile && len(cfg.OAuthAuthorizationServers) == 0 {
+			logger.GetLogger(r.Context()).Debug("file sign-in has no authorization server; protected resource metadata not served")
+			httpx.WriteErrorResponseWithReason(w, http.StatusServiceUnavailable,
+				"This deployment signs in from a file (auth.mode: file) and has no OAuth authorization server.",
+				"", middleware.ErrCodeIdentityProviderRequired)
+			return
+		}
 		if cfg.ServerPublicURL == "" {
 			logger.GetLogger(r.Context()).Error("SERVER_PUBLIC_URL is not configured; cannot serve protected resource metadata")
 			http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
 			return
 		}
 		if len(cfg.OAuthAuthorizationServers) == 0 {
-			// File sign-in has no authorization server by design: the 503 is
-			// the answer, not a fault, so it is not logged as one. Its code
-			// tells a client such as amctl to sign in with a username instead,
-			// which a 503 from a failing proxy or IdP setup must not.
-			if cfg.AuthMode == config.AuthModeFile {
-				logger.GetLogger(r.Context()).Debug("file sign-in has no authorization server; protected resource metadata not served")
-				httpx.WriteErrorResponseWithReason(w, http.StatusServiceUnavailable,
-					"This deployment signs in from a file (auth.mode: file) and has no OAuth authorization server.",
-					"", middleware.ErrCodeIdentityProviderRequired)
-				return
-			}
 			logger.GetLogger(r.Context()).Error("OAUTH_AUTHORIZATION_SERVERS is not configured; cannot serve protected resource metadata")
 			http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
 			return

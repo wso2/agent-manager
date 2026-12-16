@@ -212,6 +212,25 @@ func TestWellKnownOAuthProtectedResource_FileModeCode(t *testing.T) {
 	}
 }
 
+// File mode needs no public URL, so its coded 503 is not shadowed by the
+// public-URL check's plain one.
+func TestWellKnownOAuthProtectedResource_FileModeWithoutPublicURL(t *testing.T) {
+	withWellKnownConfig(t, "", nil, nil)
+	cfg := config.GetConfig()
+	origMode := cfg.AuthMode
+	t.Cleanup(func() { cfg.AuthMode = origMode })
+	cfg.AuthMode = config.AuthModeFile
+
+	rec := httptest.NewRecorder()
+	setupWellKnownMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource", nil))
+	var body struct {
+		Code string `json:"code"`
+	}
+	if rec.Code != http.StatusServiceUnavailable || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != "IDENTITY_PROVIDER_REQUIRED" {
+		t.Errorf("status %d body %q, want 503 with code IDENTITY_PROVIDER_REQUIRED", rec.Code, rec.Body.String())
+	}
+}
+
 func TestWellKnownOAuthProtectedResource_MethodNotAllowed(t *testing.T) {
 	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp.example.com"}, nil)
 

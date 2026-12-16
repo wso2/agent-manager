@@ -27,6 +27,7 @@ import (
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
 // policiesMock serves a provider holding the given guardrails, as the console's
@@ -379,7 +380,7 @@ func TestValidateGuardrailParams(t *testing.T) {
 // (upstream auth, transformers, routing, MCP-only) are neither listed nor added.
 func TestNonGuardrailPoliciesAreRefused(t *testing.T) {
 	for _, name := range []string{"aws-authentication", "openai-to-gemini-transformer", "model-round-robin", "typesafe-jev-tool-filtering", "azure-llm-cost"} {
-		if !nonGuardrailPolicies[name] {
+		if gwsvc.IsGuardrailPolicy(name) {
 			t.Errorf("%s is treated as a guardrail", name)
 		}
 	}
@@ -483,5 +484,25 @@ func TestGetLLMProviderGuardrailsReadErrors(t *testing.T) {
 				t.Errorf("isError=%v text=%s, want an error naming %q", res.IsError, text, tc.want)
 			}
 		})
+	}
+}
+
+// A stored policy that is not a guardrail, such as cors saved through the REST
+// API, is not shown as one, and is kept on the provider by an update.
+func TestGuardrailOutputLeavesOutNonGuardrails(t *testing.T) {
+	cors := gwmodels.LLMPolicy{Name: "cors", Version: "v1", Paths: []gwmodels.LLMPolicyPath{allRoutes(nil)}}
+	pii := gwmodels.LLMPolicy{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{allRoutes(map[string]any{"mask": true})}}
+
+	failed, text, _ := callGuardrailTool(t, []gwmodels.LLMPolicy{cors, pii}, "get_llm_provider_guardrails", map[string]any{})
+	if failed || strings.Contains(text, `"cors"`) || !strings.Contains(text, testGuardrailName) {
+		t.Errorf("failed=%v: %s", failed, text)
+	}
+
+	failed, text, saved := callGuardrailTool(t, []gwmodels.LLMPolicy{cors, pii}, "remove_llm_provider_guardrail", map[string]any{"name": testGuardrailName})
+	if failed || strings.Contains(text, `"cors"`) {
+		t.Errorf("failed=%v: %s", failed, text)
+	}
+	if len(saved) != 1 || saved[0].Name != "cors" {
+		t.Errorf("saved %+v, want cors kept on the provider", saved)
 	}
 }

@@ -153,7 +153,7 @@ func (s *LLMProviderService) List(ctx context.Context, ouID string, limit, offse
 }
 
 // ListAvailableLLMPolicies returns full guardrail policy definitions reported by active
-// gateways in the organization, so the console can list and configure them directly
+// gateways in the organization, leaving out the policies that are not guardrails, so the console can list and configure them directly
 // without depending on the external policy hub. When providerID is non-empty, the result
 // is scoped to the gateways that provider is currently deployed to, instead of every
 // active gateway in the org.
@@ -182,6 +182,9 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	sorted := sortedLLMPolicyManifestItems(available)
 	items := make([]gwmodels.LLMPolicyDefinition, 0, len(sorted))
 	for _, item := range sorted {
+		if !IsGuardrailPolicy(item.Name) {
+			continue
+		}
 		items = append(items, gwmodels.LLMPolicyDefinition{
 			Name:             item.Name,
 			Version:          item.Version,

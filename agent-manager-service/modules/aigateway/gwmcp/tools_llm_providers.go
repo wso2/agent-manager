@@ -30,6 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
 const (
@@ -423,12 +424,17 @@ func routeLabels(paths []gwmodels.LLMPolicyPath) []string {
 
 // toProviderGuardrailItems shows each guardrail with its full scope, so a
 // guardrail the console scoped to single routes never reads as provider-wide.
-// It is never nil, so an empty list is [] in JSON. Params are copied with
+// It is never nil, so an empty list is [] in JSON. A stored policy that is not
+// a guardrail, such as cors saved through the REST API, is left out, as
+// list_llm_guardrails leaves it out; it stays on the provider. Params are copied with
 // credential-named values masked: the console can store a credential in a
 // guardrail's params, and it must not reach the model.
 func toProviderGuardrailItems(policies []gwmodels.LLMPolicy) []providerGuardrailItem {
 	items := make([]providerGuardrailItem, 0, len(policies))
 	for _, p := range policies {
+		if !gwsvc.IsGuardrailPolicy(p.Name) {
+			continue
+		}
 		g := providerGuardrailItem{Name: p.Name, Version: p.Version}
 		for _, path := range p.Paths {
 			if !isAllRoutesPath(path) {
@@ -458,7 +464,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 		// are only returned one at a time.
 		if name := strings.TrimSpace(input.Name); name != "" {
 			for _, p := range policies {
-				if p.Name == name && !nonGuardrailPolicies[p.Name] {
+				if p.Name == name && gwsvc.IsGuardrailPolicy(p.Name) {
 					item := guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description, ParamsSchema: p.Parameters}
 					return listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}}, nil
 				}
@@ -468,70 +474,13 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 
 		items := []guardrailItem{}
 		for _, p := range policies {
-			if nonGuardrailPolicies[p.Name] {
+			if !gwsvc.IsGuardrailPolicy(p.Name) {
 				continue
 			}
 			items = append(items, guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description})
 		}
 		return listLLMGuardrailsOutput{Total: len(items), Guardrails: items}, nil
 	}
-}
-
-// nonGuardrailPolicies are gateway policies that are not LLM guardrails: auth,
-// CORS, rate limiting (managed separately), MCP-only and mediation policies.
-// The gateways report them alongside the guardrails, and the console hides them
-// from its guardrail picker with this same list; keep the two in step:
-// console/workspaces/libs/api-client/src/ai-gateway/hooks/guardrails.ts,
-// NON_GUARDRAIL_POLICY_EXCLUDELIST.
-var nonGuardrailPolicies = map[string]bool{
-	"api-key-auth":             true,
-	"basic-auth":               true,
-	"jwt-auth":                 true,
-	"cors":                     true,
-	"advanced-ratelimit":       true,
-	"basic-ratelimit":          true,
-	"token-based-ratelimit":    true,
-	"llm-cost-based-ratelimit": true,
-	"llm-cost":                 true,
-	"mcp-acl-list":             true,
-	"mcp-auth":                 true,
-	"mcp-authz":                true,
-	"mcp-rewrite":              true,
-	"mcp-ratelimit":            true,
-	"respond":                  true,
-	"redirect":                 true,
-	"semantic-tool-filtering":  true,
-	"analytics-header-filter":  true,
-	"backend-jwt":              true,
-	"dynamic-endpoint":         true,
-	"host-rewrite":             true,
-	"json-xml-mediator":        true,
-	"log-message":              true,
-	"remove-headers":           true,
-	"request-rewrite":          true,
-	"set-headers":              true,
-	"subscription-validation":  true,
-	// Auth to the upstream, request transformation and routing.
-	"aws-authentication":                 true,
-	"oauth2-generator":                   true,
-	"opaque-token-auth":                  true,
-	"interceptor-service":                true,
-	"openai-to-anthropic-transformer":    true,
-	"openai-to-azure-openai-transformer": true,
-	"openai-to-bedrock-transformer":      true,
-	"openai-to-gemini-transformer":       true,
-	"openai-to-mistral-transformer":      true,
-	"llm-header-router":                  true,
-	"model-round-robin":                  true,
-	"model-weighted-round-robin":         true,
-	"typesafe-jev-model-routing":         true,
-	// Cost tracking, as llm-cost.
-	"azure-llm-cost": true,
-	// MCP-only.
-	"mcp-spec-validation":                       true,
-	"typesafe-jev-mcp-tool-intent-verification": true,
-	"typesafe-jev-mcp-tool-result-screening":    true,
-	"typesafe-jev-tool-filtering":               true,
 }
 
 func toLLMProviderItem(p *gwmodels.LLMProvider) llmProviderItem {
@@ -584,14 +533,14 @@ func requireAvailableGuardrails(
 	schemas := map[string]map[string]any{}
 	if resp != nil {
 		for _, p := range resp.List {
-			if !nonGuardrailPolicies[p.Name] {
+			if gwsvc.IsGuardrailPolicy(p.Name) {
 				versions[p.Name] = append(versions[p.Name], p.Version)
 				schemas[p.Name+"@"+p.Version] = p.Parameters
 			}
 		}
 	}
 	for _, g := range guardrails {
-		if nonGuardrailPolicies[g.Name] {
+		if !gwsvc.IsGuardrailPolicy(g.Name) {
 			return fmt.Errorf("%s: %s is a gateway policy, not a guardrail. Call list_llm_guardrails to see valid guardrails", toolName, g.Name)
 		}
 		available := versions[g.Name]

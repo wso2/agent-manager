@@ -42,66 +42,12 @@ export interface GuardrailDefinition {
   systemParameters?: Record<string, unknown>;
 }
 
-// Tier 1: Always hidden — infra/auth/MCP policies irrelevant to LLM governance,
-// plus policies not available in the supported gateway version.
-const NON_GUARDRAIL_POLICY_EXCLUDELIST = new Set([
-  "api-key-auth",
-  "basic-auth",
-  "jwt-auth",
-  "cors",
-  "advanced-ratelimit",
-  "basic-ratelimit",
-  // Rate limiting policies managed via the Rate Limiting tab
-  "token-based-ratelimit",
-  "llm-cost-based-ratelimit",
-  "llm-cost",
-  "mcp-acl-list",
-  "mcp-auth",
-  "mcp-authz",
-  "mcp-rewrite",
-  "mcp-ratelimit",
-  "respond",
-  "redirect",
-  "semantic-tool-filtering",
-  // Not available in gateway v1.0.0
-  // Infra/mediation policies that only become visible once the picker reads the
-  // full, unfiltered gateway manifest instead of the hub's categories=Guardrails,AI
-  // filter (useLLMPoliciesCatalog) — none of these are LLM guardrails.
-  "analytics-header-filter",
-  "backend-jwt",
-  "dynamic-endpoint",
-  "host-rewrite",
-  "json-xml-mediator",
-  "log-message",
-  // Found live against a real gateway manifest (2026-07-17): more mediation
-  // policies not covered by the upstream build-manifest.yaml audit above.
-  "remove-headers",
-  "request-rewrite",
-  "set-headers",
-  "subscription-validation",
-  // Upstream auth, request transformation and routing, cost tracking and
-  // MCP-only policies the gateway manifest also reports (2026-12-15).
-  "aws-authentication",
-  "oauth2-generator",
-  "opaque-token-auth",
-  "interceptor-service",
-  "openai-to-anthropic-transformer",
-  "openai-to-azure-openai-transformer",
-  "openai-to-bedrock-transformer",
-  "openai-to-gemini-transformer",
-  "openai-to-mistral-transformer",
-  "llm-header-router",
-  "model-round-robin",
-  "model-weighted-round-robin",
-  "typesafe-jev-model-routing",
-  "azure-llm-cost",
-  "mcp-spec-validation",
-  "typesafe-jev-mcp-tool-intent-verification",
-  "typesafe-jev-mcp-tool-result-screening",
-  "typesafe-jev-tool-filtering",
-]);
+// Gateway policies that are not guardrails (auth, CORS, rate limiting, routing,
+// transformers, MCP-only) never reach the console: agent-manager-service leaves
+// them out of GET /llm-providers/policies (gwsvc.IsGuardrailPolicy), the
+// catalog every guardrail picker reads.
 
-// Tier 2: Hidden by default — require external system config.
+// Hidden by default — require external system config.
 // Shown only when the corresponding capability flag is enabled in runtime config.
 // Typed as Record<keyof GuardrailCapabilities, ...> so adding a new capability flag
 // without a corresponding policy entry (or vice versa) is a compile error.
@@ -118,12 +64,12 @@ const ALL_CAPABILITY_GATED_POLICIES = new Set(
 );
 
 /**
- * Filters the raw policy catalog for display in the guardrail selector.
+ * Filters the policy catalog for display in the guardrail selector. The
+ * service has already left out policies that are not guardrails.
  *
- * Tier 1 — always hidden: infra/auth/MCP policies.
- * Tier 2 — hidden by default: policies requiring external system config;
- *           shown when the corresponding capability flag is true in `capabilities`.
- * Tier 3 — always shown: OOTB policies with no external dependencies.
+ * Hidden by default: policies requiring external system config; shown when the
+ * corresponding capability flag is true in `capabilities`.
+ * Always shown: every other guardrail.
  */
 export function filterGuardrailPolicies(
   policies: GuardrailDefinition[],
@@ -141,7 +87,6 @@ export function filterGuardrailPolicies(
   );
 
   return policies.filter((p) => {
-    if (NON_GUARDRAIL_POLICY_EXCLUDELIST.has(p.name)) return false;
     if (ALL_CAPABILITY_GATED_POLICIES.has(p.name))
       return enabledCapabilityPolicies.has(p.name);
     return true;

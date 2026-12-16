@@ -264,7 +264,13 @@ func loadSettings(strict bool) {
 		// through a sign-in that ends in a token this service then refuses, and
 		// the 401 they get names none of that. The protected-resource metadata
 		// answers "not configured" instead, which is true: obtain a token from
-		// POST /auth/login rather than by discovery.
+		// POST /auth/login rather than by discovery. An authorization server
+		// the operator set is dropped too, so say so: otherwise nothing tells
+		// them why discovery answers 503.
+		if v, set := lookupSet("OAUTH_AUTHORIZATION_SERVERS"); set && strings.TrimSpace(v) != "" {
+			slog.Warn("OAUTH_AUTHORIZATION_SERVERS is ignored with auth.mode: file; this service issues its own tokens, " +
+				"so its protected-resource metadata advertises no authorization server and clients sign in with POST /auth/login")
+		}
 		config.OAuthAuthorizationServers = nil
 	}
 

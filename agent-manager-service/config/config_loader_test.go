@@ -830,13 +830,38 @@ func TestFileModeAdvertisesNoAuthorizationServer(t *testing.T) {
 		}
 	}
 
-	t.Run("file mode drops it", func(t *testing.T) {
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		t.Helper()
+		var buf bytes.Buffer
+		orig := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(orig) })
+		return &buf
+	}
+
+	t.Run("file mode drops it and says so", func(t *testing.T) {
 		setBase(t)
 		t.Setenv("AUTH_MODE", "file")
 		t.Setenv("FILE_AUTH_USERS_PATH", "/etc/amp/users.yaml")
+		logs := captureLogs(t)
 		loadEnvs()
 		if got := GetConfig().OAuthAuthorizationServers; len(got) != 0 {
 			t.Errorf("file mode advertises %v, want none: a client following it gets a token this service refuses", got)
+		}
+		if !strings.Contains(logs.String(), "OAUTH_AUTHORIZATION_SERVERS is ignored") {
+			t.Errorf("no warning that the set value is ignored; logs:\n%s", logs)
+		}
+	})
+
+	t.Run("file mode without it set stays quiet", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("OAUTH_AUTHORIZATION_SERVERS", "")
+		t.Setenv("AUTH_MODE", "file")
+		t.Setenv("FILE_AUTH_USERS_PATH", "/etc/amp/users.yaml")
+		logs := captureLogs(t)
+		loadEnvs()
+		if strings.Contains(logs.String(), "OAUTH_AUTHORIZATION_SERVERS is ignored") {
+			t.Errorf("warned about a value the operator did not set; logs:\n%s", logs)
 		}
 	})
 

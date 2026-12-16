@@ -257,3 +257,36 @@ func TestUniqueGatewayIDs(t *testing.T) {
 		uniqueGatewayIDs([]string{strings.ToUpper(id), other, id, "not-a-uuid", id, "not-a-uuid"}),
 		"valid UUIDs are kept in canonical form and repeats dropped, in first-seen order")
 }
+
+// The gateways report auth, routing, transformer and MCP policies beside the
+// guardrails; the list leaves them out, for the console and MCP tools alike.
+func TestLLMProviderService_ListAvailableLLMPolicies_LeavesOutNonGuardrails(t *testing.T) {
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{
+				gatewayWithLLMPolicyManifest(
+					map[string]interface{}{"name": "word-count-guardrail", "version": "v1"},
+					map[string]interface{}{"name": "cors", "version": "v1"},
+					map[string]interface{}{"name": "aws-authentication", "version": "v1"},
+					map[string]interface{}{"name": "openai-to-gemini-transformer", "version": "v1"},
+					map[string]interface{}{"name": "typesafe-jev-tool-filtering", "version": "v1"},
+				),
+			}, nil
+		},
+	}
+	svc := &LLMProviderService{gatewayRepo: repo}
+
+	resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", "")
+
+	require.NoError(t, err)
+	require.Len(t, resp.List, 1)
+	assert.Equal(t, "word-count-guardrail", resp.List[0].Name)
+	assert.Equal(t, int32(1), resp.Count)
+}
+
+func TestIsGuardrailPolicy(t *testing.T) {
+	assert.True(t, IsGuardrailPolicy("word-count-guardrail"))
+	assert.True(t, IsGuardrailPolicy("a-custom-policy"), "an unknown policy, such as a user-authored one, is a guardrail")
+	assert.False(t, IsGuardrailPolicy("jwt-auth"))
+	assert.False(t, IsGuardrailPolicy("model-round-robin"))
+}
