@@ -67,7 +67,7 @@ func agentRoutes() map[string]stubResp {
 		"GET /agents/triage-bot/model-configs": {200, listBody(map[string]any{
 			"apiVersion": v1, "kind": "AgentModelConfig",
 			"metadata": map[string]any{"name": "fast", "uid": "22222222-2222-2222-2222-222222222222"},
-			"spec":     map[string]any{"providerName": "openai-main"},
+			"spec":     map[string]any{"provider": "openai-main"},
 			"status":   map[string]any{"url": "https://gw/fast"},
 		})},
 		"GET /agents/triage-bot/mcp-configs": {200, listBody()},

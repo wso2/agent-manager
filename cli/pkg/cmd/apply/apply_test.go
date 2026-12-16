@@ -250,7 +250,7 @@ func createRoutes() map[string]stub {
 	r["POST /agents/triage-bot/model-configs"] = stub{status: 201, body: map[string]any{
 		"apiVersion": applypkg.APIVersion, "kind": "AgentModelConfig",
 		"metadata": map[string]any{"name": "primary-llm", "uid": "11111111-1111-1111-1111-111111111111"},
-		"spec":     map[string]any{"providerName": "openai"},
+		"spec":     map[string]any{"provider": "openai"},
 		"status":   map[string]any{"authInfo": map[string]any{"type": "api-key", "in": "header", "name": "X-Key", "value": "s3cret-key"}},
 	}}
 	return r

@@ -62,11 +62,11 @@ func TestModelConfigCreate(t *testing.T) {
 	c, s := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList()},
 		"POST /agents/triage-bot/model-configs": {status: 201, capture: &posted, body: cfgItem("primary-llm", cfgUID,
-			map[string]any{"providerName": "openai"},
+			map[string]any{"provider": "openai"},
 			map[string]any{"authInfo": map[string]any{"type": "api-key", "in": "header", "name": "X-Key", "value": "s3cret-key"}})},
 	})
 	h := NewModelConfig(c)
-	d := modelDoc(map[string]any{"providerName": "openai"})
+	d := modelDoc(map[string]any{"provider": "openai"})
 	ch, err := h.Plan(context.Background(), d, false)
 	if err != nil || ch.Action != apply.Created {
 		t.Fatalf("plan = %+v, %v", ch, err)
@@ -93,9 +93,9 @@ func TestModelConfigCreate(t *testing.T) {
 
 func TestModelConfigNoKeyWhenAbsent(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
-		"POST /agents/triage-bot/model-configs": {status: 201, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil)},
+		"POST /agents/triage-bot/model-configs": {status: 201, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil)},
 	})
-	res, err := NewModelConfig(c).Apply(context.Background(), modelDoc(map[string]any{"providerName": "openai"}), apply.Change{Action: apply.Created})
+	res, err := NewModelConfig(c).Apply(context.Background(), modelDoc(map[string]any{"provider": "openai"}), apply.Change{Action: apply.Created})
 	if err != nil || res.Key != nil {
 		t.Fatalf("res = %+v, %v", res, err)
 	}
@@ -104,18 +104,18 @@ func TestModelConfigNoKeyWhenAbsent(t *testing.T) {
 func TestModelConfigFoundOnSecondPage(t *testing.T) {
 	var others []map[string]any
 	for i := 0; i < 100; i++ {
-		others = append(others, cfgItem(fmt.Sprintf("other-%d", i), fmt.Sprintf("00000000-0000-0000-0000-%012d", i), map[string]any{"providerName": "x"}, nil))
+		others = append(others, cfgItem(fmt.Sprintf("other-%d", i), fmt.Sprintf("00000000-0000-0000-0000-%012d", i), map[string]any{"provider": "x"}, nil))
 	}
 	var put map[string]any
 	c, s := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {seq: []route{
 			{status: 200, body: cfgList(others...)},
-			{status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "old"}, nil))},
+			{status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "old"}, nil))},
 		}},
-		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil)},
+		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil)},
 	})
 	h := NewModelConfig(c)
-	d := modelDoc(map[string]any{"providerName": "openai"})
+	d := modelDoc(map[string]any{"provider": "openai"})
 	ch, err := h.Plan(context.Background(), d, false)
 	if err != nil || ch.Action != apply.Updated {
 		t.Fatalf("plan = %+v, %v", ch, err)
@@ -135,11 +135,11 @@ func TestModelConfigFoundOnSecondPage(t *testing.T) {
 func TestModelConfigUpdateSendsEveryField(t *testing.T) {
 	var put map[string]any
 	c, _ := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "old", "description": "stale"}, nil))},
-		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil)},
+		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "old", "description": "stale"}, nil))},
+		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil)},
 	})
 	h := NewModelConfig(c)
-	d := modelDoc(map[string]any{"providerName": "openai"})
+	d := modelDoc(map[string]any{"provider": "openai"})
 	ch, err := h.Plan(context.Background(), d, false)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestModelConfigUpdateSendsEveryField(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec, _ := put["spec"].(map[string]any)
-	if spec["providerName"] != "openai" || spec["description"] != "" {
+	if spec["provider"] != "openai" || spec["description"] != "" {
 		t.Fatalf("spec = %v", spec)
 	}
 	// An omitted configuration is left alone: the server keeps the stored one.
@@ -162,16 +162,16 @@ func TestModelConfigUpdateSendsEveryField(t *testing.T) {
 
 func TestModelConfigUnchanged(t *testing.T) {
 	c, s := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai", "description": "d"}, nil))},
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai", "description": "d"}, nil))},
 	})
-	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": "d"}), false)
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai", "description": "d"}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 	if s.count("PUT /agents/triage-bot/model-configs/"+cfgUID) != 0 {
 		t.Fatal("unexpected PUT")
 	}
-	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": "d"}), true)
+	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai", "description": "d"}), true)
 	if err != nil || ch.Action != apply.Updated {
 		t.Fatalf("resend plan = %+v, %v", ch, err)
 	}
@@ -179,17 +179,17 @@ func TestModelConfigUnchanged(t *testing.T) {
 
 func TestModelConfigChangedFields(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
 	})
-	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "anthropic"}), false)
-	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.providerName"}) {
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "anthropic"}), false)
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.provider"}) {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 }
 
 func TestModelConfigDeleteByName(t *testing.T) {
 	c, s := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs":              {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+		"GET /agents/triage-bot/model-configs":              {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
 		"DELETE /agents/triage-bot/model-configs/" + cfgUID: {status: 204},
 	})
 	h := NewModelConfig(c)
@@ -225,8 +225,8 @@ func proxyDoc(gws ...map[string]any) map[string]any {
 func TestModelConfigSettle(t *testing.T) {
 	const proxy = "22222222-2222-2222-2222-222222222222"
 	c, _ := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
-		"GET /agents/triage-bot/model-configs/" + cfgUID: {status: 200, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"},
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
+		"GET /agents/triage-bot/model-configs/" + cfgUID: {status: 200, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"},
 			map[string]any{"proxyUuid": proxy, "proxyName": "openai-main-proxy", "providerPolicies": []any{}})},
 		"GET /llm-proxies/openai-main-proxy": {seq: []route{
 			{status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}},
@@ -235,7 +235,7 @@ func TestModelConfigSettle(t *testing.T) {
 		}},
 	})
 	h := NewModelConfig(c)
-	d := modelDoc(map[string]any{"providerName": "openai"})
+	d := modelDoc(map[string]any{"provider": "openai"})
 	st, err := h.Settle(context.Background(), d)
 	if err != nil || st.Done || !strings.Contains(st.Detail, "openai-main-proxy") {
 		t.Fatalf("proxy missing: %+v, %v", st, err)
@@ -252,8 +252,8 @@ func TestModelConfigSettle(t *testing.T) {
 
 func TestModelConfigSettleNoProxy(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
-		"GET /agents/triage-bot/model-configs/" + cfgUID: {status: 200, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, map[string]any{})},
+		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
+		"GET /agents/triage-bot/model-configs/" + cfgUID: {status: 200, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, map[string]any{})},
 	})
 	st, err := NewModelConfig(c).Settle(context.Background(), modelDoc(nil))
 	if err != nil || !st.Done || st.Failed {
@@ -303,11 +303,11 @@ func TestModelConfigRemovedDescriptionIsCleared(t *testing.T) {
 	var put map[string]any
 	c, _ := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
-			map[string]any{"providerName": "openai", "description": "old", "configuration": map[string]any{}}, nil))},
-		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil)},
+			map[string]any{"provider": "openai", "description": "old", "configuration": map[string]any{}}, nil))},
+		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil)},
 	})
 	h := NewModelConfig(c)
-	d := modelDoc(map[string]any{"providerName": "openai"})
+	d := modelDoc(map[string]any{"provider": "openai"})
 	ch, err := h.Plan(context.Background(), d, false)
 	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
 		t.Fatalf("plan = %+v, %v", ch, err)
@@ -447,10 +447,10 @@ func TestModelConfigEnvironmentVariablesComparedByKey(t *testing.T) {
 	)
 	c, _ := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
-			map[string]any{"providerName": "openai", "environmentVariables": server}, nil))},
+			map[string]any{"provider": "openai", "environmentVariables": server}, nil))},
 	})
 	h := NewModelConfig(c)
-	same := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+	same := modelDoc(map[string]any{"provider": "openai", "environmentVariables": envVars(
 		map[string]any{"key": "apikey", "name": "OPENAI_KEY"},
 		map[string]any{"key": "url", "name": "OPENAI_URL"},
 	)})
@@ -458,14 +458,14 @@ func TestModelConfigEnvironmentVariablesComparedByKey(t *testing.T) {
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("reordered list with an extra server key must be unchanged: %+v, %v", ch, err)
 	}
-	renamed := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+	renamed := modelDoc(map[string]any{"provider": "openai", "environmentVariables": envVars(
 		map[string]any{"key": "apikey", "name": "RENAMED"},
 	)})
 	ch, err = h.Plan(context.Background(), renamed, false)
 	if err != nil || ch.Action != apply.Updated || len(ch.Fields) != 1 || !strings.HasPrefix(ch.Fields[0], "spec.environmentVariables") {
 		t.Fatalf("renamed name must update: %+v, %v", ch, err)
 	}
-	missing := modelDoc(map[string]any{"providerName": "openai", "environmentVariables": envVars(
+	missing := modelDoc(map[string]any{"provider": "openai", "environmentVariables": envVars(
 		map[string]any{"key": "newkey", "name": "NEW"},
 	)})
 	ch, err = h.Plan(context.Background(), missing, false)
@@ -487,15 +487,15 @@ func cfgPage(total int, items ...map[string]any) map[string]any {
 func TestModelConfigShortPageIsNotTheEnd(t *testing.T) {
 	var others []map[string]any
 	for i := 0; i < 99; i++ {
-		others = append(others, cfgItem(fmt.Sprintf("other-%d", i), fmt.Sprintf("00000000-0000-0000-0000-%012d", i), map[string]any{"providerName": "x"}, nil))
+		others = append(others, cfgItem(fmt.Sprintf("other-%d", i), fmt.Sprintf("00000000-0000-0000-0000-%012d", i), map[string]any{"provider": "x"}, nil))
 	}
 	c, s := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {seq: []route{
 			{status: 200, body: cfgPage(101, others...)},
-			{status: 200, body: cfgPage(101, cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+			{status: 200, body: cfgPage(101, cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
 		}},
 	})
-	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai"}), false)
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai"}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
@@ -522,16 +522,16 @@ func TestModelConfigSetShortPageIsNotTheEnd(t *testing.T) {
 
 func TestModelConfigClearedDescriptionIsUnchanged(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai"}, nil))},
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai"}, nil))},
 	})
-	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": ""}), false)
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai", "description": ""}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 	c, _ = newServer(t, map[string]route{
-		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"providerName": "openai", "description": "old"}, nil))},
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, map[string]any{"provider": "openai", "description": "old"}, nil))},
 	})
-	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai", "description": ""}), false)
+	ch, err = NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai", "description": ""}), false)
 	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
@@ -541,17 +541,17 @@ func TestModelConfigClearedDescriptionIsUnchanged(t *testing.T) {
 // {"policies": []} and keeps it on a PUT that omits configuration.
 func TestModelConfigOmittedConfigurationIsLeftAlone(t *testing.T) {
 	var put map[string]any
-	stored := map[string]any{"providerName": "openai", "configuration": map[string]any{"policies": []any{}}}
+	stored := map[string]any{"provider": "openai", "configuration": map[string]any{"policies": []any{}}}
 	c, _ := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs":           {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID, stored, nil))},
 		"PUT /agents/triage-bot/model-configs/" + cfgUID: {status: 200, capture: &put, body: cfgItem("primary-llm", cfgUID, stored, nil)},
 	})
 	h := NewModelConfig(c)
-	ch, err := h.Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai"}), false)
+	ch, err := h.Plan(context.Background(), modelDoc(map[string]any{"provider": "openai"}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
-	d := modelDoc(map[string]any{"providerName": "openai", "description": "new"})
+	d := modelDoc(map[string]any{"provider": "openai", "description": "new"})
 	ch, err = h.Plan(context.Background(), d, false)
 	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"spec.description"}) {
 		t.Fatalf("plan = %+v, %v", ch, err)
@@ -567,9 +567,9 @@ func TestModelConfigOmittedConfigurationIsLeftAlone(t *testing.T) {
 func TestModelConfigEmptyPoliciesEqualAbsent(t *testing.T) {
 	c, _ := newServer(t, map[string]route{
 		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(cfgItem("primary-llm", cfgUID,
-			map[string]any{"providerName": "openai", "configuration": map[string]any{}}, nil))},
+			map[string]any{"provider": "openai", "configuration": map[string]any{}}, nil))},
 	})
-	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"providerName": "openai",
+	ch, err := NewModelConfig(c).Plan(context.Background(), modelDoc(map[string]any{"provider": "openai",
 		"configuration": map[string]any{"policies": []any{}}}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
