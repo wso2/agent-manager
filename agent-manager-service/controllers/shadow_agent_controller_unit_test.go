@@ -1208,35 +1208,102 @@ func TestShadowPublishScanResults_TokenCheckedBeforeTheCount(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, serve(own), "a publish with the scan's token counts")
 }
 
-// Giving a hold back wakes every request waiting for it; they take the hold
-// one after another.
-func TestShadowOrgUploads_ReleaseWakesWaiters(t *testing.T) {
+// One request at a time waits for a hold: another request for the same scan
+// meanwhile gets no hold at once. Giving the hold back wakes the waiter, which
+// takes it.
+func TestShadowOrgUploads_OneWaiterPerHold(t *testing.T) {
 	u := newShadowOrgUploads()
 	h, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
 	require.NotNil(t, h)
 	assert.False(t, waited)
 
-	const waiters = 3
-	got := make(chan *shadowOrgHold, waiters)
-	for range waiters {
-		go func() {
-			h, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
-			assert.True(t, waited)
-			got <- h
-		}()
+	got := make(chan *shadowOrgHold)
+	go func() {
+		h, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+		assert.True(t, waited)
+		got <- h
+	}()
+	require.Eventually(t, func() bool {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		return h.waiting
+	}, time.Second, time.Millisecond)
+
+	for range 3 {
+		start := time.Now()
+		other, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+		assert.Nil(t, other, "a second request for the same scan does not wait")
+		assert.False(t, waited)
+		assert.Less(t, time.Since(start), time.Second)
 	}
 	select {
 	case <-got:
-		t.Fatal("a waiter took the hold before it was given back")
+		t.Fatal("the waiter took the hold before it was given back")
 	case <-time.After(50 * time.Millisecond):
 	}
 	u.release("ou-acme", h)
-	for range waiters {
-		next := <-got
-		require.NotNil(t, next)
-		u.release("ou-acme", next)
-	}
+	next := <-got
+	require.NotNil(t, next)
+	assert.False(t, next.waiting, "nobody waits for the new hold yet")
+	u.release("ou-acme", next)
 	assert.Empty(t, u.orgs)
+}
+
+// A waiter that gives up lets the next request for the same scan wait.
+func TestShadowOrgUploads_WaiterGivingUpFreesTheWait(t *testing.T) {
+	u := newShadowOrgUploads()
+	h, _ := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+	require.NotNil(t, h)
+	got, waited := u.hold(context.Background(), "ou-acme", "scan-1", 10*time.Millisecond)
+	assert.Nil(t, got)
+	assert.True(t, waited)
+	assert.False(t, h.waiting)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got, waited = u.hold(ctx, "ou-acme", "scan-1", time.Minute)
+	assert.Nil(t, got)
+	assert.True(t, waited, "the next request waited")
+	assert.False(t, h.waiting)
+	u.release("ou-acme", h)
+}
+
+// A third publish to a scan while one publish is saved and a retry waits is
+// answered as a busy organization at once, and counts nothing.
+func TestShadowUploads_OneRetryOfTheSameScanWaits(t *testing.T) {
+	scanClientInTest(t)
+	svc := &orgUploadService{started: make(chan struct{}), release: make(chan struct{})}
+	c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 2), orgUploads: newShadowOrgUploads()}
+	scanID := uuid.NewString()
+	publish := func(out chan<- *httptest.ResponseRecorder) {
+		w := httptest.NewRecorder()
+		c.PublishScanResults(w, publishToScan("/results", scanID, "ou-acme", `{"complete":true}`))
+		out <- w
+	}
+	first, retry := make(chan *httptest.ResponseRecorder), make(chan *httptest.ResponseRecorder)
+	go publish(first)
+	<-svc.started
+	go publish(retry)
+	require.Eventually(t, func() bool {
+		c.orgUploads.mu.Lock()
+		defer c.orgUploads.mu.Unlock()
+		return c.orgUploads.orgs["ou-acme"].waiting
+	}, time.Second, time.Millisecond)
+
+	w := httptest.NewRecorder()
+	start := time.Now()
+	c.PublishScanResults(w, publishToScan("/results", scanID, "ou-acme", `{"complete":true}`))
+	assert.Less(t, time.Since(start), time.Second, "answered at once")
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.Equal(t, "30", w.Header().Get("Retry-After"))
+	assert.Equal(t, "SHADOW_UPLOAD_ORG_BUSY", errorCode(t, w))
+
+	close(svc.release)
+	assert.Equal(t, http.StatusOK, (<-first).Code)
+	assert.Equal(t, http.StatusOK, (<-retry).Code)
+	assert.Equal(t, []string{"ou-acme", "ou-acme"}, svc.counted, "the busy answer counts nothing")
+	assert.Empty(t, c.uploads)
+	assert.Empty(t, c.orgUploads.orgs)
 }
 
 // A waiter gives up when its request ends or its wait is over, and leaves
