@@ -208,11 +208,15 @@ export async function getMonitorScoresTimeSeries(
   query: MonitorScoresTimeSeriesQueryParams,
   reader: TraceReader,
 ): Promise<BatchTimeSeriesResponse> {
-  const searchParams: Record<string, string> = {
+  const searchParams: Record<string, string | string[]> = {
     startTime: query.startTime ?? "",
     endTime: query.endTime ?? "",
-    evaluator: query.evaluators.join(","),
   };
+  // observability-query splits every evaluator value at commas, so a name with one is read
+  // unfiltered: the answer then holds every evaluator with points.
+  if (!query.evaluators.some((name) => name.includes(","))) {
+    searchParams.evaluator = query.evaluators;
+  }
   const res = await queryGET(scoresPath(monitorId, "/timeseries"), searchParams, reader);
   return res.json();
 }

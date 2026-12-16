@@ -37,7 +37,7 @@ const QUERY_UNREACHABLE =
 /** GETs path from observability-query with the user token and no cookies. */
 export function queryGET(
   path: string,
-  searchParams: Record<string, string>,
+  searchParams: Record<string, string | string[]>,
   reader: TraceReader,
 ): Promise<Response> {
   return queryCall("GET", path, searchParams, reader);
@@ -46,7 +46,7 @@ export function queryGET(
 /** POSTs to path in observability-query with no body, the user token and no cookies. */
 export function queryPOST(
   path: string,
-  searchParams: Record<string, string>,
+  searchParams: Record<string, string | string[]>,
   reader: TraceReader,
 ): Promise<Response> {
   return queryCall("POST", path, searchParams, reader);
@@ -55,11 +55,15 @@ export function queryPOST(
 async function queryCall(
   method: "GET" | "POST",
   path: string,
-  searchParams: Record<string, string>,
+  searchParams: Record<string, string | string[]>,
   reader: TraceReader,
 ): Promise<Response> {
   const { queryUrl, projectId, agentId, token } = await reader();
-  const query = new URLSearchParams({ projectId, agentId, ...searchParams });
+  const query = new URLSearchParams({ projectId, agentId });
+  // A list sends its key once per value.
+  for (const [key, value] of Object.entries(searchParams)) {
+    for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
+  }
   const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
     method,
     headers: token ? { Authorization: `Bearer ${token}` } : {},

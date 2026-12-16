@@ -151,9 +151,12 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
     });
   }, [timeSeriesByEvaluator, evaluatorNames]);
 
+  // A day or week point has no time of day to show.
+  const granularity = timeSeriesByEvaluator?.granularity;
   const formatTick = React.useCallback(
-    (epoch: number) => format(new Date(epoch), "MM/dd HH:mm"),
-    [],
+    (epoch: number) =>
+      format(new Date(epoch), granularity === "day" || granularity === "week" ? "MM/dd" : "MM/dd HH:mm"),
+    [granularity],
   );
 
   const [hiddenSeries, setHiddenSeries] = React.useState<Set<string>>(

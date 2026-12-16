@@ -19,7 +19,8 @@
 import { type AgentPathParams } from "./common";
 
 export type EvaluationLevel = "trace" | "agent" | "llm";
-export type MonitorScoreGranularity = "trace" | "minute" | "hour" | "day" | "week";
+/** A chart point: one trace, or the traces that start in an hour, a day or a week. */
+export type MonitorScoreGranularity = "trace" | "hour" | "day" | "week";
 
 export type MonitorType = "future" | "past";
 export type MonitorStatus = "Active" | "Suspended" | "Failed" | "Unknown";
@@ -170,6 +171,8 @@ export interface MonitorScoresResponse {
 
 export interface TimeSeriesPoint {
   timestamp: string;
+  /** The trace's, at trace granularity only. */
+  traceId?: string;
   count: number;
   skippedCount: number;
   aggregations: Record<string, unknown>;
@@ -183,6 +186,7 @@ export interface BatchTimeSeriesEvaluatorSeries {
 export interface BatchTimeSeriesResponse {
   monitorId: string;
   granularity: MonitorScoreGranularity;
+  timeRange: TimeRange;
   evaluators: BatchTimeSeriesEvaluatorSeries[];
   truncated?: boolean;
 }
@@ -199,9 +203,12 @@ export interface ScoreLabelGroup {
   evaluators: LabelEvaluatorSummary[];
 }
 
+/** Span scores break down by agent or by model. */
+export type BreakdownLevel = "agent" | "llm";
+
 export interface GroupedScoresResponse {
   monitorId: string;
-  level: EvaluationLevel;
+  level: BreakdownLevel;
   timeRange: TimeRange;
   groups: ScoreLabelGroup[];
 }
@@ -209,7 +216,7 @@ export interface GroupedScoresResponse {
 export interface GroupedScoresQueryParams {
   startTime?: string;
   endTime?: string;
-  level: EvaluationLevel;
+  level: BreakdownLevel;
 }
 
 export type GroupedScoresPathParams = MonitorPathParams;

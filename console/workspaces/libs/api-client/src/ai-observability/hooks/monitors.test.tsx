@@ -178,14 +178,13 @@ describe("monitor and run hooks", () => {
     expect(api.rerunMonitor).toHaveBeenCalledWith("m-1", "r-1", reader);
   });
 
-  it("answer an empty time series without asking when no evaluator is named", async () => {
-    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+  it("ask for no time series while no evaluator is named", async () => {
     const r = await renderHook(() =>
       useMonitorScoresTimeSeriesForEvaluators(MONITOR, { ...WINDOW, evaluators: [""] }),
     );
     rendered = r;
-    await waitFor(() => r.result.current.isSuccess);
-    expect(r.result.current.data).toEqual({ monitorId: "m-1", granularity: "trace", evaluators: [] });
+    expect(r.result.current.fetchStatus).toBe("idle");
+    expect(api.getMonitor).not.toHaveBeenCalled();
     expect(api.getMonitorScoresTimeSeries).not.toHaveBeenCalled();
   });
 

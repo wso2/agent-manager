@@ -23,11 +23,12 @@ import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import  {
   type CreateMonitorPathParams,
   type CreateMonitorRequest,
+  type BreakdownLevel,
   type DeleteMonitorPathParams,
-  type EvaluationLevel,
   type GetMonitorPathParams,
   type GetMonitorRunPathParams,
   type GroupedScoresPathParams,
+  type GroupedScoresQueryParams,
   type GroupedScoresResponse,
   type ListMonitorRunsPathParams,
   type ListMonitorRunsQueryParams,
@@ -271,18 +272,16 @@ export function useMonitorScoresTimeSeriesForEvaluators(
 ) {
   const present = useUIModulePresent("ai-observability");
   const source = useMonitorSource();
+  // Each named evaluator once; nothing is asked until one is named.
+  const named = Array.from(new Set(query.evaluators)).filter(Boolean);
   return useApiQuery<BatchTimeSeriesResponse>({
     queryKey: ["monitor-scores-timeseries-batch", params, query],
     queryFn: async () => {
-      const { evaluators, timeRange, ...rest } = query;
+      const { timeRange, ...rest } = query;
       const { monitorId, reader } = await source(params);
-      const uniqueEvaluators = Array.from(new Set(evaluators)).filter(Boolean);
-      if (uniqueEvaluators.length === 0) {
-        return { monitorId, granularity: "trace", evaluators: [] };
-      }
       let baseQuery: MonitorScoresTimeSeriesQueryParams = {
         ...rest,
-        evaluators: uniqueEvaluators,
+        evaluators: named,
       };
       if (timeRange) {
         const { startTime, endTime } = getTimeRange(timeRange);
@@ -295,8 +294,7 @@ export function useMonitorScoresTimeSeriesForEvaluators(
       present &&
       (options?.enabled ?? true) &&
       hasMonitor(params) &&
-      Array.isArray(query.evaluators) &&
-      query.evaluators.length > 0 &&
+      named.length > 0 &&
       (!!query.timeRange || (!!query.startTime && !!query.endTime)),
   });
 }
@@ -304,7 +302,7 @@ export function useMonitorScoresTimeSeriesForEvaluators(
 export function useGroupedScores(
   params: GroupedScoresPathParams,
   query: {
-    level: EvaluationLevel;
+    level: BreakdownLevel;
     timeRange?: TraceListTimeRange;
     startTime?: string;
     endTime?: string;
@@ -317,7 +315,7 @@ export function useGroupedScores(
     queryKey: ["grouped-scores", params, query],
     queryFn: async () => {
       const { timeRange, ...rest } = query;
-      let finalQuery = rest as { level: EvaluationLevel; startTime?: string; endTime?: string };
+      let finalQuery: GroupedScoresQueryParams = rest;
       if (timeRange) {
         const { startTime, endTime } = getTimeRange(timeRange);
         finalQuery = { ...finalQuery, startTime, endTime };

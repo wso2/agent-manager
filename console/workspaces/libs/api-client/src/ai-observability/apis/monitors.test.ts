@@ -129,13 +129,19 @@ describe("monitor score calls to observability-query", () => {
     );
   });
 
-  it("ask for the time series of several evaluators at once", async () => {
+  it("ask for the time series of several evaluators at once, leaving the granularity to the server", async () => {
     await getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone", "Helpfulness"] }, reader);
     expect(queryGET).toHaveBeenCalledWith(
       "/monitors/m-1/scores/timeseries",
-      { ...WINDOW, evaluator: "Tone,Helpfulness" },
+      { ...WINDOW, evaluator: ["Tone", "Helpfulness"] },
       reader,
     );
+    expect(vi.mocked(queryGET).mock.lastCall?.[1]).not.toHaveProperty("granularity");
+  });
+
+  it("read the time series unfiltered when a name has a comma, which the server would split", async () => {
+    await getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone, formal", "Help"] }, reader);
+    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/scores/timeseries", WINDOW, reader);
   });
 
   it("break span scores down by level", async () => {

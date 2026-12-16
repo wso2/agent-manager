@@ -165,6 +165,12 @@ describe("observability-query calls", () => {
     expect(Object.fromEntries(post.url.searchParams)).toEqual({ projectId: "p-1", agentId: "a-1" });
   });
 
+  it("send a list's key once per value, a comma in a value included", async () => {
+    await queryGET("/monitors/m-1/scores/timeseries", { evaluator: ["Tone, formal", "Help"] }, reader);
+    expect(sent().url.searchParams.getAll("evaluator")).toEqual(["Tone, formal", "Help"]);
+    expect(sent().url.search).toBe("?projectId=p-1&agentId=a-1&evaluator=Tone%2C+formal&evaluator=Help");
+  });
+
   it("read a trace's spans and one span at the query URL", async () => {
     mockFetch.mockImplementation(async () => new Response(JSON.stringify({ spans: [] })));
     await listTraceSpans(
