@@ -1,9 +1,11 @@
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py313"
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.13"
+# The runner runs only in its Linux image.
+platform = "linux"
 
 [[tool.mypy.overrides]]
 module = ["any_llm.*"]
