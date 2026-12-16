@@ -347,7 +347,7 @@ describe("EditMCPProxy of a managed proxy", () => {
 
   it("says why", () => {
     renderPage();
-    expect(screen.getByText(/^Managed by AI Gateway from gw-prod\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Managed by the gateway "gw-prod"\./)).toBeInTheDocument();
   });
 
   it("sends the whole document with the new description", async () => {

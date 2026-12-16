@@ -31,10 +31,16 @@ const managed: ManagedStatus = {
 };
 
 describe("managedLockReason", () => {
-  it("names the module and the source, and how to take the resource over", () => {
+  it("names the gateway a gateway import came from", () => {
     expect(managedLockReason(managed)).toBe(
-      "Managed by AI Gateway from prod-eu. Change or remove it there.",
+      'Managed by the gateway "prod-eu". Change or remove it there.',
     );
+  });
+
+  it("names another module and its source", () => {
+    expect(
+      managedLockReason({ ...managed, manager: "catalog-sync", managerDisplayName: "Catalog Sync" }),
+    ).toBe("Managed by Catalog Sync from prod-eu. Change or remove it there.");
   });
 
   it("says the resource stays locked while its module is off", () => {
@@ -54,7 +60,7 @@ describe("ManagedBadge", () => {
     const chip = screen.getByText("Gateway import");
     fireEvent.mouseOver(chip);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Managed by AI Gateway from prod-eu. Change or remove it there.",
+      'Managed by the gateway "prod-eu". Change or remove it there.',
     );
   });
 

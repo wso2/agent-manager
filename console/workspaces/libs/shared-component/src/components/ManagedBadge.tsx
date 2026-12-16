@@ -19,19 +19,26 @@
 import { Chip, Tooltip } from "@wso2/oxygen-ui";
 import type { ManagedStatus } from "@agent-management-platform/types";
 
-/** Why a managed resource cannot be changed or deleted here, for tooltips and notes. */
-export function managedLockReason(managed: ManagedStatus): string {
-  return (
-    `Managed by ${managed.managerDisplayName} from ${managed.sourceLabel}. ` +
-    "Change or remove it there." +
-    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked.`)
-  );
-}
-
 // Short badge labels by managing module; others read "Managed by <module> · <source>".
 const MANAGED_BADGE_LABELS: Record<string, string> = {
   "ai-gateway": "Gateway import",
 };
+
+// Who manages a resource, by managing module; others read "Managed by <module> from <source>."
+const MANAGED_BY: Record<string, (source: string) => string> = {
+  "ai-gateway": (source) => `Managed by the gateway "${source}".`,
+};
+
+/** Why a managed resource cannot be changed or deleted here, for tooltips and notes. */
+export function managedLockReason(managed: ManagedStatus): string {
+  const managedBy =
+    MANAGED_BY[managed.manager]?.(managed.sourceLabel) ??
+    `Managed by ${managed.managerDisplayName} from ${managed.sourceLabel}.`;
+  return (
+    `${managedBy} Change or remove it there.` +
+    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked.`)
+  );
+}
 
 /** The badge text for a managed resource. */
 export function managedBadgeLabel(managed: ManagedStatus): string {
