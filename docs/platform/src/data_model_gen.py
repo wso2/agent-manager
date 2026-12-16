@@ -343,8 +343,8 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
      "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
-     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
+     "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("gateway_id", "gateway key, spans only"),
       ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
@@ -538,12 +538,12 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
-     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign"), ("expires_at", "dropped unsent after")])
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign | key.cancel"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
-card("obskey", "obs", 2540, 0, 280, "Span key request", "key_requests",
-     "A call waiting for an agent's span key, which observability-query signs and seals to the call's one-time key.",
+card("obskey", "obs", 2540, 0, 280, "Key request", "key_requests",
+     "A call waiting for an agent's span key or a gateway's key, which observability-query signs and seals to the call's one-time key.",
      [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 # Evaluation's settings, in a second row.
 EW = 320
