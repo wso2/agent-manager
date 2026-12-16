@@ -39,6 +39,17 @@ var ID = modkit.Cap[Issuer]("observability.span-keys/v1")
 // GatewayKeys is the gateway key capability.
 var GatewayKeys = modkit.Cap[GatewayIssuer]("observability.gateway-keys/v1")
 
+// PlaneChange names an organization that moved to another observability plane.
+type PlaneChange struct {
+	OrgID string `json:"orgId"`
+}
+
+// PlaneChanged is published by the observability module, with a PlaneChange, when an organization moves to another
+// plane: a connected plane first opens its channel, the organization joins or leaves one, or it is removed from one or
+// the plane is disconnected. Its gateways then need the new plane's address and a key that plane signed; the plane it
+// left was asked to cancel the organization's gateway keys.
+var PlaneChanged = modkit.ContractTopic[PlaneChange]("observability.plane_changed")
+
 var (
 	// ErrNoAnswer means the data plane didn't return the key in time.
 	ErrNoAnswer = errors.New("the observability data plane didn't answer")
@@ -48,6 +59,9 @@ var (
 	ErrNotFound = errors.New("agent not found")
 	// ErrInvalid means the request can't be signed, such as a lifetime out of range.
 	ErrInvalid = errors.New("invalid span key request")
+	// ErrNoPlane means no observability plane serves the organization: there is no shared plane and it is on no
+	// connected plane.
+	ErrNoPlane = errors.New("no observability plane serves the organization")
 )
 
 // AgentKeyRequest asks for a span key for one agent. OrgID is the caller's
@@ -108,7 +122,9 @@ type GatewayIssuer interface {
 	// cancel, which it does as soon as it runs.
 	CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c GatewayKeyCancel) error
 	// GatewayEndpoint is the collector's OTLP/gRPC address the organization's
-	// gateways send their spans to, http(s)://<host>:<port>, or "" when none
-	// is set and gateways keep their own settings.
+	// gateways send their spans to, http(s)://<host>:<port>: that of the plane
+	// that serves the organization, or "" when that plane names none and
+	// gateways keep their own settings. It is ErrNoPlane when no plane serves
+	// the organization.
 	GatewayEndpoint(ctx context.Context, orgID string) (string, error)
 }

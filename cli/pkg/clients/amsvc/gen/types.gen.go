@@ -65,25 +65,25 @@ func (e APIKeySecurityIn) Valid() bool {
 
 // Defines values for APIPortalConnectionCheckResponseFailure.
 const (
-	Rejected         APIPortalConnectionCheckResponseFailure = "rejected"
-	Tls              APIPortalConnectionCheckResponseFailure = "tls"
-	Unauthorized     APIPortalConnectionCheckResponseFailure = "unauthorized"
-	UnexpectedStatus APIPortalConnectionCheckResponseFailure = "unexpected_status"
-	Unreachable      APIPortalConnectionCheckResponseFailure = "unreachable"
+	APIPortalConnectionCheckResponseFailureRejected         APIPortalConnectionCheckResponseFailure = "rejected"
+	APIPortalConnectionCheckResponseFailureTls              APIPortalConnectionCheckResponseFailure = "tls"
+	APIPortalConnectionCheckResponseFailureUnauthorized     APIPortalConnectionCheckResponseFailure = "unauthorized"
+	APIPortalConnectionCheckResponseFailureUnexpectedStatus APIPortalConnectionCheckResponseFailure = "unexpected_status"
+	APIPortalConnectionCheckResponseFailureUnreachable      APIPortalConnectionCheckResponseFailure = "unreachable"
 )
 
 // Valid indicates whether the value is a known member of the APIPortalConnectionCheckResponseFailure enum.
 func (e APIPortalConnectionCheckResponseFailure) Valid() bool {
 	switch e {
-	case Rejected:
+	case APIPortalConnectionCheckResponseFailureRejected:
 		return true
-	case Tls:
+	case APIPortalConnectionCheckResponseFailureTls:
 		return true
-	case Unauthorized:
+	case APIPortalConnectionCheckResponseFailureUnauthorized:
 		return true
-	case UnexpectedStatus:
+	case APIPortalConnectionCheckResponseFailureUnexpectedStatus:
 		return true
-	case Unreachable:
+	case APIPortalConnectionCheckResponseFailureUnreachable:
 		return true
 	default:
 		return false
@@ -414,6 +414,27 @@ func (e AgentPublicationSummaryState) Valid() bool {
 	case AgentPublicationSummaryStateDRAFT:
 		return true
 	case AgentPublicationSummaryStatePUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentSetupPlane.
+const (
+	AgentSetupPlaneNone   AgentSetupPlane = "none"
+	AgentSetupPlaneOwn    AgentSetupPlane = "own"
+	AgentSetupPlaneShared AgentSetupPlane = "shared"
+)
+
+// Valid indicates whether the value is a known member of the AgentSetupPlane enum.
+func (e AgentSetupPlane) Valid() bool {
+	switch e {
+	case AgentSetupPlaneNone:
+		return true
+	case AgentSetupPlaneOwn:
+		return true
+	case AgentSetupPlaneShared:
 		return true
 	default:
 		return false
@@ -1932,6 +1953,24 @@ func (e OAuth2KeyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for ObservabilityPlaneReportError.
+const (
+	ObservabilityPlaneReportErrorTimeout     ObservabilityPlaneReportError = "timeout"
+	ObservabilityPlaneReportErrorUnreachable ObservabilityPlaneReportError = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneReportError enum.
+func (e ObservabilityPlaneReportError) Valid() bool {
+	switch e {
+	case ObservabilityPlaneReportErrorTimeout:
+		return true
+	case ObservabilityPlaneReportErrorUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -3264,17 +3303,28 @@ type AgentRevokeSecretResponse struct {
 type AgentSetup struct {
 	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
 	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
-	// their spans there with their gateway key as `Authorization: Bearer`. Absent when
-	// the module's `gateway-otlp-endpoint` setting is unset.
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
+	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
 	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
-	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
-	OtlpEndpoint string `json:"otlpEndpoint"`
+	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
+	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
 
-	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
-	QueryUrl string `json:"queryUrl"`
+	// Plane The plane that serves the organization: `own` for one it connected or joined,
+	// `shared` for the install's, `none` for neither. With `none` the addresses are
+	// absent and traces can't be sent or read.
+	Plane AgentSetupPlane `json:"plane"`
+
+	// QueryUrl observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	QueryUrl *string `json:"queryUrl,omitempty"`
 }
+
+// AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
+// `shared` for the install's, `none` for neither. With `none` the addresses are
+// absent and traces can't be sent or read.
+type AgentSetupPlane string
 
 // AgentSpec defines model for AgentSpec.
 type AgentSpec struct {
@@ -3841,6 +3891,19 @@ type ConfigResponse struct {
 	// them otherwise. The list is read at boot and changes only with a
 	// restart.
 	Modules []string `json:"modules"`
+}
+
+// ConnectObservabilityPlaneRequest defines model for ConnectObservabilityPlaneRequest.
+type ConnectObservabilityPlaneRequest struct {
+	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+	Name                string `json:"name"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+	QueryUrl string `json:"queryUrl"`
 }
 
 // ConsoleAction One thing a user did in the console UI.
@@ -5324,6 +5387,11 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// JoinObservabilityPlaneRequest defines model for JoinObservabilityPlaneRequest.
+type JoinObservabilityPlaneRequest struct {
+	Code string `json:"code"`
+}
+
 // JudgeConnectionRequest defines model for JudgeConnectionRequest.
 type JudgeConnectionRequest struct {
 	// ApiKey The key the judge sends. Left out, the stored key is kept; it must be sent again when
@@ -6456,6 +6524,91 @@ type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 }
+
+// ObservabilityPlane An observability plane as its page shows it. Never its credential or a join code.
+type ObservabilityPlane struct {
+	// Connected Whether the plane's channel is open now.
+	Connected   bool      `json:"connected"`
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ConnectedBy The user who connected the plane.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
+	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
+
+	// FirstOpenedAt When the plane first opened its channel. Absent until then.
+	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
+
+	// GatewayOtlpEndpoint The plane's OTLP/gRPC address, as AI gateways reach it.
+	GatewayOtlpEndpoint string             `json:"gatewayOtlpEndpoint"`
+	Id                  openapi_types.UUID `json:"id"`
+
+	// LastSeenAt When the plane was last seen connected.
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	Name       string     `json:"name"`
+
+	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
+	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL, as agents reach it.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// Owner Whether the caller's organization connected the plane, rather than joined it.
+	Owner bool `json:"owner"`
+
+	// QueryUrl The plane's observability-query URL, as browsers reach it.
+	QueryUrl string `json:"queryUrl"`
+
+	// Report The plane's newest report of its trace store's health.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+
+	// Serving Whether the plane serves the caller's organization now. A plane the organization
+	// connected serves it from when the plane first opens its channel.
+	Serving bool `json:"serving"`
+}
+
+// ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
+type ObservabilityPlaneCredential struct {
+	// Credential The credential the plane's observability-query opens its channel with. Shown only
+	// now; amp-api keeps only its hash.
+	Credential string `json:"credential"`
+
+	// Plane An observability plane as its page shows it. Never its credential or a join code.
+	Plane ObservabilityPlane `json:"plane"`
+}
+
+// ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
+type ObservabilityPlaneJoinCode struct {
+	// Code The join code. Shown only now; amp-api keeps only its hash.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ObservabilityPlaneOrganization defines model for ObservabilityPlaneOrganization.
+type ObservabilityPlaneOrganization struct {
+	Handle   *string            `json:"handle,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Owner Whether this organization connected the plane.
+	Owner bool `json:"owner"`
+}
+
+// ObservabilityPlaneReport The plane's newest report of its trace store's health.
+type ObservabilityPlaneReport struct {
+	// Error Why the store didn't answer.
+	Error *ObservabilityPlaneReportError `json:"error,omitempty"`
+
+	// NewestSpan When the newest span of the last day arrived.
+	NewestSpan     *time.Time `json:"newestSpan,omitempty"`
+	ReportedAt     time.Time  `json:"reportedAt"`
+	Store          string     `json:"store"`
+	StoreReachable *bool      `json:"storeReachable,omitempty"`
+}
+
+// ObservabilityPlaneReportError Why the store didn't answer.
+type ObservabilityPlaneReportError string
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -8694,6 +8847,12 @@ type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
 
 // SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
 type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
+
+// ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
+type ConnectObservabilityPlaneJSONRequestBody = ConnectObservabilityPlaneRequest
+
+// JoinObservabilityPlaneJSONRequestBody defines body for JoinObservabilityPlane for application/json ContentType.
+type JoinObservabilityPlaneJSONRequestBody = JoinObservabilityPlaneRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

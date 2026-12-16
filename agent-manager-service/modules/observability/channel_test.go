@@ -374,7 +374,7 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	assert.Zero(t, h.connected(), "a refused request opens no channel")
 
 	p := h.connect(t, good, "q-0", true)
-	assert.Equal(t, obsproto.Copy{Plane: obsproto.SharedPlane}, p.fullCopy())
+	assert.Equal(t, obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{obsproto.PartOrgs: json.RawMessage(`{"all":true}`)}}, p.fullCopy())
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	healthBecomes(t, db, channelConnected)
 	for _, credential := range []string{good, otherPlane, otherWorkload, wrong} {
@@ -570,16 +570,15 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 func TestChannelKeepsPlanesApart(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
-	shared, own := core.newCredential(QueryWorkload, ""), core.newCredential(QueryWorkload, orgA)
-	h := startHub(t, db, core, func(h *hub) {
-		h.planeOf = func(wl modkit.Workload) (string, bool) { return cmp.Or(wl.OrgID, obsproto.SharedPlane), true }
-	})
+	shared := core.newCredential(QueryWorkload, "")
+	planeA, own := addPlane(t, db, core, orgA)
+	h := startHub(t, db, core, nil)
 	ctx := context.Background()
 
 	expired, live, theirs := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: expired, Kind: "test.work", Expires: time.Now().Add(-time.Second)}))
 	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: live, Kind: "test.work", Expires: time.Now().Add(time.Hour)}))
-	require.NoError(t, h.queue(ctx, orgA, outbound{ID: theirs, Kind: "test.work"}))
+	require.NoError(t, h.queue(ctx, planeA, outbound{ID: theirs, Kind: "test.work"}))
 
 	p := h.connect(t, shared, "q-0", true)
 	assert.Equal(t, obsproto.SharedPlane, p.fullCopy().Plane)
@@ -591,13 +590,13 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 	p.confirm("not-a-uuid")
 	p.confirm(live)
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
-	assert.Equal(t, []string{theirs}, waiting(t, db, orgA), "a plane can't confirm another plane's message")
+	assert.Equal(t, []string{theirs}, waiting(t, db, planeA), "a plane can't confirm another plane's message")
 
 	other := h.connect(t, own, "q-0", true)
-	assert.Equal(t, orgA, other.fullCopy().Plane)
+	assert.Equal(t, planeA, other.fullCopy().Plane)
 	assert.Equal(t, theirs, other.next().ID)
 	require.NoError(t, h.drop(ctx, theirs))
-	assert.Empty(t, waiting(t, db, orgA))
+	assert.NotContains(t, waiting(t, db, planeA), theirs)
 }
 
 // TestChannelClosesAConnectionItNoLongerTrusts: a newer connection of the same instance, a revoked credential and unanswered pings each close a connection.

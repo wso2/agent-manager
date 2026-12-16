@@ -101,6 +101,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"signing key, which the collector reads with no credential.",
 	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and judge connection routes, mounted with modkit.Runtime.Handle: " +
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"planeRoutes", "Handle", "r.method"}: "the observability module's plane routes, mounted with modkit.Runtime.Handle: the module host registers each " +
+		"route through RouteRegistrar.HandleModuleRoute, which applies the plane permission every one of them names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
@@ -170,12 +172,12 @@ var gatewayInternalRoutes = []string{
 	"GET /secrets/{handle}/value",
 }
 
-// observabilityHostEnforced are the evaluation permissions, which TestObservabilityRoutesAreAuthorized pins per route.
+// observabilityHostEnforced are the evaluation and plane permissions, which TestObservabilityRoutesAreAuthorized pins per route.
 var observabilityHostEnforced = []string{
 	"observability.EvaluatorRead", "observability.EvaluatorCreate", "observability.EvaluatorUpdate",
 	"observability.EvaluatorDelete", "observability.MonitorRead", "observability.MonitorCreate",
 	"observability.MonitorUpdate", "observability.MonitorDelete", "observability.MonitorExecute",
-	"observability.JudgeManage",
+	"observability.JudgeManage", "observability.PlaneManage",
 }
 
 func init() {

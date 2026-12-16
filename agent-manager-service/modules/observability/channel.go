@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -81,21 +82,27 @@ type inbound func(ctx context.Context, from *planeConn, msg obsproto.Message) er
 // copySource reads one part of the full copy a plane gets when it connects.
 type copySource func(ctx context.Context, plane string) (any, error)
 
-// planeConns are a plane's connections to this amp-api copy, oldest first.
+// planeConns are a plane's connections to this amp-api copy, oldest first, and its own sender.
 type planeConns struct {
 	conns []*planeConn
 	// sent is the number of the last message sent since the connections last changed.
 	sent int64
 	// changes counts the changes to conns.
 	changes int
+	// next hands the plane's sender the plane's newest message number; done ends the sender.
+	next chan planeState
+	done chan struct{}
 }
 
-// hub is amp-api's end of the channel: it keeps each plane's connections, queues messages in the table and sends them.
+// hub is amp-api's end of the channel: it keeps each plane's connections, queues messages in the table and sends them,
+// one sender per plane.
 type hub struct {
-	db        func() *gorm.DB
-	log       *slog.Logger
-	checkIn   func(context.Context, modkit.CheckIn) (modkit.Workload, error)
-	planeOf   func(modkit.Workload) (string, bool)
+	db      func() *gorm.DB
+	log     *slog.Logger
+	checkIn func(context.Context, modkit.CheckIn) (modkit.Workload, error)
+	// shared is whether there is a shared plane; moved, when set, tells of an organization moved to another plane in tx.
+	shared    bool
+	moved     func(ctx context.Context, tx *gorm.DB, org string) error
 	poll      time.Duration
 	pingEvery time.Duration
 	pongWait  time.Duration
@@ -107,26 +114,23 @@ type hub struct {
 	mu     sync.Mutex
 	planes map[string]*planeConns
 	tries  map[string][]time.Time
+	// opening counts each plane's connections being opened on this copy.
+	opening map[string]int
 	// marked is when this copy last recorded each plane as connected.
 	marked map[string]time.Time
 	wake   chan struct{}
 }
 
-// newHub is a hub with no connection.
+// newHub is a hub with no connection, for an install with a shared plane; its full copy says which organizations a plane serves.
 func newHub(db func() *gorm.DB, log *slog.Logger, checkIn func(context.Context, modkit.CheckIn) (modkit.Workload, error)) *hub {
-	return &hub{
-		db: db, log: log, checkIn: checkIn, planeOf: planeOf, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
+	h := &hub{
+		db: db, log: log, checkIn: checkIn, shared: true, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
 		copies: map[string]copySource{}, handlers: map[string]inbound{},
-		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, marked: map[string]time.Time{}, wake: make(chan struct{}, 1),
+		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, opening: map[string]int{}, marked: map[string]time.Time{},
+		wake: make(chan struct{}, 1),
 	}
-}
-
-// planeFor is the plane that serves an organization: the shared one.
-func planeFor(string) string { return obsproto.SharedPlane }
-
-// planeOf is the plane a checked-in workload is: the shared one, for a credential that names no organization.
-func planeOf(wl modkit.Workload) (string, bool) {
-	return obsproto.SharedPlane, wl.Name == QueryWorkload && wl.OrgID == ""
+	h.addCopy(obsproto.PartOrgs, h.orgsCopy)
+	return h
 }
 
 // on sets the handler of a kind of message planes send.
@@ -144,12 +148,8 @@ func (h *hub) queue(ctx context.Context, plane string, out outbound) error {
 	return err
 }
 
-// queueTx writes a message for plane in tx, numbered under the plane's row lock so messages keep commit order.
-func (h *hub) queueTx(ctx context.Context, tx *gorm.DB, plane string, out outbound) error {
-	body, err := json.Marshal(out.Body)
-	if err != nil {
-		return fmt.Errorf("encoding a %s message: %w", out.Kind, err)
-	}
+// lockPlane takes plane's row lock in tx by moving its message number on, adding the row if it has none.
+func lockPlane(ctx context.Context, tx *gorm.DB, plane string) error {
 	tx = tx.WithContext(ctx)
 	now := dbx.Now()
 	number := func() (int64, error) {
@@ -164,9 +164,20 @@ func (h *hub) queueTx(ctx context.Context, tx *gorm.DB, plane string, out outbou
 			_, err = number()
 		}
 	}
+	return err
+}
+
+// queueTx writes a message for plane in tx, numbered under the plane's row lock so messages keep commit order.
+func (h *hub) queueTx(ctx context.Context, tx *gorm.DB, plane string, out outbound) error {
+	body, err := json.Marshal(out.Body)
 	if err != nil {
+		return fmt.Errorf("encoding a %s message: %w", out.Kind, err)
+	}
+	if err := lockPlane(ctx, tx, plane); err != nil {
 		return fmt.Errorf("numbering a %s message: %w", out.Kind, err)
 	}
+	tx = tx.WithContext(ctx)
+	now := dbx.Now()
 	var state planeState
 	if err := tx.Select("seq").Where("plane_id = ?", plane).Take(&state).Error; err != nil {
 		return fmt.Errorf("numbering a %s message: %w", out.Kind, err)
@@ -221,7 +232,7 @@ func (h *hub) run(ctx context.Context) error {
 	}
 }
 
-// deliver sends each connected plane the messages made since the last one it was sent.
+// deliver hands each connected plane's sender the plane's newest message number, starting the sender if it has none.
 func (h *hub) deliver(ctx context.Context) {
 	h.mu.Lock()
 	ids := make([]string, 0, len(h.planes))
@@ -239,20 +250,48 @@ func (h *hub) deliver(ctx context.Context) {
 		}
 		return
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for _, state := range states {
-		h.deliverTo(ctx, state)
+		p := h.planes[state.PlaneID]
+		if p == nil || state.Seq <= p.sent {
+			continue
+		}
+		if p.next == nil {
+			p.next, p.done = make(chan planeState, 1), make(chan struct{})
+			go h.sender(ctx, p)
+		}
+		select {
+		case p.next <- state:
+		default:
+			// The sender has a number to work on; it reads every message after the last it sent.
+		}
 	}
 }
 
-// deliverTo sends a plane's newest connection its messages after the last sent, dropping those that expired.
-func (h *hub) deliverTo(ctx context.Context, state planeState) {
+// sender sends one plane its messages, so a plane that stops reading holds up only itself.
+func (h *hub) sender(ctx context.Context, p *planeConns) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-p.done:
+			return
+		case state := <-p.next:
+			h.deliverTo(ctx, p, state)
+		}
+	}
+}
+
+// deliverTo sends a plane's newest connection its messages after the last sent, dropping those that expired; a list of
+// organizations goes to every connection, since each copy of the plane keeps its own.
+func (h *hub) deliverTo(ctx context.Context, p *planeConns, state planeState) {
 	h.mu.Lock()
-	p := h.planes[state.PlaneID]
-	if p == nil || state.Seq <= p.sent {
+	if len(p.conns) == 0 || state.Seq <= p.sent {
 		h.mu.Unlock()
 		return
 	}
-	c, sent, changes := p.conns[len(p.conns)-1], p.sent, p.changes
+	others, c, sent, changes := slices.Clone(p.conns[:len(p.conns)-1]), p.conns[len(p.conns)-1], p.sent, p.changes
 	h.mu.Unlock()
 
 	db := h.db().WithContext(ctx)
@@ -269,10 +308,21 @@ func (h *hub) deliverTo(ctx context.Context, state planeState) {
 			if err := db.Where("id = ?", row.ID).Delete(&planeMessage{}).Error; err != nil {
 				h.log.WarnContext(ctx, "observability: dropping an expired message failed", "message", row.ID, "error", err)
 			}
-		} else if err := c.send(obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: json.RawMessage(row.Body)}); err != nil {
-			h.log.WarnContext(ctx, "observability: sending to a plane failed; closing its connection", "plane", c.plane, "instance", c.instance, "error", err)
-			c.close(closeGoingAway, "send failed")
-			return
+		} else {
+			msg := obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: json.RawMessage(row.Body)}
+			if err := c.send(msg); err != nil {
+				h.log.WarnContext(ctx, "observability: sending to a plane failed; closing its connection", "plane", c.plane, "instance", c.instance, "error", err)
+				c.close(closeGoingAway, "send failed")
+				return
+			}
+			if row.Kind == obsproto.KindPlaneOrgs {
+				for _, o := range others {
+					if err := o.send(msg); err != nil {
+						h.log.WarnContext(ctx, "observability: sending a plane its organizations failed; closing that connection", "plane", o.plane, "instance", o.instance, "error", err)
+						o.close(closeGoingAway, "send failed")
+					}
+				}
+			}
 		}
 		sent = row.Seq
 	}
@@ -333,6 +383,9 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 		}
 		if len(p.conns) == 0 {
 			delete(h.planes, c.plane)
+			if p.done != nil {
+				close(p.done)
+			}
 		}
 	}
 	h.mu.Unlock()
@@ -351,6 +404,19 @@ func (h *hub) closeAll() {
 	h.mu.Unlock()
 	for _, c := range all {
 		c.close(closeGoingAway, "amp-api is stopping")
+	}
+}
+
+// closePlane closes a plane's connections to this copy.
+func (h *hub) closePlane(planeID, why string) {
+	h.mu.Lock()
+	var conns []*planeConn
+	if p := h.planes[planeID]; p != nil {
+		conns = append(conns, p.conns...)
+	}
+	h.mu.Unlock()
+	for _, c := range conns {
+		c.close(closeRefused, why)
 	}
 }
 
@@ -383,6 +449,11 @@ func (h *hub) fullCopy(ctx context.Context, plane string) (obsproto.Message, err
 // seen records that plane is connected now, or, with connected false, that its last connection here closed; that clears
 // seen_at only if no other copy recorded the plane as connected since this one did.
 func (h *hub) seen(ctx context.Context, plane string, connected bool) {
+	h.mark(ctx, plane, connected, true)
+}
+
+// mark is seen; with add false a plane with no row, one disconnected meanwhile, gets none.
+func (h *hub) mark(ctx context.Context, plane string, connected, add bool) {
 	db := h.db().WithContext(ctx)
 	now := dbx.Now()
 	var at *time.Time
@@ -407,7 +478,7 @@ func (h *hub) seen(ctx context.Context, plane string, connected bool) {
 		return r.RowsAffected, r.Error
 	}
 	marked, err := mark()
-	if err == nil && marked == 0 && connected {
+	if err == nil && marked == 0 && connected && add {
 		// The plane has no row yet: add it, which another copy may do at the same time, and mark it again if so.
 		var added bool
 		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: at, UpdatedAt: now}); err == nil && !added {

@@ -64,7 +64,7 @@ func (f *Factory) traces(ctx context.Context, project, agent string) (*observers
 	)
 }
 
-// traceQueryURL asks the observability module for observability-query's URL; a 501 says the module is off.
+// traceQueryURL asks the observability module for the URL of the plane serving the organization; a 501 says the module is off.
 func traceQueryURL(ctx context.Context, client *amsvc.ClientWithResponses) (string, error) {
 	resp, err := client.GetAgentSetupWithResponse(ctx)
 	if err != nil {
@@ -73,7 +73,11 @@ func traceQueryURL(ctx context.Context, client *amsvc.ClientWithResponses) (stri
 	if resp.JSON200 == nil {
 		return "", ErrorFromServer[amsvc.ErrorResponse](resp.HTTPResponse, nil)
 	}
-	return resp.JSON200.QueryUrl, nil
+	if resp.JSON200.QueryUrl == nil || *resp.JSON200.QueryUrl == "" {
+		return "", clierr.New(clierr.FeatureUnavailable,
+			"no observability plane serves this organization: connect one on the Observability plane page in the console")
+	}
+	return *resp.JSON200.QueryUrl, nil
 }
 
 // traceIDs looks up the IDs of the project and the agent, which observability-query takes.

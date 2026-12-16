@@ -283,7 +283,7 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, and each evaluation route needs its own.
+// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, each evaluation route needs its own, and every plane route needs the plane permission.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
@@ -294,22 +294,29 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"
 	assert.Equal(t, map[string][]rbac.Permission{
-		"GET /observability/setup":                        nil,
-		"POST /observability/agents/{agentName}/span-key": {rbac.AgentTokenManage},
-		"GET /observability/evaluators":                   perm(observability.EvaluatorRead),
-		"POST /observability/evaluators":                  perm(observability.EvaluatorCreate),
-		"GET /observability/evaluators/{identifier}":      perm(observability.EvaluatorRead),
-		"PUT /observability/evaluators/{identifier}":      perm(observability.EvaluatorUpdate),
-		"DELETE /observability/evaluators/{identifier}":   perm(observability.EvaluatorDelete),
-		"GET " + monitors:                                 perm(observability.MonitorRead),
-		"POST " + monitors:                                perm(observability.MonitorCreate),
-		"GET " + monitor:                                  perm(observability.MonitorRead),
-		"PATCH " + monitor:                                perm(observability.MonitorUpdate),
-		"DELETE " + monitor:                               perm(observability.MonitorDelete),
-		"POST " + monitor + "/start":                      perm(observability.MonitorExecute),
-		"POST " + monitor + "/stop":                       perm(observability.MonitorExecute),
-		"GET /observability/judge-connection":             perm(observability.JudgeManage),
-		"PUT /observability/judge-connection":             perm(observability.JudgeManage),
+		"GET /observability/setup":                          nil,
+		"POST /observability/agents/{agentName}/span-key":   {rbac.AgentTokenManage},
+		"GET /observability/evaluators":                     perm(observability.EvaluatorRead),
+		"POST /observability/evaluators":                    perm(observability.EvaluatorCreate),
+		"GET /observability/evaluators/{identifier}":        perm(observability.EvaluatorRead),
+		"PUT /observability/evaluators/{identifier}":        perm(observability.EvaluatorUpdate),
+		"DELETE /observability/evaluators/{identifier}":     perm(observability.EvaluatorDelete),
+		"GET " + monitors:                                   perm(observability.MonitorRead),
+		"POST " + monitors:                                  perm(observability.MonitorCreate),
+		"GET " + monitor:                                    perm(observability.MonitorRead),
+		"PATCH " + monitor:                                  perm(observability.MonitorUpdate),
+		"DELETE " + monitor:                                 perm(observability.MonitorDelete),
+		"POST " + monitor + "/start":                        perm(observability.MonitorExecute),
+		"POST " + monitor + "/stop":                         perm(observability.MonitorExecute),
+		"GET /observability/judge-connection":               perm(observability.JudgeManage),
+		"PUT /observability/judge-connection":               perm(observability.JudgeManage),
+		"GET /observability/plane":                          perm(observability.PlaneManage),
+		"POST /observability/plane":                         perm(observability.PlaneManage),
+		"DELETE /observability/plane":                       perm(observability.PlaneManage),
+		"POST /observability/plane/credential":              perm(observability.PlaneManage),
+		"POST /observability/plane/join-codes":              perm(observability.PlaneManage),
+		"POST /observability/plane/join":                    perm(observability.PlaneManage),
+		"DELETE /observability/plane/organizations/{orgId}": perm(observability.PlaneManage),
 	}, perms)
 }
 
@@ -346,6 +353,17 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 	}
 	assert.Equal(t, audit.Action("observability:judge:set"), actions["PUT /observability/judge-connection"])
 	assert.True(t, failClosed["PUT /observability/judge-connection"], "setting the judge key refuses to run unrecorded")
+	for pattern, action := range map[string]audit.Action{
+		"POST /observability/plane":                         "observability:plane:connect",
+		"DELETE /observability/plane":                       "observability:plane:disconnect",
+		"POST /observability/plane/credential":              "observability:plane:new_credential",
+		"POST /observability/plane/join-codes":              "observability:plane:make_join_code",
+		"POST /observability/plane/join":                    "observability:plane:join",
+		"DELETE /observability/plane/organizations/{orgId}": "observability:plane:remove_organization",
+	} {
+		assert.Equal(t, action, actions[pattern], pattern)
+		assert.True(t, failClosed[pattern], "%s moves an organization or makes a credential, so it refuses to run unrecorded", pattern)
+	}
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {

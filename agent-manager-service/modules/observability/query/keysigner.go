@@ -96,15 +96,16 @@ func (k *KeySigner) Sign(_ context.Context, msg obsproto.Message) error {
 	return nil
 }
 
-// Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer verify; a failure has it tried again.
+// Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer
+// verify: a key, a gateway's, or all the organization's, as when it leaves the plane. A failure has it tried again.
 func (k *KeySigner) Cancel(_ context.Context, msg obsproto.Message) error {
 	var c obsproto.KeyCancel
 	if err := json.Unmarshal(msg.Body, &c); err != nil {
 		k.log.Warn("observability-query: skipped a gateway key cancel that is not readable", "message", msg.ID, "error", err)
 		return nil
 	}
-	if c.OrgID == "" || c.GatewayID == "" {
-		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization and gateway", "message", msg.ID)
+	if c.OrgID == "" || (c.GatewayID == "" && c.KeyID != "") {
+		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization, or a key and no gateway", "message", msg.ID)
 		return nil
 	}
 	n, err := k.signer.CancelGatewayKeys(c.OrgID, c.GatewayID, c.KeyID)

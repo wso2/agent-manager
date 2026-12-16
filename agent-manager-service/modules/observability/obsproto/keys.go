@@ -47,10 +47,10 @@ type KeySign struct {
 	SealKey string `json:"sealKey"`
 }
 
-// KeyCancel is the body of a key.cancel message: cancel the gateway's key KeyID, or all of the gateway's keys when KeyID is empty.
+// KeyCancel is the body of a key.cancel message: cancel the gateway's key KeyID, or all of the gateway's keys when KeyID is empty, or all of the organization's gateway keys when GatewayID is empty too.
 type KeyCancel struct {
 	OrgID     string `json:"orgId"`
-	GatewayID string `json:"gatewayId"`
+	GatewayID string `json:"gatewayId,omitempty"`
 	KeyID     string `json:"keyId,omitempty"`
 }
 

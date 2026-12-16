@@ -106,8 +106,7 @@ func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
 	return signed, nil
 }
 
-// saveGatewayKey writes a public half to its file through a temporary file,
-// so the keys URL never reads half a file.
+// saveGatewayKey writes a public half to its file.
 func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 	if err := os.MkdirAll(s.gatewayDir, 0o700); err != nil {
 		return err
@@ -116,12 +115,18 @@ func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.gatewayDir, "."+f.ID+".*")
+	return replaceFile(filepath.Join(s.gatewayDir, f.ID+".json"), b)
+}
+
+// replaceFile writes data to path through a temporary file, readable by its owner only, so no reader sees half a
+// file.
+func replaceFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(b)
+	_, err = tmp.Write(data)
 	if err == nil {
 		err = tmp.Sync()
 	}
@@ -131,7 +136,7 @@ func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.gatewayDir, f.ID+".json"))
+	return os.Rename(tmp.Name(), path)
 }
 
 // gatewayKeys reads the saved public halves; a file that can't be read as
@@ -175,10 +180,12 @@ func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool) {
 }
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
-// keyID's when it is set, so they no longer verify; it returns how many.
+// keyID's when it is set, or every gateway key of the organization when
+// neither the gateway nor a key is named, so they no longer verify; it
+// returns how many.
 func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) {
-	if orgID == "" || gatewayID == "" {
-		return 0, errors.New("a gateway key cancel needs the organization and gateway")
+	if orgID == "" || (gatewayID == "" && keyID != "") {
+		return 0, errors.New("a gateway key cancel needs the organization, and the gateway of a key it names")
 	}
 	var keys []gatewayKeyFile
 	if keyID != "" {
@@ -193,7 +200,7 @@ func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) 
 	}
 	n := 0
 	for _, k := range keys {
-		if k.OrgID != orgID || k.GatewayID != gatewayID {
+		if k.OrgID != orgID || (gatewayID != "" && k.GatewayID != gatewayID) {
 			continue
 		}
 		err := os.Remove(filepath.Join(s.gatewayDir, k.ID+".json"))
