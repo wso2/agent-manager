@@ -188,6 +188,25 @@ The folder runs no credential step and no bundled ClickHouse. observability-quer
 
 Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
 
+### On Kubernetes
+
+On Kubernetes the data plane installs from a chart of its own, [`deployments/helm/amp-observability`](../../deployments/helm/amp-observability/README.md), in another namespace or cluster than the product chart's Agent Manager. It is the same data plane as the `observability` folder above, with the same settings and the same one connection to Agent Manager:
+
+1. In the product chart, give the internal server a certificate for the host the data plane connects to (`internalTls.existingSecret`), and turn the module on with the addresses agents and browsers reach (`modules.observability.otlpUrl` and `queryUrl`).
+2. Make observability-query's credential once, in the running Agent Manager pod, into a Secret in the data plane's namespace: `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query`.
+3. Install the chart with Agent Manager's internal address (`agentManager.internalUrl`), the CA that signed its certificate (`agentManager.caSecret`), the credential's Secret, and the data-plane settings below under `config`, such as `query.keys-url` and `query.allowed-origins`, or `query.core-host`.
+
+| In the Compose folder | In the chart |
+|---|---|
+| `observability-init`, which writes each reader's files into its own volume | An init Job before every install and upgrade, which writes them into a Secret per reader; passwords are kept |
+| `observability-migrate` | A schema Job on every install and upgrade |
+| `observability-signing`, observability-query's key volume | One Secret, made once, that every copy of observability-query mounts |
+| `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |
+| `SSL_CERT_FILE` for a company CA | `agentManager.caSecret` |
+| Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its four passwords in a Secret |
+
+The chart's README covers each value, exposing the collector and observability-query with an Ingress or a LoadBalancer, your own ClickHouse, and the Secrets that stay after `helm uninstall`.
+
 ## Data-plane settings
 
 `amp-observability` reads its settings from `MODULE_OBSERVABILITY_<KEY>` or `MODULE_OBSERVABILITY_<KEY>_FILE` (the file's content), which win, and from the YAML file `--config` names. Passwords are set only through `_FILE`, never in the settings file. `init` copies each reader's settings into its folder (`query/settings.yaml`, `migrate/settings.yaml`), without passwords. In the Compose stack, `observability-init` reads [`observability.yaml`](../../deployments/compose/observability.yaml), where you set these keys, and `docker-compose.yml` sets the ones only Compose knows (file owners, where `amp-api` is, its consoles' origins and the skipped check of its self-signed certificate) on its environment.
@@ -311,7 +330,7 @@ observability-query shares no network with ThunderID, so it reaches ThunderID's 
 ## How the key is checked
 
 - observability-query makes an ECDSA P-256 key pair on its first start and saves the private key at `query.signing-key-file` (`/amp/signing/signing-key.pem`), mode 0600 in a 0700 folder, in the `observability-signing` volume, which no other container mounts, `observability-init` included. The image makes that folder owned by uid 1000, the user Compose runs observability-query as, so a new volume starts with that owner and mode; run it as another user and give the folder to that user. Later starts load it, and refuse a file others may read or its group may change. The private key is never logged, sent or served. **Back up that volume**: with a new signing key, every span key signed before it is refused, and each agent needs a new one.
-- A plane has one signing key, and every copy of observability-query in it must load the same file: the collector reads `/keys` from whichever copy answers, so a span key signed by a copy with another key gets 401. With Compose there is one copy, and the volume keeps its key. On Kubernetes, make the key once (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out signing-key.pem`), keep it in a Secret, and mount that Secret read-only at `/amp/signing` in every copy, with `defaultMode: 0440` and the pod's `fsGroup: 1000`, so the user observability-query runs as can read it. A copy that finds no key in that read-only folder can't make one, so it doesn't start.
+- A plane has one signing key, and every copy of observability-query in it must load the same file: the collector reads `/keys` from whichever copy answers, so a span key signed by a copy with another key gets 401. With Compose there is one copy, and the volume keeps its key. On Kubernetes, [the data plane's chart](../../deployments/helm/amp-observability/README.md) makes the key once, keeps it in a Secret, and mounts that Secret read-only at `/amp/signing` in every copy, readable by the user observability-query runs as. A copy that finds no key in that read-only folder can't make one, so it doesn't start.
 - observability-query serves the public key, a JWK Set with no sign-in, at `http://observability-query:8080/keys`, on the internal `observability-keys` network that only it and the collector join; it is never published. While the module is off it serves no key.
 - The collector reads that URL (`collector.keys-url`) when it first checks a key, keeps the keys for 5 minutes, and reads it again sooner for a key whose `kid` it doesn't know. It has no other copy: while observability-query is down, the collector refuses every span once its keys are 5 minutes old, until observability-query is back. Nothing a request does makes observability-query or the collector call `amp-api`.
 - A key is accepted when one of those public keys verifies its signature (ES256), its issuer is `amp-obs-plane`, and it hasn't expired. The audience isn't checked. Anything else, such as a user token or a key `amp-api` signed, gets 401.
