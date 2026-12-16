@@ -203,6 +203,8 @@ An organization can send its spans to a data plane it runs itself, on its own ma
 
 **A shared plane or none.** The install has a shared plane when the module's `otlp-endpoint` and `query-url` are both set in `amp.yaml`. The Compose stack sets both, so one machine and hybrid mode keep their shared plane as before. For none, remove the two lines, and `gateway-otlp-endpoint`, from the observability entry in `amp.yaml` and restart `amp-api`. `amp-api` doesn't start with only one of the two, or with `gateway-otlp-endpoint` alone. With no shared plane the module's health stays `ok`, and its `channel` line says `no shared plane`.
 
+**In the console.** Open **Infrastructure**, then **Observability plane**. The page says which plane serves the organization. An admin sees **Connect your own**, which opens the four steps below (download, configure with **Create credential**, start, wait until it shows **Connected**), and **Join a plane another organization runs**. Once the organization is on a plane, the page shows it, with **Add an organization**, **New credential** and **Disconnect** for the owner and **Leave** for a member. With no plane, agents have no **Traces** tab and the **Set up agent** drawer has no trace steps.
+
 **Connect a plane.** An admin of the organization does it; the routes need `observability:plane:manage`, which only Agent Manager Admin has:
 
 1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane.
