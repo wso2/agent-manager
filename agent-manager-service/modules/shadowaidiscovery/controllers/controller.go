@@ -20,6 +20,7 @@
 package controllers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,6 +75,8 @@ type ShadowAgentController interface {
 	OnboardFinding(w http.ResponseWriter, r *http.Request)
 	GetInventoryTemplate(w http.ResponseWriter, r *http.Request)
 	UploadInventory(w http.ResponseWriter, r *http.Request)
+	CreateRunnerScan(w http.ResponseWriter, r *http.Request)
+	UploadScanResults(w http.ResponseWriter, r *http.Request)
 }
 
 type shadowAgentController struct {
@@ -571,12 +574,80 @@ func (c *shadowAgentController) writeShadowError(w http.ResponseWriter, r *http.
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "The registered agent was not found in the project")
 	case errors.Is(err, models.ErrShadowAlreadyOnboarded):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "The agent is already onboarded")
+	case errors.Is(err, models.ErrShadowScanCommandUnavailable):
+		httpx.WriteErrorResponse(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, models.ErrInvalidInput):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	default:
 		c.log.Error(fallback, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
 	}
+}
+
+// CreateRunnerScan creates a pending source code scan and returns the parts
+// of its scan command.
+func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.Request) {
+	id, ok := shadowConnectionID(w, r)
+	if !ok {
+		return
+	}
+	var req apiv1.ShadowRunnerScanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	opts := models.ShadowScanOptions{AIReview: req.AiReview}
+	res, err := c.svc.CreateRunnerScan(r.Context(), modkit.OrgID(r.Context()), id, opts)
+	if err != nil {
+		c.writeShadowError(w, r, err, "Failed to create the scan command")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusCreated, apiv1.ShadowRunnerScanResponse{
+		ScanId: res.ScanID.String(),
+		Image:  res.Image,
+	})
+}
+
+// maxShadowResultsBodyBytes bounds a results upload: up to 1000 agents with
+// their evidence and two lists of up to 5000 repositories.
+const maxShadowResultsBodyBytes = 8 << 20
+
+// UploadScanResults saves the results object of a scan command's results
+// file, uploaded from the console, for its pending scan.
+func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http.Request) {
+	c.extendShadowUploadDeadlines(w, r)
+	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "Scan not found")
+		return
+	}
+	// Unknown fields are ignored, so a newer scan command's results file
+	// with one more field can still be uploaded.
+	var req models.PublishShadowScanRequest
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxShadowResultsBodyBytes))
+	if err == nil {
+		dec := json.NewDecoder(bytes.NewReader(body))
+		err = dec.Decode(&req)
+		if err == nil && dec.More() {
+			err = errors.New("unexpected data after the request body")
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			httpx.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+			return
+		}
+		c.log.Warn("Failed to parse scan results", "scanId", id, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	res, err := c.svc.UploadScanResults(r.Context(), modkit.OrgID(r.Context()), id, &req)
+	if err != nil {
+		c.writeShadowError(w, r, err, "Failed to save the scan results")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, res)
 }
 
 // maxShadowInventoryRequestBytes bounds an inventory file upload: the file

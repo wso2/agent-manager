@@ -127,7 +127,21 @@ type ShadowAgentService interface {
 	// UploadInventory saves a Bring your own inventory file as a finished
 	// scan of the connection.
 	UploadInventory(ctx context.Context, orgID string, id uuid.UUID, fileName string, data []byte) (*ShadowInventoryUpload, error)
+	// CreateRunnerScan creates a pending scan of a source code connection
+	// and returns the parts of the scan command that runs it.
+	CreateRunnerScan(ctx context.Context, orgID string, id uuid.UUID, opts models.ShadowScanOptions) (*ShadowRunnerScan, error)
+	// UploadScanResults saves the uploaded results file of a pending source
+	// code scan and finishes the scan.
+	UploadScanResults(
+		ctx context.Context, orgID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
+	) (*models.PublishShadowScanResponse, error)
 }
+
+// SettingScannerImage is the module setting that names the source code scan
+// command's container image. There is no default: the scanner image is not
+// released with amp-2.x, so a deployment that offers source code scans sets
+// it, such as to an image built from shadow-agent-runner.
+const SettingScannerImage = "scanner_image"
 
 // AgentDirectory is the part of the core's read API the service uses to find
 // the agent an unmanaged agent is onboarded as. rt.Core() implements it.
@@ -145,21 +159,24 @@ type shadowAgentService struct {
 	// allowPrivateEndpoints lets a connection's endpoints use plain http://
 	// (the module setting allow_private_endpoints).
 	allowPrivateEndpoints bool
-	logger                *slog.Logger
-	now                   func() time.Time
+	// scannerImage is the module setting scanner_image; empty refuses source
+	// code scan commands.
+	scannerImage string
+	logger       *slog.Logger
+	now          func() time.Time
 }
 
 // NewShadowAgentService creates a ShadowAgentService. allowPrivateEndpoints
 // is the module setting allow_private_endpoints: the connectors' HTTP client
 // then also reaches private addresses, so plain http:// endpoints are
-// allowed too.
+// allowed too. scannerImage is the module setting scanner_image.
 func NewShadowAgentService(
 	repo repositories.ShadowAgentRepository, connectors ShadowConnectors, agents AgentDirectory,
-	secrets modkit.Secrets, allowPrivateEndpoints bool, logger *slog.Logger,
+	secrets modkit.Secrets, allowPrivateEndpoints bool, scannerImage string, logger *slog.Logger,
 ) ShadowAgentService {
 	return &shadowAgentService{
 		repo: repo, connectors: connectors, agents: agents, secrets: secrets, allowPrivateEndpoints: allowPrivateEndpoints,
-		logger: logger, now: time.Now,
+		scannerImage: scannerImage, logger: logger, now: time.Now,
 	}
 }
 
@@ -530,19 +547,22 @@ func (s *shadowAgentService) secretWrite(
 // The audit record detail keys. Each action that sets one declares it in the
 // manifest.
 const (
-	AuditResourceConnection     = "connection"
-	AuditResourceFinding        = "finding"
-	AuditDetailProvider         = "provider"
-	AuditDetailEndpoint         = "endpoint"
-	AuditDetailSecretChanged    = "secretChanged"
-	AuditDetailEndpointsChanged = "endpointsChanged"
-	AuditDetailScanID           = "scanId"
-	AuditDetailFormat           = "format"
-	AuditDetailAgentsRead       = "agentsRead"
-	AuditDetailAgents           = "agents"
-	AuditDetailLeftOut          = "leftOut"
-	AuditDetailIgnoredColumns   = "ignoredColumns"
-	AuditDetailAgentID          = "agentId"
+	AuditResourceConnection        = "connection"
+	AuditResourceFinding           = "finding"
+	AuditDetailProvider            = "provider"
+	AuditDetailEndpoint            = "endpoint"
+	AuditDetailSecretChanged       = "secretChanged"
+	AuditDetailEndpointsChanged    = "endpointsChanged"
+	AuditDetailScanID              = "scanId"
+	AuditDetailFormat              = "format"
+	AuditDetailAgentsRead          = "agentsRead"
+	AuditDetailAgents              = "agents"
+	AuditDetailLeftOut             = "leftOut"
+	AuditDetailIgnoredColumns      = "ignoredColumns"
+	AuditDetailAgentID             = "agentId"
+	AuditDetailScannedRepositories = "scannedRepositories"
+	AuditDetailFailedRepositories  = "failedRepositories"
+	AuditDetailComplete            = "complete"
 )
 
 // auditConnection names the connection on the request's audit record, with

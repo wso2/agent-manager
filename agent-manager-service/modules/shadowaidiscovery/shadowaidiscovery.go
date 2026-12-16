@@ -28,6 +28,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -64,6 +65,8 @@ const (
 	ActionFindingDelete    = "finding:delete"
 	ActionFindingClear     = "finding:clear"
 	ActionInventoryUpload  = "inventory:upload"
+	// ActionScanResultsUpload is the upload of a source code scan's results file from the console.
+	ActionScanResultsUpload = "scan_result:upload"
 )
 
 // connectionDetails are what a connection change records: its platform, the scheme and host of its main endpoint, and
@@ -89,7 +92,11 @@ func auditActions() []modkit.AuditAction {
 		{Name: ActionConnectionDelete, Class: "credential", Description: "Delete an AI platform connection", Details: connectionDetails},
 		// A test reads the platform with the stored credential.
 		notice(ActionConnectionTest, "Test an AI platform connection", nil),
-		notice(ActionScanCreate, "Start a scan", nil),
+		// A source code scan command records its connection and the pending scan; a cloud scan records nothing more.
+		notice(ActionScanCreate, "Start a scan, or create a source code scan command", map[string]string{
+			services.AuditDetailProvider: "enum",
+			services.AuditDetailScanID:   "identifier",
+		}),
 		notice(ActionScanCancel, "Cancel a scan", nil),
 		notice(ActionScanDelete, "Delete a scan", nil),
 		notice(ActionScanClear, "Delete the finished scans", nil),
@@ -106,6 +113,15 @@ func auditActions() []modkit.AuditAction {
 			services.AuditDetailAgents:         "count",
 			services.AuditDetailLeftOut:        "count",
 			services.AuditDetailIgnoredColumns: "count",
+		}),
+		// The results' agents and repositories are counted, never named.
+		notice(ActionScanResultsUpload, "Upload the results file of a source code scan", map[string]string{
+			services.AuditDetailProvider:            "enum",
+			services.AuditDetailScanID:              "identifier",
+			services.AuditDetailAgents:              "count",
+			services.AuditDetailScannedRepositories: "count",
+			services.AuditDetailFailedRepositories:  "count",
+			services.AuditDetailComplete:            "flag",
 		}),
 	}
 }
@@ -138,6 +154,10 @@ func (module) Manifest() modkit.Manifest {
 			roleAdmin: {PermFindingRead, PermFindingCreate, PermFindingUpdate, PermFindingDelete},
 		},
 		AuditActions: auditActions(),
+		Settings: []modkit.Setting{
+			{Key: settingAllowPrivateEndpoints, Default: "false", Description: "true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network.", Advanced: true},
+			{Key: services.SettingScannerImage, Description: "The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused."},
+		},
 	}
 }
 
@@ -176,7 +196,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	log := rt.Logger()
 	repo := repositories.NewShadowAgentRepository(rt.DB())
 	connectors := newConnectors(allowPrivate, log)
-	svc := services.NewShadowAgentService(repo, connectors, rt.Core(), rt.Secrets(), allowPrivate, log)
+	svc := services.NewShadowAgentService(repo, connectors, rt.Core(), rt.Secrets(), allowPrivate,
+		strings.TrimSpace(rt.Config(services.SettingScannerImage)), log)
 	// The scan worker runs the queued scans. It runs on every replica; each scan is claimed with a lease, so one
 	// worker runs it, and another takes it over if that worker dies.
 	scanner := services.NewShadowAgentScanner(repo, connectors, rt.Secrets(), log)

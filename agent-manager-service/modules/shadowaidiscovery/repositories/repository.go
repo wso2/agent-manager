@@ -1604,7 +1604,7 @@ func ShadowScanNotPendingError(s *models.ShadowScan) error {
 			return fmt.Errorf("%w: %s", models.ErrShadowScanNotPending, r.Message)
 		}
 	}
-	return fmt.Errorf("%w: already published", models.ErrShadowScanNotPending)
+	return fmt.Errorf("%w: its results were already uploaded", models.ErrShadowScanNotPending)
 }
 
 func (r *shadowAgentRepository) ListOrgFindings(ctx context.Context, orgID string) ([]models.ShadowFinding, error) {

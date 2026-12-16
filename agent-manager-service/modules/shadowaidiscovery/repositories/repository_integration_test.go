@@ -1374,7 +1374,7 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 
 	_, err = repo.PublishScanResults(ctx, in)
 	require.ErrorIs(t, err, models.ErrShadowScanNotPending)
-	assert.Contains(t, err.Error(), "already published")
+	assert.Contains(t, err.Error(), "its results were already uploaded")
 
 	missing := in
 	missing.Apply.ScanID = uuid.New()

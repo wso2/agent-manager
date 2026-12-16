@@ -144,7 +144,7 @@ func TestShadowCancelScan(t *testing.T) {
 	assert.Equal(t, models.ShadowScanCancelledMessage, resp.Results[0].GetMessage())
 
 	assert.Equal(t, http.StatusConflict,
-		cancel(&cancelScanService{err: fmt.Errorf("%w: already published", models.ErrShadowScanNotPending)}, id).Code)
+		cancel(&cancelScanService{err: fmt.Errorf("%w: its results were already uploaded", models.ErrShadowScanNotPending)}, id).Code)
 	assert.Equal(t, http.StatusConflict,
 		cancel(&cancelScanService{err: fmt.Errorf("%w: succeeded", models.ErrShadowScanFinished)}, id).Code)
 	assert.Equal(t, http.StatusNotFound, cancel(&cancelScanService{err: models.ErrShadowScanNotFound}, id).Code)

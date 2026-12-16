@@ -51,5 +51,5 @@ var (
 	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
 	// ErrShadowScanSuperseded is a publish to a source code scan after a
 	// newer scan of the same connection published its results.
-	ErrShadowScanSuperseded = errors.New("a newer scan of this platform has already published results")
+	ErrShadowScanSuperseded = errors.New("a newer scan of this platform already has results")
 )

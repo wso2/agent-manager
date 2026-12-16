@@ -110,6 +110,9 @@ func registerRoutes(rt modkit.Runtime, c controllers.ShadowAgentController) {
 		rr.Track("amp.discovery.manage-shadow-source", actionDims("tested-shadow-source"), c.TestConnection),
 		audit(ActionConnectionTest))
 
+	rt.Handle(http.MethodPost, routeBase+"/connections/{connectionId}/runner-scans", PermFindingCreate,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("generated-shadow-scan-command"), c.CreateRunnerScan),
+		audit(ActionScanCreate))
 	rt.Handle(http.MethodGet, routeBase+"/inventory/template", PermFindingRead, c.GetInventoryTemplate)
 	rt.Handle(http.MethodPost, routeBase+"/connections/{connectionId}/inventory", PermFindingUpdate,
 		rr.Track("amp.discovery.run-shadow-scan", actionDims("uploaded-shadow-inventory"), c.UploadInventory),
@@ -126,6 +129,9 @@ func registerRoutes(rt modkit.Runtime, c controllers.ShadowAgentController) {
 	rt.Handle(http.MethodDelete, routeBase+"/scans/{scanId}", PermFindingDelete,
 		rr.Track("amp.discovery.run-shadow-scan", actionDims("deleted-shadow-scan"), c.DeleteScan),
 		audit(ActionScanDelete))
+	rt.Handle(http.MethodPost, routeBase+"/scans/{scanId}/results", PermFindingUpdate,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("uploaded-shadow-scan-results"), c.UploadScanResults),
+		audit(ActionScanResultsUpload), failClosed)
 	rt.Handle(http.MethodPost, routeBase+"/scans/{scanId}/cancel", PermFindingUpdate,
 		rr.Track("amp.discovery.run-shadow-scan", actionDims("cancelled-shadow-scan"), c.CancelScan),
 		audit(ActionScanCancel))

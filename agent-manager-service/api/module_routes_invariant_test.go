@@ -230,6 +230,7 @@ func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
 		"PUT /shadow-ai-discovery/connections/{connectionId}",
 		"DELETE /shadow-ai-discovery/connections/{connectionId}",
 		"POST /shadow-ai-discovery/connections/{connectionId}/inventory",
+		"POST /shadow-ai-discovery/scans/{scanId}/results",
 	} {
 		require.Contains(t, byPattern, pattern)
 		assert.True(t, byPattern[pattern].FailClosed, "%s must refuse to run unrecorded", pattern)

@@ -186,14 +186,14 @@ func (f fakeAgents) LockAgent(ctx context.Context, _ *gorm.DB, orgID, agentID st
 
 func newShadowSvc(repo *repomocks.ShadowAgentRepositoryMock) *shadowAgentService {
 	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgents{"support-agent": "default"},
-		testSecrets, false, discardLogger()).(*shadowAgentService)
+		testSecrets, false, "scanner:test", discardLogger()).(*shadowAgentService)
 }
 
 // newShadowSvcAllowingPrivate is newShadowSvc with the module setting
 // allow_private_endpoints on.
 func newShadowSvcAllowingPrivate(repo *repomocks.ShadowAgentRepositoryMock) *shadowAgentService {
 	return NewShadowAgentService(repo, ShadowConnectors{}, fakeAgents{"support-agent": "default"},
-		testSecrets, true, discardLogger()).(*shadowAgentService)
+		testSecrets, true, "scanner:test", discardLogger()).(*shadowAgentService)
 }
 
 // storedShadowConnection is a mock repository holding one connection whose

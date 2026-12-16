@@ -1243,7 +1243,7 @@ func TestShadowOnboardAgent_DeletedMeanwhile(t *testing.T) {
 		},
 	}
 	svc := NewShadowAgentService(repo, ShadowConnectors{}, deletedOnLock{fakeAgents{"support-agent": "default"}},
-		testSecrets, false, discardLogger())
+		testSecrets, false, "scanner:test", discardLogger())
 	_, err := svc.Onboard(auditableCtx(t), shadowTestOU, id, "default", "support-agent")
 	assert.ErrorIs(t, err, models.ErrAgentNotFound)
 }

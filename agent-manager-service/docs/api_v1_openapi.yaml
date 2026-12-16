@@ -13910,6 +13910,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /shadow-ai-discovery/connections/{connectionId}/runner-scans:
+    parameters:
+      - name: connectionId
+        in: path
+        required: true
+        description: Connection ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      x-amp-module: shadow-ai-discovery
+      tags:
+        - Shadow AI Discovery
+      summary: Create a source code scan command
+      description: |
+        Creates a pending scan of a GitHub connection and returns the parts
+        the console composes the scan command from. The command runs on the
+        customer's machine and saves a results file, which is uploaded from
+        the console (POST /shadow-ai-discovery/scans/{scanId}/results). A
+        pending scan waits for its results until they are uploaded, or the
+        scan is cancelled.
+      operationId: createShadowRunnerScan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowRunnerScanRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: Pending scan created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowRunnerScanResponse"
+        "400":
+          description: Invalid request, or the connection is not a source code repository host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Source code scans are turned off or not set up on this server, or the identity provider or audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /shadow-ai-discovery/scans:
     get:
       x-amp-module: shadow-ai-discovery
@@ -14155,6 +14217,78 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /shadow-ai-discovery/scans/{scanId}/results:
+    parameters:
+      - name: scanId
+        in: path
+        required: true
+        description: Scan ID
+        schema:
+          type: string
+          format: uuid
+    post:
+      x-amp-module: shadow-ai-discovery
+      tags:
+        - Shadow AI Discovery
+      summary: Upload the results of a source code scan
+      description: |
+        Saves the results a source code scan command wrote to its results file
+        (the file's results object) for the scan's pending scan, as the
+        signed-in user, and finishes the scan. Every agent must be valid or
+        nothing is saved, and the body is at most 8 MiB.
+      operationId: uploadShadowScanResults
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowScanResultsRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Results saved and the scan finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowScanResultsResponse"
+        "400":
+          description: Invalid results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: No such source code scan in the organization
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The scan is not waiting for results, or a newer scan of the platform already has results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 8 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /shadow-ai-discovery/findings:
     get:
       x-amp-module: shadow-ai-discovery
@@ -22604,3 +22738,114 @@ components:
           minLength: 1
           maxLength: 255
           description: The registered external agent's name.
+
+    ShadowRunnerScanRequest:
+      type: object
+      description: The choices made in Generate command for a source code scan.
+      required: [aiReview]
+      properties:
+        aiReview:
+          type: boolean
+          description: Matches the rules cannot prove go to the customer's LLM for review.
+
+    ShadowRunnerScanResponse:
+      type: object
+      description: The pending scan and the parts of the scan command that runs it.
+      required: [scanId, image]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        image:
+          type: string
+          description: The scan command's container image.
+
+    ShadowScanResultsRequest:
+      type: object
+      description: |
+        The results of a source code scan: the results object of the results
+        file the scan command saves.
+      required: [complete, scannedRepositories, failedRepositories, agents]
+      properties:
+        complete:
+          type: boolean
+          description: The command listed every repository the platform's settings name.
+        scannedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories scanned to the end.
+          items:
+            type: string
+        failedRepositories:
+          type: array
+          maxItems: 5000
+          description: The repositories the command could not scan.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsFailedRepository"
+        agents:
+          type: array
+          maxItems: 1000
+          description: The confirmed code agents.
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsAgent"
+
+    ShadowScanResultsFailedRepository:
+      type: object
+      required: [name, reason]
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+
+    ShadowScanResultsAgent:
+      type: object
+      required: [externalId, name, repository, attributes, evidence]
+      properties:
+        externalId:
+          type: string
+          description: The command's stable ID of the agent.
+        name:
+          type: string
+        repository:
+          type: string
+          description: The repository the agent is in.
+        attributes:
+          type: object
+          additionalProperties: true
+          description: Allow-listed attributes; reviewedBy (rules or ai_review) is required.
+        evidence:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ShadowScanResultsEvidence"
+
+    ShadowScanResultsEvidence:
+      type: object
+      required: [code, source, observed]
+      properties:
+        code:
+          type: string
+          description: An evidence code of the platform's provider, such as github.d1_agent_dependency.
+        source:
+          type: string
+          description: The file the evidence was found in.
+        observed:
+          type: object
+          additionalProperties: true
+
+    ShadowScanResultsResponse:
+      type: object
+      required: [scanId, status, findingsCount]
+      properties:
+        scanId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
+        findingsCount:
+          type: integer
+          description: Agents saved.
