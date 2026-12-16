@@ -43,7 +43,8 @@ const (
 	shadowScanRenewEvery = time.Minute
 	// shadowScanMaxAttempts is how many times a connection's task is claimed
 	// before it is given up: a worker that stops leaves its task to be taken
-	// over when its lease runs out.
+	// over when its lease runs out. A claim the worker released when it was
+	// stopping is not counted.
 	shadowScanMaxAttempts = 3
 	// shadowScanProgressEvery bounds how often a running connection writes
 	// the calls it made so far; its start and end are written at once.
@@ -452,7 +453,8 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 	// The result is recorded even when the worker starts stopping after the
 	// connection ended.
 	record := context.WithoutCancel(ctx)
-	if run.task.Attempts > shadowScanMaxAttempts {
+	attempt := run.task.Attempts - run.task.Releases
+	if attempt > shadowScanMaxAttempts {
 		s.finishTask(record, run, s.givenUp(record, run), nil, log)
 		return
 	}
@@ -464,7 +466,7 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 		s.finishTask(record, run, res, nil, log)
 		return
 	}
-	log.Info("Shadow agent scan of a connection started", "attempt", run.task.Attempts)
+	log.Info("Shadow agent scan of a connection started", "attempt", attempt)
 	res, in := s.scanConnection(ctx, record, run, log)
 	if ctx.Err() != nil {
 		// The scan was cancelled or taken over, or this worker is stopping:
@@ -482,13 +484,12 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 // releaseLease ends the lease of a task this worker stopped running because
 // it is stopping, so that the claim takes the task over at once rather than
 // when the lease runs out, and its organization's slot is not held by a task
-// nobody runs. The write is fenced by the task's claim; the attempt stays
-// counted.
+// nobody runs. The write is fenced by the task's claim. The attempt is not
+// counted, so a rolling restart does not use up the task's attempts.
 func (s *shadowAgentScanner) releaseLease(ctx context.Context, run *shadowTaskRun, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, shadowScanReleaseTimeout)
 	defer cancel()
-	// A lease renewed to now has run out for every later claim.
-	if _, err := s.repo.RenewScanTaskLeases(ctx, []repositories.ShadowScanTaskRef{run.ref}, s.now().UTC()); err != nil {
+	if _, err := s.repo.ReleaseScanTaskLease(ctx, run.ref, s.now().UTC()); err != nil {
 		log.Warn("Failed to release a stopped connection's lease; it is taken over when the lease runs out", "error", err)
 	}
 }
@@ -661,7 +662,8 @@ func (s *shadowAgentScanner) watch(ctx context.Context) {
 			if len(runs) == 0 {
 				continue
 			}
-			renewed, err := s.repo.RenewScanTaskLeases(ctx, shadowTaskRefs(runs), s.now().UTC().Add(shadowScanLease))
+			now := s.now().UTC()
+			renewed, err := s.repo.RenewScanTaskLeases(ctx, shadowTaskRefs(runs), now, now.Add(shadowScanLease))
 			if err != nil {
 				if ctx.Err() == nil {
 					s.logger.Warn("Failed to renew the scan task leases", "error", err)

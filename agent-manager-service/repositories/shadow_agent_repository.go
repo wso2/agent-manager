@@ -300,13 +300,21 @@ type ShadowAgentRepository interface {
 	ClaimScanTasks(
 		ctx context.Context, now time.Time, lease time.Duration, limits ShadowScanClaimLimits,
 	) ([]ShadowClaimedTask, error)
-	// RenewScanTaskLeases extends the leases of tasks to until and returns
-	// the IDs of those it renewed. A task not renewed no longer runs under
-	// its claim: its scan was cancelled or deleted, or another worker took
-	// it over. An until of now releases the leases: a later claim takes the
-	// tasks over at once. The task rows are locked in ID order, as a cancel
-	// locks them.
-	RenewScanTaskLeases(ctx context.Context, tasks []ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error)
+	// RenewScanTaskLeases extends the leases of tasks that have not run out
+	// by now to until, and returns the IDs of those it renewed. A task not
+	// renewed no longer runs under its claim: its scan was cancelled or
+	// deleted, its lease ran out or was released (see ReleaseScanTaskLease),
+	// or another worker took it over. The task rows are locked in ID order,
+	// as a cancel locks them.
+	RenewScanTaskLeases(ctx context.Context, tasks []ShadowScanTaskRef, now, until time.Time) ([]uuid.UUID, error)
+	// ReleaseScanTaskLease ends the lease of a task its worker stopped
+	// running because the worker is stopping, so a later claim takes it over
+	// at once, and counts the release, so that claim does not count as an
+	// attempt (see models.ShadowScanTask). Attempts still rise with every
+	// claim, so the stopped worker's claim stays fenced out. It returns false,
+	// and changes nothing, when the task no longer runs under the claim, its
+	// lease already ran out, or its scan is not running.
+	ReleaseScanTaskLease(ctx context.Context, task ShadowScanTaskRef, now time.Time) (bool, error)
 	// LiveScanTasks returns the IDs of tasks that still run under their
 	// claim in a running scan.
 	LiveScanTasks(ctx context.Context, tasks []ShadowScanTaskRef) ([]uuid.UUID, error)
@@ -1212,7 +1220,7 @@ func shadowTaskRefValues(tasks []ShadowScanTaskRef) (string, []any) {
 }
 
 func (r *shadowAgentRepository) RenewScanTaskLeases(
-	ctx context.Context, tasks []ShadowScanTaskRef, until time.Time,
+	ctx context.Context, tasks []ShadowScanTaskRef, now, until time.Time,
 ) ([]uuid.UUID, error) {
 	renewed := []uuid.UUID{}
 	if len(tasks) == 0 {
@@ -1231,13 +1239,28 @@ func (r *shadowAgentRepository) RenewScanTaskLeases(
 		}
 		return tx.Raw(`UPDATE shadow_scan_tasks t SET claimed_until = ?
 			FROM shadow_scans s, (VALUES `+values+`) AS k(id, attempts)
-			WHERE t.id = k.id AND t.attempts = k.attempts AND t.status = ?
+			WHERE t.id = k.id AND t.attempts = k.attempts AND t.status = ? AND t.claimed_until > ?
 				AND s.id = t.scan_id AND s.status = ?
 			RETURNING t.id`,
-			append(append([]any{until}, args...), models.ShadowScanTaskRunning, models.ShadowScanRunning)...).
+			append(append([]any{until}, args...), models.ShadowScanTaskRunning, now, models.ShadowScanRunning)...).
 			Scan(&renewed).Error
 	})
 	return renewed, err
+}
+
+func (r *shadowAgentRepository) ReleaseScanTaskLease(
+	ctx context.Context, task ShadowScanTaskRef, now time.Time,
+) (bool, error) {
+	// One task row is locked, so no lock order is needed.
+	res := r.db.WithContext(ctx).Exec(`UPDATE shadow_scan_tasks t SET claimed_until = ?, releases = t.releases + 1
+		FROM shadow_scans s
+		WHERE t.id = ? AND t.attempts = ? AND t.status = ? AND t.claimed_until > ?
+			AND s.id = t.scan_id AND s.status = ?`,
+		now, task.ID, task.Attempt, models.ShadowScanTaskRunning, now, models.ShadowScanRunning)
+	if res.Error != nil {
+		return false, fmt.Errorf("releasing the task's lease: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
 }
 
 // lockShadowScanTasks locks the scan tasks that match where, in ID order:

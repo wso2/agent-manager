@@ -59,12 +59,13 @@ func TestMigration063QueuesTheConnectionsOfScansInFlight(t *testing.T) {
 		ConnectionID string     `gorm:"column:connection_id"`
 		Status       string     `gorm:"column:status"`
 		Attempts     int        `gorm:"column:attempts"`
+		Releases     int        `gorm:"column:releases"`
 		ClaimedUntil *time.Time `gorm:"column:claimed_until"`
 	}
 	tasksOf := func(scanID uuid.UUID) map[string]task {
 		t.Helper()
 		var rows []task
-		require.NoError(t, g.Raw(`SELECT connection_id, status, attempts, claimed_until FROM shadow_scan_tasks WHERE scan_id = ?`,
+		require.NoError(t, g.Raw(`SELECT connection_id, status, attempts, releases, claimed_until FROM shadow_scan_tasks WHERE scan_id = ?`,
 			scanID).Scan(&rows).Error)
 		out := map[string]task{}
 		for _, r := range rows {
@@ -75,18 +76,22 @@ func TestMigration063QueuesTheConnectionsOfScansInFlight(t *testing.T) {
 	q := tasksOf(queued)
 	require.Len(t, q, 3, "a queued scan's connections are queued")
 	for _, id := range []string{a, b, c} {
-		assert.Equal(t, task{ConnectionID: id, Status: "queued"}, q[id])
+		assert.Equal(t, task{ConnectionID: id, Status: "queued"}, q[id], "no attempts and no releases")
 	}
 	r := tasksOf(running)
 	require.Len(t, r, 2, "a running scan's finished connection is not run again")
 	for _, id := range []string{b, c} {
 		assert.Equal(t, "running", r[id].Status, "taken over when the scan's lease runs out")
 		assert.Equal(t, 2, r[id].Attempts, "the scan's attempts carry over")
+		assert.Zero(t, r[id].Releases, "a migrated task has no releases")
 		require.NotNil(t, r[id].ClaimedUntil)
 		assert.True(t, r[id].ClaimedUntil.Equal(lease))
 	}
 	u := tasksOf(unrecorded)
 	require.Len(t, u, 1, "a scan its worker did not record runs again")
+	for _, tk := range u {
+		assert.Zero(t, tk.Releases, "a migrated task has no releases")
+	}
 	var results string
 	require.NoError(t, g.Raw(`SELECT results::text FROM shadow_scans WHERE id = ?`, unrecorded).Scan(&results).Error)
 	assert.Equal(t, "[]", results)

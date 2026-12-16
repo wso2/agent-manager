@@ -227,7 +227,7 @@ func TestShadowScannerStopsOnCancel(t *testing.T) {
 	assert.Contains(t, h.applied, done.ID.String(), "a connection that finished keeps its agents")
 	assert.NotContains(t, h.applied, slow.ID.String(), "nothing the cancelled connection found is saved")
 	assert.Nil(t, h.finished, "the worker does not overwrite the cancelled scan")
-	assert.Empty(t, h.repo.RenewScanTaskLeasesCalls(), "a cancelled connection's lease is not released")
+	assert.Empty(t, h.repo.ReleaseScanTaskLeaseCalls(), "a cancelled connection's lease is not released")
 }
 
 // A scan cancelled after its claim stops at its first progress write.
@@ -334,7 +334,7 @@ func TestShadowScannerStopsWhenLeaseIsLost(t *testing.T) {
 	c := shadowTestConnection(t, "c")
 	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
 	h := newShadowScannerHarness(scan, c)
-	h.repo.RenewScanTaskLeasesFunc = func(_ context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time) ([]uuid.UUID, error) {
+	h.repo.RenewScanTaskLeasesFunc = func(_ context.Context, refs []repositories.ShadowScanTaskRef, _, _ time.Time) ([]uuid.UUID, error) {
 		for _, r := range refs {
 			assert.Equal(t, 1, r.Attempt)
 		}
@@ -408,14 +408,10 @@ func TestShadowScannerStopReleasesTheLease(t *testing.T) {
 	h := newShadowScannerHarness(scan, c)
 	var releaseCtxErr error
 	var hasDeadline bool
-	h.repo.RenewScanTaskLeasesFunc = func(ctx context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time) ([]uuid.UUID, error) {
+	h.repo.ReleaseScanTaskLeaseFunc = func(ctx context.Context, _ repositories.ShadowScanTaskRef, _ time.Time) (bool, error) {
 		releaseCtxErr = ctx.Err()
 		_, hasDeadline = ctx.Deadline()
-		out := []uuid.UUID{}
-		for _, r := range refs {
-			out = append(out, r.ID)
-		}
-		return out, nil
+		return true, nil
 	}
 	started := make(chan struct{})
 	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
@@ -437,12 +433,11 @@ func TestShadowScannerStopReleasesTheLease(t *testing.T) {
 	}
 	require.NoError(t, s.Stop())
 
-	calls := h.repo.RenewScanTaskLeasesCalls()
+	calls := h.repo.ReleaseScanTaskLeaseCalls()
 	require.Len(t, calls, 1, "the stopped connection's lease is released once")
-	assert.True(t, calls[0].Until.Equal(now), "the lease ends now")
-	require.Len(t, calls[0].Tasks, 1)
-	assert.Equal(t, h.tasks[0].ID, calls[0].Tasks[0].ID)
-	assert.Equal(t, 1, calls[0].Tasks[0].Attempt, "the release is fenced by the claim")
+	assert.True(t, calls[0].Now.Equal(now), "the lease ends now")
+	assert.Equal(t, h.tasks[0].ID, calls[0].Task.ID)
+	assert.Equal(t, 1, calls[0].Task.Attempt, "the release is fenced by the claim")
 	require.NoError(t, releaseCtxErr, "the stop does not cancel the release")
 	assert.True(t, hasDeadline, "the release cannot hold up the stop for long")
 	assert.Empty(t, h.repo.FinishScanTaskCalls(), "a stopped connection saves nothing")
@@ -477,6 +472,24 @@ func TestShadowScannerGiveUpFailsUnfinishedConnections(t *testing.T) {
 	assert.Equal(t, models.ShadowProviderOpenAI, h.finished.Results[2].Provider)
 	assert.Equal(t, 3, h.finished.FindingsCount, "agents of the connections that finished are counted")
 	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
+}
+
+// A claim the worker released when it was stopping is not counted as an
+// attempt: a task claimed once more than the attempts allow, after one
+// release, still runs.
+func TestShadowScannerReleasedClaimIsNotCountedAsAnAttempt(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: shadowScanMaxAttempts + 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	h.tasks[0].Releases = 1
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{provider: models.ShadowProviderOpenAI, scan: func(sa.Connection) *sa.Result {
+		return agentResult("agent_1", models.ShadowScanCallResult{Call: "GET /v1/agents", Outcome: models.ShadowCallOK, Items: 1})
+	}}}
+	fastShadowScanner(h, connectors).RunOnce(context.Background())
+	require.NotNil(t, h.finished)
+	require.Len(t, h.finished.Results, 1)
+	assert.Equal(t, shadowConnectionOK, h.finished.Results[0].Outcome, "the connection runs, not given up")
+	assert.Equal(t, 1, h.finished.FindingsCount)
 }
 
 // ---- cancel ----
@@ -823,7 +836,7 @@ func TestShadowScannerGivesUpOnAConnectorPastItsTimeLimit(t *testing.T) {
 	s.logger = slog.New(stopped)
 	var renewedAfterGivingUp bool
 	h.repo.RenewScanTaskLeasesFunc = func(
-		_ context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time,
+		_ context.Context, refs []repositories.ShadowScanTaskRef, _, _ time.Time,
 	) ([]uuid.UUID, error) {
 		out := []uuid.UUID{}
 		h.mu.Lock()

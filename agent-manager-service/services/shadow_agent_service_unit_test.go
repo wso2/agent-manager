@@ -1513,11 +1513,14 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 		) error {
 			return nil
 		},
-		RenewScanTaskLeasesFunc: func(_ context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time) ([]uuid.UUID, error) {
+		RenewScanTaskLeasesFunc: func(_ context.Context, refs []repositories.ShadowScanTaskRef, _, _ time.Time) ([]uuid.UUID, error) {
 			return live(refs), nil
 		},
 		LiveScanTasksFunc: func(_ context.Context, refs []repositories.ShadowScanTaskRef) ([]uuid.UUID, error) {
 			return live(refs), nil
+		},
+		ReleaseScanTaskLeaseFunc: func(_ context.Context, ref repositories.ShadowScanTaskRef, _ time.Time) (bool, error) {
+			return len(live([]repositories.ShadowScanTaskRef{ref})) == 1, nil
 		},
 		UpdateScanTaskProgressFunc: func(
 			_ context.Context, ref repositories.ShadowScanTaskRef, result models.ShadowScanConnectionResult,

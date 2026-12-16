@@ -103,7 +103,10 @@ import (
 //			PublishScanResultsFunc: func(ctx context.Context, in repositories.ShadowScanPublish) (int, error) {
 //				panic("mock out the PublishScanResults method")
 //			},
-//			RenewScanTaskLeasesFunc: func(ctx context.Context, tasks []repositories.ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error) {
+//			ReleaseScanTaskLeaseFunc: func(ctx context.Context, task repositories.ShadowScanTaskRef, now time.Time) (bool, error) {
+//				panic("mock out the ReleaseScanTaskLease method")
+//			},
+//			RenewScanTaskLeasesFunc: func(ctx context.Context, tasks []repositories.ShadowScanTaskRef, now time.Time, until time.Time) ([]uuid.UUID, error) {
 //				panic("mock out the RenewScanTaskLeases method")
 //			},
 //			SaveConnectionTestFunc: func(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error {
@@ -215,8 +218,11 @@ type ShadowAgentRepositoryMock struct {
 	// PublishScanResultsFunc mocks the PublishScanResults method.
 	PublishScanResultsFunc func(ctx context.Context, in repositories.ShadowScanPublish) (int, error)
 
+	// ReleaseScanTaskLeaseFunc mocks the ReleaseScanTaskLease method.
+	ReleaseScanTaskLeaseFunc func(ctx context.Context, task repositories.ShadowScanTaskRef, now time.Time) (bool, error)
+
 	// RenewScanTaskLeasesFunc mocks the RenewScanTaskLeases method.
-	RenewScanTaskLeasesFunc func(ctx context.Context, tasks []repositories.ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error)
+	RenewScanTaskLeasesFunc func(ctx context.Context, tasks []repositories.ShadowScanTaskRef, now time.Time, until time.Time) ([]uuid.UUID, error)
 
 	// SaveConnectionTestFunc mocks the SaveConnectionTest method.
 	SaveConnectionTestFunc func(ctx context.Context, ouID string, id uuid.UUID, at time.Time, result models.ShadowConnectionTestInfo) error
@@ -484,12 +490,23 @@ type ShadowAgentRepositoryMock struct {
 			// In is the in argument value.
 			In repositories.ShadowScanPublish
 		}
+		// ReleaseScanTaskLease holds details about calls to the ReleaseScanTaskLease method.
+		ReleaseScanTaskLease []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Task is the task argument value.
+			Task repositories.ShadowScanTaskRef
+			// Now is the now argument value.
+			Now time.Time
+		}
 		// RenewScanTaskLeases holds details about calls to the RenewScanTaskLeases method.
 		RenewScanTaskLeases []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Tasks is the tasks argument value.
 			Tasks []repositories.ShadowScanTaskRef
+			// Now is the now argument value.
+			Now time.Time
 			// Until is the until argument value.
 			Until time.Time
 		}
@@ -580,6 +597,7 @@ type ShadowAgentRepositoryMock struct {
 	lockLiveScanTasks          sync.RWMutex
 	lockOnboardFinding         sync.RWMutex
 	lockPublishScanResults     sync.RWMutex
+	lockReleaseScanTaskLease   sync.RWMutex
 	lockRenewScanTaskLeases    sync.RWMutex
 	lockSaveConnectionTest     sync.RWMutex
 	lockSaveUploadedScan       sync.RWMutex
@@ -1697,24 +1715,66 @@ func (mock *ShadowAgentRepositoryMock) PublishScanResultsCalls() []struct {
 	return calls
 }
 
+// ReleaseScanTaskLease calls ReleaseScanTaskLeaseFunc.
+func (mock *ShadowAgentRepositoryMock) ReleaseScanTaskLease(ctx context.Context, task repositories.ShadowScanTaskRef, now time.Time) (bool, error) {
+	if mock.ReleaseScanTaskLeaseFunc == nil {
+		panic("ShadowAgentRepositoryMock.ReleaseScanTaskLeaseFunc: method is nil but ShadowAgentRepository.ReleaseScanTaskLease was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Task repositories.ShadowScanTaskRef
+		Now  time.Time
+	}{
+		Ctx:  ctx,
+		Task: task,
+		Now:  now,
+	}
+	mock.lockReleaseScanTaskLease.Lock()
+	mock.calls.ReleaseScanTaskLease = append(mock.calls.ReleaseScanTaskLease, callInfo)
+	mock.lockReleaseScanTaskLease.Unlock()
+	return mock.ReleaseScanTaskLeaseFunc(ctx, task, now)
+}
+
+// ReleaseScanTaskLeaseCalls gets all the calls that were made to ReleaseScanTaskLease.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.ReleaseScanTaskLeaseCalls())
+func (mock *ShadowAgentRepositoryMock) ReleaseScanTaskLeaseCalls() []struct {
+	Ctx  context.Context
+	Task repositories.ShadowScanTaskRef
+	Now  time.Time
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Task repositories.ShadowScanTaskRef
+		Now  time.Time
+	}
+	mock.lockReleaseScanTaskLease.RLock()
+	calls = mock.calls.ReleaseScanTaskLease
+	mock.lockReleaseScanTaskLease.RUnlock()
+	return calls
+}
+
 // RenewScanTaskLeases calls RenewScanTaskLeasesFunc.
-func (mock *ShadowAgentRepositoryMock) RenewScanTaskLeases(ctx context.Context, tasks []repositories.ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error) {
+func (mock *ShadowAgentRepositoryMock) RenewScanTaskLeases(ctx context.Context, tasks []repositories.ShadowScanTaskRef, now time.Time, until time.Time) ([]uuid.UUID, error) {
 	if mock.RenewScanTaskLeasesFunc == nil {
 		panic("ShadowAgentRepositoryMock.RenewScanTaskLeasesFunc: method is nil but ShadowAgentRepository.RenewScanTaskLeases was just called")
 	}
 	callInfo := struct {
 		Ctx   context.Context
 		Tasks []repositories.ShadowScanTaskRef
+		Now   time.Time
 		Until time.Time
 	}{
 		Ctx:   ctx,
 		Tasks: tasks,
+		Now:   now,
 		Until: until,
 	}
 	mock.lockRenewScanTaskLeases.Lock()
 	mock.calls.RenewScanTaskLeases = append(mock.calls.RenewScanTaskLeases, callInfo)
 	mock.lockRenewScanTaskLeases.Unlock()
-	return mock.RenewScanTaskLeasesFunc(ctx, tasks, until)
+	return mock.RenewScanTaskLeasesFunc(ctx, tasks, now, until)
 }
 
 // RenewScanTaskLeasesCalls gets all the calls that were made to RenewScanTaskLeases.
@@ -1724,11 +1784,13 @@ func (mock *ShadowAgentRepositoryMock) RenewScanTaskLeases(ctx context.Context, 
 func (mock *ShadowAgentRepositoryMock) RenewScanTaskLeasesCalls() []struct {
 	Ctx   context.Context
 	Tasks []repositories.ShadowScanTaskRef
+	Now   time.Time
 	Until time.Time
 } {
 	var calls []struct {
 		Ctx   context.Context
 		Tasks []repositories.ShadowScanTaskRef
+		Now   time.Time
 		Until time.Time
 	}
 	mock.lockRenewScanTaskLeases.RLock()

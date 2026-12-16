@@ -21,7 +21,9 @@ import "gorm.io/gorm"
 // migration063 splits each queued or running cloud scan into one task per
 // connection, so scan workers claim connections, not whole scans, and share
 // their slots fairly between organizations. A task is queued, running (under
-// a lease, like a scan was) or done, and goes with its scan.
+// a lease, like a scan was) or done, and goes with its scan. Its releases
+// count the claims a stopping worker gave back, which are not counted as
+// attempts.
 //
 // Scans already queued or running get a task for each connection that has
 // not finished: a queued scan's tasks are queued; a running scan's tasks are
@@ -47,6 +49,7 @@ var migration063 = migration{
 					connection_id TEXT NOT NULL,
 					status        TEXT NOT NULL DEFAULT 'queued',
 					attempts      INTEGER NOT NULL DEFAULT 0,
+					releases      INTEGER NOT NULL DEFAULT 0,
 					claimed_until TIMESTAMPTZ,
 					created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 					started_at    TIMESTAMPTZ,

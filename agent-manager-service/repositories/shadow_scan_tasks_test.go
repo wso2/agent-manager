@@ -195,7 +195,7 @@ func TestShadowClaimScanTasksTakeOver(t *testing.T) {
 	live, err := repo.LiveScanTasks(ctx, []ShadowScanTaskRef{old})
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{old.ID}, live)
-	renewed, err := repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old}, now.Add(2*time.Minute))
+	renewed, err := repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old}, now, now.Add(2*time.Minute))
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{old.ID}, renewed)
 	notYet, err := repo.ClaimScanTasks(ctx, now.Add(90*time.Second), time.Minute, defaultShadowClaimLimits)
@@ -209,7 +209,7 @@ func TestShadowClaimScanTasksTakeOver(t *testing.T) {
 	assert.Equal(t, 2, taken[0].Task.Attempts)
 	newer := taskRef(taken[0])
 
-	renewed, err = repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old, newer}, now.Add(time.Hour))
+	renewed, err = repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old, newer}, now.Add(3*time.Minute), now.Add(time.Hour))
 	require.NoError(t, err)
 	assert.Equal(t, []uuid.UUID{newer.ID}, renewed, "the old worker cannot renew the lease")
 	live, err = repo.LiveScanTasks(ctx, []ShadowScanTaskRef{old})
@@ -384,7 +384,7 @@ func TestShadowCancelEndsTheScanTasks(t *testing.T) {
 	live, err := repo.LiveScanTasks(ctx, refs)
 	require.NoError(t, err)
 	assert.Empty(t, live)
-	renewed, err := repo.RenewScanTaskLeases(ctx, refs, epoch.Add(2*time.Hour))
+	renewed, err := repo.RenewScanTaskLeases(ctx, refs, epoch.Add(time.Hour), epoch.Add(2*time.Hour))
 	require.NoError(t, err)
 	assert.Empty(t, renewed)
 	ok, err := repo.UpdateScanTaskProgress(ctx, refs[0], *okResult(claims[0].Task.ConnectionID))
@@ -637,8 +637,10 @@ func TestShadowClaimScanTasksFencesOutAnOlderReplica(t *testing.T) {
 	assert.Zero(t, claimable, "the older replica never claims the scan again")
 }
 
-// A worker that stops releases its task's lease: the task is taken over at
-// once, not when the lease would have run out, with its attempt counted.
+// A task its worker released when it was stopping is taken over at once,
+// and the released claim is not counted as an attempt: a task released on
+// every claim keeps running. A claim is released once, and a lease that
+// already ran out is not released.
 func TestShadowReleasedTaskIsClaimableAtOnce(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -650,15 +652,97 @@ func TestShadowReleasedTaskIsClaimableAtOnce(t *testing.T) {
 	require.Len(t, claims, 1)
 	ref := taskRef(claims[0])
 
-	released, err := repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{ref}, now.Add(time.Second))
+	for i := 1; i <= 4; i++ {
+		now = now.Add(time.Minute)
+		released, err := repo.ReleaseScanTaskLease(ctx, ref, now)
+		require.NoError(t, err)
+		assert.True(t, released)
+		again, err := repo.ReleaseScanTaskLease(ctx, ref, now)
+		require.NoError(t, err)
+		assert.False(t, again, "a claim is released once")
+		taken, err := repo.ClaimScanTasks(ctx, now.Add(time.Second), 5*time.Minute, defaultShadowClaimLimits)
+		require.NoError(t, err)
+		require.Len(t, taken, 1, "a released task is taken over at once")
+		assert.Equal(t, ref.ID, taken[0].Task.ID)
+		assert.Equal(t, scan.ID, taken[0].Scan.ID)
+		assert.Equal(t, i+1, taken[0].Task.Attempts, "every claim still raises attempts")
+		assert.Equal(t, i, taken[0].Task.Releases, "the released claims are not counted")
+		ref = taskRef(taken[0])
+	}
+
+	now = now.Add(10 * time.Minute)
+	released, err := repo.ReleaseScanTaskLease(ctx, ref, now)
 	require.NoError(t, err)
-	assert.Equal(t, []uuid.UUID{ref.ID}, released)
+	assert.False(t, released, "a lease that ran out is not released")
+	taken, err := repo.ClaimScanTasks(ctx, now, 5*time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, taken, 1)
+	assert.Equal(t, 6, taken[0].Task.Attempts)
+	assert.Equal(t, 4, taken[0].Task.Releases, "a claim whose lease ran out stays counted")
+}
+
+// Releasing a task does not let the worker that released it write again:
+// its lease is not renewed, and the next claim still raises attempts, so the
+// released claim renews, releases, records progress and finishes nothing,
+// while the new claim does.
+func TestShadowReleasedTaskFencesOutTheStoppedWorker(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	ou := "ou-" + uuid.NewString()
+	scan, conns := queueShadowScan(t, repo, ou, 1, epoch)
+	now := epoch.Add(time.Hour)
+	claims, err := repo.ClaimScanTasks(ctx, now, 5*time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	old := taskRef(claims[0])
+	released, err := repo.ReleaseScanTaskLease(ctx, old, now.Add(time.Second))
+	require.NoError(t, err)
+	require.True(t, released)
+	renewed, err := repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old}, now.Add(time.Second), now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, renewed, "a released lease is not renewed, even before the task is taken over")
 	taken, err := repo.ClaimScanTasks(ctx, now.Add(2*time.Second), 5*time.Minute, defaultShadowClaimLimits)
 	require.NoError(t, err)
-	require.Len(t, taken, 1, "a released task is taken over at once")
-	assert.Equal(t, ref.ID, taken[0].Task.ID)
-	assert.Equal(t, 2, taken[0].Task.Attempts, "the stopped attempt stays counted")
-	assert.Equal(t, scan.ID, taken[0].Scan.ID)
+	require.Len(t, taken, 1)
+	newer := taskRef(taken[0])
+	require.NotEqual(t, old.Attempt, newer.Attempt, "the new claim has its own fencing value")
+
+	renewed, err = repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{old}, now.Add(2*time.Second), now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Empty(t, renewed, "the released claim cannot renew the lease")
+	live, err := repo.LiveScanTasks(ctx, []ShadowScanTaskRef{old})
+	require.NoError(t, err)
+	assert.Empty(t, live, "the task no longer runs under the released claim")
+	released, err = repo.ReleaseScanTaskLease(ctx, old, now.Add(3*time.Second))
+	require.NoError(t, err)
+	assert.False(t, released, "the released claim cannot release the new one")
+	stale := models.ShadowScanConnectionResult{ConnectionID: conns[0].ID.String(), Outcome: "stale", Calls: []models.ShadowScanCallResult{}}
+	ok, err := repo.UpdateScanTaskProgress(ctx, old, stale)
+	require.NoError(t, err)
+	assert.False(t, ok, "the released claim's progress is not written")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: conns[0].ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Task: &old,
+		Findings: []ShadowFindingInput{agentInput("agent_stale", "Stale", t0)}, Result: okResult(conns[0].ID.String()),
+	})
+	require.ErrorIs(t, err, utils.ErrShadowScanNotRunning, "the released claim cannot finish the task")
+
+	var releases int
+	require.NoError(t, db.GetDB().Raw(`SELECT releases FROM shadow_scan_tasks WHERE id = ?`, newer.ID).Scan(&releases).Error)
+	assert.Equal(t, 1, releases, "only the stopping worker's own release is counted")
+	renewed, err = repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{newer}, now.Add(4*time.Second), now.Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{newer.ID}, renewed, "the new claim runs the task")
+	done, err := repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: conns[0].ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Task: &newer,
+		Findings: []ShadowFindingInput{agentInput("agent_new", "New", t0)}, Result: okResult(conns[0].ID.String()),
+	})
+	require.NoError(t, err)
+	assert.True(t, done.ScanFinished)
+	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total, "only the new claim's agents are written")
 }
 
 // A take-over keeps the scan's start, so the scan's time limit, counted from
@@ -708,7 +792,7 @@ func TestShadowRenewAndCancelConcurrently(t *testing.T) {
 				mine := append([]ShadowScanTaskRef(nil), refs...)
 				for range 5 {
 					rand.Shuffle(len(mine), func(i, j int) { mine[i], mine[j] = mine[j], mine[i] })
-					if _, err := repo.RenewScanTaskLeases(ctx, mine, epoch.Add(2*time.Hour)); err != nil {
+					if _, err := repo.RenewScanTaskLeases(ctx, mine, epoch.Add(time.Hour), epoch.Add(2*time.Hour)); err != nil {
 						errs[w] = err
 						return
 					}

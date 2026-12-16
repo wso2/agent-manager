@@ -319,7 +319,10 @@ type ShadowScanTask struct {
 	// Attempts counts the claims of the task. A worker passes the value of
 	// its claim with every write, a fencing token, so a worker whose lease
 	// ran out and was taken over changes nothing.
-	Attempts     int        `gorm:"column:attempts;not null"`
+	Attempts int `gorm:"column:attempts;not null"`
+	// Releases counts the claims a worker gave back when it stopped. They are
+	// not counted when the task is given up after too many attempts.
+	Releases     int        `gorm:"column:releases;not null"`
 	ClaimedUntil *time.Time `gorm:"column:claimed_until"`
 	CreatedAt    time.Time  `gorm:"column:created_at;not null"`
 	StartedAt    *time.Time `gorm:"column:started_at"`
