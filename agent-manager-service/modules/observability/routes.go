@@ -38,6 +38,7 @@ var (
 var controlSettings = []modkit.Setting{
 	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
 	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host."},
+	{Key: "gateway-otlp-endpoint", Description: "The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). Unset, the setup leaves it out."},
 }
 
 // baseURL is the URL setting key holds, or def when it is unset, with no
@@ -76,13 +77,32 @@ func envName(key string) string {
 	return "MODULE_OBSERVABILITY_" + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
 }
 
-// AgentSetup is where agents send traces and where traces are read.
-type AgentSetup struct {
-	OTLPEndpoint string `json:"otlpEndpoint"`
-	QueryURL     string `json:"queryUrl"`
+// gatewayEndpoint is the gateway-otlp-endpoint setting, "" when unset: an
+// http(s) URL with a host and port and nothing else. An error names the
+// setting, never the URL.
+func gatewayEndpoint(config func(string) string) (string, error) {
+	const key = "gateway-otlp-endpoint"
+	raw := config(key)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Port() == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", fmt.Errorf("observability: %s must be http(s)://<host>:<port>, with no path, login, query or fragment", envName(key))
+	}
+	return u.String(), nil
 }
 
-// agentSetup reads the trace endpoint and the query URL from config.
+// AgentSetup is where agents and gateways send traces and where traces are
+// read.
+type AgentSetup struct {
+	OTLPEndpoint        string `json:"otlpEndpoint"`
+	QueryURL            string `json:"queryUrl"`
+	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
+}
+
+// agentSetup reads the trace endpoints and the query URL from config.
 func agentSetup(config func(string) string) (AgentSetup, error) {
 	otlp, err := baseURL(config, "otlp-endpoint", defaultOTLPEndpoint)
 	if err != nil {
@@ -92,7 +112,11 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 	if err != nil {
 		return AgentSetup{}, err
 	}
-	return AgentSetup{OTLPEndpoint: otlp, QueryURL: query}, nil
+	gateway, err := gatewayEndpoint(config)
+	if err != nil {
+		return AgentSetup{}, err
+	}
+	return AgentSetup{OTLPEndpoint: otlp, QueryURL: query, GatewayOTLPEndpoint: gateway}, nil
 }
 
 // observabilityControlRoutes mounts the module's routes for signed-in users.

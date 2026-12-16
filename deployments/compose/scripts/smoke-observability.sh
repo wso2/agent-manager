@@ -514,6 +514,7 @@ if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token
 check setup 200 "$(api "$API/api/v1/observability/setup")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
+check setup-gateway-otlp-endpoint http://otel-collector:4319 "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v1/projects" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v1/agents" \

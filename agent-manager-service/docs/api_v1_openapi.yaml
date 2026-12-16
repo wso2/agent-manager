@@ -12451,12 +12451,13 @@ paths:
     get:
       x-amp-module: observability
       tags: [setup]
-      summary: Where agents send traces, and where traces are read
+      summary: Where agents and gateways send traces, and where traces are read
       description: |
         The OTLP/HTTP endpoint agents send their spans to, with their agent key as
-        `Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-        observability-query, where traces are read with a sign-in token (`query-url`). Any
-        signed-in user of the organization may read it.
+        `Authorization: Bearer` (the module's `otlp-endpoint` setting), the URL of
+        observability-query, where traces are read with a sign-in token (`query-url`), and,
+        when set, the OTLP/gRPC address AI gateways send their spans to with their gateway
+        key (`gateway-otlp-endpoint`). Any signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
         "501":
@@ -19765,6 +19766,15 @@ components:
           format: uri
           description: observability-query's URL, where traces are read with the sign-in token.
           example: http://localhost:9098
+        gatewayOtlpEndpoint:
+          type: string
+          format: uri
+          description: |
+            The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+            `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+            their spans there with their gateway key as `Authorization: Bearer`. Absent when
+            the module's `gateway-otlp-endpoint` setting is unset.
+          example: http://otel-collector:4319
     ObservabilityErrorResponse:
       type: object
       required: [error, message]
