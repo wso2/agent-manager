@@ -24,7 +24,13 @@ import {
   PLUGIN_API_VERSION,
   type PluginManifest,
 } from "@agent-management-platform/types";
+import { IdCard } from "@wso2/oxygen-ui-icons-react";
+import { useCoreAgentIdentity } from "./identityActivation";
 import { ExternalAgentIcon } from "@agent-management-platform/views";
+
+const agentIdRoute =
+  absoluteRouteMap.children.org.children.projects.children.agents.children
+    .agentId;
 
 const newAgent = absoluteRouteMap.children.org.children.projects.children.newAgent;
 
@@ -36,6 +42,37 @@ export const externalAgentPlugin: PluginManifest = {
   name: "Externally-hosted agents",
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
+    {
+      type: "route",
+      id: "external-agent-identity",
+      level: "agent",
+      path: agentIdRoute.path,
+      useActivation: useCoreAgentIdentity,
+      load: () =>
+        import("./index").then((m) => ({ default: m.ExternalIdentityPage })),
+    },
+    {
+      type: "route",
+      id: "edit-external-agent-identity",
+      level: "agent",
+      path: agentIdRoute.children.edit.path,
+      useActivation: useCoreAgentIdentity,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.ExternalIdentityEditPage,
+        })),
+    },
+    {
+      type: "agent-tab",
+      id: "external-agent-identity-nav",
+      label: "Agent ID",
+      group: "security",
+      order: 0,
+      icon: IdCard,
+      route: agentIdRoute,
+      activePaths: [agentIdRoute.children.edit.path],
+      useActivation: useCoreAgentIdentity,
+    },
     {
       type: "route",
       id: "page",

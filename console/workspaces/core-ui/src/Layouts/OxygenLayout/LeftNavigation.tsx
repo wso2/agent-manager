@@ -34,8 +34,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, useParams, type LinkProps } from "react-router-dom";
-import { moduleSetupHref } from "../../pages/ModuleManager/routes";
+import { Link, useNavigate, type LinkProps } from "react-router-dom";
 import type { PluginNavRequirement } from "@agent-management-platform/types";
 import { ModuleRequiredDialog } from "@agent-management-platform/views";
 
@@ -228,7 +227,6 @@ export function LeftNavigation({
   const bottomItems = mainItems.filter((item) => item.pinBottom);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
-  const { orgId } = useParams();
 
   const allItems = useMemo(
     () => combineNavItems(mainItems, groupedItems),
@@ -304,7 +302,7 @@ export function LeftNavigation({
         )
         .map((i) => i.label)
     : [];
-  // A module that is not installed is set up from its page in the AI module manager.
+  // A module that is not installed is named by its UI module's display name.
   const notInstalled = moduleRequirement?.type === "ui-module" ? moduleRequirement : undefined;
 
   return (
@@ -315,7 +313,6 @@ export function LeftNavigation({
       adds={moduleAdds}
       docsPath={moduleRequirement?.type === "config-module" ? moduleRequirement.docsPath : undefined}
       reason={requirementReason(moduleRequirement)}
-      setupHref={notInstalled ? moduleSetupHref(orgId, notInstalled.module) : undefined}
       onClose={() => setModuleItem(null)}
     />
     <Sidebar

@@ -26,7 +26,7 @@ import {
   useIsSavingA2AProxy,
   useRefreshAgentCard,
 } from "@agent-management-platform/api-client";
-import { CodeBlock, OverviewSectionCard, useConfirmationDialog } from "@agent-management-platform/shared-component";
+import { CommandBlock, OverviewSectionCard, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type { AgentCardStatus } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -265,7 +265,7 @@ export function A2AAgentCardPanel({
                 </Button>
                 {showJson && (
                   <Box sx={{ mt: 1 }}>
-                    <CodeBlock code={JSON.stringify(card.card, null, 2)} language="json" fieldId="agent-card-json" analyticsId="agent-card-json" />
+                    <CommandBlock display={JSON.stringify(card.card, null, 2)} language="json" copyLabel="agent card JSON" analyticsId="agent-card-json" />
                   </Box>
                 )}
               </Box>

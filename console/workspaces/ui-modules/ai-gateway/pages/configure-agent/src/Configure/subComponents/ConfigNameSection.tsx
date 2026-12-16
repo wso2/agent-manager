@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { Grid, Stack, Typography } from "@wso2/oxygen-ui";
+import { IconButton, InputAdornment } from "@wso2/oxygen-ui";
+import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
@@ -24,39 +25,49 @@ interface ConfigNameSectionProps {
   value: string;
   /** Receives the new name. The caller is responsible for marking it edited. */
   onChange: (value: string) => void;
-  /** Explains where the auto-generated name comes from and that it's editable. */
-  description: string;
+  /** False while the name is the generated one; the user unlocks it with the edit icon. */
+  editable: boolean;
+  onEdit: () => void;
   placeholder?: string;
 }
 
 /**
- * The "Configuration Name" section shared by the LLM and MCP agent-config
- * create forms. The name is auto-populated by the caller and stays editable.
+ * The configuration's name, shared by the LLM and MCP agent-config create
+ * drawers. It is generated from the provider or server name and read-only until
+ * the user chooses to change it, like the agent handle on agent creation.
  */
 export function ConfigNameSection({
   value,
   onChange,
-  description,
+  editable,
+  onEdit,
   placeholder,
 }: ConfigNameSectionProps) {
   return (
-    <Stack spacing={2}>
-      <Typography variant="subtitle1">Configuration Name</Typography>
-      <Typography variant="body2" color="text.secondary">
-        {description}
-      </Typography>
-      <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 12, xl: 8 }}>
-          <TextInput
-            maxLength={INPUT_LIMITS.NAME}
-            hideCharacterCount={value.length < INPUT_LIMITS.NAME}
-            label="Name"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-          />
-        </Grid>
-      </Grid>
-    </Stack>
+    <TextInput
+      label="Configuration name"
+      maxLength={INPUT_LIMITS.NAME}
+      hideCharacterCount={!editable || value.length < INPUT_LIMITS.NAME}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      helperText={editable ? "Unique within this agent" : undefined}
+      slotProps={{
+        htmlInput: { readOnly: !editable },
+        input: {
+          endAdornment: !editable && (
+            <InputAdornment position="end">
+              <IconButton
+                size="small"
+                aria-label="Edit configuration name"
+                onClick={onEdit}
+              >
+                <Edit size={16} />
+              </IconButton>
+            </InputAdornment>
+          ),
+        },
+      }}
+    />
   );
 }

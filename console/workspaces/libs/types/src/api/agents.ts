@@ -19,8 +19,24 @@
 import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, type OrgProjPathParams, type PaginationMeta, type DocumentAudit, type DocumentMetadata, type RepositoryConfig } from './common';
 import type { ThunderGroup, ThunderRole } from './identities';
 
+/** Identity an agent already has in a trusted identity provider. */
+export interface AgentExternalIdentity {
+  source: 'trusted_idp' | 'acp_managed' | 'identity_only';
+  issuer: string;
+  claims: { claim: string; value: string }[];
+}
+
+export const AGENT_IDENTITY_LIMITS = {
+  issuer: 512, claims: 10, claimName: 100, value: 256,
+} as const;
+export const AGENT_IDENTITY_FORBIDDEN_CLAIMS = [
+  'iss', 'aud', 'exp', 'nbf', 'iat', 'jti', 'scope', 'scp', 'roles', 'groups', 'permissions',
+] as const;
+
 // Requests
 interface AgentRequestBase {
+  /** Omit to keep the stored identity on update; it cannot be removed once set. */
+  identity?: AgentExternalIdentity;
   name: string;
   displayName: string;
   description?: string;
@@ -45,6 +61,8 @@ export interface GitHubAppSource {
 }
 
 interface UpdateAgentBasicInfoRequest {
+  /** Omit to keep the stored identity on update; it cannot be removed once set. */
+  identity?: AgentExternalIdentity;
   displayName: string;
   description?: string;
   /** Omit to leave labels unchanged; send {} to clear all labels. */
@@ -124,6 +142,7 @@ export interface AgentCreatedBy {
 }
 
 export interface AgentResponse {
+  identity?: AgentExternalIdentity;
   name: string;
   displayName: string;
   description: string;
@@ -150,6 +169,7 @@ export interface AgentListResponse extends PaginationMeta {
 // --- Agent documents, as the API serves them ---
 
 export interface AgentSpec {
+  identity?: AgentExternalIdentity;
   displayName: string;
   description?: string;
   /** Fixed at creation. */

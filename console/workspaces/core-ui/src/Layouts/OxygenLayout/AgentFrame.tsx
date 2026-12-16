@@ -116,14 +116,25 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
 
   const projectRoutes = absoluteRouteMap.children.org.children.projects;
   const projectOverviewPath = generatePath(projectRoutes.path, { orgId, projectId });
-  const cameFromOverview =
-    (location.state as ReturnToState | null)?.from?.split("?")[0] === projectOverviewPath;
-  const firstCrumb = cameFromOverview
-    ? { label: "Overview", to: projectOverviewPath }
-    : {
-        label: "Agents",
-        to: generatePath(projectRoutes.children.agentListing.path, { orgId, projectId }),
-      };
+  const orgAgentsPath = generatePath(absoluteRouteMap.children.org.children.orgAgents.path, {
+    orgId,
+  });
+  // Without a trailing slash, so /org/acme/agents/ matches /org/acme/agents.
+  const cameFrom = (location.state as ReturnToState | null)?.from
+    ?.split("?")[0]
+    .replace(/(.)\/+$/, "$1");
+  let firstCrumb: { label: string; to: string };
+  if (cameFrom === projectOverviewPath) {
+    firstCrumb = { label: "Overview", to: projectOverviewPath };
+  } else if (cameFrom === orgAgentsPath) {
+    // Opened from every project's agents: back there, not to this project's.
+    firstCrumb = { label: "Agents", to: orgAgentsPath };
+  } else {
+    firstCrumb = {
+      label: "Agents",
+      to: generatePath(projectRoutes.children.agentListing.path, { orgId, projectId }),
+    };
+  }
 
   const agentName = agent?.displayName ?? "Agent";
   const activeTab = tabs.find((tab) => tab.isActive);

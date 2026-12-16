@@ -528,7 +528,9 @@ export const rootRouteMap: AppRoute = {
                                 agentId: {
                                     path: 'agent-id',
                                     index: true,
-                                    children: {},
+                                    children: {
+                                        edit: { path: 'edit', index: true, children: {} },
+                                    },
                                 },
                                 configure: {
                                     path: 'configure',
@@ -538,18 +540,8 @@ export const rootRouteMap: AppRoute = {
                                             path: 'llm-providers',
                                             index: true,
                                             children: {
-                                                add: {
-                                                    path: 'add',
-                                                    index: true,
-                                                    children: {},
-                                                },
                                                 view: {
                                                     path: 'view/:configId',
-                                                    index: true,
-                                                    children: {},
-                                                },
-                                                edit: {
-                                                    path: 'edit/:configId',
                                                     index: true,
                                                     children: {},
                                                 },

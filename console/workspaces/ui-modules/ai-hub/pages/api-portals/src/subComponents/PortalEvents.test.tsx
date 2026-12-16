@@ -68,7 +68,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) => state.access.has(key),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
-  CodeBlock: ({ code }: { code: string }) => <pre>{code}</pre>,
+  CommandBlock: ({ display }: { display: string }) => <pre>{display}</pre>,
   formatRelativeTime: (at: string) => `at ${at}`,
   useConfirmationDialog: () => ({ addConfirmation: state.addConfirmation }),
 }));

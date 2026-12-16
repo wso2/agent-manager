@@ -25,6 +25,9 @@ type Confirmation = { title: string; description: string; onConfirm: () => void 
 const hoisted = vi.hoisted(() => ({
   access: { agent_create: true, agent_delete: true } as Record<string, boolean>,
   agents: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  orgAgents: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  projects: { data: undefined } as { data: unknown; error?: unknown },
+  canWriteProject: true,
   deleteAgent: vi.fn(),
   addConfirmation: vi.fn(),
 }));
@@ -33,10 +36,13 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useListAgents: () => hoisted.agents,
+  useListAllAgents: () => hoisted.orgAgents,
+  useListAllProjects: () => hoisted.projects,
   useDeleteAgent: () => ({ mutate: hoisted.deleteAgent }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (feature: string) => hoisted.access[feature],
+  useResourceAccess: () => ({ canWrite: hoisted.canWriteProject }),
 }));
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -89,6 +95,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.access = { agent_create: true, agent_delete: true };
   hoisted.agents = someAgents();
+  hoisted.orgAgents = { data: undefined, isLoading: false, error: null };
+  hoisted.projects = { data: undefined, error: null };
+  hoisted.canWriteProject = true;
 });
 
 describe("AgentListing", () => {
@@ -267,5 +276,147 @@ describe("AgentList", () => {
 
     expect(screen.getByText("Bot 5")).toBeInTheDocument();
     expect(screen.queryByText("Bot 0")).not.toBeInTheDocument();
+  });
+});
+
+describe("every project's agents (no project in the URL)", () => {
+  const renderOrgLevel = (element: React.ReactNode) =>
+    render(
+      <MemoryRouter
+        initialEntries={["/org/acme/agents"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route path="/org/:orgId/agents" element={element} />
+          <Route path="*" element={<Destination />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+  beforeEach(() => {
+    hoisted.orgAgents = {
+      data: {
+        agents: [
+          agent("support-bot", "Support Bot"),
+          // Same name in another project: both rows show.
+          agent("support-bot", "Billing Support", { projectName: "billing" }),
+        ],
+      },
+      isLoading: false,
+      error: null,
+    };
+    hoisted.projects = {
+      data: {
+        list: [
+          { metadata: { name: "shop" }, spec: { displayName: "Shop" } },
+          { metadata: { name: "billing" }, spec: { displayName: "" } },
+        ],
+      },
+    };
+  });
+
+  it("lists agents of all projects with a Project column", () => {
+    renderOrgLevel(<AgentListing />);
+
+    expect(screen.getByText("Project")).toBeInTheDocument();
+    expect(screen.getByText("Support Bot")).toBeInTheDocument();
+    expect(screen.getByText("Billing Support")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Shop" })).toBeInTheDocument();
+    // A project without a display name shows its handle.
+    expect(screen.getByRole("link", { name: "billing" })).toBeInTheDocument();
+  });
+
+  it("opens the project's agents from the Project link, not the agent", () => {
+    renderOrgLevel(<AgentList />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Shop" }));
+
+    expect(screen.getByText(/^at \/org\/acme\/project\/shop\/agents /)).toBeInTheDocument();
+  });
+
+  it("opens an agent in its own project from the row", () => {
+    renderOrgLevel(<AgentList />);
+
+    fireEvent.click(screen.getByText("Billing Support"));
+
+    expect(
+      screen.getByText(/^at \/org\/acme\/project\/billing\/agents\/support-bot/),
+    ).toBeInTheDocument();
+  });
+
+  it("filters by project name", () => {
+    renderOrgLevel(<AgentList />);
+
+    fireEvent.change(screen.getByPlaceholderText("Search agents"), {
+      target: { value: "shop" },
+    });
+
+    expect(screen.getByText("Support Bot")).toBeInTheDocument();
+    expect(screen.queryByText("Billing Support")).not.toBeInTheDocument();
+  });
+
+  it("deletes an agent in its own project", () => {
+    renderOrgLevel(<AgentList />);
+
+    const row = screen.getByText("Billing Support").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Delete", hidden: true }));
+    (hoisted.addConfirmation.mock.calls[0][0] as Confirmation).onConfirm();
+
+    expect(hoisted.deleteAgent).toHaveBeenCalledWith({
+      orgName: "acme",
+      projName: "billing",
+      agentName: "support-bot",
+    });
+  });
+
+  it("offers no header New agent, since there is no project to create in", () => {
+    renderOrgLevel(<AgentListing />);
+    expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
+  });
+
+  it("offers no New agent in the org-wide empty state, since agents are created in a project", () => {
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    renderOrgLevel(<AgentList showCreateAction />);
+    expect(
+      screen.getByText("Agents live in a project. Open a project to create one."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
+  });
+
+  it("offers no New agent in the empty state without agent_create", () => {
+    hoisted.access = { agent_create: false, agent_delete: true };
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    renderOrgLevel(<AgentList />);
+    expect(screen.getByText("No agents found")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
+  });
+
+  it("shows the projects error, not an empty state, when projects could not be loaded", () => {
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: undefined, error: new Error("projects unavailable") };
+    renderOrgLevel(<AgentList />);
+    expect(screen.getByText("projects unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No agents found")).not.toBeInTheDocument();
+    expect(screen.queryByText("No projects yet")).not.toBeInTheDocument();
+  });
+
+  it("offers to create a project when the org has none", () => {
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: { list: [] } };
+    renderOrgLevel(<AgentList />);
+
+    expect(screen.getByText("No projects yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create a project" }));
+    expect(screen.getByText(/^at \/org\/acme\/newProject/)).toBeInTheDocument();
+  });
+
+  it("offers no Create a project without project write access", () => {
+    hoisted.canWriteProject = false;
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: { list: [] } };
+    renderOrgLevel(<AgentList />);
+
+    expect(screen.getByText("No projects yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create a project" })).not.toBeInTheDocument();
   });
 });

@@ -544,6 +544,41 @@ func (c *coreReadAPI) ReadCredential(ctx context.Context, ref modkit.CredentialR
 	return c.ReadCredentialFor(ctx, "", ref)
 }
 
+// CredentialVersion is the stored version of the credential ref names, from SQL only: the vault is not opened and
+// no credential read is recorded, since no value leaves the store. See modkit.CredentialVersioner.
+func (c *coreReadAPI) CredentialVersion(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	if _, _, _, ok := credentialAudit(ref); !ok || foreign(ctx, ref.OrgID) {
+		return "", modkit.ErrNotFound
+	}
+	ids, err := parseIDs(ref.OrgID, ref.ID)
+	if err != nil {
+		return "", err
+	}
+	var secretID *uuid.UUID
+	if ref.Kind == modkit.ResourceMCPServer {
+		secretID, err = mcpServerSecretID(ctx, c.db, ids[0], ids[1])
+	} else {
+		secretID, err = llmProviderSecretID(ctx, c.db, ids[0], ids[1], ref.Endpoint)
+	}
+	if err != nil {
+		return "", err
+	}
+	if secretID == nil {
+		return "", modkit.ErrNotFound
+	}
+	if c.secrets == nil {
+		return "", ErrNoSecretStore
+	}
+	tag, found, err := c.secrets.VersionTag(ctx, c.db, *secretID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", modkit.ErrNotFound
+	}
+	return tag, nil
+}
+
 // credentialAudit is how a read of the credential ref names is recorded: its action, its resource and the
 // details beside the module. A ref of no kind that keeps credentials is not ok.
 func credentialAudit(ref modkit.CredentialRef) (audit.Action, string, []audit.Option, bool) {

@@ -248,7 +248,6 @@ beforeEach(() => {
   mocks.profile = undefined;
   mocks.canManageSecrets = true;
   mocks.projects = undefined;
-  delete runtimeConfig.uiModules;
   delete runtimeConfig.ampVersion;
   delete runtimeConfig.docsUrl;
   delete runtimeConfig.footerLinks;
@@ -579,17 +578,12 @@ describe("OxygenLayout header and footer", () => {
     expect(screen.getAllByText("U").length).toBeGreaterThan(0);
   });
 
-  it("offers profile settings and the module manager when turned on", async () => {
+  it("offers profile settings with an identity provider", async () => {
     mocks.idp = true;
-    runtimeConfig.uiModules = { marketplace: true };
     renderAt("/org/acme/overview");
     fireEvent.click(screen.getAllByText("JD")[0]);
     fireEvent.click(await screen.findByText("Profile settings"));
     expect(await screen.findByText("Profile Settings")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByText("JD")[0]);
-    fireEvent.click(await screen.findByText("AI module manager"));
-    expect(screen.getByTestId("where")).toHaveTextContent("/org/acme/ui-modules");
   });
 
   it("goes home to the first org from the brand", () => {
