@@ -123,18 +123,32 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
 
-// TestAgentDeletedDeletesItsMonitors: a deleted agent's monitors go, with their evaluators, and the plane is told of each; other agents' stay.
-func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
+// hookCapture records the delete hooks the module registers.
+type hookCapture struct {
+	modkit.Hooks
+	hooks map[string]modkit.HookFunc
+}
+
+func (c hookCapture) OnDelete(resource string, phase modkit.Phase, h modkit.HookFunc) {
+	c.hooks[resource+"/"+string(phase)] = h
+}
+
+// TestAgentDeleteHookDeletesItsMonitors: the agent's Finalize hook deletes its monitors, with their evaluators; other agents' stay.
+func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	w := newEvalWorld(t)
-	var a, b MonitorResponse
-	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	var b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
 
-	d := deletes{db: w.rt.DB, copy: w.copy, log: slog.New(slog.DiscardHandler)}
-	event := agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)
-	require.NoError(t, d.agentDeleted(context.Background(), event))
-	require.NoError(t, d.agentDeleted(context.Background(), event), "a redelivery")
+	c := hookCapture{hooks: map[string]modkit.HookFunc{}}
+	module{}.DeleteHooks(c)
+	require.Len(t, c.hooks, 1)
+	hook := c.hooks[modkit.ResourceAgent+"/"+string(modkit.Finalize)]
+	require.NotNil(t, hook, "a Finalize hook on agents")
+	require.NoError(t, w.db.Transaction(func(tx *gorm.DB) error {
+		return hook(context.Background(), modkit.HookRequest{Resource: modkit.ResourceAgent, Action: modkit.ActionDelete, OrgID: orgA, ID: agent1, Tx: tx})
+	}))
 
 	var n int64
 	require.NoError(t, w.db.Table(monitorsTable).Where("org_id = ?", orgA).Count(&n).Error)
@@ -145,12 +159,33 @@ func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
 	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
 	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.ID).Count(&n).Error)
 	assert.Equal(t, int64(1), n)
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
+}
+
+// TestAgentDeletedDeletesMonitorsTheHookLeft: agent.deleted deletes the monitors a failed delete hook left, tells the plane of each, and of the agent once.
+func TestAgentDeletedDeletesMonitorsTheHookLeft(t *testing.T) {
+	w := newEvalWorld(t)
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
+
+	d := deletes{db: w.rt.DB, copy: w.copy, log: slog.New(slog.DiscardHandler)}
+	for range 2 {
+		require.NoError(t, d.agentDeleted(context.Background(), agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
+	}
+	count := func(table, org string) int64 {
+		var n int64
+		require.NoError(t, w.db.Table(table).Where("org_id = ?", org).Count(&n).Error)
+		return n
+	}
+	assert.Zero(t, count(monitorsTable, orgA))
+	assert.Zero(t, count(monitorEvaluatorsTable, orgA))
+	assert.Equal(t, int64(1), count(monitorsTable, orgB), "orgB's agent keeps its monitor")
+	var n int64
 	require.NoError(t, w.db.Model(&planeMessage{}).Where("id = ?", agentDeletedID(orgA, agent1)).Count(&n).Error)
-	assert.Equal(t, int64(1), n, "the plane is still told of the deleted agent, once")
-	// The three creates, then each deleted monitor's change before the agent's own message.
+	assert.Equal(t, int64(1), n, "the plane is told of the deleted agent, once")
+	// The two creates, then the deleted monitor's change before the agent's own message.
 	var kinds []string
 	require.NoError(t, w.db.Model(&planeMessage{}).Order("seq").Pluck("kind", &kinds).Error)
 	changed := obsproto.KindSettingChanged
-	assert.Equal(t, []string{changed, changed, changed, changed, changed, obsproto.KindAgentDeleted}, kinds)
-	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
+	assert.Equal(t, []string{changed, changed, changed, obsproto.KindAgentDeleted}, kinds)
 }

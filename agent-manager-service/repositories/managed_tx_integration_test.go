@@ -706,7 +706,7 @@ func TestDeleteOfARowGoneBeforeTheLock(t *testing.T) {
 	}
 }
 
-// A managed row cannot be deleted: it is removed at its source, or released first.
+// A managed row cannot be deleted: it is removed at its source, or detached first.
 func TestDeleteOfAManagedRowIsRefused(t *testing.T) {
 	ou := newOrg(t)
 	orgID := orgUUID(t, ou)

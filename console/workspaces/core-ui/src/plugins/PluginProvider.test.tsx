@@ -37,7 +37,6 @@ import {
 import {
   PluginActivators,
   PluginProvider,
-  useUIModuleManager,
   usePluginNavItemsForLevel,
   usePluginRoutes,
 } from "./PluginProvider";
@@ -182,7 +181,6 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
   const org = orgRoutes.filter((r) => !r.requires);
   const project = usePluginRoutes("project");
   const nav = usePluginNavItemsForLevel("org");
-  const manager = useUIModuleManager();
   const panels = useExternalComponentModules("top-right");
   const gatewayInstalled = useIsUIModuleInstalled("gateway");
   const gatewayPagesInstalled = useIsUIPageInstalled("gateway/gw-pages");
@@ -205,15 +203,6 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
       })),
     openNav: nav.filter((n) => !n.locked).map((n) => n.label),
     lockedNav: nav.filter((n) => n.locked).map((n) => ({ label: n.label, requires: n.requires })),
-    modules: manager.modules.map((m) => ({
-      id: m.id,
-      enabled: m.enabled,
-      phase: m.installPhase,
-      core: m.core,
-      plugins: m.plugins,
-      hasSetup: !!m.SetupContent,
-    })),
-    hasChanges: manager.hasChanges,
     panels: panels.map((p) => p.moduleName),
     gatewayInstalled: gatewayInstalled ?? "pending",
     gatewayPagesInstalled: gatewayPagesInstalled ?? "pending",
@@ -236,11 +225,6 @@ function Snapshot({ withPanels = false }: { withPanels?: boolean }) {
             <p.component />
           </Suspense>
         ))}
-      <button onClick={() => manager.setInstallPhase("gateway", "not-installed")}>
-        uninstall
-      </button>
-      <button onClick={() => manager.setInstallPhase("gateway", "installing")}>install</button>
-      <button onClick={manager.resetChanges}>reset</button>
     </>
   );
 }
@@ -268,14 +252,10 @@ function Host({
   );
 }
 
-const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: Record<string, unknown> })
-  .__RUNTIME_CONFIG__;
-
 let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   manifest.current = { data: { modules: [] }, isError: false, isPending: false };
-  delete runtimeConfig.uiModules;
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -304,12 +284,9 @@ describe("PluginProvider catalog", () => {
       },
     ];
     render(<Host modules={modules} />);
-    const { modules: listed } = snapshot();
-    expect(listed.map((m: { id: string }) => m.id)).toEqual(["core", "mixed"]);
-    expect(listed[0].plugins).toEqual([
-      { id: "core-pages", name: "Core pages", pages: 4, navItems: 2, agentTabs: 0, panels: 0 },
-    ]);
-    expect(listed[1].plugins.map((p: { id: string }) => p.id)).toEqual(["ok"]);
+    // Only the first core module's pages run; the skipped ones add none.
+    expect(snapshot().org.map((r: { key: string }) => r.key)).toEqual(["core-pages:home"]);
+    expect(snapshot().nav).toEqual(["A", "B"]);
     const messages = warn.mock.calls.map((c) => String(c[0]));
     expect(messages).toEqual(
       expect.arrayContaining([
@@ -370,7 +347,6 @@ describe("server modules list", () => {
     // Routes still answer deep links (pending), nav items stay hidden.
     expect(snap.org).toContainEqual({ key: "gw-pages:list", path: "gateways", state: "pending" });
     expect(snap.nav).toEqual(["A", "B"]);
-    expect(snap.modules.find((m: { id: string }) => m.id === "gateway").phase).toBe("checking");
     expect(snap.gatewayInstalled).toBe("pending");
 
     manifest.current = {
@@ -396,10 +372,6 @@ describe("server modules list", () => {
     expect(snap.openNav).toEqual(["A", "B"]);
     expect(snap.panels).toEqual([]);
     expect(snap.gatewayInstalled).toBe(false);
-    const gateway = snap.modules.find((m: { id: string }) => m.id === "gateway");
-    expect(gateway.enabled).toBe(false);
-    // Core modules stay on whatever the server runs.
-    expect(snap.modules.find((m: { id: string }) => m.id === "core").enabled).toBe(true);
   });
 
   it("shows only core pages when the modules list cannot be read", () => {
@@ -540,7 +512,6 @@ describe("locked items of a plugin that is off", () => {
     const detect = createFlag(false);
     const gateway = wildcardGateway({
       installation: {
-        steps: [],
         useDetect: () => (detect.useValue() ? "installed" : "not-installed"),
       },
     });
@@ -607,7 +578,6 @@ describe("locked items of a plugin that is off", () => {
     const detect = createFlag(undefined);
     const gateway = gatewayModule({
       installation: {
-        steps: [],
         useDetect: () => {
           const value = detect.useValue();
           return value === undefined ? undefined : value ? "installed" : "not-installed";
@@ -667,27 +637,6 @@ describe("locked items of a plugin that is off", () => {
     expect(snapshot().offRoutes).toEqual([{ key: "gw-extra:extra", path: "extras", module: "Gateway" }]);
   });
 
-  it("leaves placeholder contributions out of the module manager's counts", () => {
-    const gateway = gatewayModule();
-    gateway.plugins[0].contributions.push(
-      { type: "route", id: "soon", level: "org", path: "soon", load: pageLoader, placeholder: true },
-      {
-        type: "nav-item",
-        id: "soon-nav",
-        level: "org",
-        label: "Soon",
-        icon: Icon,
-        route: { path: "/org/:orgId/soon", wildPath: "/org/:orgId/soon/*" },
-        placeholder: true,
-      },
-    );
-    render(<Host modules={[coreModule(), gateway]} />);
-    const plugin = snapshot()
-      .modules.find((m: { id: string }) => m.id === "gateway")
-      .plugins.find((p: { id: string }) => p.id === "gw-pages");
-    expect(plugin).toMatchObject({ pages: 1, navItems: 1 });
-  });
-
   it("hides the items when a plugin without `requires` says no (e.g. a permission)", () => {
     listed();
     const gateway = gatewayModule();
@@ -705,38 +654,32 @@ describe("locked items of a plugin that is off", () => {
   });
 });
 
-describe("install detection and the module manager", () => {
+describe("install detection", () => {
   it("runs a module's pages only once detection says it is installed", () => {
     const detect = createFlag(undefined);
     manifest.current = { data: { modules: ["gateway"] }, isError: false, isPending: false };
     const gateway = gatewayModule({
       installation: {
-        steps: [],
         useDetect: () => {
           const v = detect.useValue();
           return v === undefined ? undefined : v ? "installed" : "not-installed";
         },
       },
-      setup: pageLoader,
     });
     render(<Host modules={[coreModule(), gateway]} />);
     let snap = snapshot();
-    const phaseOf = (s: typeof snap) =>
-      s.modules.find((m: { id: string }) => m.id === "gateway").phase;
-    expect(phaseOf(snap)).toBe("checking");
-    expect(snap.modules.find((m: { id: string }) => m.id === "gateway").hasSetup).toBe(true);
+    expect(snap.gatewayInstalled).toBe("pending");
     // Still checking: pages run (no flicker) but the agent-type page is told to wait.
     expect(snap.nav).toContain("Gateways");
 
     detect.set(false);
     snap = snapshot();
-    expect(phaseOf(snap)).toBe("not-installed");
     expect(snap.openNav).not.toContain("Gateways");
     expect(snap.gatewayInstalled).toBe(false);
 
     detect.set(true);
     snap = snapshot();
-    expect(phaseOf(snap)).toBe("installed");
+    expect(snap.gatewayInstalled).toBe(true);
     expect(snap.nav).toContain("Gateways");
   });
 
@@ -755,29 +698,6 @@ describe("install detection and the module manager", () => {
     expect(snap.gatewayInstalled).toBe(true);
     expect(snap.gatewayPagesInstalled).toBe(true);
     expect(snap.gatewayExtraInstalled).toBe(true);
-  });
-
-  it("overrides the install phase in memory and resets it", () => {
-    manifest.current = { data: { modules: ["gateway"] }, isError: false, isPending: false };
-    render(<Host modules={[coreModule(), gatewayModule()]} />);
-    const phase = () =>
-      snapshot().modules.find((m: { id: string }) => m.id === "gateway").phase;
-    expect(phase()).toBe("installed");
-    expect(snapshot().hasChanges).toBe(false);
-
-    act(() => screen.getByText("uninstall").click());
-    expect(phase()).toBe("not-installed");
-    expect(snapshot().hasChanges).toBe(true);
-    expect(snapshot().openNav).not.toContain("Gateways");
-
-    act(() => screen.getByText("install").click());
-    expect(phase()).toBe("installing");
-    expect(snapshot().gatewayInstalled).toBe(false);
-
-    act(() => screen.getByText("reset").click());
-    expect(phase()).toBe("installed");
-    expect(snapshot().hasChanges).toBe(false);
-    expect(snapshot().nav).toContain("Gateways");
   });
 });
 

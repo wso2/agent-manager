@@ -138,7 +138,7 @@ Neither username nor password may contain a comma or a colon. The other two role
 
 **`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. The MCP endpoints sign in through the identity provider, so they need `idp`. `amctl` works in both modes: in file mode it signs in with a username and password instead of a browser.
+Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. `amctl` and MCP clients work in both modes; see [Connecting amctl and MCP clients](#connecting-amctl-and-mcp-clients). In file mode `amctl` signs in with a username and password instead of a browser:
 
 ```bash
 amctl login --url http://localhost:9000 --name local --username admin
@@ -146,12 +146,39 @@ amctl login --url http://localhost:9000 --name local --username admin
 
 It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
+### Connecting amctl and MCP clients
+
+Both reach the API with a bearer token. The MCP endpoint at `/mcp` behaves the same in either mode; only how the client gets its token differs.
+
+In **idp** mode the client discovers it. The API's protected-resource metadata points at the identity provider, the client opens a browser to sign in, and the token it gets back refreshes itself:
+
+```bash
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --client-id am-mcp --callback-port 33418
+```
+
+`--client-id` and `--callback-port` are not free choices: they match the `am-mcp` OAuth client and the redirect URI that `amp-init` registers in ThunderID.
+
+In **file** mode there is no authorization server to discover: the API issues the tokens it accepts, so its metadata endpoint answers `503` with a JSON error whose `code` is `IDENTITY_PROVIDER_REQUIRED`, rather than send the client to a sign-in whose token would then be refused. (A plain-text `503 protected resource metadata not configured` is a different case: an `idp` deployment with no authorization server set.) Sign in with `POST /auth/login` and give the client the token:
+
+```bash
+TOKEN=$(curl -sf -X POST http://localhost:9000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again, run `claude mcp remove agent-manager` (the existing registration keeps the expired token, and `claude mcp add` will not replace it), then run the `claude mcp add` command again with the new token. Use `idp` mode if you would rather not.
+
 To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
 
 ## Register an agent
 
 1. In the console, open a project, click **New agent**, enter a name and click **Register**.
-2. The **Setup Agent** panel opens with an API key already generated, valid for 90 days. To change that, pick another **Token Duration** and click **Regenerate**. The key is shown only once; reopen the panel later with **Set up agent** on the agent's page to generate a new one.
+2. With the observability module on, the **Configure instrumentation** panel opens with an API key already generated, valid for 90 days, and the steps for sending traces with it. To change the duration, pick another **Token Duration** and click **Regenerate**. The key is shown only once; reopen the panel later with **Configure instrumentation** on the agent's page to generate a new one. With observability off, the panel and the button are left out; get a key from the API or MCP server below.
 
 The key is the agent's span key, which the observability module's data plane signs; with observability off, agents need none. When the data plane doesn't answer, the panel says so and offers **Try again**. You can also get a key with `POST /api/v1/observability/agents/{agent}/span-key?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step, or a note on how to get one later. See [Span keys](platform/observability.md#span-keys).
 

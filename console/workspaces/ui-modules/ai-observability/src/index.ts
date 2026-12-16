@@ -35,37 +35,5 @@ export const aiObservabilityModule: UIModuleManifest = {
   serverModule: "observability",
   description: "Traces of your agents, and monitors that score them.",
   apiVersion: PLUGIN_API_VERSION,
-  installation: {
-    steps: [
-      {
-        title: "Turn the observability module on",
-        description:
-          "In the release bundle's compose folder, add observability to COMPOSE_PROFILES in " +
-          ".env (comma-separated, beside any other optional module) and restart. It starts the " +
-          "collector, observability-query and a bundled ClickHouse, and turns the module on.",
-        command: ["echo COMPOSE_PROFILES=observability >> .env", "docker compose up -d --wait"].join(
-          "\n",
-        ),
-      },
-      {
-        title: "Use your own ClickHouse (optional)",
-        description:
-          "Set clickhouse.url in observability.yaml to your ClickHouse (an https:// URL), leave " +
-          "the bundled one out, and apply the store's setup SQL once as your ClickHouse's admin. " +
-          "Each login connects only from a private network: if your ClickHouse sees the stack " +
-          "from a public address, change each CREATE USER's HOST list in observability-setup.sql " +
-          "first (Your own ClickHouse in docs/platform/observability.md).",
-        command: [
-          "echo BUNDLED_CLICKHOUSE=0 >> .env",
-          "docker compose run --rm observability-init",
-          "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
-          "clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password " +
-            "--multiquery < observability-setup.sql",
-          "docker compose down",
-          "docker compose up -d --wait",
-        ].join("\n"),
-      },
-    ],
-  },
   plugins: [tracesPlugin, evalPlugin],
 };

@@ -92,7 +92,12 @@ func intersectDeployedGatewayLLMPolicies(ctx context.Context, gatewayRepo gwrepo
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deployed gateways for provider: %w", err)
 	}
+	return intersectGatewayLLMPolicies(gatewayRepo, gatewayUUIDs, orgUUID)
+}
 
+// intersectGatewayLLMPolicies is intersectLLMPolicies over the given gateways
+// of the organization, by UUID.
+func intersectGatewayLLMPolicies(gatewayRepo gwrepo.GatewayRepository, gatewayUUIDs []string, orgUUID string) (map[string]llmPolicyManifestItem, error) {
 	gateways := make([]*gwmodels.Gateway, 0, len(gatewayUUIDs))
 	for _, gatewayUUID := range gatewayUUIDs {
 		gateway, err := gatewayRepo.GetByUUID(gatewayUUID)

@@ -507,7 +507,13 @@ export const generatedRouteMap =  {
                 "agentId": {
                   "path": "/org/:orgId/project/:projectId/agents/:agentId/agent-id",
                   "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/agent-id/*",
-                  "children": {}
+                  "children": {
+                    "edit": {
+                      "path": "/org/:orgId/project/:projectId/agents/:agentId/agent-id/edit",
+                      "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/agent-id/edit/*",
+                      "children": {}
+                    }
+                  }
                 },
                 "configure": {
                   "path": "/org/:orgId/project/:projectId/agents/:agentId/configure",
@@ -517,19 +523,9 @@ export const generatedRouteMap =  {
                       "path": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers",
                       "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/*",
                       "children": {
-                        "add": {
-                          "path": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/add",
-                          "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/add/*",
-                          "children": {}
-                        },
                         "view": {
                           "path": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/view/:configId",
                           "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/view/:configId/*",
-                          "children": {}
-                        },
-                        "edit": {
-                          "path": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/edit/:configId",
-                          "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/configure/llm-providers/edit/:configId/*",
                           "children": {}
                         }
                       }

@@ -17,33 +17,29 @@
  */
 
 import { Button } from "@wso2/oxygen-ui";
-import { KeyRound } from "@wso2/oxygen-ui-icons-react";
-import { useSearchParams } from "react-router-dom";
+import { Activity } from "@wso2/oxygen-ui-icons-react";
+import {
+  type AgentOverviewActionProps,
+  useSetupAgentDrawer,
+} from "@agent-management-platform/shared-component";
 
-/** Opens the agent setup drawer (API key and connection details) via its search param. */
-const SETUP_SEARCH_PARAM = "setup";
-
-/** Opens the agent setup drawer, which the agent overview shows for `?setup=true`. */
-export function ViewApiKeyButton({ variant = "text" }: { variant?: "text" | "outlined" }) {
-  const [, setSearchParams] = useSearchParams();
-  const open = () =>
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(SETUP_SEARCH_PARAM, "true");
-        return next;
-      },
-      { replace: true },
-    );
+/**
+ * On an external agent's overview: opens the Set up agent drawer, which issues the
+ * agent's key and shows how to send traces with it (this module's setup steps). A
+ * platform-hosted agent is traced by the platform, so it gets no button.
+ */
+export function ConfigureInstrumentationButton({ external, variant }: AgentOverviewActionProps) {
+  const setupDrawer = useSetupAgentDrawer();
+  if (!external) return null;
   return (
     <Button
       variant={variant}
       size="small"
-      startIcon={<KeyRound size={16} />}
-      onClick={open}
+      startIcon={<Activity size={16} />}
+      onClick={setupDrawer.open}
       sx={variant === "outlined" ? { borderRadius: 999 } : undefined}
     >
-      View API key
+      Configure instrumentation
     </Button>
   );
 }

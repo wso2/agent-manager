@@ -19,6 +19,7 @@ package observability
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -43,7 +44,10 @@ func checkMonitorEvaluators(tx *gorm.DB, orgID string, evals []MonitorEvaluator)
 	}
 	names := map[string]int{}
 	var custom []string
-	for i, ev := range evals {
+	for i := range evals {
+		ev := &evals[i]
+		// Trimmed, as a database's unique key may ignore trailing spaces.
+		ev.DisplayName = strings.TrimSpace(ev.DisplayName)
 		prefix := fmt.Sprintf("evaluators[%d]", i)
 		switch {
 		case ev.Identifier == "" || len(ev.Identifier) > 128:
