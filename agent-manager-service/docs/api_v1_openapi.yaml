@@ -6943,7 +6943,7 @@ paths:
       - name: proxyId
         in: path
         required: true
-        description: MCP proxy UUID or handle
+        description: MCP proxy handle
         schema:
           type: string
 
@@ -7024,7 +7024,7 @@ paths:
       - name: proxyId
         in: path
         required: true
-        description: MCP proxy UUID or handle
+        description: MCP proxy handle
         schema:
           type: string
       - name: issuerId

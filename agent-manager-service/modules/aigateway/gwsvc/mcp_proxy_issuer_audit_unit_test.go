@@ -359,6 +359,7 @@ func TestValidateToolRulesKeepsExactToolNames(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rules, 1)
 	assert.Equal(t, "search ", rules[0].ToolName, "stored exactly as submitted")
+	assert.Equal(t, len("search "), rules[0].ToolNameLength)
 
 	_, err = validateToolRules(rule("search"), known)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -394,4 +395,59 @@ func TestIssuerCommittedWriteWithFailedResponseIsSaved(t *testing.T) {
 	_, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerSaved)
 	assert.Len(t, f.stored, 1, "the create is committed")
+}
+
+// A PUT that drops a tool's rule names that tool, so removing a restriction is visible in the audit.
+func TestIssuerUpdateAuditsRemovedTools(t *testing.T) {
+	f := trustedFixture(t)
+	view, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
+	require.NoError(t, err)
+	ctx, rec := auditedCtx()
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), gwmodels.MCPProxyIssuerInput{})
+	require.NoError(t, err)
+	assert.Equal(t, 0, rec.details["toolRuleCount"])
+	assert.NotEmpty(t, rec.details["removedToolNames"], "the tools whose rules were removed are named")
+	assert.NotEmpty(t, rec.details["removedClaimKeys"], "claim keys removed with the rules are named")
+	assert.Equal(t, []string{}, removedToolNames(nil, nil))
+}
+
+func TestRemovedClaimKeysForRetainedTool(t *testing.T) {
+	before := []gwmodels.MCPProxyToolRule{{ToolName: "transfer", Claims: `[{"claim":"scope","values":["pay"]},{"claim":"team","values":["billing"]}]`}}
+	after := []gwmodels.MCPProxyToolRule{{ToolName: "transfer", Claims: `[{"claim":"team","values":["billing"]}]`}}
+	assert.Equal(t, []string{"scope"}, removedClaimKeys(before, after))
+	assert.Empty(t, removedToolNames(before, after))
+}
+
+func TestIssuerUpdateAuditsClaimRemovedFromRetainedTool(t *testing.T) {
+	f := trustedFixture(t)
+	view, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
+	require.NoError(t, err)
+	ctx, rec := auditedCtx()
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), gwmodels.MCPProxyIssuerInput{
+		Tools: []gwmodels.MCPToolRuleInput{
+			{Name: "transfer", Claims: []gwmodels.MCPToolClaim{claim("roles", "Pay")}},
+			{Name: "balance", Claims: []gwmodels.MCPToolClaim{claim("roles", "Pay")}},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dept"}, rec.details["removedClaimKeys"])
+	assert.Equal(t, []string{}, rec.details["removedToolNames"])
+}
+
+// Issuers that set their audience do not need the derived URLs, so a failed lookup does not fail the read.
+func TestIssuerViewsSkipDerivedURLsForExplicitAudiences(t *testing.T) {
+	ctx := context.Background()
+	f := trustedFixture(t)
+	aud := "api://ledger"
+	f.proxies.identifierErr = errors.New("resource server unavailable")
+	in := gwmodels.MCPProxyIssuerInput{Issuer: testIssuer, Audience: &aud}
+	created, err := f.svc.Create(ctx, testOrg, "ledger", in)
+	require.NoError(t, err)
+	_, err = f.svc.Update(ctx, testOrg, "ledger", created.Issuer.UUID.String(), in)
+	require.NoError(t, err)
+	views, err := f.svc.List(ctx, testOrg, "ledger")
+	require.NoError(t, err)
+	require.Len(t, views, 1)
+	require.NotEmpty(t, views[0].EffectiveAudiences)
+	assert.Equal(t, aud, views[0].EffectiveAudiences[0].Audience)
 }

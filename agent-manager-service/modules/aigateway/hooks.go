@@ -238,7 +238,7 @@ func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gw
 	}
 	names, err := gwsvc.MCPServerToolNames(server)
 	if err != nil {
-		rt.Logger().Warn("MCP server updated: reading its tool list failed; tool rules not pruned", "serverId", serverID, "error", err)
+		rt.Logger().Warn("MCP server updated: reading its tool list failed; tool rules not pruned", "orgId", orgID, "serverId", serverID, "error", err)
 		return nil
 	}
 	if len(names) == 0 {
@@ -249,7 +249,7 @@ func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gw
 		return fmt.Errorf("prune the tool rules of MCP server %s: %w", serverID, err)
 	}
 	if pruned > 0 {
-		rt.Logger().Info("MCP server updated: pruned tool rules of removed tools", "serverId", serverID, "prunedRuleCount", pruned)
+		rt.Logger().Info("MCP server updated: pruned tool rules of removed tools", "orgId", orgID, "serverId", serverID, "prunedRuleCount", pruned)
 	}
 	return nil
 }
