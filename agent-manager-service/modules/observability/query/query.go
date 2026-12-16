@@ -51,6 +51,7 @@ type Server struct {
 	now     func() time.Time
 	module  moduleState
 	signer  *Signer
+	orgs    *Orgs
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -61,6 +62,12 @@ func NewServer(traces store.TraceStore, users UserTokens, origins []string, log 
 // RefuseWhileOff makes the server refuse every read while module is off.
 func (s *Server) RefuseWhileOff(module moduleState) *Server {
 	s.module = module
+	return s
+}
+
+// ServeOnly makes the server read traces only of the organizations the plane serves, and none until it knows them.
+func (s *Server) ServeOnly(orgs *Orgs) *Server {
+	s.orgs = orgs
 	return s
 }
 
@@ -138,6 +145,12 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 		case err != nil:
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "a valid user token is required")
+			return
+		case s.orgs != nil && !s.orgs.Known():
+			writeError(w, http.StatusServiceUnavailable, "this plane doesn't know yet which organizations it serves: it learns that when it connects to amp-api")
+			return
+		case s.orgs != nil && !s.orgs.Serves(orgID):
+			writeError(w, http.StatusForbidden, "this observability plane doesn't serve your organization")
 			return
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)

@@ -67,6 +67,7 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_ORGS_FILE", filepath.Join(t.TempDir(), "plane-orgs.json"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
@@ -98,7 +99,9 @@ func startCore(t *testing.T) *coreFake {
 			return
 		}
 		defer ws.Close()
-		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane})
+		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{
+			obsproto.PartOrgs: json.RawMessage(`{"all":true}`),
+		}})
 		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		for {
 			var msg obsproto.Message
@@ -172,13 +175,20 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// Reads wait until the channel's full copy says which organizations the plane serves.
+	status := http.StatusServiceUnavailable
+	for deadline = time.Now().Add(10 * time.Second); status == http.StatusServiceUnavailable && time.Now().Before(deadline); {
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if status = resp.StatusCode; status == http.StatusServiceUnavailable {
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("a user token: %d, want 200", resp.StatusCode)
+	if status != http.StatusOK {
+		t.Errorf("a user token: %d, want 200", status)
 	}
 	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)

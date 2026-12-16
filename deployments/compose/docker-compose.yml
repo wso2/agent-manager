@@ -487,6 +487,8 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
+      # Its state folder, which the image makes the same way.
+      - observability-state:/amp/state
       - observability-query-credential:/amp/credential:ro
     depends_on:
       observability-migrate:
@@ -548,6 +550,7 @@ volumes:
   observability-store-files:
   observability-collector-files:
   observability-signing:
+  observability-state:
   clickhouse-data:
 
 networks:

@@ -40,6 +40,9 @@ import (
 // defaultListen is observability-query's address unless configured.
 const defaultListen = ":8080"
 
+// defaultOrgsFile keeps the organizations the plane serves unless configured, in a folder the image gives its user.
+const defaultOrgsFile = "/amp/state/plane-orgs.json"
+
 // fileLoginIssuer and fileLoginAudience are in the tokens amp-api gives users
 // who sign in with file login.
 const (
@@ -114,11 +117,19 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		}
 		whose = "amp-api"
 	}
-	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile))
+	signingKey := cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile)
+	signer, err := query.LoadSigner(signingKey)
 	if err != nil {
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
 	}
 	signer.RefuseWhileOff(channel)
+	// The organizations the plane serves, kept so a restart knows them before amp-api answers.
+	orgs, err := query.LoadOrgs(cmp.Or(config("query.orgs-file"), defaultOrgsFile), log)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	channel.HandleCopy(obsproto.PartOrgs, orgs.Copy)
+	channel.HandleNow(obsproto.KindPlaneOrgs, orgs.Changed)
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -127,7 +138,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeOnly(orgs).ServeKeys(signer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -142,8 +153,8 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if cleaner == nil {
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
 	}
-	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
-	query.NewKeySigner(channel, signer, log).Register()
+	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).ServeOnly(orgs).AgentDeleted)
+	query.NewKeySigner(channel, signer, log).ServeOnly(orgs).Register()
 	go channel.Run(ctx)
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)

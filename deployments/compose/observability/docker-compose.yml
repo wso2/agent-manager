@@ -104,6 +104,8 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
+      # Its state folder, which the image makes the same way.
+      - observability-state:/amp/state
     depends_on:
       observability-migrate:
         condition: service_completed_successfully
@@ -150,6 +152,7 @@ volumes:
   observability-store-files:
   observability-collector-files:
   observability-signing:
+  observability-state:
 
 networks:
   # Each container on a network of its own, for its route out to your
