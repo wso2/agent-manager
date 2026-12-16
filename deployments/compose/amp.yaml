@@ -158,10 +158,9 @@ modules:
       default_gateway_token: ${file:/amp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
-      # Gateway spans: where the module writes the gateways' public keys for
-      # the collector and the bundled gateway's key for gateway-runtime
-      # (docker-compose.yml sets both). Empty writes none.
-      span_keys_file: ${env:STACK_GATEWAY_SPAN_KEYS_FILE:-}
+      # Gateway spans: where the module writes the bundled gateway's key,
+      # which the observability module signs, for gateway-runtime
+      # (docker-compose.yml sets it). Empty writes none.
       default_gateway_span_key_file: ${env:STACK_GATEWAY_SPAN_KEY_FILE:-}
   # Traces: agents send spans to the OTel collector and the console reads
   # them from observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT). The

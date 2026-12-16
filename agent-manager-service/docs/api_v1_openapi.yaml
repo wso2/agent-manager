@@ -4440,10 +4440,11 @@ paths:
       summary: Make a gateway key
       description: |
         Makes a gateway key: a signed pass the gateway sends with its spans, set as
-        `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. Only its public key is
-        kept, in the gateway keys file the collector checks spans with; the key never runs out and
-        is returned only in this response. A gateway may have more than one, so it can move to a
-        new key before the old one is cancelled.
+        `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. The observability module
+        signs it, through the observability data plane, which keeps only its public key and serves
+        it to the collector; the key never runs out and is returned only in this response. A
+        gateway may have more than one, so it can move to a new key before the old one is
+        cancelled. 501 names the observability module while it is off.
       operationId: makeGatewaySpanKey
       responses:
         "501":
@@ -4478,6 +4479,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many keys are waiting for the organization; try again
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The observability data plane didn't answer in time; check that observability-query is running and try again
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /gateways/{gatewayID}/span-keys/{keyID}:
     parameters:
@@ -4499,7 +4522,11 @@ paths:
       tags:
         - Gateway Span Keys
       summary: Cancel a gateway key
-      description: Cancels a gateway key. Its public key leaves the gateway keys file, and the collector refuses spans sent with it from then on.
+      description: >-
+        Cancels a gateway key. The cancel waits in amp-api until the observability data plane takes
+        it over its connection, also while the data plane is away; the data plane then stops serving
+        the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names
+        the observability module while it is off.
       operationId: cancelGatewaySpanKey
       responses:
         "501":
@@ -13717,7 +13744,7 @@ components:
     ModuleDisabled:
       description: >-
         The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs
-        ai-gateway); `module` names it.
+        ai-gateway, gateway keys need observability); `module` names it.
       content:
         application/json:
           schema:

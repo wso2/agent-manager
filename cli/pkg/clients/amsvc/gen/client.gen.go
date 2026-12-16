@@ -25470,8 +25470,10 @@ type MakeGatewaySpanKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
+	JSON503      *ErrorResponse
 }
 
 // Status returns HTTPResponse.Status
@@ -40213,6 +40215,13 @@ func ParseMakeGatewaySpanKeyResp(rsp *http.Response) (*MakeGatewaySpanKeyResp, e
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -40226,6 +40235,13 @@ func ParseMakeGatewaySpanKeyResp(rsp *http.Response) (*MakeGatewaySpanKeyResp, e
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
