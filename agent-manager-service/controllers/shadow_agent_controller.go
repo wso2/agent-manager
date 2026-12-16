@@ -115,8 +115,8 @@ var shadowUploadSlots = sync.OnceValue(func() chan struct{} {
 })
 
 // shadowOrgUploadHolds are the organization holds of this server process,
-// shared by every controller as the slots are. One organization's slow
-// uploads could otherwise hold every slot and keep other organizations out.
+// shared by every controller as the slots are. Each organization has at most
+// one upload in flight, so the slots are shared between organizations.
 var shadowOrgUploadHolds = sync.OnceValue(newShadowOrgUploads)
 
 // shadowOrgUploads is the set of organizations with an upload in flight.
