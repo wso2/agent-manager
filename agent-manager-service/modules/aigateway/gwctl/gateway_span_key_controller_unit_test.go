@@ -116,6 +116,7 @@ func TestGatewaySpanKeyRoutesMapServiceErrors(t *testing.T) {
 		"no key":     {gwspankey.ErrKeyNotFound, http.StatusNotFound},
 		"no answer":  {spankeyv1.ErrNoAnswer, http.StatusServiceUnavailable},
 		"busy":       {spankeyv1.ErrBusy, http.StatusTooManyRequests},
+		"no plane":   {spankeyv1.ErrNoPlane, http.StatusConflict},
 		"other":      {errors.New("database down"), http.StatusInternalServerError},
 	}
 	for name, tc := range cases {

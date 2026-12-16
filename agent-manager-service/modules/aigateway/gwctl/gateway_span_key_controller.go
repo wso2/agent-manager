@@ -145,6 +145,9 @@ func writeSpanKeyError(w http.ResponseWriter, err error, msg string) {
 			"module":  observabilityModule,
 			"message": "The observability module is not on in this deployment: it makes and cancels gateway keys.",
 		})
+	case errors.Is(err, spankeyv1.ErrNoPlane):
+		httpx.WriteErrorResponse(w, http.StatusConflict,
+			"No observability plane serves this organization: connect or join one on the Observability plane page")
 	case errors.Is(err, spankeyv1.ErrNoAnswer):
 		w.Header().Set("Retry-After", "5")
 		httpx.WriteErrorResponse(w, http.StatusServiceUnavailable,
