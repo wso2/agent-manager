@@ -161,7 +161,7 @@ describe("ViewMCPServer", () => {
   it("marks a managed server and locks its connection", () => {
     hoisted.server = { ...hoisted.server, data: { ...server, managed } };
     renderPage();
-    expect(screen.getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
+    expect(screen.getByText("Gateway import")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete MCP server" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
     expect(screen.getByLabelText("MCP server URL")).toBeDisabled();

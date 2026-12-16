@@ -45,13 +45,17 @@ import {
 import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
 import { useMCPPoliciesCatalog } from "@agent-management-platform/api-client";
 import {
+  type ManagedStatus,
   type MCPEndpointConfig,
   type MCPProxy,
   type MCPProxyPolicy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
 import { TextInput } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  managedLockReason,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { REWRITE_POLICY_NAME } from "../constants";
 import type { CapabilityKind } from "./mcpEndpoints";
@@ -346,6 +350,8 @@ export type MCPProxyRewriteTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 export function MCPProxyRewriteTab({
@@ -355,8 +361,11 @@ export function MCPProxyRewriteTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  managed,
 }: MCPProxyRewriteTabProps) {
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   const lastSavedRef = useRef<{
     enabled: boolean;
     state: RewriteState;
@@ -559,6 +568,8 @@ export function MCPProxyRewriteTab({
 
   if (!hasAnyCapability) {
     return (
+      <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       <Stack
         alignItems="center"
         justifyContent="center"
@@ -572,6 +583,7 @@ export function MCPProxyRewriteTab({
           This MCP proxy&apos;s server has no tools, resources, or prompts to rewrite.
         </Typography>
       </Stack>
+      </Stack>
     );
   }
 
@@ -579,6 +591,7 @@ export function MCPProxyRewriteTab({
 
   return (
     <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       <Stack
         direction="row"
         alignItems="center"
