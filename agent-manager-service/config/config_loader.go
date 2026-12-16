@@ -733,7 +733,8 @@ const shadowRunnerDigest = "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e9
 var publishedVersionPattern = regexp.MustCompile(
 	`^(v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?|0\.0\.0-(dev|snapshot|dryrun)-[0-9A-Za-z-]+)$`)
 
-// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. When nothing is left, a
+// shadowRunnerImage trims AMP_SHADOW_RUNNER_IMAGE. A value without a digest is
+// accepted (validateShadowRunnerConfig warns about it). When nothing is left, a
 // published build (version is config.Version) gives the runner version and
 // digest this code pins, or empty for any other build, such as a source build ("dev"),
 // whose runner may differ from any published one: scan commands then stay off
@@ -746,6 +747,16 @@ func shadowRunnerImage(v, version string) string {
 		return shadowRunnerRepository + ":" + shadowRunnerVersion + "@" + shadowRunnerDigest
 	}
 	return ""
+}
+
+// digestPinnedImagePattern matches an image reference that ends in a sha256
+// digest, such as repo:tag@sha256:<64 hex>.
+var digestPinnedImagePattern = regexp.MustCompile(`@sha256:[a-f0-9]{64}$`)
+
+// imagePinnedByDigest tells whether an image reference names its image by a
+// sha256 digest, so a tag pushed again later cannot change what runs.
+func imagePinnedByDigest(image string) bool {
+	return digestPinnedImagePattern.MatchString(image)
 }
 
 // validateShadowRunnerConfig checks the scan token's resource indicator the
@@ -766,6 +777,12 @@ func validateShadowRunnerConfig(cfg *Config, r *configReader) {
 	if cfg.ShadowRunner.Enabled {
 		if conflicts := cfg.ShadowRunnerClientConflicts(); len(conflicts) > 0 {
 			slog.Warn("Source code scan commands stay off", "reason", strings.Join(conflicts, "; "))
+		}
+		// A local build such as amp-agent-discovery-scanner:dev has no registry
+		// digest, so an override without one is allowed, with a warning.
+		if img := cfg.ShadowRunner.Image; img != "" && !imagePinnedByDigest(img) {
+			slog.Warn("AMP_SHADOW_RUNNER_IMAGE is not pinned by digest: the scan command runs whatever image the tag points to when the customer runs it",
+				"image", img)
 		}
 	}
 }

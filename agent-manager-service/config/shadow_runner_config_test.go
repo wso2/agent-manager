@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestValidateShadowRunnerConfig(t *testing.T) {
@@ -452,5 +454,99 @@ func TestValidateShadowAgentsUploadLimits(t *testing.T) {
 			t.Errorf("inventory %d, results %d, stored %d: errors = %v, want %d",
 				tc.inventory, tc.results, tc.stored, r.errors, tc.wantErrs)
 		}
+	}
+}
+
+func TestImagePinnedByDigest(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	tests := map[string]bool{
+		"ghcr.io/wso2/amp-agent-discovery-scanner:0.1.1@" + digest: true,
+		"registry.example/r@" + digest:                             true,
+		"amp-agent-discovery-scanner:dev":                          false,
+		"registry.example/r:1":                                     false,
+		"registry.example/r:1@sha256:abc":                          false,
+		"registry.example/r:1@sha256:" + strings.Repeat("A", 64):   false,
+		"registry.example/r:1@" + digest + "x":                     false,
+		"":                                                         false,
+	}
+	for image, want := range tests {
+		if got := imagePinnedByDigest(image); got != want {
+			t.Errorf("imagePinnedByDigest(%q) = %v, want %v", image, got, want)
+		}
+	}
+	if !imagePinnedByDigest(shadowRunnerImage("", "v1.1.0")) {
+		t.Errorf("the default image of a published build is not pinned by digest")
+	}
+}
+
+// The Helm chart pins the same image as a published build, or an install by
+// Helm and one without it run different scanners.
+func TestShadowRunnerImageMatchesHelmChart(t *testing.T) {
+	chart := filepath.Join("..", "..", "deployments", "helm-charts", "wso2-agent-manager")
+
+	data, err := os.ReadFile(filepath.Join(chart, "values.yaml"))
+	if err != nil {
+		t.Fatalf("read values.yaml: %v", err)
+	}
+	var values struct {
+		AgentManagerService struct {
+			Config struct {
+				ShadowRunner struct {
+					Image struct {
+						Repository string `yaml:"repository"`
+						Tag        string `yaml:"tag"`
+						Digest     string `yaml:"digest"`
+					} `yaml:"image"`
+				} `yaml:"shadowRunner"`
+			} `yaml:"config"`
+		} `yaml:"agentManagerService"`
+	}
+	if err := yaml.Unmarshal(data, &values); err != nil {
+		t.Fatalf("parse values.yaml: %v", err)
+	}
+	img := values.AgentManagerService.Config.ShadowRunner.Image
+	if img.Repository != shadowRunnerRepository || img.Tag != shadowRunnerVersion || img.Digest != shadowRunnerDigest {
+		t.Errorf("values.yaml shadowRunner.image = %s:%s@%s, want %s:%s@%s; bump them together",
+			img.Repository, img.Tag, img.Digest, shadowRunnerRepository, shadowRunnerVersion, shadowRunnerDigest)
+	}
+
+	data, err = os.ReadFile(filepath.Join(chart, "values.schema.json"))
+	if err != nil {
+		t.Fatalf("read values.schema.json: %v", err)
+	}
+	type defaultOnly struct {
+		Default string `json:"default"`
+	}
+	var schema struct {
+		Properties struct {
+			AgentManagerService struct {
+				Properties struct {
+					Config struct {
+						Properties struct {
+							ShadowRunner struct {
+								Properties struct {
+									Image struct {
+										Properties struct {
+											Repository defaultOnly `json:"repository"`
+											Tag        defaultOnly `json:"tag"`
+											Digest     defaultOnly `json:"digest"`
+										} `json:"properties"`
+									} `json:"image"`
+								} `json:"properties"`
+							} `json:"shadowRunner"`
+						} `json:"properties"`
+					} `json:"config"`
+				} `json:"properties"`
+			} `json:"agentManagerService"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatalf("parse values.schema.json: %v", err)
+	}
+	def := schema.Properties.AgentManagerService.Properties.Config.Properties.ShadowRunner.Properties.Image.Properties
+	if def.Repository.Default != shadowRunnerRepository || def.Tag.Default != shadowRunnerVersion || def.Digest.Default != shadowRunnerDigest {
+		t.Errorf("values.schema.json shadowRunner.image defaults = %s:%s@%s, want %s:%s@%s; bump them together",
+			def.Repository.Default, def.Tag.Default, def.Digest.Default,
+			shadowRunnerRepository, shadowRunnerVersion, shadowRunnerDigest)
 	}
 }
