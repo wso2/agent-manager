@@ -61,6 +61,20 @@ func mcpKeyAuditBroadcaster(storedKeys ...models.StoredAPIKey) (*apiKeyBroadcast
 	}, repo
 }
 
+// refusingRevokeRecorder accepts every record except the intent to revoke a key.
+type refusingRevokeRecorder struct{}
+
+func (refusingRevokeRecorder) Record(context.Context, audit.Event) {}
+
+func (refusingRevokeRecorder) RecordSync(_ context.Context, e audit.Event) error {
+	if e.Action == audit.ActionAPIKeyRevoke {
+		return errors.New("audit store unavailable")
+	}
+	return nil
+}
+
+func (refusingRevokeRecorder) Close(context.Context) error { return nil }
+
 func mcpKeyAuditEvents(events []audit.Event, action audit.Action) []audit.Event {
 	var out []audit.Event
 	for _, e := range events {
@@ -104,11 +118,16 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 		Enabled: &enabled,
 		APIKey:  &models.APIKeySecurity{Enabled: &enabled, Key: "x-api-key", In: "header"},
 	}
+	// The mapping the create makes is what its rollback finds and revokes the key of.
+	var created []models.EnvAgentMCPMapping
 	svc.envMCPMappingRepo = &repomocks.EnvAgentMCPMappingRepositoryMock{
 		ListByConfigFunc: func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) {
-			return []models.EnvAgentMCPMapping{}, nil
+			return created, nil
 		},
-		CreateFunc: func(context.Context, *gorm.DB, *models.EnvAgentMCPMapping, *models.MCPProxyMapping, string, string, string, string) error {
+		CreateFunc: func(_ context.Context, _ *gorm.DB, m *models.EnvAgentMCPMapping, _ *models.MCPProxyMapping, _, _, _, _ string) error {
+			mapping := *m
+			mapping.MCPProxy = f.mapping.MCPProxy
+			created = append(created, mapping)
 			return nil
 		},
 	}
@@ -119,7 +138,19 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 		c.UUID = configUUID
 		return nil
 	}
+	// The rollback's delete is where the test stops: reaching it is what is checked, and
+	// failing it keeps the artifact teardown, which needs a reconcile core, out of the test.
+	configRepo.DeleteFunc = func(context.Context, *gorm.DB, uuid.UUID, string) error {
+		return errors.New("stop at the delete")
+	}
 	broadcaster, keyRepo := mcpKeyAuditBroadcaster()
+	keyRepo.ListByArtifactFunc = func(context.Context, string) ([]models.StoredAPIKey, error) {
+		keys := []models.StoredAPIKey{}
+		for _, call := range keyRepo.UpsertCalls() {
+			keys = append(keys, *call.Key)
+		}
+		return keys, nil
+	}
 	svc.apiKeyBroadcaster = broadcaster
 	// The secret store refuses the key, so the create rolls back after minting it.
 	var keyValue string
@@ -135,6 +166,7 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 	}
 
 	t.Run("records create and the rollback revoke", func(t *testing.T) {
+		created = nil
 		ctx, sink, flush := capturingAuditCtx(t)
 		_, err := svc.createMCPConfig(ctx, f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
 		require.ErrorContains(t, err, "failed to store MCP API key")
@@ -154,6 +186,16 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 		for _, e := range append(creates, revokes...) {
 			requireMCPKeyRecord(t, e, config, "dev", keyName, keyValue)
 		}
+		assert.Len(t, configRepo.DeleteCalls(), 1, "a recorded revoke lets the rollback delete the config")
+	})
+
+	t.Run("a refused rollback revoke keeps the config and its key", func(t *testing.T) {
+		created = nil
+		deletesBefore := len(configRepo.DeleteCalls())
+		ctx := audit.WithRecorder(context.Background(), refusingRevokeRecorder{})
+		_, err := svc.createMCPConfig(ctx, f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
+		require.ErrorContains(t, err, "failed to store MCP API key")
+		assert.Len(t, configRepo.DeleteCalls(), deletesBefore, "the config, and so its key rows, must be kept")
 	})
 
 	t.Run("a failed intent record stops the key being minted", func(t *testing.T) {
@@ -161,6 +203,36 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 		_, err := svc.createMCPConfig(context.Background(), f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
 		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
 		assert.Len(t, keyRepo.UpsertCalls(), before, "no key may be stored without its record")
+	})
+
+	// When the env var rows cannot be written, the key's secret already exists. It is deleted
+	// only once the rollback has revoked the key; a refused revoke keeps it with the key.
+	t.Run("the key secret goes only after its key is revoked", func(t *testing.T) {
+		secrets := &clientmocks.SecretManagementClientMock{
+			CreateSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, map[string]string) (string, error) {
+				return "ref", nil
+			},
+			DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error { return nil },
+		}
+		svc.secretClient = secrets
+		svc.envVariableRepo = &repomocks.AgentEnvConfigVariableRepositoryMock{
+			CreateBatchFunc: func(context.Context, *gorm.DB, []models.AgentEnvConfigVariable) error {
+				return errors.New("variable store unavailable")
+			},
+		}
+
+		created = nil
+		_, err := svc.createMCPConfig(audit.WithRecorder(context.Background(), refusingRevokeRecorder{}),
+			f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
+		require.ErrorContains(t, err, "failed to create MCP environment variables")
+		assert.Empty(t, secrets.DeleteSecretCalls(), "a refused revoke keeps the key's secret")
+
+		created = nil
+		ctx, _, flush := capturingAuditCtx(t)
+		_, err = svc.createMCPConfig(ctx, f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
+		flush()
+		require.ErrorContains(t, err, "failed to create MCP environment variables")
+		assert.Len(t, secrets.DeleteSecretCalls(), 1)
 	})
 }
 
