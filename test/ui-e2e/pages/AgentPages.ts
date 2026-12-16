@@ -52,8 +52,9 @@ export class SetupAgentDrawer {
   readonly close: Locator;
 
   constructor(readonly page: Page) {
-    this.root = page.getByRole('dialog').filter({ hasText: 'Setup Agent' })
-      .or(page.getByRole('presentation').filter({ hasText: 'Setup Agent' })).first();
+    // Titled like the button that opens it, so it is found by its key step instead.
+    this.root = page.getByRole('dialog').filter({ hasText: 'Token Duration' })
+      .or(page.getByRole('presentation').filter({ hasText: 'Token Duration' })).first();
     this.generate = this.root.getByRole('button', { name: /^(Generate|Regenerate)$/ });
     this.copyToken = this.root.getByRole('button', { name: 'Copy API key' });
     this.generated = this.root.getByText(/Token generated successfully/);

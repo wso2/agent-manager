@@ -4,7 +4,7 @@ import { expect, test } from '../support/fixtures';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
-// The Setup Agent drawer and its Configure instrumentation button come from the
+// The Configure instrumentation drawer and its Configure instrumentation button come from the
 // observability module: with it off, registration opens the agent without them.
 test('register an external agent and copy its connection token', async ({ page, api, workerProject }) => {
   const observability = await api.moduleOn('observability');
