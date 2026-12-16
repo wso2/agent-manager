@@ -339,10 +339,83 @@ export type ExportTracesPathParams = {
   sortOrder?: 'asc' | 'desc';
 };
 
+/** Which plane serves an organization: its own or one it joined, the shared one, or none. */
+export type ObservabilityPlaneKind = "own" | "shared" | "none";
+
 /** Where agents send traces and the console reads them (GET /api/v1/observability/setup). */
 export interface AgentSetup {
+  /** Which plane the addresses are; with "none" there are none. */
+  plane: ObservabilityPlaneKind;
   /** The OTLP/HTTP base URL, without /v1/traces. */
-  otlpEndpoint: string;
+  otlpEndpoint?: string;
   /** observability-query's base URL. */
+  queryUrl?: string;
+  /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
+  gatewayOtlpEndpoint?: string;
+}
+
+/** A connected plane's name and addresses, as an admin connects it. */
+export interface ConnectObservabilityPlaneRequest {
+  name: string;
+  /** The collector's OTLP/HTTP base URL, as agents reach it. */
+  otlpEndpoint: string;
+  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
+  gatewayOtlpEndpoint: string;
+  /** observability-query's base URL, as browsers reach it. */
   queryUrl: string;
+}
+
+/** What a connected plane said in its last health report. */
+export interface ObservabilityPlaneReport {
+  store: string;
+  storeReachable?: boolean;
+  newestSpan?: string;
+  error?: "unreachable" | "timeout";
+  reportedAt: string;
+}
+
+/** An organization on a connected plane. */
+export interface ObservabilityPlaneOrganization {
+  id: string;
+  handle?: string;
+  /** Whether it is the organization that connected the plane. */
+  owner: boolean;
+  joinedAt: string;
+}
+
+/** The plane that serves the caller's organization (GET /api/v1/observability/plane). */
+export interface ObservabilityPlane {
+  id: string;
+  name: string;
+  otlpEndpoint: string;
+  /** "" when the plane takes no gateway spans. */
+  gatewayOtlpEndpoint: string;
+  queryUrl: string;
+  /** Whether the caller's organization connected it; else it joined it. */
+  owner: boolean;
+  /** Whether it serves the caller's organization now: false until it first opens its channel. */
+  serving: boolean;
+  /** The credential's ID, for the owner only. */
+  credentialId?: string;
+  connectedBy?: string;
+  connectedAt: string;
+  firstOpenedAt?: string;
+  /** Whether its channel is open now. */
+  connected: boolean;
+  lastSeenAt?: string;
+  report?: ObservabilityPlaneReport;
+  /** The organizations on it, for the owner only. */
+  organizations?: ObservabilityPlaneOrganization[];
+}
+
+/** A plane and its credential, which is shown this once. */
+export interface ObservabilityPlaneCredential {
+  plane: ObservabilityPlane;
+  credential: string;
+}
+
+/** A join code, shown this once. */
+export interface ObservabilityPlaneJoinCode {
+  code: string;
+  expiresAt: string;
 }
