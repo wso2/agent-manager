@@ -83,7 +83,6 @@ func RecordSync(ctx context.Context, action Action, opts ...Option) error {
 // Attempt links an intent record to its outcome record.
 type Attempt struct {
 	eventID uuid.UUID
-	chainID string
 	action  Action
 	base    []Option
 }
@@ -114,7 +113,7 @@ func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error)
 		return nil, fmt.Errorf("audit: refusing %s because the intent record could not be written: %w",
 			action, err)
 	}
-	return &Attempt{eventID: e.EventID, chainID: e.ChainID, action: action, base: opts}, nil
+	return &Attempt{eventID: e.EventID, action: action, base: opts}, nil
 }
 
 // Complete records the outcome of an attempt started with Begin.
@@ -129,7 +128,7 @@ func (a *Attempt) Complete(ctx context.Context, err error, opts ...Option) {
 	all = append(all, a.base...)
 	all = append(all, opts...)
 	all = append(all, Result(err), Detail("attemptEventId", a.eventID.String()))
-	Record(ContinueChain(ctx, a.chainID), a.action, all...)
+	Record(ctx, a.action, all...)
 }
 
 // newEvent builds the base event from the context alone: actor, org, source and
@@ -145,12 +144,6 @@ func newEvent(ctx context.Context, action Action) Event {
 		Surface:       SurfaceSystem,
 		CorrelationID: utils.GetCorrelationId(ctx),
 		Details:       map[string]any{},
-	}
-	// A record written outside any chain starts its own, so every record has
-	// one: its chain is then the record alone.
-	if e.ChainID = ChainID(ctx); e.ChainID == "" {
-		e.EventID = uuid.New()
-		e.ChainID = e.EventID.String()
 	}
 
 	if claims := jwtassertion.GetTokenClaims(ctx); claims != nil {

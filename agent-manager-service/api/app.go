@@ -124,10 +124,13 @@ func MakeHTTPHandlerWithPolicy(params *wiring.AppParams, extraAPIRoutes func(*ht
 	// that refuse to act when they cannot be audited would fail every MCP call
 	// that reaches them. Auth stays outermost so claims are present by the time
 	// a handler emits.
+	//
+	// MCP sits outside the /api/v1 chain, so it gets its own correlation ID here:
+	// without one, the records of an MCP call could not be grouped.
 	mcpMiddleware := func(next http.Handler) http.Handler {
-		return params.AuthMiddleware(
+		return middleware.AddCorrelationID()(params.AuthMiddleware(
 			withPolicy(middleware.WithAuditRecorder(params.AuditRecorder, audit.SurfaceMCP)(next)),
-		)
+		))
 	}
 	mcp.RegisterRoute(mux, mcp.Dependencies{
 		InfraResourceManager:         params.InfraResourceManager,

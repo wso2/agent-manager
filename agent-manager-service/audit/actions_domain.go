@@ -138,9 +138,9 @@ const (
 	ActionAgentDelete                Action = "agent:delete"
 	ActionProjectDelete              Action = "project:delete"
 	// ActionAgentRestart is a write to an agent's environment variables that
-	// rolls its pods. It joins the chain of whatever caused it (a config change,
-	// an identity provisioned, an MCP server update), so the restart shows with
-	// its cause.
+	// rolls its pods. It carries the correlation ID of whatever caused it (a
+	// config change, an identity provisioned, an MCP server update), so the
+	// restart groups with its cause.
 	ActionAgentRestart Action = "agent:restart"
 
 	// Agent configuration (model and MCP configs attached to an agent).

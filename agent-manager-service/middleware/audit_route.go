@@ -61,7 +61,6 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 				// operations this tier covers.
 				RequiredPermission: audit.ScopesOf(meta.Perms),
 			})
-			ctx = audit.StartChain(ctx)
 			ctx, scope := audit.NewRequestScope(ctx)
 
 			defer func() {
@@ -105,7 +104,6 @@ func WithAuditRecorder(recorder audit.Recorder, surface audit.Surface) func(http
 				// Surfaces without a registrar have no route pattern, so the
 				// path is left to the handler to supply via a semantic emit.
 			})
-			ctx = audit.StartChain(ctx)
 			ctx, _ = audit.NewRequestScope(ctx)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

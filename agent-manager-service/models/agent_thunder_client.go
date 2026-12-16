@@ -70,13 +70,13 @@ type AgentThunderClient struct {
 	// "owner not found"). This is AMS's own record of who asked, independent
 	// of what Thunder's API will accept.
 	RequestedBy string `gorm:"column:requested_by;not null;default:''"`
-	// AuditChainID is the audit chain of the request that created the binding,
-	// so records written by later retries join that request's chain.
-	AuditChainID    string     `gorm:"column:audit_chain_id;not null;default:''"`
-	AttemptCount    int        `gorm:"column:attempt_count;not null;default:0"`
-	LastError       string     `gorm:"column:last_error;not null;default:''"`
-	LastAttemptedAt *time.Time `gorm:"column:last_attempted_at"`
-	NextRetryAt     *time.Time `gorm:"column:next_retry_at"`
+	// AuditCorrelationID is the correlation ID of the request that created the
+	// binding, so records written by later retries carry that request's ID.
+	AuditCorrelationID string     `gorm:"column:audit_correlation_id;not null;default:''"`
+	AttemptCount       int        `gorm:"column:attempt_count;not null;default:0"`
+	LastError          string     `gorm:"column:last_error;not null;default:''"`
+	LastAttemptedAt    *time.Time `gorm:"column:last_attempted_at"`
+	NextRetryAt        *time.Time `gorm:"column:next_retry_at"`
 	// PromotionSource names the environment this binding's identity is promoted
 	// from, for an environment whose identity is created by promotion into it.
 	// Empty means the identity is created directly in this environment. The

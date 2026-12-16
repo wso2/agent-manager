@@ -26,13 +26,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // orgRecordingReader is a project pipeline reader that records the organization each read ran
@@ -183,14 +183,14 @@ func TestWithOrgContext(t *testing.T) {
 	require.Equal(t, orgctx.ResolvedOrg{OUID: "org-b"}, org, "another organization is named, never mixed with the old handle")
 }
 
-// A reconciler retry rejoins the chain of the request that created the binding;
-// the request itself keeps its own.
-func TestAgentThunderBindingContextContinuesTheCreatingChain(t *testing.T) {
-	binding := models.AgentThunderClient{OUID: "org-a", AuditChainID: "chain-of-create"}
+// A reconciler retry carries the correlation ID of the request that created the
+// binding; a request keeps its own.
+func TestAgentThunderBindingContextContinuesTheCreatingCorrelationID(t *testing.T) {
+	binding := models.AgentThunderClient{OUID: "org-a", AuditCorrelationID: "id-of-create"}
 
 	retry := agentThunderBindingOrgContext(context.Background(), binding)
-	require.Equal(t, "chain-of-create", audit.ChainID(retry))
+	require.Equal(t, "id-of-create", utils.GetCorrelationId(retry))
 
-	request := audit.StartChain(context.Background())
-	require.Equal(t, audit.ChainID(request), audit.ChainID(agentThunderBindingOrgContext(request, binding)))
+	request := context.WithValue(context.Background(), utils.CorrelationIdCtxKey(), "id-of-request")
+	require.Equal(t, "id-of-request", utils.GetCorrelationId(agentThunderBindingOrgContext(request, binding)))
 }

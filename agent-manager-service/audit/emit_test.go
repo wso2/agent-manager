@@ -375,39 +375,3 @@ func TestCompleteOnNilAttemptIsSafe(t *testing.T) {
 	var attempt *Attempt
 	attempt.Complete(context.Background(), nil)
 }
-
-// TestRecordsOfOneOperationShareAChain is what lets one operation's records be
-// shown together: a record in the operation, and one written later by a retry
-// that continues it, carry the same chainId; a record outside any operation
-// and a Begin/Complete pair each form a chain of their own.
-func TestRecordsOfOneOperationShareAChain(t *testing.T) {
-	ctx, sink, rec := recordingCtx(t)
-	op := StartChain(ctx)
-
-	Record(op, ActionAPIKeyCreate)
-	Record(ContinueChain(ctx, ChainID(op)), ActionAgentRestart)
-	Record(ctx, ActionAPIKeyRevoke)
-	attempt, err := Begin(ctx, ActionAPIKeyRotate)
-	if err != nil {
-		t.Fatalf("Begin: %v", err)
-	}
-	attempt.Complete(ctx, nil)
-
-	if err := rec.Close(context.Background()); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	chains := map[string][]string{}
-	for _, e := range sink.Events() {
-		chains[string(e.Action)] = append(chains[string(e.Action)], e.ChainID)
-		if e.Action == ActionAPIKeyRevoke && e.ChainID != e.EventID.String() {
-			t.Errorf("a record outside any operation should be its own chain, got %q", e.ChainID)
-		}
-	}
-	chain := ChainID(op)
-	if chain == "" || chains[string(ActionAPIKeyCreate)][0] != chain || chains[string(ActionAgentRestart)][0] != chain {
-		t.Errorf("the operation's records should share chain %q: %v", chain, chains)
-	}
-	if rotate := chains[string(ActionAPIKeyRotate)]; len(rotate) != 2 || rotate[0] == "" || rotate[0] != rotate[1] {
-		t.Errorf("Complete should stay in Begin's chain: %v", rotate)
-	}
-}

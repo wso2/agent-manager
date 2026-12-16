@@ -22,8 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -145,9 +143,6 @@ func AuthFailureRecorder(recorder Recorder) func(r *http.Request, reason string)
 				"authHeader": r.Header.Get("Authorization") != "",
 			},
 		}
-		// A rejected request starts no operation, so the record is its own chain.
-		e.EventID = uuid.New()
-		e.ChainID = e.EventID.String()
 		if suppressed > 0 {
 			e.Details["suppressedCount"] = suppressed
 		}

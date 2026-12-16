@@ -18,16 +18,16 @@ package dbmigrations
 
 import "gorm.io/gorm"
 
-// migration061 adds audit_chain_id: the audit chain of the request that created
-// the binding. Retries of the binding's provisioning, and the identity injection
-// that restarts the agent, run later from the reconciler and carry this chain, so
-// their audit records stay with the agent create that started them.
+// migration061 adds audit_correlation_id: the correlation ID of the request that
+// created the binding. Retries of the binding's provisioning, and the identity
+// injection that restarts the agent, run later from the reconciler and carry this
+// ID, so their audit records group with the agent create that started them.
 var migration061 = migration{
 	ID: 61,
 	Migrate: func(db *gorm.DB) error {
 		sql := `
 			ALTER TABLE agent_thunder_clients
-				ADD COLUMN IF NOT EXISTS audit_chain_id TEXT NOT NULL DEFAULT '';
+				ADD COLUMN IF NOT EXISTS audit_correlation_id TEXT NOT NULL DEFAULT '';
 		`
 		return db.Transaction(func(tx *gorm.DB) error {
 			return runSQL(tx, sql)

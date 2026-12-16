@@ -1227,7 +1227,7 @@ func TestEnvVarRestartRecordNamesVariablesNotValues(t *testing.T) {
 	}
 
 	rec := &capturingRecorder{}
-	ctx := audit.StartChain(audit.WithRecorder(context.Background(), rec))
+	ctx := context.WithValue(audit.WithRecorder(context.Background(), rec), utils.CorrelationIdCtxKey(), "id-of-cause")
 	recordEnvVarRestart(ctx, "ou-1", binding(after, "t2"), before, "t1")
 
 	require.Len(t, rec.events, 1)
@@ -1235,7 +1235,7 @@ func TestEnvVarRestartRecordNamesVariablesNotValues(t *testing.T) {
 	assert.Equal(t, audit.ActionAgentRestart, e.Action)
 	assert.Equal(t, "agent-1", e.ResourceName)
 	assert.Equal(t, "dev", e.Environment)
-	assert.Equal(t, audit.ChainID(ctx), e.ChainID)
+	assert.Equal(t, "id-of-cause", e.CorrelationID)
 	assert.Equal(t, []string{"NEW"}, e.Details["addedVariables"])
 	assert.Equal(t, []string{"TOKEN"}, e.Details["changedVariables"])
 	assert.Equal(t, []string{"OLD"}, e.Details["removedVariables"])
