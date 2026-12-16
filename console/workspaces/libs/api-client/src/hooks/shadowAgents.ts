@@ -355,8 +355,12 @@ export function useUploadShadowScanResults(orgName: string | undefined) {
     mutationFn: ({ scanId, results }) =>
       uploadShadowScanResults(orgName, scanId, results, getToken),
     // The scan, its agents and the summary change; a 409 means the scan
-    // changed meanwhile: refresh it either way.
-    onSettled: () => invalidate(),
+    // changed meanwhile: refresh it either way. A 503 (Agent Manager busy,
+    // and the console tries again) changed nothing.
+    onSettled: (_data, error) => {
+      if ((error as { status?: number } | null)?.status === 503) return;
+      return invalidate();
+    },
   });
 }
 

@@ -845,6 +845,7 @@ func TestShadowUploads_BusyWhenEverySlotIsTaken(t *testing.T) {
 			assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 			assert.Equal(t, "30", w.Header().Get("Retry-After"))
 			assert.Equal(t, "Agent Manager is busy saving other uploads. Try again in a few seconds.", errorMessage(t, w))
+			assert.Equal(t, "SHADOW_UPLOAD_BUSY", errorCode(t, w))
 
 			<-c.uploads
 			w = httptest.NewRecorder()
@@ -977,7 +978,9 @@ func TestShadowUploads_OneInFlightPerOrganization(t *testing.T) {
 				serve(c, w, "ou-acme")
 				assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
 				assert.Equal(t, "30", w.Header().Get("Retry-After"))
-				assert.Equal(t, "Agent Manager is busy saving other uploads. Try again in a few seconds.", errorMessage(t, w))
+				assert.Equal(t, "Another upload in this organization is being saved. Try again in a few seconds.",
+					errorMessage(t, w))
+				assert.Equal(t, "SHADOW_UPLOAD_ORG_BUSY", errorCode(t, w))
 				assert.Len(t, c.uploads, 1, "a refused upload holds no slot")
 
 				w = httptest.NewRecorder()
@@ -1009,6 +1012,7 @@ func TestShadowUploads_BusySlotsGiveTheOrganizationHoldBack(t *testing.T) {
 	w := httptest.NewRecorder()
 	c.UploadScanResults(w, orgScanRequest("/results", uuid.NewString(), `{"complete":true}`))
 	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.Equal(t, "SHADOW_UPLOAD_BUSY", errorCode(t, w))
 	assert.Empty(t, c.orgUploads.orgs)
 
 	<-c.uploads
@@ -1100,6 +1104,7 @@ func TestShadowUploads_OtherUploadsOfABusyOrganizationDoNotWait(t *testing.T) {
 			assert.Less(t, time.Since(start), time.Second, "answered at once")
 			assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
 			assert.Equal(t, "30", w.Header().Get("Retry-After"))
+			assert.Equal(t, "SHADOW_UPLOAD_ORG_BUSY", errorCode(t, w))
 		})
 	}
 	assert.Equal(t, []string{"ou-acme"}, svc.counted, "a busy answer counts nothing")

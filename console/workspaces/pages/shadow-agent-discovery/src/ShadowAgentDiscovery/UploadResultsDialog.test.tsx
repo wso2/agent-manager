@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { ShadowScanResponse } from "@agent-management-platform/types";
@@ -106,6 +106,10 @@ import {
   UploadResultsDialog,
 } from "./subComponents/UploadResultsDialog";
 import { ScansTab } from "./subComponents/ScansTab";
+
+/** Matches the element whose whole text is text, though it spans child elements. */
+const statusText = (text: string) => (_: string, el: Element | null) =>
+  el?.textContent === text;
 
 type UploadOptions = { onSuccess: (r?: unknown) => void; onError: (e: unknown) => void };
 
@@ -278,6 +282,13 @@ describe("uploadErrorMessage", () => {
     );
     const busy = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
     expect(uploadErrorMessage(err(503, busy))).toBe(busy);
+    const orgBusy = "Another upload in this organization is being saved. Try again in a few " +
+      "seconds.";
+    expect(
+      uploadErrorMessage(
+        Object.assign(err(503, orgBusy), { body: { code: "SHADOW_UPLOAD_ORG_BUSY" } }),
+      ),
+    ).toBe(orgBusy);
     expect(uploadErrorMessage(err(503))).toBe("The results could not be uploaded. Try again.");
   });
 
@@ -462,6 +473,154 @@ describe("UploadResultsDialog part files", () => {
     await pickFiles(Array.from({ length: 9 }, (_, i) => ({ text: partFile(1), name: `${i}` })));
     expect(screen.getByText(/Choose at most 8 files/)).toBeInTheDocument();
     expect(uploadButton()).toBeDisabled();
+  });
+});
+
+describe("UploadResultsDialog while Agent Manager is busy", () => {
+  const SLOTS = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
+  const ORG = "Another upload in this organization is being saved. Try again in a few seconds.";
+  const busy = (code: string, message: string) =>
+    Object.assign(new Error(message), { status: 503, body: { message, code } });
+  const wait = async (ms: number) => {
+    await act(async () => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits, counting down, then sends the same results again", async () => {
+    const onClose = vi.fn();
+    openDialog({ onClose });
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ error: busy("SHADOW_UPLOAD_BUSY", SLOTS) });
+    expect(
+      screen.getByText(
+        statusText("Agent Manager is busy saving other uploads. Trying again in 10 s."),
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(SLOTS)).not.toBeInTheDocument();
+    await wait(1000);
+    expect(screen.getByText(/Trying again in 9 s\./)).toBeInTheDocument();
+    expect(hoisted.upload).toHaveBeenCalledTimes(1);
+    await wait(9000);
+    expect(hoisted.upload).toHaveBeenCalledTimes(2);
+    expect(hoisted.upload.mock.calls[1][0]).toEqual({ scanId: SCAN_ID, results });
+    expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+    await answerUpload({ ok: { scanId: SCAN_ID, status: "succeeded", findingsCount: 7 } });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends again only the part that was answered busy", async () => {
+    openDialog();
+    await pickFiles([1, 2].map((n) => ({ text: partFile(n), name: `part-${n}.json` })));
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ ok: pending(1) });
+    await answerUpload({ error: busy("SHADOW_UPLOAD_ORG_BUSY", ORG) });
+    expect(
+      screen.getByText(
+          statusText(
+            "Waiting for another upload in this organization to finish. Trying again in 10 s.",
+          ),
+        ),
+    ).toBeInTheDocument();
+    await wait(10000);
+    const sent = hoisted.upload.mock.calls.map(
+      (c) => (c[0] as { results: { part: number } }).results.part,
+    );
+    expect(sent).toEqual([1, 2, 2]);
+  });
+
+  it("stops waiting on Stop waiting, keeping the file to upload later", async () => {
+    openDialog();
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ error: busy("SHADOW_UPLOAD_BUSY", SLOTS) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+    });
+    await wait(30000);
+    expect(hoisted.upload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+    expect(screen.queryByText(SLOTS)).not.toBeInTheDocument();
+    expect(uploadButton()).toBeEnabled();
+  });
+
+  it("stops waiting when the dialog is closed", async () => {
+    const onClose = vi.fn();
+    openDialog({ onClose });
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ error: busy("SHADOW_UPLOAD_BUSY", SLOTS) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await wait(30000);
+    expect(hoisted.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a busy message from an older server, without a code, the same way", async () => {
+    openDialog();
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ error: Object.assign(new Error(SLOTS), { status: 503 }) });
+    expect(screen.getByText(/Trying again in 10 s\./)).toBeInTheDocument();
+  });
+
+  it("shows the busy message once it has tried for 5 minutes", async () => {
+    openDialog();
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    // Tried at 0, 10, ..., 290 s, then at 300 s it gives up.
+    for (let i = 0; i < 30; i++) {
+      await answerUpload({ error: busy("SHADOW_UPLOAD_ORG_BUSY", ORG) });
+      await wait(10000);
+    }
+    expect(hoisted.upload).toHaveBeenCalledTimes(31);
+    await answerUpload({ error: busy("SHADOW_UPLOAD_ORG_BUSY", ORG) });
+    expect(screen.getByText(ORG)).toBeInTheDocument();
+    expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+    await wait(30000);
+    expect(hoisted.upload).toHaveBeenCalledTimes(31);
+  });
+
+  it("gives up on the later parts too once the time limit is used up", async () => {
+    openDialog();
+    await pickFiles([1, 2].map((n) => ({ text: partFile(n), name: `part-${n}.json` })));
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    for (let i = 0; i < 30; i++) {
+      await answerUpload({ error: busy("SHADOW_UPLOAD_ORG_BUSY", ORG) });
+      await wait(10000);
+    }
+    await answerUpload({ error: busy("SHADOW_UPLOAD_ORG_BUSY", ORG) });
+    expect(screen.getByText(ORG)).toBeInTheDocument();
+    await wait(30000);
+    const sent = hoisted.upload.mock.calls.map(
+      (c) => (c[0] as { results: { part: number } }).results.part,
+    );
+    expect(sent.filter((part) => part === 2)).toEqual([]);
+    expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+  });
+
+  it("shows any other 503 at once", async () => {
+    openDialog();
+    await pick(resultsFile());
+    vi.useFakeTimers();
+    fireEvent.click(uploadButton());
+    await answerUpload({ error: Object.assign(new Error("audit down"), { status: 503 }) });
+    expect(screen.getByText("The results could not be uploaded. Try again.")).toBeInTheDocument();
+    expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
   });
 });
 
