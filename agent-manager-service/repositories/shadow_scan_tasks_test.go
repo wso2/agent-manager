@@ -636,3 +636,224 @@ func TestShadowClaimScanTasksFencesOutAnOlderReplica(t *testing.T) {
 		scan.ID, now.Add(24*time.Hour)).Scan(&claimable).Error)
 	assert.Zero(t, claimable, "the older replica never claims the scan again")
 }
+
+// A worker that stops releases its task's lease: the task is taken over at
+// once, not when the lease would have run out, with its attempt counted.
+func TestShadowReleasedTaskIsClaimableAtOnce(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	scan, _ := queueShadowScan(t, repo, "ou-"+uuid.NewString(), 1, epoch)
+	now := epoch.Add(time.Hour)
+	claims, err := repo.ClaimScanTasks(ctx, now, 5*time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	ref := taskRef(claims[0])
+
+	released, err := repo.RenewScanTaskLeases(ctx, []ShadowScanTaskRef{ref}, now.Add(time.Second))
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{ref.ID}, released)
+	taken, err := repo.ClaimScanTasks(ctx, now.Add(2*time.Second), 5*time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, taken, 1, "a released task is taken over at once")
+	assert.Equal(t, ref.ID, taken[0].Task.ID)
+	assert.Equal(t, 2, taken[0].Task.Attempts, "the stopped attempt stays counted")
+	assert.Equal(t, scan.ID, taken[0].Scan.ID)
+}
+
+// A take-over keeps the scan's start, so the scan's time limit, counted from
+// it, does not move.
+func TestShadowTakeOverKeepsTheScanStart(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	queueShadowScan(t, repo, "ou-"+uuid.NewString(), 1, epoch)
+	now := epoch.Add(time.Hour)
+	claims, err := repo.ClaimScanTasks(ctx, now, time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	taken, err := repo.ClaimScanTasks(ctx, now.Add(10*time.Minute), time.Minute, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, taken, 1)
+	assert.Equal(t, 2, taken[0].Task.Attempts)
+	require.NotNil(t, taken[0].Scan.StartedAt)
+	assert.True(t, taken[0].Scan.StartedAt.Equal(now), "the scan keeps the start of its first claim")
+}
+
+// Lease renewals and a cancel of the same scan run at once without a
+// deadlock: both lock the scan's tasks in ID order.
+func TestShadowRenewAndCancelConcurrently(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	six := ShadowScanClaimLimits{Slots: 6, OrgLimit: 6, OrgBusyLimit: 6}
+	for round := range 10 {
+		epoch := shadowEpoch()
+		ou := fmt.Sprintf("ou-%d-%s", round, uuid.NewString())
+		scan, _ := queueShadowScan(t, repo, ou, 6, epoch)
+		claims, err := repo.ClaimScanTasks(ctx, epoch.Add(time.Hour), time.Hour, six)
+		require.NoError(t, err)
+		require.Len(t, claims, 6)
+		refs := make([]ShadowScanTaskRef, len(claims))
+		for i, c := range claims {
+			refs[i] = taskRef(c)
+		}
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		errs := make([]error, 4)
+		for w := range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				mine := append([]ShadowScanTaskRef(nil), refs...)
+				for range 5 {
+					rand.Shuffle(len(mine), func(i, j int) { mine[i], mine[j] = mine[j], mine[i] })
+					if _, err := repo.RenewScanTaskLeases(ctx, mine, epoch.Add(2*time.Hour)); err != nil {
+						errs[w] = err
+						return
+					}
+				}
+			}()
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[3] = repo.CancelActiveScan(ctx, ou, scan.ID, time.Now().UTC())
+		}()
+		close(start)
+		wg.Wait()
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		live, err := repo.LiveScanTasks(ctx, refs)
+		require.NoError(t, err)
+		assert.Empty(t, live, "the cancel ended every task")
+	}
+}
+
+// An agent listed twice is kept once, so it counts once against the scan's
+// agent limit: a listing within the limit is complete and marks the agents
+// it did not return as gone.
+func TestShadowFinishScanTaskCountsDuplicatesOnce(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	ou := "ou-" + uuid.NewString()
+	scan, conns := queueShadowScan(t, repo, ou, 1, epoch)
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: conns[0].ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0.Add(-time.Hour),
+		Findings: []ShadowFindingInput{agentInput("agent_old", "Old", t0.Add(-time.Hour))},
+	})
+	require.NoError(t, err)
+	claims, err := repo.ClaimScanTasks(ctx, epoch.Add(time.Hour), time.Hour, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	done, err := repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: conns[0].ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true,
+		Task: new(taskRef(claims[0])), Result: okResult(conns[0].ID.String()), MaxScanAgents: 2,
+		OverLimitResult: &models.ShadowScanConnectionResult{
+			ConnectionID: conns[0].ID.String(), Outcome: "partial", Message: "limit", Calls: []models.ShadowScanCallResult{},
+		},
+		Findings: []ShadowFindingInput{agentInput("a1", "A1", t0), agentInput("a1", "A1", t0), agentInput("a2", "A2", t0)},
+	})
+	require.NoError(t, err)
+	assert.False(t, done.LimitReached, "two agents fit a limit of two")
+	assert.Equal(t, models.ShadowScanSucceeded, done.ScanStatus, "the result is not replaced by the over-limit one")
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ConnectionID: &conns[0].ID, Limit: 10})
+	require.NoError(t, err)
+	present := map[string]bool{}
+	for _, r := range rows {
+		present[r.ExternalID] = r.Present
+	}
+	assert.Equal(t, map[string]bool{"a1": true, "a2": true}, present, "the present agents list")
+	var oldPresent []bool
+	require.NoError(t, db.GetDB().Raw(`SELECT present FROM shadow_findings WHERE ou_id = ? AND external_id = 'agent_old'`,
+		ou).Scan(&oldPresent).Error)
+	assert.Equal(t, []bool{false}, oldPresent, "a complete listing marks the agent it did not return as gone")
+}
+
+// A new scan's connections are claimed least recently scanned first: never
+// scanned, then by when an earlier scan last started them; ties keep the
+// scan's order.
+func TestShadowClaimScanTasksLeastRecentlyScannedFirst(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	ou := "ou-" + uuid.NewString()
+	conns := make([]*models.ShadowConnection, 4)
+	ids := make([]string, len(conns))
+	for i := range conns {
+		conns[i] = newShadowConnection(t, repo, ou, fmt.Sprintf("OpenAI %d", i))
+		ids[i] = conns[i].ID.String()
+	}
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	// Two earlier scans: connection 0 was started in both, last at t0+2h;
+	// connection 1 at t0+1h; connections 2 and 3 never started (3 was not
+	// scanned: the scan reached its time limit).
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) *time.Time { v := t0.Add(d); return &v }
+	older := models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanSucceeded, ConnectionIDs: ids[:1],
+		Results: []models.ShadowScanConnectionResult{{ConnectionID: ids[0], Outcome: "ok", StartedAt: at(0)}},
+	}
+	last := models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanPartial, ConnectionIDs: ids,
+		Results: []models.ShadowScanConnectionResult{
+			{ConnectionID: ids[0], Outcome: "ok", StartedAt: at(2 * time.Hour)},
+			{ConnectionID: ids[1], Outcome: "ok", StartedAt: at(time.Hour)},
+			{ConnectionID: ids[3], Outcome: "failed", Message: "Not scanned"},
+		},
+	}
+	require.NoError(t, repo.CreateScan(ctx, &older))
+	require.NoError(t, repo.CreateScan(ctx, &last))
+
+	scan := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: ids}
+	require.NoError(t, repo.CreateScan(ctx, scan))
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scan_tasks
+		SET created_at = ?::timestamptz + (created_at - (SELECT MIN(created_at) FROM shadow_scan_tasks WHERE scan_id = ?))
+		WHERE scan_id = ?`, epoch, scan.ID, scan.ID).Error)
+	got, err := repo.GetScan(ctx, ou, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, ids, got.ConnectionIDs, "the scan lists its connections in their order")
+
+	one := ShadowScanClaimLimits{Slots: 1, OrgLimit: 4, OrgBusyLimit: 4}
+	want := []string{ids[2], ids[3], ids[1], ids[0]}
+	for i, id := range want {
+		claims, err := repo.ClaimScanTasks(ctx, epoch.Add(time.Hour+time.Duration(i)*time.Second), time.Hour, one)
+		require.NoError(t, err)
+		require.Len(t, claims, 1)
+		assert.Equal(t, id, claims[0].Task.ConnectionID, "claim %d", i)
+	}
+}
+
+// The claim ends the tasks of a scan that is no longer queued or running:
+// an older replica finished, gave up or cancelled it without its tasks.
+func TestShadowClaimScanTasksEndsTasksOfFinishedScans(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	epoch := shadowEpoch()
+	scan, _ := queueShadowScan(t, repo, "ou-"+uuid.NewString(), 3, epoch)
+	now := epoch.Add(time.Hour)
+	claims, err := repo.ClaimScanTasks(ctx, now, time.Hour, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	require.Len(t, claims, 2, "two running, one queued")
+	// The older replica's cancel, which knows nothing of tasks.
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scans SET status = 'failed', finished_at = ? WHERE id = ?`,
+		now, scan.ID).Error)
+
+	again, err := repo.ClaimScanTasks(ctx, now.Add(time.Second), time.Hour, defaultShadowClaimLimits)
+	require.NoError(t, err)
+	for _, c := range again {
+		assert.NotEqual(t, scan.ID, c.Task.ScanID)
+	}
+	var open int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_tasks WHERE scan_id = ? AND status <> 'done'`,
+		scan.ID).Scan(&open).Error)
+	assert.Zero(t, open, "the finished scan's tasks are ended")
+	var unended int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_tasks
+		WHERE scan_id = ? AND (finished_at IS NULL OR claimed_until IS NOT NULL)`, scan.ID).Scan(&unended).Error)
+	assert.Zero(t, unended)
+}

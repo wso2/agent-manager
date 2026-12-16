@@ -303,7 +303,9 @@ type ShadowAgentRepository interface {
 	// RenewScanTaskLeases extends the leases of tasks to until and returns
 	// the IDs of those it renewed. A task not renewed no longer runs under
 	// its claim: its scan was cancelled or deleted, or another worker took
-	// it over.
+	// it over. An until of now releases the leases: a later claim takes the
+	// tasks over at once. The task rows are locked in ID order, as a cancel
+	// locks them.
 	RenewScanTaskLeases(ctx context.Context, tasks []ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error)
 	// LiveScanTasks returns the IDs of tasks that still run under their
 	// claim in a running scan.
@@ -604,9 +606,15 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 		}
 		// One task per connection, which the scan workers claim. The tasks
 		// are a microsecond apart, so a scan's connections are claimed in
-		// order.
-		tasks := make([]models.ShadowScanTask, 0, len(s.ConnectionIDs))
-		for i, id := range s.ConnectionIDs {
+		// order: the connections scanned least recently first, so that a
+		// scan cut by its time limit does not leave the same connections
+		// unscanned every time, then in the scan's order.
+		order, err := shadowLeastRecentlyScanned(tx, s.OUID, s.ConnectionIDs)
+		if err != nil {
+			return err
+		}
+		tasks := make([]models.ShadowScanTask, 0, len(order))
+		for i, id := range order {
 			tasks = append(tasks, models.ShadowScanTask{
 				ID: uuid.New(), ScanID: s.ID, OUID: s.OUID, ConnectionID: id,
 				Status: models.ShadowScanTaskQueued, CreatedAt: now.Add(time.Duration(i) * time.Microsecond),
@@ -621,6 +629,42 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 		return utils.ErrShadowScanInProgress
 	}
 	return err
+}
+
+// shadowScanHistory is how many of an org's latest scans tell when its
+// connections were last scanned.
+const shadowScanHistory = 50
+
+// shadowLeastRecentlyScanned returns ids, the connections of a new scan of
+// org ouID, ordered by when a scan worker last started each (its result's
+// startedAt in the org's latest scans): never first, then the least recent.
+// Ties keep their order in ids.
+func shadowLeastRecentlyScanned(tx *gorm.DB, ouID string, ids []string) ([]string, error) {
+	var rows []struct {
+		ID   string    `gorm:"column:id"`
+		Last time.Time `gorm:"column:last"`
+	}
+	if err := tx.Raw(`SELECT r.v->>'connectionId' AS id, MAX((r.v->>'startedAt')::timestamptz) AS last
+		FROM (SELECT results FROM shadow_scans WHERE ou_id = ? ORDER BY created_at DESC LIMIT ?) s
+		CROSS JOIN LATERAL jsonb_array_elements(s.results) AS r(v)
+		WHERE jsonb_typeof(r.v->'startedAt') = 'string' AND r.v->>'connectionId' IN ?
+		GROUP BY 1`, ouID, shadowScanHistory, ids).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("reading when the connections were last scanned: %w", err)
+	}
+	last := make(map[string]time.Time, len(rows))
+	for _, r := range rows {
+		last[r.ID] = r.Last
+	}
+	out := append([]string(nil), ids...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, aok := last[out[i]]
+		b, bok := last[out[j]]
+		if aok != bok {
+			return !aok
+		}
+		return aok && a.Before(b)
+	})
+	return out, nil
 }
 
 func (r *shadowAgentRepository) CreatePendingScan(ctx context.Context, s *models.ShadowScan) error {
@@ -909,7 +953,24 @@ const shadowConnectionFinished = `EXISTS (
 // are running under the scan's expired lease and its attempts, so the claim
 // takes them over at once (and fences the old replica out). A running scan
 // whose connections had all finished runs again from the start.
+//
+// It also ends the tasks of scans no longer queued or running: an older
+// replica that finished, gave up or cancelled a scan left its tasks as they
+// were. A task another transaction holds is skipped, and ended by a later
+// claim.
 func backfillShadowScanTasks(tx *gorm.DB, now time.Time) error {
+	if err := tx.Exec(`UPDATE shadow_scan_tasks t SET status = 'done', finished_at = ?, claimed_until = NULL
+		FROM shadow_scans s
+		WHERE s.id = t.scan_id AND s.status NOT IN ('queued', 'running') AND t.status <> 'done'
+			AND t.id IN (
+				SELECT o.id FROM shadow_scan_tasks o
+				JOIN shadow_scans os ON os.id = o.scan_id AND os.status NOT IN ('queued', 'running')
+				WHERE o.status <> 'done'
+				ORDER BY o.id
+				FOR UPDATE OF o SKIP LOCKED
+			)`, now).Error; err != nil {
+		return fmt.Errorf("ending the tasks of finished scans: %w", err)
+	}
 	if err := tx.Exec(`UPDATE shadow_scans s SET results = '[]'::jsonb, updated_at = ?
 		WHERE s.status = 'running' AND `+shadowScanNeedsTasks+`
 			AND NOT EXISTS (
@@ -1068,7 +1129,11 @@ func (r *shadowAgentRepository) CancelActiveScan(
 		}
 		cancelled = res.RowsAffected > 0
 		// Its tasks end: their workers stop at their next check, and nothing
-		// claims them again.
+		// claims them again. They are locked in ID order first, the order a
+		// lease renewal takes, so the two never deadlock.
+		if err := lockShadowScanTasks(tx, `scan_id = ? AND status <> ?`, id, models.ShadowScanTaskDone); err != nil {
+			return err
+		}
 		if err := tx.Exec(`UPDATE shadow_scan_tasks SET status = ?, finished_at = ?, claimed_until = NULL
 			WHERE scan_id = ? AND status <> ?`,
 			models.ShadowScanTaskDone, now, id, models.ShadowScanTaskDone).Error; err != nil {
@@ -1150,15 +1215,37 @@ func (r *shadowAgentRepository) RenewScanTaskLeases(
 	if len(tasks) == 0 {
 		return renewed, nil
 	}
+	ids := make([]uuid.UUID, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
 	values, args := shadowTaskRefValues(tasks)
-	err := r.db.WithContext(ctx).Raw(`UPDATE shadow_scan_tasks t SET claimed_until = ?
-		FROM shadow_scans s, (VALUES `+values+`) AS k(id, attempts)
-		WHERE t.id = k.id AND t.attempts = k.attempts AND t.status = ?
-			AND s.id = t.scan_id AND s.status = ?
-		RETURNING t.id`,
-		append(append([]any{until}, args...), models.ShadowScanTaskRunning, models.ShadowScanRunning)...).
-		Scan(&renewed).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// The tasks are locked in ID order first, as a cancel locks a scan's
+		// tasks: two tasks locked in opposite orders would deadlock.
+		if err := lockShadowScanTasks(tx, `id IN ?`, ids); err != nil {
+			return err
+		}
+		return tx.Raw(`UPDATE shadow_scan_tasks t SET claimed_until = ?
+			FROM shadow_scans s, (VALUES `+values+`) AS k(id, attempts)
+			WHERE t.id = k.id AND t.attempts = k.attempts AND t.status = ?
+				AND s.id = t.scan_id AND s.status = ?
+			RETURNING t.id`,
+			append(append([]any{until}, args...), models.ShadowScanTaskRunning, models.ShadowScanRunning)...).
+			Scan(&renewed).Error
+	})
 	return renewed, err
+}
+
+// lockShadowScanTasks locks the scan tasks that match where, in ID order:
+// the order every writer of several tasks takes them in.
+func lockShadowScanTasks(tx *gorm.DB, where string, args ...any) error {
+	var locked []uuid.UUID
+	if err := tx.Raw(`SELECT id FROM shadow_scan_tasks WHERE `+where+` ORDER BY id FOR UPDATE`, args...).
+		Scan(&locked).Error; err != nil {
+		return fmt.Errorf("locking the scan's tasks: %w", err)
+	}
+	return nil
 }
 
 func (r *shadowAgentRepository) LiveScanTasks(ctx context.Context, tasks []ShadowScanTaskRef) ([]uuid.UUID, error) {
@@ -1177,8 +1264,9 @@ func (r *shadowAgentRepository) LiveScanTasks(ctx context.Context, tasks []Shado
 
 // lockRunningScanTask locks task's scan and then the task (the order every
 // writer of a running scan's tasks takes), when the scan is running (and of
-// org ouID, unless it is empty) and the task still runs under its claim. It returns the scan, the task's connection ID, and false when
-// either is not running.
+// org ouID, unless it is empty) and the task still runs under its claim. It
+// returns the scan, the task's connection ID, and false when either is not
+// running.
 func lockRunningScanTask(tx *gorm.DB, ouID string, task ShadowScanTaskRef) (*models.ShadowScan, string, bool, error) {
 	var scan models.ShadowScan
 	q := `SELECT * FROM shadow_scans WHERE id = ? AND status = ? FOR UPDATE`
@@ -1258,7 +1346,9 @@ func (r *shadowAgentRepository) FinishScanTask(ctx context.Context, in ShadowCon
 			// which may run on other replicas: what this one keeps is what
 			// the others left.
 			left := max(in.MaxScanAgents-shadowOtherFindings(scan.Results, connID), 0)
-			if keep.count > left {
+			// Duplicates are written once, so only the agents left after
+			// de-duplication count against the limit.
+			if len(keep.findings) > left {
 				keep.findings = keep.findings[:min(len(keep.findings), left)]
 				keep.count = len(keep.findings)
 				apply.Complete = false // the agents left out are not gone

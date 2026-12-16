@@ -51,6 +51,9 @@ const (
 	// shadowScanWatchEvery is how often the worker checks that its running
 	// connections' scans were not cancelled.
 	shadowScanWatchEvery = 3 * time.Second
+	// shadowScanReleaseTimeout bounds the write that releases the lease of a
+	// task the worker stopped, so a stop never waits long on the database.
+	shadowScanReleaseTimeout = 5 * time.Second
 )
 
 // Defaults of the scan slot settings, for a configuration that has none.
@@ -212,8 +215,8 @@ func (s *shadowAgentScanner) Start(ctx context.Context) error {
 			select {
 			case <-runCtx.Done():
 				// No more claims. The running tasks' contexts end with runCtx,
-				// so they save nothing; their leases run out and another worker
-				// (or this one after a restart) takes them over.
+				// so they save nothing and release their leases: another worker
+				// (or this one after a restart) takes them over at once.
 				s.tasks.Wait()
 				<-watched
 				return
@@ -370,10 +373,28 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 	if ctx.Err() != nil {
 		// The scan was cancelled or taken over, or this worker is stopping:
 		// nothing the connection found is saved.
-		log.Info("Shadow agent scan of a connection stopped", "cause", context.Cause(ctx))
+		cause := context.Cause(ctx)
+		log.Info("Shadow agent scan of a connection stopped", "cause", cause)
+		if !errors.Is(cause, errShadowScanCancelled) {
+			s.releaseLease(record, run, log)
+		}
 		return
 	}
 	s.finishTask(record, run, res, in, log)
+}
+
+// releaseLease ends the lease of a task this worker stopped running because
+// it is stopping, so that the claim takes the task over at once rather than
+// when the lease runs out, and its organization's slot is not held by a task
+// nobody runs. The write is fenced by the task's claim; the attempt stays
+// counted.
+func (s *shadowAgentScanner) releaseLease(ctx context.Context, run *shadowTaskRun, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, shadowScanReleaseTimeout)
+	defer cancel()
+	// A lease renewed to now has run out for every later claim.
+	if _, err := s.repo.RenewScanTaskLeases(ctx, []repositories.ShadowScanTaskRef{run.ref}, s.now().UTC()); err != nil {
+		log.Warn("Failed to release a stopped connection's lease; it is taken over when the lease runs out", "error", err)
+	}
 }
 
 // givenUp is the result of a connection whose workers stopped too many

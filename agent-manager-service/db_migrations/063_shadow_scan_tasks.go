@@ -75,6 +75,7 @@ var migration063 = migration{
 							WHERE r.v->>'connectionId' = c.id AND r.v->>'outcome' NOT IN ('queued', 'running')
 						)
 					)`,
+				// A running scan's attempts carry over, so its tasks keep its give-up count.
 				`INSERT INTO shadow_scan_tasks
 					(scan_id, ou_id, connection_id, status, attempts, claimed_until, created_at, started_at)
 				SELECT s.id, s.ou_id, c.id,

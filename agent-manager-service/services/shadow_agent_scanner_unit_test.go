@@ -226,6 +226,7 @@ func TestShadowScannerStopsOnCancel(t *testing.T) {
 	assert.Contains(t, h.applied, done.ID.String(), "a connection that finished keeps its agents")
 	assert.NotContains(t, h.applied, slow.ID.String(), "nothing the cancelled connection found is saved")
 	assert.Nil(t, h.finished, "the worker does not overwrite the cancelled scan")
+	assert.Empty(t, h.repo.RenewScanTaskLeasesCalls(), "a cancelled connection's lease is not released")
 }
 
 // A scan cancelled after its claim stops at its first progress write.
@@ -358,6 +359,9 @@ func TestShadowScannerStopsWhenLeaseIsLost(t *testing.T) {
 	assert.NotEmpty(t, h.repo.RenewScanTaskLeasesCalls())
 	assert.Empty(t, h.applied, "nothing is saved after the lease was lost")
 	assert.Empty(t, h.repo.FinishScanTaskCalls(), "the outcome is not recorded over the new holder's")
+	for _, call := range h.repo.RenewScanTaskLeasesCalls() {
+		assert.True(t, call.Until.After(time.Now()), "a lease taken over is not released")
+	}
 }
 
 // Stopping the worker stops its running connections without saving
@@ -392,6 +396,55 @@ func TestShadowScannerStopSavesNothing(t *testing.T) {
 	require.ErrorIs(t, cause, context.Canceled, "stopping cancels the running connection")
 	assert.Empty(t, h.repo.FinishScanTaskCalls(), "a stopped connection saves nothing")
 	assert.Nil(t, h.finished)
+}
+
+// Stopping the worker releases the leases of the connections it stopped, so
+// another worker takes them over at once rather than when the leases run
+// out. The release is fenced by the claim and is not cut by the stop.
+func TestShadowScannerStopReleasesTheLease(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	var releaseCtxErr error
+	var hasDeadline bool
+	h.repo.RenewScanTaskLeasesFunc = func(ctx context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time) ([]uuid.UUID, error) {
+		releaseCtxErr = ctx.Err()
+		_, hasDeadline = ctx.Deadline()
+		out := []uuid.UUID{}
+		for _, r := range refs {
+			out = append(out, r.ID)
+		}
+		return out, nil
+	}
+	started := make(chan struct{})
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+			close(started)
+			<-ctx.Done()
+			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	s := fastShadowScanner(h, connectors)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.(*shadowAgentScanner).now = func() time.Time { return now }
+	require.NoError(t, s.Start(context.Background()))
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not claim the task")
+	}
+	require.NoError(t, s.Stop())
+
+	calls := h.repo.RenewScanTaskLeasesCalls()
+	require.Len(t, calls, 1, "the stopped connection's lease is released once")
+	assert.True(t, calls[0].Until.Equal(now), "the lease ends now")
+	require.Len(t, calls[0].Tasks, 1)
+	assert.Equal(t, h.tasks[0].ID, calls[0].Tasks[0].ID)
+	assert.Equal(t, 1, calls[0].Tasks[0].Attempt, "the release is fenced by the claim")
+	require.NoError(t, releaseCtxErr, "the stop does not cancel the release")
+	assert.True(t, hasDeadline, "the release cannot hold up the stop for long")
+	assert.Empty(t, h.repo.FinishScanTaskCalls(), "a stopped connection saves nothing")
 }
 
 // A scan given up after its workers stopped fails the connections its last
