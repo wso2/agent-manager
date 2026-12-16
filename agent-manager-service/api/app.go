@@ -40,7 +40,6 @@ import (
 // rather than a sample.
 func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) {
 	registerAgentRoutes(rr, params.AgentController)
-	registerAgentTokenRoutes(rr, params.AgentTokenController)
 	registerInfraRoutes(rr, params.InfraResourceController)
 	registerEnvironmentRoutes(rr, params.EnvironmentController)
 	registerLLMProviderTemplateRoutes(rr, params.LLMProviderTemplateController)
@@ -170,12 +169,11 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 		)
 	}
 	mcpDeps := mcp.Dependencies{
-		InfraResourceManager:     params.InfraResourceManager,
-		AgentManagerService:      params.AgentManagerService,
-		AgentTokenManagerService: params.AgentTokenManagerService,
-		EnvironmentService:       params.EnvironmentService,
-		LLMProviderService:       params.LLMProviderService,
-		MCPServerService:         params.MCPServerService,
+		InfraResourceManager: params.InfraResourceManager,
+		AgentManagerService:  params.AgentManagerService,
+		EnvironmentService:   params.EnvironmentService,
+		LLMProviderService:   params.LLMProviderService,
+		MCPServerService:     params.MCPServerService,
 	}
 	if modules != nil {
 		mcpDeps.ModuleTools = moduleTools{modules}

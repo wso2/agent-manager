@@ -45,7 +45,7 @@ const console = "http://localhost:3000"
 func testServer(t *testing.T) (*Server, querytest.Signer, *bytes.Buffer) {
 	t.Helper()
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, tr := range []struct {
@@ -142,7 +142,7 @@ func TestReadsNeedAUserToken(t *testing.T) {
 // a 503, not a 401.
 func TestReadsWaitForTheFirstKeys(t *testing.T) {
 	srv, core, _ := testServer(t)
-	srv.users.Keys = NewKeys("")
+	srv.users.Keys = NewKeys()
 	if w := get(srv, "/traces?"+bot+"&"+testWindow, userToken(t, core, "acme")); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("a read before any keys: %d, want 503", w.Code)
 	}
@@ -280,7 +280,7 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 // from another organization's or agent's list, or not a cursor at all, is a 400.
 func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, sc := range []struct{ org, agent string }{{"acme", "bot"}, {"acme", "pal"}, {"other", "bot"}} {

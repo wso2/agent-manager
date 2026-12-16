@@ -72,17 +72,6 @@ func (m *MockToolsetHandler) ListAgents(
 	}, 1, nil
 }
 
-func (m *MockToolsetHandler) GenerateToken(
-	ctx context.Context, ouID string, projectName string, agentName string,
-	environment string, expiresIn string,
-) (*apiv1.TokenResponse, error) {
-	m.recordCall("GenerateToken", ouID, projectName, agentName, environment, expiresIn)
-	return &apiv1.TokenResponse{
-		Token:     "test-token",
-		ExpiresAt: 0,
-	}, nil
-}
-
 func (m *MockToolsetHandler) GetAgent(
 	ctx context.Context, ouID string, projectName string, agentName string,
 ) (*models.AgentResponse, error) {

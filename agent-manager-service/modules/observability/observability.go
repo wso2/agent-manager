@@ -23,9 +23,11 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
@@ -60,10 +62,18 @@ func (module) Manifest() modkit.Manifest {
 		}, evaluationPermissions...),
 		Subscribes:   []string{modkit.EventAgentDeleted},
 		RoleGrants:   roleGrants(),
-		AuditActions: evaluationAuditActions,
 		Workloads:    workloads,
 		Settings:     controlSettings,
+		AuditActions: append(slices.Clone(auditActions), evaluationAuditActions...),
 	}
+}
+
+// auditActions are the module's audit actions beside its permissions and the evaluation ones.
+var auditActions = []modkit.AuditAction{
+	{
+		Name: auditSpanKeyCreate, Class: "credential", Severity: "critical", Description: "Create (span keys)",
+		Details: map[string]string{"agentName": "name", "expiresIn": "count"},
+	},
 }
 
 // roleGrants gives every role trace:read and its evaluation permissions.
@@ -84,7 +94,7 @@ var workloads = []modkit.WorkloadSpec{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the keys file the collector reads, over the one WebSocket it opens to amp-api; the only holder of the store's reader and cleaner logins",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys agents ask amp-api for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key",
 	},
 }
 
@@ -112,13 +122,16 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	if err != nil {
 		return err
 	}
-	observabilityControlRoutes(rt, setup)
-	evaluationRoutes(rt)
 	h := newHub(rt.DB, rt.Logger(), rt.CheckIn)
+	keys := keyRequests{db: rt.DB, core: rt.Core(), hub: h, log: rt.Logger(), wait: keyWait, poll: keyPoll}
+	observabilityControlRoutes(rt, setup, keys)
+	evaluationRoutes(rt)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	h.on(obsproto.KindKeySigned, keys.signed)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, hub: h, log: rt.Logger()}.agentDeleted)
+	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
 	return nil
 }
 

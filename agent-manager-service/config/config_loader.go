@@ -168,12 +168,10 @@ func loadSettings(strict bool) {
 
 	// JWT Signing configuration for agent API tokens
 	config.JWTSigning = JWTSigningConfig{
-		PrivateKeyPath:        r.readOptionalString("JWT_SIGNING_PRIVATE_KEY_PATH", filepath.Join(SecretsDir(), "jwt", "private.pem")),
-		PublicKeysConfigPath:  r.readOptionalString("JWT_SIGNING_PUBLIC_KEYS_CONFIG", filepath.Join(SecretsDir(), "jwt", "public-keys-config.json")),
-		ActiveKeyID:           r.readOptionalString("JWT_SIGNING_ACTIVE_KEY_ID", "key-1"),
-		DefaultExpiryDuration: r.readOptionalString("JWT_SIGNING_DEFAULT_EXPIRY", "2160h"), // 90 days default
-		Issuer:                r.readOptionalString("JWT_SIGNING_ISSUER", "agent-manager-service"),
-		DefaultEnvironment:    r.readOptionalString("JWT_SIGNING_DEFAULT_ENVIRONMENT", "default"),
+		PrivateKeyPath:       r.readOptionalString("JWT_SIGNING_PRIVATE_KEY_PATH", filepath.Join(SecretsDir(), "jwt", "private.pem")),
+		PublicKeysConfigPath: r.readOptionalString("JWT_SIGNING_PUBLIC_KEYS_CONFIG", filepath.Join(SecretsDir(), "jwt", "public-keys-config.json")),
+		ActiveKeyID:          r.readOptionalString("JWT_SIGNING_ACTIVE_KEY_ID", "key-1"),
+		Issuer:               r.readOptionalString("JWT_SIGNING_ISSUER", "agent-manager-service"),
 	}
 
 	// Authentication mode. "idp" (the default) validates tokens issued by an
@@ -233,12 +231,12 @@ func loadSettings(strict bool) {
 			r.errors = append(r.errors, fmt.Errorf("FILE_AUTH_USERS_PATH is required when AUTH_MODE=%s", AuthModeFile))
 		}
 		// The API gateway binds a key manager to an issuer, so a login token
-		// sharing the agent-token issuer would be accepted as an agent token.
+		// sharing JWT_SIGNING_ISSUER would be accepted by the gateway.
 		// This one is a genuine conflict between two operator choices, so it is
 		// refused rather than resolved.
 		if strings.TrimSpace(config.FileAuth.Issuer) == strings.TrimSpace(config.JWTSigning.Issuer) {
 			r.errors = append(r.errors, fmt.Errorf(
-				"FILE_AUTH_ISSUER (%q) must differ from JWT_SIGNING_ISSUER: login tokens and agent tokens are told apart by issuer",
+				"FILE_AUTH_ISSUER (%q) must differ from JWT_SIGNING_ISSUER, which the API gateway trusts",
 				config.FileAuth.Issuer,
 			))
 		}

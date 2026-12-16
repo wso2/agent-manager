@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,12 +72,14 @@ func newTestClient(t *testing.T, status int, respBody any) (func(context.Context
 type routeResponse struct {
 	Status int
 	Body   any
+	// Block answers nothing until the caller gives up.
+	Block bool
 }
 
 // newTestRouter mounts multiple routes on one httptest server. Each captured
 // request is keyed by route pattern. Patterns are matched with strings.HasPrefix
 // against r.URL.Path, longest-first, so a more specific route (e.g.
-// /agents/foo/token) wins over its prefix (/agents).
+// /agents/foo/archive) wins over its prefix (/agents).
 func newTestRouter(t *testing.T, routes map[string]routeResponse) (func(context.Context) (*amsvc.ClientWithResponses, error), map[string]*capturedRequest, func()) {
 	t.Helper()
 	keys := make([]string, 0, len(routes))
@@ -99,6 +102,10 @@ func newTestRouter(t *testing.T, routes map[string]routeResponse) (func(context.
 			}
 			cap.count++
 			captured[pattern] = cap
+			if route.Block {
+				<-r.Context().Done()
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(route.Status)
 			if route.Body != nil {
@@ -509,7 +516,7 @@ func TestCreate_MissingName_BatchedError(t *testing.T) {
 func TestCreate_External_Text(t *testing.T) {
 	ios, _, errOut := newTestIO(false)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
+		"/observability/agents/testing/span-key": {
 			Status: 200,
 			Body: amsvc.TokenResponse{
 				Token:     "tok-abc",
@@ -560,8 +567,8 @@ func TestCreate_External_Text(t *testing.T) {
 		}
 	}
 
-	if _, ok := captured["/agents/testing/token"]; !ok {
-		t.Error("no token request captured")
+	if _, ok := captured["/observability/agents/testing/span-key"]; !ok {
+		t.Error("no span key request captured")
 	}
 
 	out := errOut.String()
@@ -580,7 +587,7 @@ func TestCreate_External_Text(t *testing.T) {
 func TestCreate_External_JSON(t *testing.T) {
 	ios, out, _ := newTestIO(true)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
+		"/observability/agents/testing/span-key": {
 			Status: 200,
 			Body:   amsvc.TokenResponse{Token: "tok-abc", ExpiresAt: 1700000000, IssuedAt: 1690000000, TokenType: "Bearer"},
 		},
@@ -613,11 +620,11 @@ func TestCreate_External_JSON(t *testing.T) {
 	}
 }
 
-// External agent creation mints the token without an environment.
+// External agent creation asks for the span key without an environment.
 func TestCreate_External_TokenWithoutEnvironment(t *testing.T) {
 	ios, _, _ := newTestIO(false)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
+		"/observability/agents/testing/span-key": {
 			Status: 200,
 			Body:   amsvc.TokenResponse{Token: "tok-abc", ExpiresAt: 1700000000, IssuedAt: 1690000000, TokenType: "Bearer"},
 		},
@@ -640,23 +647,24 @@ func TestCreate_External_TokenWithoutEnvironment(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	tokenReq, ok := captured["/agents/testing/token"]
+	tokenReq, ok := captured["/observability/agents/testing/span-key"]
 	if !ok {
-		t.Fatal("no token request captured")
+		t.Fatal("no span key request captured")
 	}
 	if got := tokenReq.query; got != "project=triage" {
-		t.Errorf("token request query = %q, want project=triage only", got)
+		t.Errorf("span key request query = %q, want project=triage only", got)
 	}
 }
 
-// Agent creation succeeds server-side; the token mint fails. The CLI must
-// exit 0 with a warning so the user does not retry into a 409.
+// Agent creation succeeds server-side; the observability data plane doesn't
+// answer. The CLI must exit 0 with a warning so the user does not retry into
+// a 409.
 func TestCreate_External_TokenFailure_WarnsAndSucceeds(t *testing.T) {
 	ios, out, errOut := newTestIO(true)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
-			Status: 500,
-			Body:   amsvc.ErrorResponse{Code: "INTERNAL", Message: "boom"},
+		"/observability/agents/testing/span-key": {
+			Status: 503,
+			Body:   amsvc.ObservabilityErrorResponse{Error: "unavailable", Message: "the observability data plane didn't answer"},
 		},
 		"/agents": {
 			Status: 202,
@@ -701,9 +709,9 @@ func TestCreate_External_TokenFailure_WarnsAndSucceeds(t *testing.T) {
 func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 	ios, _, errOut := newTestIO(false)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
-			Status: 500,
-			Body:   amsvc.ErrorResponse{Code: "INTERNAL", Message: "boom"},
+		"/observability/agents/testing/span-key": {
+			Status: 503,
+			Body:   amsvc.ObservabilityErrorResponse{Error: "unavailable", Message: "the observability data plane didn't answer"},
 		},
 		"/agents": {
 			Status: 202,
@@ -732,13 +740,90 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 		t.Errorf("stderr missing warning prefix: %q", stderr)
 	}
 	if strings.Contains(stderr, "Agent API key") {
-		t.Errorf("stderr should not show a key when token mint failed: %q", stderr)
+		t.Errorf("stderr should not show a key when none came: %q", stderr)
+	}
+	for _, sub := range []string{"didn't answer", "/api/v1/observability/agents/testing/span-key?project=triage"} {
+		if !strings.Contains(stderr, sub) {
+			t.Errorf("stderr missing %q: %q", sub, stderr)
+		}
+	}
+}
+
+// When the data plane doesn't answer, create waits 5 seconds for the key, then
+// warns and says how to get one later.
+func TestCreate_External_SpanKeyWaitIsCapped(t *testing.T) {
+	ios, _, errOut := newTestIO(false)
+	routes := map[string]routeResponse{
+		"/observability/agents/testing/span-key": {Block: true},
+		"/agents": {
+			Status: 202,
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
+		},
+	}
+	clientFn, _, cleanup := newTestRouter(t, routes)
+	defer cleanup()
+
+	cmd := testCreateCmd(t, ios, clientFn)
+	cmd.SetArgs([]string{
+		"agent", "create", "testing",
+		"--project", "triage",
+		"--display-name", "Testing",
+		"--provisioning", "external",
+	})
+	start := time.Now()
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected nil error (post-create failure is a warning), got %v", err)
+	}
+	if took := time.Since(start); took < spanKeyWait || took > spanKeyWait+2*time.Second {
+		t.Errorf("create took %v, want about %v", took, spanKeyWait)
+	}
+	if spanKeyWait != 5*time.Second {
+		t.Errorf("the span key wait is %v, want 5s", spanKeyWait)
+	}
+	stderr := errOut.String()
+	for _, sub := range []string{"warning:", "didn't answer within 5 seconds", "/api/v1/observability/agents/testing/span-key?project=triage"} {
+		if !strings.Contains(stderr, sub) {
+			t.Errorf("stderr missing %q: %q", sub, stderr)
+		}
+	}
+}
+
+// With the observability module off the agent is created without a key, and
+// that is no warning.
+func TestCreate_External_ObservabilityOff(t *testing.T) {
+	ios, _, errOut := newTestIO(false)
+	routes := map[string]routeResponse{
+		"/observability/agents/testing/span-key": {
+			Status: 501,
+			Body:   amsvc.ModuleDisabled{Code: amsvc.ModuleDisabledResponseCodeModuleDisabled, Message: "the observability module is off", Module: "observability"},
+		},
+		"/agents": {
+			Status: 202,
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
+		},
+	}
+	clientFn, _, cleanup := newTestRouter(t, routes)
+	defer cleanup()
+
+	cmd := testCreateCmd(t, ios, clientFn)
+	cmd.SetArgs([]string{
+		"agent", "create", "testing",
+		"--project", "triage",
+		"--display-name", "Testing",
+		"--provisioning", "external",
+	})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected nil error with observability off, got %v", err)
+	}
+	stderr := errOut.String()
+	if !strings.Contains(stderr, "Observability is off") || strings.Contains(stderr, "warning:") {
+		t.Errorf("stderr: %q", stderr)
 	}
 }
 
 func externalA2AAgentRoutes() map[string]routeResponse {
 	return map[string]routeResponse{
-		"/agents/testing/token": {
+		"/observability/agents/testing/span-key": {
 			Status: 200,
 			Body:   amsvc.TokenResponse{Token: "tok-abc", ExpiresAt: 1700000000, IssuedAt: 1690000000, TokenType: "Bearer"},
 		},
@@ -873,7 +958,7 @@ func TestCreate_FileMode_RejectsCardURL(t *testing.T) {
 func TestCreate_External_CardURL_TokenFailure_JSON(t *testing.T) {
 	ios, out, _ := newTestIO(true)
 	routes := externalA2AAgentRoutes()
-	routes["/agents/testing/token"] = routeResponse{Status: 500, Body: amsvc.ErrorResponse{Code: "INTERNAL", Message: "boom"}}
+	routes["/observability/agents/testing/span-key"] = routeResponse{Status: 500, Body: amsvc.ErrorResponse{Code: "INTERNAL", Message: "boom"}}
 	routes["/agents/testing/agent-card/source"] = routeResponse{Status: 202, Body: map[string]string{}}
 	routes["/agents/testing/a2a-proxy"] = routeResponse{Status: 404, Body: amsvc.ErrorResponse{Code: "NOT_FOUND", Message: "none"}}
 	clientFn, _, cleanup := newTestRouter(t, routes)
@@ -913,4 +998,31 @@ func testAgentDoc(name, displayName, description string, agentType amsvc.AgentTy
 		doc.Spec.Description = &description
 	}
 	return doc
+}
+
+// spanKeyError keeps the observability module's reason and status.
+func TestSpanKeyError(t *testing.T) {
+	body := &amsvc.ObservabilityErrorResponse{Error: "e", Message: "why"}
+	for _, tc := range []struct {
+		status int
+		resp   amsvc.CreateSpanKeyResp
+		code   string
+		msg    string
+	}{
+		{400, amsvc.CreateSpanKeyResp{JSON400: body}, clierr.Validation, "why"},
+		{404, amsvc.CreateSpanKeyResp{JSON404: body}, clierr.NotFound, "why"},
+		{429, amsvc.CreateSpanKeyResp{JSON429: body}, clierr.ServerError, "why"},
+		{503, amsvc.CreateSpanKeyResp{JSON503: body}, clierr.ServerError, "why"},
+		{501, amsvc.CreateSpanKeyResp{}, clierr.FeatureUnavailable, "not on"},
+		{500, amsvc.CreateSpanKeyResp{}, clierr.ServerInvalid, "no JSON body"},
+	} {
+		tc.resp.HTTPResponse = &http.Response{StatusCode: tc.status}
+		var got clierr.CLIError
+		if !errors.As(spanKeyError(&tc.resp), &got) {
+			t.Fatalf("%d: not a CLIError", tc.status)
+		}
+		if got.Status != tc.status || got.Code != tc.code || !strings.Contains(got.Message, tc.msg) {
+			t.Errorf("%d: got %+v, want code %s and a message with %q", tc.status, got, tc.code, tc.msg)
+		}
+	}
 }
