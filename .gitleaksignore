@@ -34,6 +34,8 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:418
 # SHA-256 checksum of the ai-gateway module's 002_gateway_span_keys migration in schema.sql, not a credential.
 1dafd95fd271f0e7b66e0bd2ab38b317edef7e0c:deployments/compose/db/postgres/schema.sql:generic-api-key:1188
+dd4bea8b69bb55b16be708f24e21e420fd93a9c8:deployments/compose/db/postgres/schema.sql:generic-api-key:1305
+6f0e77638d7d0e9efd2b00b07c963e20bf8ee03d:deployments/compose/db/postgres/schema.sql:generic-api-key:1306
 # Throwaway sa password for the SQL Server container a CI integration leg starts and removes, not a credential.
 3bf01f7df7afe92c2ce84d94391cbfb2c6c75d10:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:122
 # Placeholder ENCRYPTION_KEY (0123456789abcdef repeated) in the SQL Server leg's test .env, as the PostgreSQL leg uses, not a credential.
