@@ -226,6 +226,10 @@ const (
 // the scan command waits as long as Retry-After asks, up to 60 seconds.
 const shadowBusyRetryAfter = "30"
 
+// shadowSourceTestBusyRetryAfter is the Retry-After, in seconds, of a 503
+// answered while the server runs as many source tests as it may at once.
+const shadowSourceTestBusyRetryAfter = "10"
+
 // shadowSameScanWait is the longest a publish waits for another publish to
 // the same scan to end.
 const shadowSameScanWait = 2 * time.Minute
@@ -1233,6 +1237,10 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrShadowSourceTestLimit):
 		utils.WriteErrorResponse(w, http.StatusTooManyRequests,
 			"Too many source tests in the last minute, at most 5 per source and 20 per organization. Try again in a minute")
+	case errors.Is(err, utils.ErrShadowSourceTestBusy):
+		w.Header().Set("Retry-After", shadowSourceTestBusyRetryAfter)
+		utils.WriteErrorResponse(w, http.StatusServiceUnavailable,
+			"Agent Manager is busy testing other sources. Try again in a few seconds.")
 	case errors.Is(err, utils.ErrShadowInventoryUploadLimit), errors.Is(err, utils.ErrShadowResultUploadLimit),
 		errors.Is(err, utils.ErrShadowScanLimit):
 		// The message names the limit and when to try again, and Retry-After
