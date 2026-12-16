@@ -828,7 +828,7 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) apiv1.Sha
 		ConnectionIds: s.ConnectionIDs, Results: make([]apiv1.ShadowScanConnectionResult, 0, len(s.Results)),
 		FindingsCount: int32(s.FindingsCount), //nolint:gosec // bounded by row counts
 		RequestedBy:   deref(s.RequestedBy), StartedAt: s.StartedAt, FinishedAt: s.FinishedAt, CreatedAt: s.CreatedAt,
-		InventoryUpload: s.InventoryUpload,
+		InventoryUpload: s.Options.InventoryUpload,
 		Options: &apiv1.ShadowScanOptions{
 			AiReview: &s.Options.AIReview, DirectUpload: &s.Options.DirectUpload,
 		},

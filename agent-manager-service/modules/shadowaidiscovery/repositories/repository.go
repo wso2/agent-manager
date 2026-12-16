@@ -164,7 +164,8 @@ type ShadowSummary struct {
 // ShadowAgentRepository persists Shadow AI Discovery connections, scans and
 // findings. Every method is scoped to an org (org_id) except the scan
 // worker's claim and lease calls, which work across orgs by design.
-
+//
+//go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/repository_mock.go . ShadowAgentRepository:ShadowAgentRepositoryMock
 type ShadowAgentRepository interface {
 	ListConnections(ctx context.Context, orgID string) ([]models.ShadowConnection, error)
 	GetConnection(ctx context.Context, orgID string, id uuid.UUID) (*models.ShadowConnection, error)
