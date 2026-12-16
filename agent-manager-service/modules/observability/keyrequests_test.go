@@ -183,7 +183,6 @@ func (p *fakePlane) answer(ws *websocket.Conn, msg obsproto.Message) error {
 func (p *fakePlane) serve(t *testing.T, h *testHub, credential string) {
 	t.Helper()
 	conn := h.connect(t, credential, "q-0", true)
-	conn.fullCopy()
 	done := make(chan error, 1)
 	go func() {
 		var failed error
@@ -279,7 +278,6 @@ func TestSealedKeyOpensOnlyForTheWaitingCall(t *testing.T) {
 
 	// The plane answers, and its confirmation is held back so the message stays to be read.
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
-	conn.fullCopy()
 	msg := conn.next()
 	require.Equal(t, obsproto.KindKeySign, msg.Kind)
 	require.Equal(t, row.ID, msg.ID)
@@ -338,7 +336,6 @@ func TestNoPlaneMeansNoAnswer(t *testing.T) {
 	nothingLeft(t, db)
 
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
-	conn.fullCopy()
 	conn.quiet("no call waits for a key")
 }
 
@@ -481,7 +478,7 @@ func TestSignedKeyIsKeptOnceFromItsOwnPlane(t *testing.T) {
 	assert.Equal(t, "first", string(opened), "a second answer replaced the first")
 }
 
-// TestKeySignIsNotSentOnceItsCallGaveUp: a key.sign whose wait has ended is dropped unsent when the plane connects.
+// TestKeySignIsNotSentOnceItsCallGaveUp: a key.sign whose wait has ended is not counted as waiting, and is dropped unsent when the plane connects.
 func TestKeySignIsNotSentOnceItsCallGaveUp(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -491,8 +488,8 @@ func TestKeySignIsNotSentOnceItsCallGaveUp(t *testing.T) {
 	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{
 		ID: id, Kind: obsproto.KindKeySign, Body: obsproto.KeySign{Kind: obsproto.KeyKindAgent}, Expires: dbx.Now().Add(-time.Second),
 	}))
+	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, time.Now()), "health counts no message whose wait has ended")
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
-	conn.fullCopy()
 	conn.quiet("the call's wait has ended")
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }

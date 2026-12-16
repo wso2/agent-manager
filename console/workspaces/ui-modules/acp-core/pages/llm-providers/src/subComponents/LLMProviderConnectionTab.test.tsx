@@ -73,7 +73,7 @@ describe("LLMProviderConnectionTab", () => {
       sourceLabel: "prod-eu",
       editableFields: ["description"],
     } });
-    expect(screen.getByText(/Managed by AI Gateway from prod-eu/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "prod-eu"/)).toBeInTheDocument();
     expect(endpoint()).toBeDisabled();
     expect(screen.getByLabelText("Authentication Header")).toBeDisabled();
     expect(screen.getByLabelText("Credentials")).toBeDisabled();

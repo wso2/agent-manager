@@ -19,7 +19,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
+import type { ManagedStatus, MCPEndpointConfig } from "@agent-management-platform/types";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
@@ -34,6 +34,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
 }));
 
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { MCPProxyConnectionTab } from "./MCPProxyConnectionTab";
 
 const onUpdate = vi.fn();
@@ -51,6 +52,7 @@ const renderTab = (
   tabConfig: MCPEndpointConfig | undefined,
   isLoading = false,
   mcpServerUnreadable = false,
+  managed?: ManagedStatus,
 ) =>
   render(
     <MemoryRouter
@@ -65,6 +67,7 @@ const renderTab = (
               config={tabConfig}
               mcpServer="github"
               mcpServerUnreadable={mcpServerUnreadable}
+              managed={managed}
               selectedEndpointId="primary"
               isLoading={isLoading}
               onUpdate={onUpdate}
@@ -127,5 +130,33 @@ describe("MCPProxyConnectionTab", () => {
   it("shows placeholders while loading", () => {
     renderTab(undefined, true);
     expect(screen.queryByText("https://mcp.example.com/mcp")).not.toBeInTheDocument();
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxyConnectionTab of a managed proxy", () => {
+  it("locks the timeouts, hides Save and Discard, and says why", () => {
+    renderTab(config, false, false, managedByGateway);
+    fireEvent.click(screen.getByText("Resilience"));
+    expect(screen.getByLabelText("Request Timeout")).toBeDisabled();
+    expect(screen.getByLabelText("Idle Timeout")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(config);
+    fireEvent.click(screen.getByText("Resilience"));
+    expect(screen.getByLabelText("Request Timeout")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

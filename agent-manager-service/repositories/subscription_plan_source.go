@@ -154,6 +154,8 @@ func (s *planService) recordSourceChange(ctx context.Context, orgID, handle stri
 //   - A plan that is gone or already deprecated stays as it is, so a repeated delivery succeeds.
 //   - A plan created after occurredAt is a newer plan with the same handle (made again here); the
 //     deletion was of the older one, so the newer plan is kept.
+//   - A plan changed at its source after occurredAt (source_changed_at) is kept as it is: the deletion is out
+//     of date (checked under the plan's lock, in deprecateAt).
 //
 // The in-use check does not apply: the source deleted the plan.
 func (s *planService) DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {

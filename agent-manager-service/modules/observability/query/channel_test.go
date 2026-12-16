@@ -57,7 +57,6 @@ type fakeAmp struct {
 	mu      sync.Mutex
 	status  int
 	code    string
-	copy    obsproto.Copy
 	headers []http.Header
 	queries []string
 	// opened are the accepted connections, and got the messages the plane sent on any of them.
@@ -74,7 +73,7 @@ func newFakeAmp(t *testing.T) (*fakeAmp, *Channel, *lockedBuffer) {
 	mux.HandleFunc("GET "+obsproto.PathChannel, func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.headers, f.queries = append(f.headers, r.Header.Clone()), append(f.queries, r.URL.RawQuery)
-		status, code, full := f.status, f.code, f.copy
+		status, code := f.status, f.code
 		f.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -86,8 +85,6 @@ func newFakeAmp(t *testing.T) (*fakeAmp, *Channel, *lockedBuffer) {
 			return
 		}
 		defer func() { _ = ws.Close() }()
-		body, _ := json.Marshal(full)
-		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		f.opened <- ws
 		for {
 			var msg obsproto.Message
@@ -442,44 +439,6 @@ func TestChannelTriesAFailedMessageAgain(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "trying it again later") {
 		t.Errorf("a failed message was not logged:\n%s", logs.String())
-	}
-}
-
-// TestChannelAppliesTheFullCopyOfEachConnection: each connection's first message replaces what the plane holds, and a copy it can't keep reopens the channel.
-func TestChannelAppliesTheFullCopyOfEachConnection(t *testing.T) {
-	f, c, _ := newFakeAmp(t)
-	f.copy = obsproto.Copy{Plane: obsproto.SharedPlane, Seq: 7, Parts: map[string]json.RawMessage{"limits": json.RawMessage(`{"n":1}`)}}
-	type applied struct {
-		seq  int64
-		part string
-	}
-	got := make(chan applied, 10)
-	var calls atomic.Int32
-	c.HandleCopy("limits", func(_ context.Context, seq int64, part json.RawMessage) error {
-		n := calls.Add(1)
-		got <- applied{seq, string(part)}
-		if n == 2 {
-			return errors.New("disk full")
-		}
-		return nil
-	})
-	run(t, c)
-	ws := f.accepted(t)
-	if a := <-got; a != (applied{7, `{"n":1}`}) {
-		t.Fatalf("applied %+v, want the copy's number and part", a)
-	}
-
-	f.mu.Lock()
-	f.copy.Seq = 9
-	f.mu.Unlock()
-	_ = ws.Close()
-	f.accepted(t)
-	if a := <-got; a.seq != 9 {
-		t.Fatalf("applied %+v after a reconnect, want the new copy", a)
-	}
-	f.accepted(t)
-	if a := <-got; a.seq != 9 || calls.Load() != 3 {
-		t.Fatalf("applied %+v on call %d, want the copy asked for again after the one it couldn't keep", a, calls.Load())
 	}
 }
 

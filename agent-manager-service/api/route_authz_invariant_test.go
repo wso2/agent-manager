@@ -250,6 +250,10 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
 
+	// --- ENFORCED BY A MODULE ROUTE ----------------------------------------
+	"AgentTokenManage": "ENFORCED BY THE OBSERVABILITY MODULE: its span key route checks it, and " +
+		"TestSpanKeysNeedTheAgentKeyPermission checks the route names this permission.",
+
 	// --- NOT SERVED --------------------------------------------------------
 	// AMP 2.x does not serve these features; their placeholder routes are gone.
 	"AgentBuild":              notServed,
