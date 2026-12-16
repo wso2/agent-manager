@@ -549,7 +549,7 @@ func checkIn(t *testing.T, d database) {
 		modhost.ErrInvalidCredential, modhost.ErrInvalidCredential, modhost.ErrInvalidCredential, modhost.ErrUnsupportedProtocol,
 	}, denied.reasons)
 	_, err = rt.CheckIn(actx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "two words"})
-	assert.Error(t, err)
+	assert.ErrorIs(t, err, modkit.ErrInvalidCheckIn)
 	_, err = rt.CheckIn(ctx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "i1"})
 	assert.ErrorIs(t, err, audit.ErrRecorderUnavailable, "a new instance nobody can account for is not recorded")
 	assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_instances`))

@@ -41,6 +41,8 @@ const (
 	seenFor = 2*pingEvery + 5*time.Second
 	// deliverBatch is the most messages one read of the table sends.
 	deliverBatch = 200
+	// confirmTries is how often removing a confirmed message is tried.
+	confirmTries = 3
 )
 
 // planeState is a plane's row: its newest message's number and when it was last seen connected.
@@ -192,14 +194,26 @@ func (h *hub) drop(ctx context.Context, id string) error {
 	return h.db().WithContext(ctx).Where("id = ?", id).Delete(&planeMessage{}).Error
 }
 
-// confirmed removes a message its plane confirmed.
+// confirmed removes a message its plane confirmed, in up to confirmTries tries; one left behind is sent again when the plane next connects.
 func (h *hub) confirmed(ctx context.Context, plane, id string) {
 	if !isUUID(id) {
 		return
 	}
-	if err := h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err != nil {
-		h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again", "plane", plane, "message", id, "error", err)
+	var err error
+	for try := 1; ; try++ {
+		if err = h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err == nil {
+			return
+		}
+		if try == confirmTries {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(h.poll):
+		}
 	}
+	h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again when its plane next connects", "plane", plane, "message", id, "error", err)
 }
 
 // nudge asks run to read the table now.
@@ -336,8 +350,8 @@ func (h *hub) register(c *planeConn) {
 	h.nudge()
 }
 
-// unregister removes a connection and closes it; it reports whether the plane has none left on this copy.
-func (h *hub) unregister(c *planeConn) (last bool) {
+// unregister removes a connection and closes it.
+func (h *hub) unregister(c *planeConn) {
 	h.mu.Lock()
 	if p := h.planes[c.plane]; p != nil {
 		kept := p.conns[:0]
@@ -349,7 +363,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 		if len(kept) != len(p.conns) {
 			p.conns, p.sent = kept, 0
 			p.changes++
-			last = len(kept) == 0
 		}
 		if len(p.conns) == 0 {
 			delete(h.planes, c.plane)
@@ -358,7 +371,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 	h.mu.Unlock()
 	c.close(closeNormal, "closed")
 	h.nudge()
-	return last
 }
 
 // closeAll closes every connection.
@@ -403,23 +415,19 @@ func (h *hub) sendFullCopy(ctx context.Context, c *planeConn) error {
 	return send(nil, false)
 }
 
-// seen records that plane is connected now, or, with connected false, that its last connection here closed.
-func (h *hub) seen(ctx context.Context, plane string, connected bool) {
+// seen records that plane is connected now; only live connections write seen_at, so it goes stale once none is left.
+func (h *hub) seen(ctx context.Context, plane string) {
 	db := h.db().WithContext(ctx)
 	now := dbx.Now()
-	var at *time.Time
-	if connected {
-		at = &now
-	}
 	mark := func() (int64, error) {
-		r := db.Model(&planeState{}).Where("plane_id = ?", plane).Update("seen_at", at)
+		r := db.Model(&planeState{}).Where("plane_id = ?", plane).Update("seen_at", now)
 		return r.RowsAffected, r.Error
 	}
 	marked, err := mark()
-	if err == nil && marked == 0 && connected {
+	if err == nil && marked == 0 {
 		// The plane has no row yet: add it, which another copy may do at the same time, and mark it again if so.
 		var added bool
-		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: at, UpdatedAt: now}); err == nil && !added {
+		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: &now, UpdatedAt: now}); err == nil && !added {
 			_, err = mark()
 		}
 	}
@@ -448,7 +456,10 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 	}
 	var waiting int64
 	live := db.Model(&planeMessage{}).Where("plane_id = ? AND (expires_at IS NULL OR expires_at > ?)", obsproto.SharedPlane, now.UTC())
-	if err := live.Count(&waiting).Error; err != nil || waiting == 0 {
+	if err := live.Count(&waiting).Error; err != nil {
+		return "unknown: counting the plane's messages failed"
+	}
+	if waiting == 0 {
 		return channelNotConnected
 	}
 	if waiting == 1 {

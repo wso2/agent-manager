@@ -62,7 +62,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	ouHandleLookup := ProvideOUHandleLookup(identityClient)
 	platformRepository := repositories.NewPlatformRepo(db)
 	jwtSigningConfig := ProvideJWTSigningConfig(configConfig)
-	agentTokenManagerService, err := services.NewAgentTokenManagerService(platformRepository, jwtSigningConfig, logger)
+	agentTokenManagerService, err := services.NewAgentTokenManagerService(jwtSigningConfig, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	ouHandleLookup := ProvideTestOUHandleLookup(testClients, identityClient)
 	platformRepository := ProvideTestPlatformRepository(testClients)
 	jwtSigningConfig := ProvideJWTSigningConfig(configConfig)
-	agentTokenManagerService, err := services.NewAgentTokenManagerService(platformRepository, jwtSigningConfig, logger)
+	agentTokenManagerService, err := services.NewAgentTokenManagerService(jwtSigningConfig, logger)
 	if err != nil {
 		return nil, err
 	}

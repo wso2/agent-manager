@@ -119,13 +119,13 @@ func TestJWTActorIsNotClobberedByAnEmptyScope(t *testing.T) {
 func TestSemanticRecordsCarryTheGatingPermission(t *testing.T) {
 	ctx := WithSource(context.Background(), Source{
 		Surface:            SurfaceAPI,
-		Pattern:            "/orgs/{orgName}/agent-tokens",
+		Pattern:            "/agents/{agentName}/identities",
 		Method:             "POST",
 		RequiredPermission: "amp:agent:token_manage",
 	})
 	ctx, _ = NewRequestScope(ctx)
 
-	e := BuildEvent(ctx, ActionAgentTokenMint)
+	e := BuildEvent(ctx, ActionAgentIdentityRegenerateSecret)
 	if e.RequiredPermission != "amp:agent:token_manage" {
 		t.Errorf("RequiredPermission = %q; a semantic record must say which check "+
 			"gated the route", e.RequiredPermission)
