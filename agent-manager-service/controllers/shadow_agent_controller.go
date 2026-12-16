@@ -820,13 +820,24 @@ func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *htt
 	// request: jwtassertion.ShadowPublisherAuthMiddleware admitted the caller
 	// because its token is a scan token, issued for that organization.
 	ouID := jwtassertion.ShadowPublisherOrg(r.Context())
-	// A scan command's retry of this publish waits for it rather than being
-	// answered busy. An invalid scan ID waits for nothing and is refused later.
-	scanID := ""
-	if id, err := uuid.Parse(r.PathValue(PathParamShadowScanID)); err == nil {
-		scanID = id.String()
+	// The scan token must be the one issued for the scan before the publish
+	// holds the organization, takes an upload slot or counts.
+	// PublishRunnerScan checks it again. A refusal reads past the body
+	// first, as a busy answer does.
+	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
+	if err != nil {
+		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes))
+		utils.WriteErrorResponse(w, http.StatusNotFound, "Scan not found")
+		return
 	}
-	release, ok := c.startUpload(w, r, ouID, scanID, maxShadowPublishBodyBytes,
+	if err = c.svc.CheckRunnerScanToken(r.Context(), ouID, id); err != nil {
+		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes))
+		writeShadowError(w, r, err, "Failed to check the scan token")
+		return
+	}
+	// A scan command's retry of this publish waits for it rather than being
+	// answered busy.
+	release, ok := c.startUpload(w, r, ouID, id.String(), maxShadowPublishBodyBytes,
 		func() error { return c.svc.CountResultUpload(ouID) })
 	if !ok {
 		return

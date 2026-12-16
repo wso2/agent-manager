@@ -111,6 +111,12 @@ type ShadowAgentService interface {
 	// when every part is in.
 	PublishRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID,
 		req *models.PublishShadowScanRequest, bodySHA256 []byte) (*models.PublishShadowScanResponse, error)
+	// CheckRunnerScanToken fails with utils.ErrShadowScanNotFound when the
+	// organization has no scan scanID, and with
+	// utils.ErrShadowScanTokenNotForScan unless the request's scan token is
+	// the one issued for that scan. A publish calls it before it takes an
+	// upload slot; PublishRunnerScan checks the token again.
+	CheckRunnerScanToken(ctx context.Context, ouID string, scanID uuid.UUID) error
 	// UploadRunnerScanResults saves a source code scan's results file,
 	// uploaded by a signed-in user, as PublishRunnerScan saves a publish.
 	UploadRunnerScanResults(ctx context.Context, ouID string, scanID uuid.UUID,

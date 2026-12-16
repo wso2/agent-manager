@@ -450,6 +450,55 @@ func TestShadowPublishRunnerScan_NotFound(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrShadowScanNotFound, "deleted while publishing")
 }
 
+// The check a publish makes before it takes an upload slot reads only the
+// scan's token hash, and refuses as the publish does: a token of another
+// scan, no token and a scan with no token hash are refused, and an unknown
+// scan is not found.
+func TestShadowCheckRunnerScanToken(t *testing.T) {
+	f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+		models.ShadowScanOptions{DirectUpload: true})
+	other := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{Organization: "acme"},
+		models.ShadowScanOptions{DirectUpload: true})
+	stored := f.scan.ScanTokenSHA256
+	var readErr error
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetScanTokenSHA256Func: func(_ context.Context, ouID string, id uuid.UUID) ([]byte, error) {
+			if readErr != nil {
+				return nil, readErr
+			}
+			if ouID != shadowTestOU || id != f.scan.ID {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return stored, nil
+		},
+	}
+	svc := newPublishSvc(repo)
+	check := func(token string, ouID string, id uuid.UUID) error {
+		ctx := context.Background()
+		if token != "" {
+			ctx = jwtassertion.ContextWithJWT(ctx, token)
+		}
+		return svc.CheckRunnerScanToken(ctx, ouID, id)
+	}
+
+	require.NoError(t, check(f.token, shadowTestOU, f.scan.ID))
+	require.ErrorIs(t, check(other.token, shadowTestOU, f.scan.ID), utils.ErrShadowScanTokenNotForScan,
+		"another scan's token of the same org")
+	require.ErrorIs(t, check("", shadowTestOU, f.scan.ID), utils.ErrShadowScanTokenNotForScan, "no token")
+	require.ErrorIs(t, check(f.token, shadowTestOU, uuid.New()), utils.ErrShadowScanNotFound,
+		"an unknown scan")
+	require.ErrorIs(t, check(f.token, "ou-other", f.scan.ID), utils.ErrShadowScanNotFound,
+		"the scan of another org")
+	stored = nil
+	require.ErrorIs(t, check(f.token, shadowTestOU, f.scan.ID), utils.ErrShadowScanTokenNotForScan,
+		"a scan with no token hash")
+	readErr = errors.New("the database is down")
+	err := check(f.token, shadowTestOU, f.scan.ID)
+	require.ErrorIs(t, err, readErr)
+	assert.NotErrorIs(t, err, utils.ErrShadowScanTokenNotForScan)
+	assert.Len(t, repo.GetScanCalls(), 0, "the whole scan is not read")
+}
+
 // A scan token publishes only to the scan it was issued for: a token of
 // another scan of the same organization, no token, or a scan that stores no
 // token hash (its results file is uploaded from the console) is refused before
