@@ -794,7 +794,8 @@ describe("FindingsTab", () => {
     const opts = hoisted.addConfirmation.mock.calls[0][0];
     expect(opts.title).toBe("Delete Support Bot?");
     expect(opts.description).toContain("for every connector that found it");
-    expect(opts.description).toContain("a later scan lists the agent again");
+    expect(opts.description).toContain("keep only its name and source");
+    expect(opts.description).toContain("lists it again as a new agent");
     expect(hoisted.deleteAgent).not.toHaveBeenCalled();
     opts.onConfirm();
     expect(hoisted.deleteAgent).toHaveBeenCalledWith("f1");
@@ -829,6 +830,28 @@ describe("FindingsTab", () => {
     fireEvent.click(screen.getByText("Support Bot"));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/organizations/acme/agent-registry/unmanaged/f1",
+    );
+  });
+
+  it("shows an agent deleted since the scan as Deleted, with no link and no actions", () => {
+    hoisted.findings = [
+      finding({ present: false, deletedAt: "2026-11-20T00:00:00Z", foundBy: [] }),
+      finding({ id: "f2", displayName: "Gone Bot", externalId: "agent_gone", present: false }),
+    ];
+    router(<FindingsTab orgName="acme" scanId="s1" canManage />);
+    const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
+    expect(within(row("Support Bot")).getByText("Deleted")).toBeInTheDocument();
+    expect(within(row("Support Bot")).queryByText("No longer listed")).not.toBeInTheDocument();
+    expect(within(row("Support Bot")).queryByText("Unmanaged")).not.toBeInTheDocument();
+    expect(within(row("Support Bot")).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Support Bot"));
+    expect(screen.getByTestId("location")).not.toHaveTextContent("/agent-registry/unmanaged/");
+    // An agent no longer listed keeps its chip and opens as before.
+    expect(within(row("Gone Bot")).getByText("No longer listed")).toBeInTheDocument();
+    expect(within(row("Gone Bot")).queryByText("Deleted")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Gone Bot"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/organizations/acme/agent-registry/unmanaged/f2",
     );
   });
 
@@ -1706,13 +1729,17 @@ describe("ScansTab", () => {
     slot.remove();
   });
 
-  it("clears the finished scans after saying the agents are kept", () => {
+  it("clears the finished scans after saying which agents are kept and which go", () => {
     hoisted.scans = [scan()];
     router(<ScansTab orgName="acme" canManage />);
     fireEvent.click(screen.getByRole("button", { name: "Clear scans" }));
     const opts = hoisted.addConfirmation.mock.calls[0][0];
     expect(opts.title).toBe("Clear all scans?");
-    expect(opts.description).toContain("Unmanaged Agents and their evidence are kept");
+    expect(opts.description).toContain("Agents still found are kept.");
+    expect(opts.description).toContain(
+      "Unmanaged agents that are no longer found or were deleted, and that no remaining scan " +
+        "lists, are removed for good.",
+    );
     opts.onConfirm();
     expect(hoisted.clear).toHaveBeenCalledTimes(1);
   });
@@ -1740,7 +1767,8 @@ describe("ScansTab", () => {
     const opts = hoisted.addConfirmation.mock.calls[0][0];
     expect(opts.title).toBe("Delete this scan?");
     expect(opts.description).toContain("with its call results and its list of agents");
-    expect(opts.description).toContain("Unmanaged Agents and their evidence are kept");
+    expect(opts.description).toContain("Agents still found are kept.");
+    expect(opts.description).toContain("that no remaining scan lists, are removed for good");
     expect(opts.description).toContain("This can't be undone.");
     expect(opts.confirmButtonText).toBe("Delete scan");
     expect(opts.confirmButtonColor).toBe("error");

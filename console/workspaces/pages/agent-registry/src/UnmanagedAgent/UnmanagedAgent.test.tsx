@@ -521,6 +521,33 @@ describe("FindingDetail", () => {
     expect(within(sidebar()).getByText("Not in latest scan")).toBeInTheDocument();
   });
 
+  it("shows an agent no longer found, which keeps only its name and source", () => {
+    hoisted.detail = codeAgent("rules", {
+      present: false,
+      attributes: {},
+      signals: [],
+      state: "",
+      ownerHint: {},
+      reviewedBy: undefined,
+      foundBy: [
+        { findingId: "f1", connectionId: "c1", connectionName: "WSO2 GitHub", present: false },
+      ],
+    });
+    renderDetail();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Only its name, source and dates are kept.",
+    );
+    expect(
+      screen.getByText("Its evidence was removed when the latest scans stopped finding it."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No evidence recorded.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmed by detection rules")).not.toBeInTheDocument();
+    expect(screen.queryByText(/can make mistakes/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Created by")).not.toBeInTheDocument();
+    expect(screen.queryByText("What it uses")).not.toBeInTheDocument();
+    expect(screen.getByText("Repository")).toBeInTheDocument();
+  });
+
   it("shows no notice while one connection still finds the agent, and says they merged", () => {
     hoisted.detail = codeAgent("rules", {
       present: false,
@@ -649,8 +676,13 @@ describe("FindingDetail", () => {
     expect(confirmation.description).toContain(
       "The agent and its evidence are deleted from Agent Manager.",
     );
+    expect(confirmation.description).toContain(
+      "The scans that found it keep only its name and source.",
+    );
     expect(confirmation.description).toContain("Nothing changes on the platform or repository");
-    expect(confirmation.description).toContain("a later scan or inventory file lists the agent again");
+    expect(confirmation.description).toContain(
+      "a later scan or inventory file lists it again as a new agent",
+    );
 
     act(() => confirmation.onConfirm());
     expect(hoisted.deleteAgentAsync).toHaveBeenCalledWith("f1");

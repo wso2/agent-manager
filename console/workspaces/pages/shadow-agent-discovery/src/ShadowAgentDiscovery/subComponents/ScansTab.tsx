@@ -67,8 +67,9 @@ export function isCancellable(s: ShadowScanResponse): boolean {
 const ROWS_PER_PAGE_OPTIONS = [10, 20, 50, 100];
 
 /**
- * Delete scan: asks to confirm, then deletes one finished scan. Its agents
- * and their evidence are kept. Returns the function that asks.
+ * Delete scan: asks to confirm, then deletes one finished scan. Agents still
+ * found are kept; unmanaged agents no longer found or deleted that no remaining
+ * scan lists are removed. Returns the function that asks.
  */
 export function useConfirmDeleteScan(orgName: string | undefined) {
   const remove = useDeleteShadowScan(orgName);
@@ -77,8 +78,9 @@ export function useConfirmDeleteScan(orgName: string | undefined) {
     addConfirmation({
       title: "Delete this scan?",
       description:
-        "The scan is deleted, with its call results and its list of agents. Unmanaged Agents " +
-        "and their evidence are kept, and the next scan updates them as usual. " +
+        "The scan is deleted, with its call results and its list of agents. " +
+        "Agents still found are kept. Unmanaged agents that are no longer found or were " +
+        "deleted, and that no remaining scan lists, are removed for good. " +
         "This can't be undone.",
       confirmButtonText: "Delete scan",
       confirmButtonColor: "error",
@@ -153,7 +155,8 @@ export function ScansTab({
       description:
         "Every finished scan is deleted, with its call results and its list of agents. " +
         "Scans that are queued, running or waiting for results are kept. " +
-        "Unmanaged Agents and their evidence are kept, and the next scan updates them as usual. " +
+        "Agents still found are kept. Unmanaged agents that are no longer found or were " +
+        "deleted, and that no remaining scan lists, are removed for good. " +
         "This can't be undone.",
       confirmButtonText: "Clear scans",
       confirmButtonColor: "error",

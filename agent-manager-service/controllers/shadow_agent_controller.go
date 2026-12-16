@@ -1006,7 +1006,8 @@ func (c *shadowAgentController) CancelScan(w http.ResponseWriter, r *http.Reques
 }
 
 // ClearScans deletes the org's finished scans. A queued or running scan is
-// kept, and findings are not changed.
+// kept. Live agents are kept; agents no longer found or deleted that no
+// remaining scan lists are removed.
 func (c *shadowAgentController) ClearScans(w http.ResponseWriter, r *http.Request) {
 	n, err := c.svc.ClearScans(r.Context(), middleware.OUIDFromRequest(r))
 	if err != nil {
@@ -1017,7 +1018,8 @@ func (c *shadowAgentController) ClearScans(w http.ResponseWriter, r *http.Reques
 }
 
 // DeleteScan deletes one finished scan. A pending, queued or running scan
-// must be cancelled first, and findings are not changed.
+// must be cancelled first. Live agents are kept; agents no longer found or
+// deleted that no remaining scan lists are removed.
 func (c *shadowAgentController) DeleteScan(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(r.PathValue(PathParamShadowScanID))
 	if err != nil {
@@ -1347,7 +1349,7 @@ func toShadowFindingSummary(row *repositories.ShadowFindingRow) spec.ShadowFindi
 		FirstSeenAt: f.FirstSeenAt, LastSeenAt: f.LastSeenAt, Present: f.Present, FoundBy: foundBy,
 		Onboarded: f.LinkedAgent != "", LinkedProject: optionalString(f.LinkedProject),
 		LinkedAgent: optionalString(f.LinkedAgent), OnboardedAt: f.OnboardedAt,
-		ReviewedBy: shadowReviewedBy(&f),
+		ReviewedBy: shadowReviewedBy(&f), DeletedAt: *spec.NewNullableTime(f.DeletedAt),
 	}
 }
 
@@ -1372,7 +1374,7 @@ func toShadowFindingDetail(v *services.ShadowFindingView) spec.ShadowFindingDeta
 		Onboarded: sum.Onboarded, LinkedProject: sum.LinkedProject, LinkedAgent: sum.LinkedAgent,
 		OnboardedAt: sum.OnboardedAt, OnboardedBy: optionalString(f.OnboardedBy), ReviewedBy: sum.ReviewedBy,
 		Attributes: sa.AllowedFindingAttributes(f.Kind, f.Attributes), Related: make([]spec.ShadowFindingRelation, 0, len(v.Related)),
-		Signals: make([]spec.ShadowFindingSignal, 0, len(v.Signals)),
+		Signals: make([]spec.ShadowFindingSignal, 0, len(v.Signals)), DeletedAt: sum.DeletedAt,
 	}
 	for _, rel := range v.Related {
 		out.Related = append(out.Related, spec.ShadowFindingRelation{

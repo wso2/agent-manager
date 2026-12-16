@@ -432,8 +432,17 @@ export interface ShadowFindingSummary {
   providerCreatedAt?: string;
   firstSeenAt: string;
   lastSeenAt: string;
-  /** False once a complete listing of its connection no longer returns the agent. */
+  /**
+   * False once a complete listing of its connection no longer returns the agent. It then
+   * keeps only its name, scope, sightings, onboarding link and reviewedBy.
+   */
   present: boolean;
+  /**
+   * When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId)
+   * returns a deleted agent, with its name, scope, sightings and reviewedBy only.
+   */
+  deletedAt?: string | null;
+  /** Every connection that found the agent, other than those where it was deleted. */
   foundBy: ShadowFindingSource[];
   /** Whether the agent is onboarded as an external agent. */
   onboarded: boolean;
@@ -461,7 +470,10 @@ export interface ShadowFindingListQuery {
   /** "true": only onboarded agents; "false": only the others. */
   onboarded?: "true" | "false";
   connectionId?: string;
-  /** Keep the agents this scan found; without it, only the agents still listed. */
+  /**
+   * Keep the agents this scan found, also those no longer found or deleted; without it,
+   * only the agents still listed.
+   */
   scanId?: string;
   search?: string;
   limit?: number;

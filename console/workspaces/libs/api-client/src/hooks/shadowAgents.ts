@@ -430,7 +430,8 @@ function isQueryOfScan(key: QueryKey, orgName: string | undefined, scanId: strin
 
 /**
  * Deletes one finished scan, with its call results and its list of agents.
- * The agents found and their evidence are kept.
+ * Agents still found are kept; agents no longer found or deleted that no
+ * remaining scan lists are removed.
  */
 export function useDeleteShadowScan(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
@@ -456,7 +457,10 @@ export function useDeleteShadowScan(orgName: string | undefined) {
   });
 }
 
-/** Deletes the finished scans. Findings are not changed. */
+/**
+ * Deletes the finished scans. Agents still found are kept; agents no longer found or
+ * deleted that no remaining scan lists are removed.
+ */
 export function useClearShadowScans(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();

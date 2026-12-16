@@ -7338,13 +7338,16 @@ type ShadowFindingDetail struct {
 	Attributes     map[string]interface{} `json:"attributes"`
 	ConnectionId   openapi_types.UUID     `json:"connectionId"`
 	ConnectionName string                 `json:"connectionName"`
-	DisplayName    string                 `json:"displayName"`
+
+	// DeletedAt When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId) returns a deleted agent, with present false and only its name, scope, sightings and, for a code agent, reviewedBy.
+	DeletedAt   *time.Time `json:"deletedAt,omitempty"`
+	DisplayName string     `json:"displayName"`
 
 	// ExternalId The platform's own ID of the agent (agent ID, ARN or resource name).
 	ExternalId  string    `json:"externalId"`
 	FirstSeenAt time.Time `json:"firstSeenAt"`
 
-	// FoundBy Every connection that found this agent.
+	// FoundBy Every connection that found this agent, other than those where it was deleted.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
 	Id      openapi_types.UUID    `json:"id"`
 
@@ -7368,7 +7371,7 @@ type ShadowFindingDetail struct {
 	// OwnerHint Who created the agent, only when its platform's agent listing says so (minimised personal data).
 	OwnerHint ShadowOwnerHint `json:"ownerHint"`
 
-	// Present False once a complete listing of its connection no longer returns the agent.
+	// Present False once a complete listing of its connection no longer returns the agent. Such an agent keeps only its name, scope, sightings, onboarding link and, for a code agent, reviewedBy; its other data and its evidence are removed.
 	Present           bool       `json:"present"`
 	Provider          string     `json:"provider"`
 	ProviderCreatedAt *time.Time `json:"providerCreatedAt,omitempty"`
@@ -7431,13 +7434,16 @@ type ShadowFindingSource struct {
 type ShadowFindingSummary struct {
 	ConnectionId   openapi_types.UUID `json:"connectionId"`
 	ConnectionName string             `json:"connectionName"`
-	DisplayName    string             `json:"displayName"`
+
+	// DeletedAt When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId) returns a deleted agent, with present false and only its name, scope, sightings and, for a code agent, reviewedBy.
+	DeletedAt   *time.Time `json:"deletedAt,omitempty"`
+	DisplayName string     `json:"displayName"`
 
 	// ExternalId The platform's own ID of the agent (agent ID, ARN or resource name).
 	ExternalId  string    `json:"externalId"`
 	FirstSeenAt time.Time `json:"firstSeenAt"`
 
-	// FoundBy Every connection that found this agent.
+	// FoundBy Every connection that found this agent, other than those where it was deleted.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
 	Id      openapi_types.UUID    `json:"id"`
 
@@ -7458,7 +7464,7 @@ type ShadowFindingSummary struct {
 	// OwnerHint Who created the agent, only when its platform's agent listing says so (minimised personal data).
 	OwnerHint ShadowOwnerHint `json:"ownerHint"`
 
-	// Present False once a complete listing of its connection no longer returns the agent.
+	// Present False once a complete listing of its connection no longer returns the agent. Such an agent keeps only its name, scope, sightings, onboarding link and, for a code agent, reviewedBy; its other data and its evidence are removed.
 	Present           bool       `json:"present"`
 	Provider          string     `json:"provider"`
 	ProviderCreatedAt *time.Time `json:"providerCreatedAt,omitempty"`
@@ -9186,7 +9192,7 @@ type ListShadowFindingsParams struct {
 	// ConnectionId Filter by connection
 	ConnectionId *string `form:"connectionId,omitempty" json:"connectionId,omitempty"`
 
-	// ScanId Keep the agents this scan found
+	// ScanId Keep the agents this scan found, including those no longer found or deleted
 	ScanId *openapi_types.UUID `form:"scanId,omitempty" json:"scanId,omitempty"`
 
 	// Search Match the name, platform ID, scope, platform name or connection name
