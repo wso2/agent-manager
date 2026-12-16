@@ -20,8 +20,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -567,5 +569,133 @@ func TestShadowRunnerImageMatchesHelmChart(t *testing.T) {
 		t.Errorf("values.schema.json shadowRunner.image defaults = %s:%s@%s, want %s:%s@%s; bump them together",
 			def.Repository.Default, def.Tag.Default, def.Digest.Default,
 			shadowRunnerRepository, shadowRunnerVersion, shadowRunnerDigest)
+	}
+}
+
+func TestLoadEnvs_ShadowAgentsScanLimits(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "")
+	loadEnvs()
+	if config.ShadowAgentsScanSlots != 4 || config.ShadowAgentsOrgConnectionLimit != 2 ||
+		config.ShadowAgentsOrgConnectionLimitBusy != 1 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 4, 2, 1 by default", config.ShadowAgentsScanSlots,
+			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	}
+
+	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "3")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "4")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "2")
+	loadEnvs()
+	if config.ShadowAgentsScanSlots != 3 || config.ShadowAgentsOrgConnectionLimit != 4 ||
+		config.ShadowAgentsOrgConnectionLimitBusy != 2 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 3, 4, 2", config.ShadowAgentsScanSlots,
+			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	}
+}
+
+func TestValidateShadowAgentsScanLimits(t *testing.T) {
+	for _, tc := range []struct {
+		slots, limit, busy int
+		wantErrs           int
+	}{
+		{8, 2, 1, 0},
+		{1, 1, 1, 0},
+		{0, 2, 1, 1},
+		{8, 0, 1, 2}, // the busy limit is also above the usual one
+		{8, 2, 0, 1},
+		{8, 2, 3, 1},
+		{-1, -1, -1, 3},
+	} {
+		r := &configReader{}
+		validateShadowAgentsScanLimits(&Config{
+			ShadowAgentsScanSlots: tc.slots, ShadowAgentsOrgConnectionLimit: tc.limit,
+			ShadowAgentsOrgConnectionLimitBusy: tc.busy,
+		}, r)
+		if len(r.errors) != tc.wantErrs {
+			t.Errorf("slots %d, limit %d, busy %d: errors = %v, want %d", tc.slots, tc.limit, tc.busy, r.errors, tc.wantErrs)
+		}
+	}
+}
+
+func TestLoadEnvs_ShadowAgentsTimeLimits(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	names := []string{
+		"SHADOW_AGENTS_API_CALL_TIMEOUT", "SHADOW_AGENTS_CONNECTION_TIME_LIMIT",
+		"SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT", "SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT",
+		"SHADOW_AGENTS_SCAN_TIME_LIMIT",
+	}
+	got := func() []time.Duration {
+		return []time.Duration{
+			config.ShadowAgentsAPICallTimeout, config.ShadowAgentsConnectionTimeLimit,
+			config.ShadowAgentsGoogleConnectionTimeLimit, config.ShadowAgentsBedrockConnectionTimeLimit,
+			config.ShadowAgentsScanTimeLimit,
+		}
+	}
+	for _, n := range names {
+		t.Setenv(n, "")
+	}
+	loadEnvs()
+	want := []time.Duration{30 * time.Second, 10 * time.Minute, 15 * time.Minute, 20 * time.Minute, time.Hour}
+	if !slices.Equal(got(), want) {
+		t.Errorf("time limits = %v, want %v by default", got(), want)
+	}
+
+	for i, v := range []string{"45s", "5m", "7m30s", "1h", "2h"} {
+		t.Setenv(names[i], v)
+	}
+	loadEnvs()
+	want = []time.Duration{45 * time.Second, 5 * time.Minute, 7*time.Minute + 30*time.Second, time.Hour, 2 * time.Hour}
+	if !slices.Equal(got(), want) {
+		t.Errorf("time limits = %v, want %v", got(), want)
+	}
+}
+
+func TestReadShadowDuration(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		enabled bool
+		want    time.Duration
+		wantErr bool
+	}{
+		{"", true, time.Minute, false},
+		{"90s", true, 90 * time.Second, false},
+		{"0s", true, time.Minute, true},
+		{"-5m", true, time.Minute, true},
+		{"10", true, time.Minute, true},
+		{"soon", true, time.Minute, true},
+		{"soon", false, time.Minute, false},
+	} {
+		t.Setenv("SHADOW_AGENTS_TEST_TIME_LIMIT", tc.value)
+		r := &configReader{}
+		got := readShadowDuration(r, tc.enabled, "SHADOW_AGENTS_TEST_TIME_LIMIT", time.Minute)
+		if got != tc.want || (len(r.errors) > 0) != tc.wantErr {
+			t.Errorf("%q (enabled %v) = %v, errors %v; want %v, error %v", tc.value, tc.enabled, got, r.errors, tc.want, tc.wantErr)
+		}
 	}
 }

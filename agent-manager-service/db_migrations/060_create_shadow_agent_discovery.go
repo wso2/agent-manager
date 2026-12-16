@@ -161,6 +161,36 @@ var migration060 = migration{
 			)`,
 				`CREATE INDEX IF NOT EXISTS idx_shadow_scan_findings_finding
 				ON shadow_scan_findings (finding_id)`,
+				// A cloud scan runs as one task per connection, so scan workers
+				// claim connections, not whole scans, and share their slots
+				// fairly between organizations. A task is queued, running (under
+				// a lease) or done, and goes with its scan. Its releases count
+				// the claims a stopping worker gave back, which are not counted
+				// as attempts.
+				`CREATE TABLE IF NOT EXISTS shadow_scan_tasks (
+				id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+				scan_id       UUID NOT NULL REFERENCES shadow_scans(id) ON DELETE CASCADE,
+				ou_id         TEXT NOT NULL,
+				connection_id TEXT NOT NULL,
+				status        TEXT NOT NULL DEFAULT 'queued',
+				attempts      INTEGER NOT NULL DEFAULT 0,
+				releases      INTEGER NOT NULL DEFAULT 0,
+				claimed_until TIMESTAMPTZ,
+				created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				started_at    TIMESTAMPTZ,
+				finished_at   TIMESTAMPTZ,
+				CONSTRAINT shadow_scan_tasks_status_check CHECK (status IN ('queued', 'running', 'done'))
+			)`,
+				// One task per connection of a scan; also finds a scan's tasks.
+				`CREATE UNIQUE INDEX IF NOT EXISTS idx_shadow_scan_tasks_scan_connection
+				ON shadow_scan_tasks (scan_id, connection_id)`,
+				// The claim: queued tasks, oldest first.
+				`CREATE INDEX IF NOT EXISTS idx_shadow_scan_tasks_queued
+				ON shadow_scan_tasks (created_at) WHERE status = 'queued'`,
+				// The claim: running tasks by organization (the per-organization
+				// count) and lease (a take-over).
+				`CREATE INDEX IF NOT EXISTS idx_shadow_scan_tasks_running
+				ON shadow_scan_tasks (ou_id, claimed_until) WHERE status = 'running'`,
 			)
 		})
 	},
