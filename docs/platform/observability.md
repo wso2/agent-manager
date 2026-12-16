@@ -2,7 +2,7 @@
 
 The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: Agent Manager keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
 
-- **The control part**, in `amp-api`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v1/observability/setup`), and queues a deleted agent's span delete. It never opens the trace store and holds none of its passwords.
+- **The control part**, in `amp-api`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v1/observability/setup`), queues a deleted agent's span delete, and holds the evaluation settings ([Evaluation settings](#evaluation-settings)). It never opens the trace store and holds none of its passwords.
 - **The data plane**, from the `amp-observability` image and the OTel collector's:
   - the **OTel collector** receives spans over OTLP/HTTP, checks each agent key itself and writes the spans to the trace store;
   - **observability-query** serves traces to signed-in users, whose tokens it checks itself, keeps Agent Manager's public keys in the keys file the collector reads, deletes a deleted agent's spans and reports the store's health;
@@ -329,9 +329,30 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 - Gateway spans stay until the trace store's TTL removes them, also after their agent is deleted.
 - Gateway spans need the data plane on Agent Manager's machine, started by the `observability` profile: the collector reads the gateways' keys file that `amp-api` writes, and only the main `docker-compose.yml` sets `collector.gateway-keys-file`. The data plane on its own, from the `observability` folder, has no port 4319 and takes no gateway spans. When the keys file is missing or empty, such as on a new volume, `amp-init` writes one that no gateway key matches, so the collector starts before `amp-api` writes its own, also with the AI Gateway module off. `amp-init` never replaces a keys file that has keys: turning the module off keeps the last keys `amp-api` wrote, and the collector still accepts those gateway keys.
 
+## Evaluation settings
+
+Evaluation scores an agent's traces with evaluators. Its settings are the evaluators, the monitors that use them on an agent, and the judge connection. `amp-api` owns these settings: they are changed only through its API, with its permissions and its audit log, and are kept in its database.
+
+Nothing runs them yet. Running monitors and scoring traces comes with the observability data plane, which will work from a copy of these settings. Until then a monitor only stores whether it is started or stopped, and there are no runs and no scores.
+
+- **Evaluators** (`/api/v1/observability/evaluators`): the built-in evaluators, which are compiled into Agent Manager, and the organization's custom evaluators. A custom evaluator is an LLM judge's prompt (`llm_judge`) or Python code (`code`). While a monitor uses a custom evaluator, it can't be deleted and its settings (`configSchema`) can't change.
+- **Monitors** (`/api/v1/observability/agents/<agent>/monitors?project=<project>`): a saved choice of evaluators for one agent, each with its settings. A `future` monitor is for every interval from now on; it is created started, and `POST .../<monitor>/stop` and `.../start` change that. A `past` monitor is for one past time window, within the last 30 days. Deleting an agent deletes its monitors.
+- **The judge connection** (`/api/v1/observability/judge-connection`): the address and model the organization's LLM judges call, and the key they send. The key is kept in the module's secret store, and is never returned, logged or written to the audit log. A change without `apiKey` keeps the stored key; when the address moves to another scheme, host or port, the key must be sent again.
+
+| Permission | Allows | Roles that have it |
+|---|---|---|
+| `observability:evaluator:read` | List and read evaluators | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:evaluator:create`, `observability:evaluator:update`, `observability:evaluator:delete` | Create, change and delete custom evaluators | Agent Manager Admin, AI Lead |
+| `observability:evaluator:write_code` | Needed as well to create, change or delete a `code` evaluator | Agent Manager Admin |
+| `observability:monitor:read`, `observability:monitor:create`, `observability:monitor:update`, `observability:monitor:delete` | List, read, create, change and delete monitors | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:monitor:execute` | Start and stop monitors | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:judge:manage` | Read and set the judge connection | Agent Manager Admin |
+
+Every change is written to the audit log. A custom evaluator's record has its kind and a hash of its source, never the source; the judge connection's record says whether the key changed, never the key. A change to a custom evaluator or to the judge connection is refused when it can't be recorded.
+
 ## Deleted agents
 
-Deleting an agent queues a delete of its spans in Agent Manager's database: the core records `agent.deleted` with the delete and redelivers it to the module until the delete is queued. observability-query leases queued deletes over its heartbeat session (a lease lasts 2 minutes), deletes the agent's spans with the cleaner login and marks the delete done; one that fails, or whose lease runs out, is leased again, after the deletes not yet tried. While no observability-query is connected, deletes wait in the queue. Without a cleaner login, a deleted agent's spans stay until the TTL removes them.
+Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also queues a delete of the agent's spans in Agent Manager's database: the core records `agent.deleted` with the delete and redelivers it to the module until the delete is queued. observability-query leases queued deletes over its heartbeat session (a lease lasts 2 minutes), deletes the agent's spans with the cleaner login and marks the delete done; one that fails, or whose lease runs out, is leased again, after the deletes not yet tried. While no observability-query is connected, deletes wait in the queue. Without a cleaner login, a deleted agent's spans stay until the TTL removes them.
 
 ## Health
 

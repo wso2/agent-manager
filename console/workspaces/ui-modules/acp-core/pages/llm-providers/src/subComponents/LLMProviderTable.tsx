@@ -30,7 +30,7 @@ import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteLLMProvider,
   useListLLMProviders,
-  useReleaseLLMProvider,
+  useDetachLLMProvider,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import {
@@ -65,7 +65,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
-  // Releasing is gated by the delete permission, which write alone does not imply.
+  // Detaching is gated by the delete permission, which write alone does not imply.
   const canDelete = useFeatureAccess("llm_provider_delete");
 
   const {
@@ -75,7 +75,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   } = useListLLMProviders({ orgName: orgId });
 
   const { mutate: deleteProvider } = useDeleteLLMProvider();
-  const { mutate: releaseProvider } = useReleaseLLMProvider();
+  const { mutate: detachProvider } = useDetachLLMProvider();
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -257,18 +257,18 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                               startIcon={<LockOpen size={14} />}
                               onClick={() =>
                                 addConfirmation({
-                                  analytics: { entity: "llm-provider", action: "release" },
-                                  title: "Release LLM Provider",
+                                  analytics: { entity: "llm-provider", action: "detach" },
+                                  title: "Detach LLM Provider",
                                   description:
                                     `${provider.managed?.managerDisplayName} stops managing this provider and it becomes yours to change or delete. A later import of the same name from ${provider.managed?.sourceLabel} is refused.`,
-                                  confirmButtonText: "Release",
+                                  confirmButtonText: "Detach",
                                   confirmButtonIcon: <LockOpen size={16} />,
                                   onConfirm: () =>
-                                    releaseProvider({ orgName: orgId, providerId: provider.id }),
+                                    detachProvider({ orgName: orgId, providerId: provider.id }),
                                 })
                               }
                             >
-                              Release
+                              Detach
                             </Button>
                           )}
                           <Tooltip title={provider.managed ? managedLockReason(provider.managed) : ""}>

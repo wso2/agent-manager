@@ -65,7 +65,7 @@ func updateTx(ctx context.Context, tx *gorm.DB, kind string, id uuid.UUID, revis
 // deleteTx removes the row's record: no module manages it any more.
 func deleteTx(ctx context.Context, tx *gorm.DB, kind string, id uuid.UUID) error {
 	if err := tx.WithContext(ctx).Where("kind = ? AND resource_id = ?", kind, id).Delete(&models.ManagedResource{}).Error; err != nil {
-		return fmt.Errorf("releasing %s %s: %w", kind, id, err)
+		return fmt.Errorf("detaching %s %s: %w", kind, id, err)
 	}
 	return nil
 }

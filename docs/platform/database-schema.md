@@ -10,8 +10,8 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 
 ## Decisions that shape the schema
 
-- AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is not part of AMP 2.x; if they come back, they come as modules with their own tables.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 37 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
+- AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are not kept in this database, and alerts are not part of AMP 2.x.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 37 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's six under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -19,7 +19,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes, store health reports and evaluation settings (evaluators, monitors and judge connections). Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
 
 ## Database rules
@@ -240,7 +240,7 @@ Which module manages a core row it keeps in sync with an outside system, such as
 Primary key: (kind, resource_id). Index: (org_id, kind, manager).
 
 - Written only through `CoreAPI.Managed()` (see [modules](modules.md#managed-resources)), in the module's unit of work with the core row and the module's own rows.
-- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); releasing it, by the module or an administrator, deletes its record here and leaves the row to users.
+- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); detaching it, by the module or an administrator, deletes its record here and leaves the row to users.
 
 ## Agents and secrets
 
@@ -526,7 +526,7 @@ One row per agent per environment each, unique (agent_id, environment_id), remov
 
 ### Deferred
 
-- Evaluation is not part of AMP 2.x. A future evaluation module brings its own tables: its monitors pick up `environment_id`, and its publisher and scheduler credentials live in `secrets`.
+- Evaluation runs, scores and alerts are not in this database. Its settings are the observability module's tables ([Observability module tables](#observability-module-tables)); monitors would pick up `environment_id` with more environments.
 
 ## Events, audit log and console usage
 
@@ -804,10 +804,14 @@ Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 
-The `observability` module (`modules/observability`) creates its two tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+The `observability` module (`modules/observability`) creates its six tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content, no run and no score: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
 
 - `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
 - `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
+- `mod_observability_evaluators`: an organization's custom evaluators, an LLM judge's prompt or Python code. id, org_id, identifier (unique per org), display_name, description, version, kind (`code` or `llm_judge`), level (`trace`, `agent` or `llm`), source, config_schema, tags, created_by, created_at, updated_at. Built-in evaluators are compiled in, not stored.
+- `mod_observability_monitors`: a saved choice of evaluators for one agent. id, org_id, project_id, agent_id, name (unique per agent), display_name, description, kind (`future` is for every interval_minutes from now on, `past` for trace_start to trace_end), sampling_ppm, started (false while stopped), created_by, created_at, updated_at. Deleted in its agent's delete, by the module's finalize hook, also while the module is off.
+- `mod_observability_monitor_evaluators`: a monitor's evaluators in order, PK (monitor_id, sort_order): org_id, identifier, display_name (unique per monitor), config. Deleted with the monitor.
+- `mod_observability_judge_connections`: the address and model an organization's LLM judges call, PK org_id: base_url, model, has_api_key, updated_by, updated_at. The key is in the module's secret store (`judge/api-key`), never here.
 
 ## Known differences from the code
 

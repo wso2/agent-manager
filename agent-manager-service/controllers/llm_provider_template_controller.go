@@ -31,7 +31,7 @@ import (
 
 // LLMProviderTemplateController serves /llm-provider-templates.
 type LLMProviderTemplateController interface {
-	ReleaseLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
+	DetachLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
 	ListLLMProviderTemplates(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
 	CreateLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
@@ -42,12 +42,12 @@ type LLMProviderTemplateController interface {
 type llmProviderTemplateController struct {
 	templates services.LLMProviderTemplateService
 	managed   services.ManagedLookup
-	releaser  services.ManagedReleaser
+	detacher  services.ManagedDetacher
 }
 
 // NewLLMProviderTemplateController returns the template controller.
-func NewLLMProviderTemplateController(templates services.LLMProviderTemplateService, managed services.ManagedLookup, releaser services.ManagedReleaser) LLMProviderTemplateController {
-	return &llmProviderTemplateController{templates: templates, managed: managed, releaser: releaser}
+func NewLLMProviderTemplateController(templates services.LLMProviderTemplateService, managed services.ManagedLookup, detacher services.ManagedDetacher) LLMProviderTemplateController {
+	return &llmProviderTemplateController{templates: templates, managed: managed, detacher: detacher}
 }
 
 // writeTemplateError answers a template service error.
@@ -175,19 +175,19 @@ func (c *llmProviderTemplateController) DeleteLLMProviderTemplate(w http.Respons
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, "")
 }
 
-// ReleaseLLMProviderTemplate ends a module's management of the LLM provider template; it stays, as one users may change or delete.
-func (c *llmProviderTemplateController) ReleaseLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
+// DetachLLMProviderTemplate ends a module's management of the LLM provider template; it stays, as one users may change or delete.
+func (c *llmProviderTemplateController) DetachLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID, handle := middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamTemplateID)
-	// Read before releasing, so nothing that can fail runs after the release commits. Released, the row is no
+	// Read before detaching, so nothing that can fail runs after the detach commits. Detached, the row is no
 	// longer managed.
 	t, err := c.templates.Get(ctx, ouID, handle)
 	if err != nil {
 		writeTemplateError(w, err, "Failed to read the LLM provider template")
 		return
 	}
-	if err := c.releaser.AdminRelease(ctx, ouID, models.ManagedKindLLMProviderTemplate, handle); err != nil {
-		writeTemplateError(w, err, "Failed to release the LLM provider template")
+	if err := c.detacher.AdminDetach(ctx, ouID, models.ManagedKindLLMProviderTemplate, handle); err != nil {
+		writeTemplateError(w, err, "Failed to detach the LLM provider template")
 		return
 	}
 	managed := map[string]*models.ManagedStatus{}

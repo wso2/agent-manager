@@ -89,9 +89,9 @@ func Apply[T any](u modkit.ManagedTx, k Kind[T], it Item[T]) (modkit.ApplyResult
 	return u.Apply(string(k), it.Spec, it.Revision, it.SourceLabel)
 }
 
-// Release ends the module's management of the row with the handle, inside a unit of work.
-func Release[T any](u modkit.ManagedTx, k Kind[T], handle string) error {
-	return u.Release(string(k), handle)
+// Detach ends the module's management of the row with the handle, inside a unit of work.
+func Detach[T any](u modkit.ManagedTx, k Kind[T], handle string) error {
+	return u.Detach(string(k), handle)
 }
 
 // List is the calling module's rows of the kind in the context's organization.
