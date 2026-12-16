@@ -2355,7 +2355,7 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 		return fmt.Errorf("release binding spec is nil")
 	}
 
-	before := containerEnv(releaseBinding)
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
 
 	// Ensure WorkloadOverrides and Container exist.
 	if releaseBinding.Spec.WorkloadOverrides == nil {
@@ -2407,9 +2407,11 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 	}
 
 	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
-	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
-		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
-	})
+	if envWriteRolled(restartedBefore, releaseBinding, added, changed, removed) {
+		recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+			kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+		})
+	}
 	return nil
 }
 
@@ -2599,7 +2601,7 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 		return nil
 	}
 
-	before := containerEnv(releaseBinding)
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
 
 	// Build remove set and filter out matching keys.
 	removeSet := make(map[string]bool, len(envVarKeys))
@@ -2638,9 +2640,11 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 	}
 
 	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
-	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
-		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
-	})
+	if envWriteRolled(restartedBefore, releaseBinding, added, changed, removed) {
+		recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+			kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+		})
+	}
 	return nil
 }
 
@@ -2701,7 +2705,7 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 		return fmt.Errorf("release binding spec is nil")
 	}
 
-	before := containerEnv(releaseBinding)
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
 
 	if releaseBinding.Spec.WorkloadOverrides == nil {
 		releaseBinding.Spec.WorkloadOverrides = &gen.WorkloadOverrides{}
@@ -2757,9 +2761,11 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 	}
 
 	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
-	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
-		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
-	})
+	if envWriteRolled(restartedBefore, releaseBinding, added, changed, removed) {
+		recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+			kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+		})
+	}
 	return nil
 }
 

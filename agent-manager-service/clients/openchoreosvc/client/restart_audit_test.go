@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -331,6 +332,73 @@ func TestEnsureReleaseBindingRuntimeClass_RecordsOnlyACorrection(t *testing.T) {
 		assert.Equal(t, "runtime-class", restarts[0].Details["change"])
 		assert.Equal(t, audit.CauseRuntimeClassReconciled, restarts[0].Details["cause"])
 	})
+}
+
+// An undeployed agent has no pods, so a write to its binding restarts nothing.
+func TestEnvWritesToAnUndeployedAgentRecordNoRestart(t *testing.T) {
+	rb := restartBinding(existingEnv(), nil)
+	undeploy := gen.ReleaseBindingSpecStateUndeploy
+	rb.Spec.State = &undeploy
+	c, puts, _ := releaseBindingStub(t, rb)
+	ctx, rec := recordingContext()
+
+	require.NoError(t, c.UpdateReleaseBindingEnvVars(ctx, "ou-1", "proj", "myagent", "dev",
+		[]EnvVar{{Key: "ROTATED", Value: "new-secret-value"}}))
+
+	require.Equal(t, 1, *puts, "the write itself still happens")
+	assert.Empty(t, rec.restarts())
+}
+
+// The env writers stamp restartedAt to the second: a repeat of the same write within that second leaves the binding
+// as it was, and rolls nothing.
+func TestAnIdenticalEnvWriteInTheSameSecondRecordsNoRestart(t *testing.T) {
+	for attempt := 0; attempt < 3; attempt++ {
+		stamp := time.Now().Format(time.RFC3339)
+		rb := restartBinding(existingEnv(), nil)
+		(*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"] = stamp
+		c, _, _ := releaseBindingStub(t, rb)
+		ctx, rec := recordingContext()
+
+		require.NoError(t, c.UpdateReleaseBindingEnvVars(ctx, "ou-1", "proj", "myagent", "dev",
+			[]EnvVar{{Key: "KEEP", Value: "same"}}))
+		if time.Now().Format(time.RFC3339) != stamp {
+			continue // the write crossed a second boundary, so it did move restartedAt
+		}
+		assert.Empty(t, rec.restarts())
+		return
+	}
+	t.Skip("every attempt crossed a second boundary")
+}
+
+func TestAnEnvWriteInTheSameSecondThatChangesAVariableIsRecorded(t *testing.T) {
+	rb := restartBinding(existingEnv(), nil)
+	(*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"] = time.Now().Format(time.RFC3339)
+	c, _, _ := releaseBindingStub(t, rb)
+	ctx, rec := recordingContext()
+
+	require.NoError(t, c.UpdateReleaseBindingEnvVars(ctx, "ou-1", "proj", "myagent", "dev",
+		[]EnvVar{{Key: "ROTATED", Value: "new-secret-value"}}))
+
+	restarts := rec.restarts()
+	require.Len(t, restarts, 1)
+	assert.Equal(t, []string{"ROTATED"}, restarts[0].Details["changedVariables"])
+}
+
+// A key listed twice resolves to its last entry, as in the rendered workload, and is named once.
+func TestDiffEnvVarsComparesTheEffectiveValueOfADuplicateKey(t *testing.T) {
+	dup := []gen.EnvVar{{Key: "A", Value: strPtr("1")}, {Key: "A", Value: strPtr("2")}}
+
+	added, changed, removed := diffEnvVars(dup, dup)
+	assert.Empty(t, added)
+	assert.Empty(t, changed, "an unchanged save of a duplicate key changes nothing")
+	assert.Empty(t, removed)
+
+	added, changed, _ = diffEnvVars(nil, dup)
+	assert.Equal(t, []string{"A"}, added)
+	assert.Empty(t, changed)
+
+	_, changed, _ = diffEnvVars([]gen.EnvVar{{Key: "A", Value: strPtr("1")}}, dup)
+	assert.Equal(t, []string{"A"}, changed)
 }
 
 func TestDiffEnvVars(t *testing.T) {

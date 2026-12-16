@@ -370,6 +370,8 @@ The cause is carried on the context (`audit.WithCause`, `audit.WithWorker`). The
 
 Inside the agent's own request — saving its environment variables, deploy settings or a config — the restart is recorded too, with `cause: request`, next to the route's record. It is written with `audit.RecordAncillary`, so it never stands in for the route's record: the request's record says what was changed, and the restart record says that pods rolled, in which environment, and which variables. Deploy and promote are not recorded as restarts: `agent:deploy` and `agent:promote` already describe them.
 
+A write that rolls no pods is not recorded: one to an agent whose binding is undeployed (it has no workload, and redeploying it starts it on the current spec), and a repeat of an environment-variable write in the same second, which leaves the binding as it was. A variable a binding lists twice is compared by the entry that takes effect, the last one.
+
 Restarts issue no credential and are frequent, so the record is fail-open: a restart never waits on the audit sink.
 
 ## Action reference

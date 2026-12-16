@@ -60,8 +60,14 @@ type restartChange struct {
 // Fail-open and ancillary: a restart issues no credential, so it must not wait
 // on the audit sink; and inside a request it is a side effect of the request's
 // operation, not a description of it, so the route's own record is kept.
+//
+// A binding in the Undeploy state has no workload, so a write to it rolls no
+// pods and is not recorded: redeploying the agent starts it on the current spec.
 func recordAgentRestart(ctx context.Context, ouID string, rb *gen.ReleaseBinding, change restartChange) {
 	if rb == nil || rb.Spec == nil {
+		return
+	}
+	if rb.Spec.State != nil && *rb.Spec.State == gen.ReleaseBindingSpecStateUndeploy {
 		return
 	}
 	agentName := rb.Spec.Owner.ComponentName
@@ -98,19 +104,15 @@ func recordAgentRestart(ctx context.Context, ouID string, rb *gen.ReleaseBinding
 // diffEnvVars names the variables that are new in after, differ between
 // before and after, or are gone from after. Values are compared, never kept.
 func diffEnvVars(before, after []gen.EnvVar) (added, changed, removed []string) {
-	prev := make(map[string]gen.EnvVar, len(before))
-	for _, ev := range before {
-		prev[ev.Key] = ev
-	}
-	next := make(map[string]struct{}, len(after))
-	for _, ev := range after {
-		next[ev.Key] = struct{}{}
-		old, ok := prev[ev.Key]
+	prev := effectiveEnvVars(before)
+	next := effectiveEnvVars(after)
+	for key, ev := range next {
+		old, ok := prev[key]
 		switch {
 		case !ok:
-			added = append(added, ev.Key)
+			added = append(added, key)
 		case !reflect.DeepEqual(old, ev):
-			changed = append(changed, ev.Key)
+			changed = append(changed, key)
 		}
 	}
 	for key := range prev {
@@ -122,6 +124,33 @@ func diffEnvVars(before, after []gen.EnvVar) (added, changed, removed []string) 
 	sort.Strings(changed)
 	sort.Strings(removed)
 	return added, changed, removed
+}
+
+// effectiveEnvVars keeps the last entry for each key, as the rendered workload
+// resolves a key listed twice, so a duplicate is compared once, by the value
+// that takes effect.
+func effectiveEnvVars(envs []gen.EnvVar) map[string]gen.EnvVar {
+	m := make(map[string]gen.EnvVar, len(envs))
+	for _, ev := range envs {
+		m[ev.Key] = ev
+	}
+	return m
+}
+
+// restartedAtOf is the binding's rollout signal, empty when it has none.
+func restartedAtOf(rb *gen.ReleaseBinding) string {
+	if rb == nil || rb.Spec == nil || rb.Spec.ComponentTypeEnvironmentConfigs == nil {
+		return ""
+	}
+	v, _ := (*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"].(string)
+	return v
+}
+
+// envWriteRolled reports whether an env-var write rolls the agent's pods: it
+// moved restartedAt, or changed a variable. The env writers stamp restartedAt
+// to the second, so an identical write in the same second changes nothing.
+func envWriteRolled(restartedBefore string, rb *gen.ReleaseBinding, added, changed, removed []string) bool {
+	return restartedAtOf(rb) != restartedBefore || len(added)+len(changed)+len(removed) > 0
 }
 
 // diffFileVars names the file mounts that were added, changed or removed.
