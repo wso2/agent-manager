@@ -27,6 +27,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  ManagedBadge,
   managedLockReason,
   ResourceListShell,
   useConfirmationDialog,
@@ -114,7 +115,10 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
               sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
             >
               <ResourceTable.Cell>
-                <ResourceTable.Name name={server.name} />
+                <Stack direction="row" alignItems="center" spacing={1}>
+                  <ResourceTable.Name name={server.name} />
+                  <ManagedBadge managed={server.managed} />
+                </Stack>
               </ResourceTable.Cell>
               <ResourceTable.Cell>
                 <OverflowTooltip title={server.upstream.url}>

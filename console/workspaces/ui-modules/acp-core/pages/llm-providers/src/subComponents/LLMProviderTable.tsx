@@ -34,6 +34,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  ManagedBadge,
   managedLockReason,
   ResourceListShell,
   useConfirmationDialog,
@@ -192,7 +193,10 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                 >
                   {/* Name */}
                   <ResourceTable.Cell>
-                    <ResourceTable.Name name={displayName} />
+                    <Stack direction="row" alignItems="center" spacing={1}>
+                      <ResourceTable.Name name={displayName} />
+                      <ManagedBadge managed={provider.managed} />
+                    </Stack>
                   </ResourceTable.Cell>
 
                   <ResourceTable.Cell align="left">

@@ -125,7 +125,7 @@ describe("LLMProvidersOrganization", () => {
     );
   });
 
-  it("keeps a managed provider from being deleted, without a pill or Release in the list", () => {
+  it("marks a managed provider and keeps it from being deleted, without Release", () => {
     hoisted.list = {
       data: {
         providers: [
@@ -146,7 +146,8 @@ describe("LLMProvidersOrganization", () => {
       error: null,
     };
     renderPage();
-    expect(within(row("Provider 1")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("Provider 1")).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row("Provider 2")).queryByText("Gateway import")).not.toBeInTheDocument();
 
     fireEvent.mouseEnter(row("Provider 1"));
     expect(within(row("Provider 1")).getByRole("button", { name: "Delete" })).toBeDisabled();

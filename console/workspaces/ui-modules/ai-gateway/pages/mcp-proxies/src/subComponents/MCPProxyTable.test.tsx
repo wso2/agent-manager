@@ -100,10 +100,10 @@ beforeEach(() => {
 });
 
 describe("MCPProxyTable of managed proxies", () => {
-  it("shows no managed pill in the list", () => {
+  it("marks each gateway import in the list", () => {
     renderTable();
-    expect(row("plain")).toBeTruthy();
-    expect(screen.queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("placed")).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row("plain")).queryByText("Gateway import")).not.toBeInTheDocument();
   });
 
   it("disables Delete with a tooltip while the gateway still runs the proxy", () => {

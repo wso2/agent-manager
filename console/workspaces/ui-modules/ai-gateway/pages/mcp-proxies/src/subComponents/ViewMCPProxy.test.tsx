@@ -443,7 +443,7 @@ describe("ViewMCPProxy of a managed proxy", () => {
 
   it("shows the managed badge", async () => {
     renderPage();
-    expect(await screen.findByText("Managed by AI Gateway · gw-prod")).toBeInTheDocument();
+    expect(await screen.findByText("Gateway import")).toBeInTheDocument();
   });
 
   it.each([

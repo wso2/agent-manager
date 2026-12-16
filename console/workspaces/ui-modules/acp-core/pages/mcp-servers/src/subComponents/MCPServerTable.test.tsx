@@ -68,9 +68,10 @@ beforeEach(() => {
 });
 
 describe("MCPServerTable", () => {
-  it("keeps a managed server from being deleted, without a pill or Release in the list", () => {
+  it("marks a managed server and keeps it from being deleted, without Release", () => {
     renderTable();
-    expect(within(row("Orders")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("Orders")).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row("Weather")).queryByText("Gateway import")).not.toBeInTheDocument();
     expect(within(row("Orders")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Weather")).getByRole("button", { name: "Delete" })).toBeEnabled();
     expect(within(row("Orders")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
