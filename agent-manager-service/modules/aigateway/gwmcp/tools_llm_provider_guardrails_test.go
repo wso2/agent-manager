@@ -226,16 +226,13 @@ func TestGuardrailUpdateErrors(t *testing.T) {
 	}
 }
 
-// undeployedProviderMock serves a provider on no gateway yet: its own gateways
-// report no guardrails, the org's gateways do.
-type undeployedProviderMock struct{ policiesMock }
+// noGuardrailGatewaysMock serves a provider placed on gateways that report no
+// guardrails: the service gives an empty catalog, not the org's.
+type noGuardrailGatewaysMock struct{ policiesMock }
 
-func (m undeployedProviderMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	if providerID != "" {
-		m.recordCall("ListLLMGuardrails", ouID, providerID)
-		return &gwmodels.LLMPolicyAvailabilityResponse{}, nil
-	}
-	return m.MockToolsetHandler.ListLLMGuardrails(ctx, ouID, providerID) // records the org-wide call
+func (m noGuardrailGatewaysMock) ListDeployableLLMGuardrails(_ context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	m.recordCall("ListDeployableLLMGuardrails", ouID, providerID)
+	return &gwmodels.LLMPolicyAvailabilityResponse{}, nil
 }
 
 // A guardrail the gateways do not report, or a gateway policy that is not a
@@ -262,22 +259,37 @@ func TestAddGuardrailMustBeOneTheGatewaysReport(t *testing.T) {
 		})
 	}
 
-	t.Run("provider on no gateway is checked against the org's gateways", func(t *testing.T) {
-		mock := undeployedProviderMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+	t.Run("checked against the provider's deployable catalog", func(t *testing.T) {
+		mock := policiesMock{MockToolsetHandler: NewMockToolsetHandler()}
 		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
 		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
 			"provider_id": testProviderID,
 			"guardrails":  []any{map[string]any{"name": "word-count", "version": "v1"}},
 		}})
 		if err != nil || res.IsError {
-			t.Fatalf("an org-wide guardrail should be accepted for a provider on no gateway: err=%v %+v", err, res.Content)
+			t.Fatalf("a guardrail in the catalog should be accepted: err=%v %+v", err, res.Content)
 		}
-		var scopes []any
-		for _, call := range mock.calls["ListLLMGuardrails"] {
-			scopes = append(scopes, call.([]interface{})[1])
+		calls := mock.calls["ListDeployableLLMGuardrails"]
+		if len(calls) != 1 || calls[0].([]interface{})[1] != testProviderID || len(mock.calls["ListLLMGuardrails"]) != 0 {
+			t.Errorf("looked up %v and %v, want one deployable lookup for the provider", calls, mock.calls["ListLLMGuardrails"])
 		}
-		if len(scopes) != 2 || scopes[0] != testProviderID || scopes[1] != "" {
-			t.Errorf("looked up guardrails for %v, want the provider's then the org's", scopes)
+	})
+
+	// A provider whose gateways report no guardrails is not checked against
+	// the org's gateways: a guardrail only another gateway has would be saved
+	// and then fail to deploy.
+	t.Run("provider whose gateways report none is refused", func(t *testing.T) {
+		mock := noGuardrailGatewaysMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+			"provider_id": testProviderID,
+			"guardrails":  []any{map[string]any{"name": "word-count", "version": "v1"}},
+		}})
+		if err != nil || !res.IsError {
+			t.Fatalf("want a refusal, got err=%v %+v", err, res)
+		}
+		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, `no guardrail named "word-count"`) {
+			t.Errorf("unexpected refusal: %s", text)
 		}
 	})
 }

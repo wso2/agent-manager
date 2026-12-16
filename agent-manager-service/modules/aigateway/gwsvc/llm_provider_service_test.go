@@ -290,3 +290,70 @@ func TestIsGuardrailPolicy(t *testing.T) {
 	assert.False(t, IsGuardrailPolicy("jwt-auth"))
 	assert.False(t, IsGuardrailPolicy("model-round-robin"))
 }
+
+// ListDeployableLLMPolicies: the catalog a provider's guardrails are checked
+// against, chosen by placement, not by whether the provider's list is empty.
+func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {
+	providerUUID := uuid.New()
+	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
+			return &gwmodels.LLMProvider{UUID: providerUUID}, nil
+		},
+	}
+	orgGateways := &gwrepomocks.GatewayRepositoryMock{
+		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "word-count", "version": "v1"})}, nil
+		},
+		// The provider's own gateway reports only a policy that is not a guardrail.
+		GetByUUIDFunc: func(_ string) (*gwmodels.Gateway, error) {
+			gw := gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "cors", "version": "v1"})
+			gw.OUID = "org-uuid"
+			return gw, nil
+		},
+	}
+	placedOn := func(gateways ...string) *gwrepomocks.DeploymentRepositoryMock {
+		return &gwrepomocks.DeploymentRepositoryMock{
+			PlacedGatewaysFunc: func(_ context.Context, _ string, artifactUUID uuid.UUID) ([]string, error) {
+				assert.Equal(t, providerUUID, artifactUUID)
+				return gateways, nil
+			},
+		}
+	}
+
+	t.Run("placed on no gateway: the org's catalog", func(t *testing.T) {
+		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: placedOn()}
+		resp, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		require.NoError(t, err)
+		require.Len(t, resp.List, 1)
+		assert.Equal(t, "word-count", resp.List[0].Name)
+	})
+
+	t.Run("placed on gateways reporting no guardrails: empty, not the org's", func(t *testing.T) {
+		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: placedOn("gw-a")}
+		resp, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		require.NoError(t, err)
+		assert.Empty(t, resp.List)
+	})
+
+	t.Run("placement lookup fails", func(t *testing.T) {
+		deployments := &gwrepomocks.DeploymentRepositoryMock{
+			PlacedGatewaysFunc: func(_ context.Context, _ string, _ uuid.UUID) ([]string, error) {
+				return nil, errors.New("db down")
+			},
+		}
+		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: deployments}
+		_, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		require.Error(t, err)
+	})
+
+	t.Run("unknown provider", func(t *testing.T) {
+		missing := &gwrepomocks.LLMProviderRepositoryMock{
+			GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
+				return nil, gorm.ErrRecordNotFound
+			},
+		}
+		svc := &LLMProviderService{providerRepo: missing, gatewayRepo: orgGateways, deploymentRepo: placedOn()}
+		_, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		require.ErrorIs(t, err, gwerr.ErrLLMProviderNotFound)
+	})
+}

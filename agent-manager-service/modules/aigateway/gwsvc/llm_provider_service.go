@@ -161,15 +161,9 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	var available map[string]llmPolicyManifestItem
 	var err error
 	if providerID != "" {
-		provider, resolveErr := s.resolveProvider(ctx, providerID, ouID)
+		provider, resolveErr := s.policyProvider(ctx, providerID, ouID)
 		if resolveErr != nil {
-			if errors.Is(resolveErr, gorm.ErrRecordNotFound) {
-				return nil, gwerr.ErrLLMProviderNotFound
-			}
-			return nil, fmt.Errorf("failed to resolve provider: %w", resolveErr)
-		}
-		if provider == nil {
-			return nil, gwerr.ErrLLMProviderNotFound
+			return nil, resolveErr
 		}
 		available, err = intersectDeployedGatewayLLMPolicies(ctx, s.gatewayRepo, s.deploymentRepo, provider.UUID, ouID)
 	} else {
@@ -178,7 +172,57 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	if err != nil {
 		return nil, err
 	}
+	return llmPolicyAvailability(available), nil
+}
 
+// ListDeployableLLMPolicies is the guardrail catalog a provider's guardrails are
+// checked against before they are saved: what the gateways it is placed on
+// report, or, for a provider placed on no gateway yet, what the organization's
+// active gateways report, since it can be deployed to any of them. A provider
+// placed only on gateways that report no guardrails, or that are inactive, gets
+// an empty list rather than the organization's: a guardrail its gateways do not
+// have would be saved and then fail to deploy.
+func (s *LLMProviderService) ListDeployableLLMPolicies(ctx context.Context, ouID, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	provider, err := s.policyProvider(ctx, providerID, ouID)
+	if err != nil {
+		return nil, err
+	}
+	var placed []string
+	if s.deploymentRepo != nil {
+		if placed, err = s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID); err != nil {
+			return nil, fmt.Errorf("failed to list deployed gateways for provider: %w", err)
+		}
+	}
+	var available map[string]llmPolicyManifestItem
+	if len(placed) == 0 {
+		available, err = intersectActiveGatewayLLMPolicies(s.gatewayRepo, ouID)
+	} else if s.gatewayRepo != nil {
+		available, err = intersectGatewayLLMPolicies(s.gatewayRepo, placed, ouID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return llmPolicyAvailability(available), nil
+}
+
+// policyProvider resolves the provider a policy catalog is scoped to.
+func (s *LLMProviderService) policyProvider(ctx context.Context, providerID, ouID string) (*gwmodels.LLMProvider, error) {
+	provider, err := s.resolveProvider(ctx, providerID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrLLMProviderNotFound
+		}
+		return nil, fmt.Errorf("failed to resolve provider: %w", err)
+	}
+	if provider == nil {
+		return nil, gwerr.ErrLLMProviderNotFound
+	}
+	return provider, nil
+}
+
+// llmPolicyAvailability lists the guardrails among the available policies, by
+// name and version.
+func llmPolicyAvailability(available map[string]llmPolicyManifestItem) *gwmodels.LLMPolicyAvailabilityResponse {
 	sorted := sortedLLMPolicyManifestItems(available)
 	items := make([]gwmodels.LLMPolicyDefinition, 0, len(sorted))
 	for _, item := range sorted {
@@ -198,7 +242,7 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	return &gwmodels.LLMPolicyAvailabilityResponse{
 		Count: int32(len(items)),
 		List:  items,
-	}, nil
+	}
 }
 
 // Get retrieves an LLM provider by ID

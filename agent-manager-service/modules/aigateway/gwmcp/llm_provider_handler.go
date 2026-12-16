@@ -56,6 +56,12 @@ func (h *LLMProviderHandler) ListLLMGuardrails(ctx context.Context, ouID string,
 	return h.providerSvc.ListAvailableLLMPolicies(ctx, ouID, providerID)
 }
 
+// ListDeployableLLMGuardrails is the catalog a provider's guardrails are checked
+// against before saving: its gateways', or the org's when it is on none.
+func (h *LLMProviderHandler) ListDeployableLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	return h.providerSvc.ListDeployableLLMPolicies(ctx, ouID, providerID)
+}
+
 // UpdateLLMProviderGuardrails sets the provider's guardrails to change(its
 // current ones) and redeploys it to every gateway it is currently deployed to,
 // which is what makes the change reach live traffic. This is the console's

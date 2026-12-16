@@ -509,8 +509,10 @@ func validateGuardrails(guardrails []guardrailInput) error {
 // gateways do not report, at the version given, and a gateway policy that is
 // not a guardrail (jwt-auth, cors): either would otherwise be stored on the
 // provider and pushed to its gateways. Guardrails are checked against what the
-// provider's gateways report; a provider on no gateway yet reports nothing, so
-// it is checked against the org's gateways, where it can be deployed.
+// provider's gateways report; a provider placed on no gateway yet is checked
+// against the org's gateways, where it can be deployed. That choice is the
+// service's, by placement: a provider whose gateways report no guardrails is
+// not checked against the org's.
 func requireAvailableGuardrails(
 	ctx context.Context, toolName string, handler LLMProviderToolsetHandler, ouID, providerID string, guardrails []gwmodels.LLMPolicy,
 ) error {
@@ -520,14 +522,9 @@ func requireAvailableGuardrails(
 	if handler == nil {
 		return fmt.Errorf("%s: guardrail lookup is not available", toolName)
 	}
-	resp, err := handler.ListLLMGuardrails(ctx, ouID, providerID)
+	resp, err := handler.ListDeployableLLMGuardrails(ctx, ouID, providerID)
 	if err != nil {
 		return wrapToolError(toolName, err)
-	}
-	if resp == nil || len(resp.List) == 0 {
-		if resp, err = handler.ListLLMGuardrails(ctx, ouID, ""); err != nil {
-			return wrapToolError(toolName, err)
-		}
 	}
 	versions := map[string][]string{}
 	schemas := map[string]map[string]any{}
