@@ -190,6 +190,7 @@ export function useCreateAgent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['agents'] });
       queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+      queryClient.invalidateQueries({ queryKey: ['catalog-items'] });
     },
   });
 }
@@ -215,6 +216,7 @@ export function useUpdateAgent() {
       queryClient.invalidateQueries({ queryKey: ['agents'] });
       queryClient.invalidateQueries({ queryKey: ['agent'] });
       queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+      queryClient.invalidateQueries({ queryKey: ['catalog-items'] });
     },
   });
 }
@@ -228,6 +230,7 @@ export function useDeleteAgent() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['agents'] });
             queryClient.invalidateQueries({ queryKey: ['org-agents'] });
+            queryClient.invalidateQueries({ queryKey: ['catalog-items'] });
         },
     });
 }

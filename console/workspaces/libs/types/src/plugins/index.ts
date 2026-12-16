@@ -344,7 +344,17 @@ export const PLUGIN_PAGE_TABS = {
   credentials: "credentials",
   /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
   mcpProxy: "mcp-proxy",
+  /**
+   * The Catalog's agents, after its own Managed tab, such as the unmanaged agents a
+   * discovery module finds. Props: CatalogAgentsTabProps.
+   */
+  catalogAgents: "catalog-agents",
 } as const;
+
+/** What the Catalog's contributed agent tabs receive. */
+export interface CatalogAgentsTabProps {
+  orgName: string;
+}
 
 /** What an organization MCP proxy's contributed tabs receive. */
 export interface MCPProxyTabProps {
