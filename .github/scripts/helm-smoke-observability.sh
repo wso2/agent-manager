@@ -132,10 +132,14 @@ internal_tls() {
 
 # credential: observability-query's workload credential, minted once in the
 # amp pod, as the README says, into a Secret in the data plane's namespace.
+# The command's own output carries its audit record, so the credential is
+# read from the file it writes.
 credential() {
     kubectl -n "$OBS_NS" get secret "$CREDENTIAL" >/dev/null 2>&1 && return 0
-    kubectl -n "$AMP_NS" exec "deploy/$AMP_RELEASE" -- \
-        amp module credential observability observability-query >"$work/credential"
+    # shellcheck disable=SC2016 # expanded in the pod
+    kubectl -n "$AMP_NS" exec "deploy/$AMP_RELEASE" -- sh -c 'f=/tmp/credential
+        amp module credential observability observability-query --out "$f" >/dev/null && cat "$f"
+        s=$?; rm -f "$f"; exit $s' >"$work/credential"
     [ -s "$work/credential" ] || { echo "no credential from amp module credential" >&2; return 1; }
     kubectl -n "$OBS_NS" create secret generic "$CREDENTIAL" --from-file=credential="$work/credential" >/dev/null
     rm -f "$work/credential"

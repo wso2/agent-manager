@@ -193,7 +193,7 @@ Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp
 On Kubernetes the data plane installs from a chart of its own, [`deployments/helm/amp-observability`](../../deployments/helm/amp-observability/README.md), in another namespace or cluster than the product chart's Agent Manager. It is the same data plane as the `observability` folder above, with the same settings and the same one connection to Agent Manager:
 
 1. In the product chart, give the internal server a certificate for the host the data plane connects to (`internalTls.existingSecret`), and turn the module on with the addresses agents and browsers reach (`modules.observability.otlpUrl` and `queryUrl`).
-2. Make observability-query's credential once, in the running Agent Manager pod, into a Secret in the data plane's namespace: `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query`.
+2. Make observability-query's credential once with `amp module credential observability observability-query --out <file>` in the running Agent Manager pod, and put it in a Secret in the data plane's namespace; the chart's README has the commands.
 3. Install the chart with Agent Manager's internal address (`agentManager.internalUrl`), the CA that signed its certificate (`agentManager.caSecret`), the credential's Secret, and the data-plane settings below under `config`, such as `query.keys-url` and `query.allowed-origins`, or `query.core-host`.
 
 | In the Compose folder | In the chart |

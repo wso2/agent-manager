@@ -55,10 +55,10 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
 
    `queryUrl` must be https unless its host is `localhost`, since browsers send the user's sign-in token to it. With plain http to another host, Agent Manager does not start.
 
-3. Make observability-query's workload credential once, in the running Agent Manager pod, and put it in a Secret in the data plane's namespace. It is printed once; Agent Manager keeps only its hash:
+3. Make observability-query's workload credential once, in the running Agent Manager pod, and put it in a Secret in the data plane's namespace. Agent Manager keeps only its hash. The command writes the credential to a file in the pod (`--out`), since its own output also carries an audit record, and the file is removed once read:
 
    ```bash
-   kubectl -n amp exec deploy/amp -- amp module credential observability observability-query > credential
+   kubectl -n amp exec deploy/amp -- sh -c 'f=/tmp/credential; amp module credential observability observability-query --out "$f" >/dev/null && cat "$f"; s=$?; rm -f "$f"; exit $s' > credential
    kubectl -n observability create secret generic observability-query-credential --from-file=credential=credential
    rm credential
    ```
@@ -184,7 +184,7 @@ kubectl -n observability delete pvc -l app.kubernetes.io/name=amp-observability,
 The credential does not expire. Make a new one when Agent Manager's database is reset, or to replace it: make it as in [Installing](#installing), with `kubectl apply` to update the Secret, and restart observability-query:
 
 ```bash
-kubectl -n amp exec deploy/amp -- amp module credential observability observability-query > credential
+kubectl -n amp exec deploy/amp -- sh -c 'f=/tmp/credential; amp module credential observability observability-query --out "$f" >/dev/null && cat "$f"; s=$?; rm -f "$f"; exit $s' > credential
 kubectl -n observability create secret generic observability-query-credential --from-file=credential=credential --dry-run=client -o yaml | kubectl -n observability apply -f -
 rm credential
 kubectl -n observability rollout restart deployment/amp-observability-query
