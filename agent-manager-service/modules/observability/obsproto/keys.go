@@ -21,6 +21,7 @@ import (
 	"crypto/hpke"
 	"encoding/base64"
 	"errors"
+	"fmt"
 )
 
 // KeyKindAgent is a key request for one agent's span key.
@@ -79,7 +80,7 @@ func (p SealPair) Public() string {
 func (p SealPair) Open(id, sealed string) ([]byte, error) {
 	ct, err := base64.RawURLEncoding.DecodeString(sealed)
 	if err != nil {
-		return nil, errors.New("the sealed key is not base64url")
+		return nil, fmt.Errorf("the sealed key is not base64url: %w", err)
 	}
 	key, err := hpke.Open(p.priv, sealKDF, sealAEAD, sealInfo(id), ct)
 	if err != nil {
@@ -92,7 +93,7 @@ func (p SealPair) Open(id, sealed string) ([]byte, error) {
 func Seal(sealKey, id string, key []byte) (string, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(sealKey)
 	if err != nil {
-		return "", errors.New("the seal key is not base64url")
+		return "", fmt.Errorf("the seal key is not base64url: %w", err)
 	}
 	pub, err := sealKEM.NewPublicKey(raw)
 	if err != nil {

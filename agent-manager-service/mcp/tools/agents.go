@@ -331,7 +331,8 @@ func spanKey(ctx context.Context, ouID, project, agent, environment string) (*to
 	case errors.Is(err, spankeyv1.ErrBusy):
 		return nil, "The agent has no span key yet: too many span keys are waiting for this organization. " + later
 	case err != nil:
-		reqlogger.GetLogger(ctx).Error("create_external_agent: getting the span key failed", "agent", agent, "error", err)
+		reqlogger.GetLogger(ctx).Error("create_external_agent: getting the span key failed",
+			"org", ouID, "project", project, "agent", agent, "error", err)
 		return nil, "The agent has no span key yet: it could not be made. " + later
 	}
 
@@ -344,7 +345,8 @@ func spanKey(ctx context.Context, ouID, project, agent, environment string) (*to
 		audit.Detail("agentName", agent),
 		audit.Detail("expiresIn", int64(spanKeyLifetime.Seconds())),
 	); err != nil {
-		reqlogger.GetLogger(ctx).Error("create_external_agent: refusing the span key, the audit record failed", "agent", agent, "error", err)
+		reqlogger.GetLogger(ctx).Error("create_external_agent: refusing the span key, the audit record failed",
+			"org", ouID, "project", project, "agent", agent, "error", err)
 		return nil, "The agent has no span key yet: it could not be recorded in the audit log. " + later
 	}
 	return &tokenDetails{Token: key.Token, ExpiresAt: key.ExpiresAt.UTC().Format(time.RFC3339)}, ""

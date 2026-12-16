@@ -170,13 +170,22 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("a user token: %d, want 200", resp.StatusCode)
+	// The keys download after serve answers; until then a user token gets 503.
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("a user token: %d, want 200", resp.StatusCode)
+		}
+		break
 	}
 	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)

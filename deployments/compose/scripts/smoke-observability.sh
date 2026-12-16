@@ -587,7 +587,7 @@ check health-newest-span-recent yes "$(jq -r --arg t "$(iso $((T0 - 1)))" \
 # The collector opens no channel; Health names it, and the keys' age, from
 # the report.
 check health-names-collector yes "$(jq -r 'if (."otel-collector" // "" | test("^newest span [0-9]+ (s|min|h) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
-check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
+check health-keys-recent yes "$(jq -r 'if (.keys // "" | test("^fetched, or observability-query started, ([0-9]+ s|[0-9] min) ago$")) then "yes" else "no" end' <<<"$HEALTH" 2>/dev/null)"
 
 # --- Refused keys -------------------------------------------------------------------
 NOW=$(date +%s)
