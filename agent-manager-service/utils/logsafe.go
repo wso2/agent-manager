@@ -17,14 +17,8 @@
 package utils
 
 import (
-	"strings"
-	"unicode"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logsafe"
 )
-
-// logForgingReplacer strips the characters that let an attacker fake extra log
-// entries. CR/LF are the classic vector; the remaining control characters can
-// corrupt log-based tooling and terminal output.
-var logForgingReplacer = strings.NewReplacer("\n", "", "\r", "", "\x00", "", "\x1b", "")
 
 // SanitizeForLog strips CR/LF and other control characters from untrusted input
 // before it is written to logs, preventing log forging via injected newlines
@@ -34,13 +28,7 @@ var logForgingReplacer = strings.NewReplacer("\n", "", "\r", "", "\x00", "", "\x
 // must pass through this — audit records in particular carry user agents,
 // request paths and resource names that originate from the caller.
 func SanitizeForLog(s string) string {
-	s = logForgingReplacer.Replace(s)
-	return strings.Map(func(r rune) rune {
-		if r != '\t' && unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
+	return logsafe.SanitizeForLog(s)
 }
 
 // TruncateForLog bounds an untrusted string to max runes, appending an ellipsis

@@ -20,11 +20,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logsafe"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
@@ -149,40 +150,40 @@ func lookupLLMProvider(ctx context.Context, repo gwrepo.LLMProviderRepository, i
 // DeployLLMProvider deploys the provider's current configuration to a gateway. The deployment is named by the
 // kind; a client's name and metadata are ignored.
 func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, providerID string, req *gwmodels.DeployAPIRequest, ouID string) (*gwmodels.Deployment, error) {
-	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: starting", "providerID", utils.SanitizeForLog(providerID), "ouID", utils.SanitizeForLog(ouID),
-		"base", utils.SanitizeForLog(req.Base), "gatewayID", utils.SanitizeForLog(req.GatewayID))
+	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: starting", "providerID", logsafe.SanitizeForLog(providerID), "ouID", logsafe.SanitizeForLog(ouID),
+		"base", logsafe.SanitizeForLog(req.Base), "gatewayID", logsafe.SanitizeForLog(req.GatewayID))
 
 	if err := validateDeployBase(req.Base); err != nil {
 		return nil, err
 	}
 	if req.GatewayID == "" {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: gateway ID is required", "providerID", utils.SanitizeForLog(providerID))
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: gateway ID is required", "providerID", logsafe.SanitizeForLog(providerID))
 		return nil, gwerr.ErrDeploymentGatewayIDRequired
 	}
 
 	gatewayUUID, err := uuid.Parse(req.GatewayID)
 	if err != nil {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: invalid gateway UUID", "providerID", utils.SanitizeForLog(providerID), "gatewayID", utils.SanitizeForLog(req.GatewayID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: invalid gateway UUID", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(req.GatewayID), "error", err)
 		return nil, fmt.Errorf("invalid gateway UUID: %w", err)
 	}
 
 	gateway, err := normalizeGatewayLookup(s.gatewayRepo.GetByUUID(req.GatewayID))
 	if err != nil && !errors.Is(err, gwerr.ErrGatewayNotFound) {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get gateway", "providerID", utils.SanitizeForLog(providerID), "gatewayID", utils.SanitizeForLog(req.GatewayID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get gateway", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(req.GatewayID), "error", err)
 		return nil, err
 	}
 	if gateway == nil || gateway.OUID != ouID {
-		slog.Warn("LLMProviderDeploymentService.DeployLLMProvider: gateway not found or org mismatch", "providerID", utils.SanitizeForLog(providerID), "gatewayID", utils.SanitizeForLog(req.GatewayID), "ouID", utils.SanitizeForLog(ouID))
+		slog.Warn("LLMProviderDeploymentService.DeployLLMProvider: gateway not found or org mismatch", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(req.GatewayID), "ouID", logsafe.SanitizeForLog(ouID))
 		return nil, gwerr.ErrGatewayNotFound
 	}
 
 	provider, err := s.resolveProvider(ctx, providerID, ouID)
 	if err != nil {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get provider", "providerID", utils.SanitizeForLog(providerID), "ouID", utils.SanitizeForLog(ouID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get provider", "providerID", logsafe.SanitizeForLog(providerID), "ouID", logsafe.SanitizeForLog(ouID), "error", err)
 		return nil, fmt.Errorf("failed to get provider: %w", err)
 	}
 	if provider == nil {
-		slog.Warn("LLMProviderDeploymentService.DeployLLMProvider: provider not found", "providerID", utils.SanitizeForLog(providerID), "ouID", utils.SanitizeForLog(ouID))
+		slog.Warn("LLMProviderDeploymentService.DeployLLMProvider: provider not found", "providerID", logsafe.SanitizeForLog(providerID), "ouID", logsafe.SanitizeForLog(ouID))
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
 
@@ -200,11 +201,11 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, pr
 		return err
 	})
 	if err != nil {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to deploy", "providerID", utils.SanitizeForLog(providerID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to deploy", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
 		return nil, fmt.Errorf("failed to create deployment: %w", err)
 	}
 
-	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: deployment started", "providerID", utils.SanitizeForLog(providerID), "deploymentID", applied.DeploymentID)
+	slog.Info("LLMProviderDeploymentService.DeployLLMProvider: deployment started", "providerID", logsafe.SanitizeForLog(providerID), "deploymentID", applied.DeploymentID)
 	return applied.Deployment, nil
 }
 
