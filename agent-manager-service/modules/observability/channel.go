@@ -41,6 +41,8 @@ const (
 	seenFor = 2*pingEvery + 5*time.Second
 	// deliverBatch is the most messages one read of the table sends.
 	deliverBatch = 200
+	// confirmTries is how often removing a confirmed message is tried.
+	confirmTries = 3
 )
 
 // planeState is a plane's row: its newest message's number and when it was last seen connected.
@@ -185,14 +187,26 @@ func (h *hub) drop(ctx context.Context, id string) error {
 	return h.db().WithContext(ctx).Where("id = ?", id).Delete(&planeMessage{}).Error
 }
 
-// confirmed removes a message its plane confirmed.
+// confirmed removes a message its plane confirmed, in up to confirmTries tries; one left behind is sent again when the plane next connects.
 func (h *hub) confirmed(ctx context.Context, plane, id string) {
 	if !isUUID(id) {
 		return
 	}
-	if err := h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err != nil {
-		h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again", "plane", plane, "message", id, "error", err)
+	var err error
+	for try := 1; ; try++ {
+		if err = h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err == nil {
+			return
+		}
+		if try == confirmTries {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(h.poll):
+		}
 	}
+	h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again when its plane next connects", "plane", plane, "message", id, "error", err)
 }
 
 // nudge asks run to read the table now.

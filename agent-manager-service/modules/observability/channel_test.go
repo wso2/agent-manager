@@ -29,6 +29,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -482,6 +483,52 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	again.quiet("the confirmed message is not sent again")
 	again.confirm(ids[0])
 	again.confirm(ids[2])
+	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+// TestChannelTriesThriceToRemoveAConfirmedMessage: a confirmed message's delete that fails is tried three times, then the message waits, unsent, for the plane's next connection.
+func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
+	db := queueDB(t)
+	var failing, tries atomic.Int64
+	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("test:failing_delete", func(tx *gorm.DB) {
+		if tx.Statement.Table != (planeMessage{}).TableName() {
+			return
+		}
+		tries.Add(1)
+		if failing.Add(-1) >= 0 {
+			_ = tx.AddError(errors.New("the database is busy"))
+		}
+	}))
+	core := &fakeCore{}
+	credential := core.newCredential(QueryWorkload, "")
+	h := startHub(t, db, core, nil)
+
+	ids := queued(t, h, 2)
+	p := h.connect(t, credential, "q-0", true)
+	p.fullCopy()
+	for range ids {
+		p.next()
+	}
+	failing.Store(2)
+	p.confirm(ids[0])
+	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 1 }, 5*time.Second, 10*time.Millisecond)
+	assert.EqualValues(t, 3, tries.Load(), "removed at the third try")
+
+	tries.Store(0)
+	failing.Store(100)
+	p.confirm(ids[1])
+	require.Eventually(t, func() bool { return tries.Load() == confirmTries }, 5*time.Second, 10*time.Millisecond)
+	p.quiet("a message that couldn't be removed is not sent again on the same connection")
+	assert.EqualValues(t, confirmTries, tries.Load(), "the delete is not tried for ever")
+	assert.Equal(t, []string{ids[1]}, waiting(t, db, obsproto.SharedPlane))
+
+	failing.Store(0)
+	_ = p.ws.Close()
+	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
+	again := h.connect(t, credential, "q-0", true)
+	again.fullCopy()
+	assert.Equal(t, ids[1], again.next().ID, "sent again after a reconnect")
+	again.confirm(ids[1])
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
 

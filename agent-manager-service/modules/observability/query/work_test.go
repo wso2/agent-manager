@@ -80,6 +80,8 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 	if err := d.AgentDeleted(ctx, agentDeleted("m2", "org-b", "y")); err == nil {
 		t.Error("a delete the store failed was reported done")
+	} else if !strings.Contains(err.Error(), "agent y in organization org-b") || !strings.Contains(err.Error(), "store down") {
+		t.Errorf("a failed delete's error = %q, want the agent, its organization and the store's error", err)
 	}
 	for name, body := range map[string]string{"no agent": `{"orgId":"org-a"}`, "no organization": `{"agentId":"x"}`, "not JSON": `x`} {
 		if err := d.AgentDeleted(ctx, obsproto.Message{ID: "m3", Kind: obsproto.KindAgentDeleted, Body: json.RawMessage(body)}); err != nil {
@@ -172,6 +174,29 @@ type brokenStore struct {
 
 func (b brokenStore) NewestSpan(context.Context, time.Time, time.Time) (time.Time, error) {
 	return time.Time{}, b.err
+}
+
+// stoppingStore ends the reporter's context while its newest-span query runs.
+type stoppingStore struct {
+	store.TraceStore
+	stop context.CancelFunc
+}
+
+func (s stoppingStore) NewestSpan(ctx context.Context, _, _ time.Time) (time.Time, error) {
+	s.stop()
+	return time.Time{}, ctx.Err()
+}
+
+// TestReporterSendsNoReportOnceStopped: a report whose store check was cut short by the stop is not sent.
+func TestReporterSendsNoReportOnceStopped(t *testing.T) {
+	f, c, _ := newFakeAmp(t)
+	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
+	run(t, c)
+	f.accepted(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	NewReporter(c, "memory", stoppingStore{stop: cancel}, keys, nil, slog.New(slog.DiscardHandler)).Run(ctx)
+	f.silent(t, "a report made while stopping")
 }
 
 // TestReporterReportsOnceConnected: the first report follows the channel opening, not the report interval, and goes on the channel.

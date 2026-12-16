@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -67,7 +68,7 @@ func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error 
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 	defer cancel()
 	if err := d.cleaner.DeleteAgent(ctx, agent.OrgID, agent.AgentID); err != nil {
-		return err
+		return fmt.Errorf("deleting the spans of agent %s in organization %s: %w", agent.AgentID, agent.OrgID, err)
 	}
 	d.log.Info("observability-query: deleted an agent's spans", "message", msg.ID, "org", agent.OrgID, "agent", agent.AgentID)
 	return nil
@@ -98,7 +99,10 @@ func (r *Reporter) Run(ctx context.Context) {
 		wait := reportInterval
 		if !r.channel.ready() {
 			wait = standByPoll
-		} else if err := r.channel.Send(obsproto.KindHealthReport, r.report(ctx)); errors.Is(err, errNotConnected) {
+		} else if rep := r.report(ctx); ctx.Err() != nil {
+			// The store's check was cut short by the stop: its result is no report.
+			return
+		} else if err := r.channel.Send(obsproto.KindHealthReport, rep); errors.Is(err, errNotConnected) {
 			wait = standByPoll
 		} else if err != nil && ctx.Err() == nil {
 			r.log.Warn("observability-query: reporting the store's health failed", "error", err)
