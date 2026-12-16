@@ -56,6 +56,7 @@ const h = vi.hoisted(() => ({
   },
   proxy: {
     data: {
+      context: undefined as string | undefined,
       endpoints: [
         {
           id: "edge",
@@ -179,6 +180,7 @@ beforeEach(() => {
       environments: [{ id: "dev", name: "dev" }],
     } as GatewayResponse,
   ];
+  h.proxy.data.context = undefined;
   h.proxy.data.endpoints = [
     { id: "edge", gateways: ["edge"], security: { enabled: true, identity: { enabled: true } } },
   ];
@@ -449,18 +451,21 @@ describe("unified OAuth draft", () => {
     expect(props.issuerOptions[1].status.effectiveAudiences[0].audience).toBe("api://B");
     click("Save");
     await waitFor(() =>
-      expect(screen.getByTestId("result")).toHaveTextContent("Edit or reset Audience"),
+      expect(screen.getByTestId("result")).toHaveTextContent("Use the default audience"),
     );
     expect(h.update).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://common" } });
+    click("Use default audience");
     click("Save");
     await waitFor(() => expect(h.update).toHaveBeenCalledTimes(2));
   });
   it("keeps partial progress and retries only remaining issuer writes", async () => {
-    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    h.list.data.list = [
+      doc("corp", "https://corp.example.com", "api://old"),
+      doc("partner", "https://partner.example.com", "api://old"),
+    ];
     render(<Harness />);
     await screen.findByRole("checkbox", { name: "Corp" });
-    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://new" } });
+    click("Use default audience");
     const normal = h.update.getMockImplementation()!;
     h.update.mockImplementationOnce(normal).mockRejectedValueOnce(new Error("offline"));
     click("Save");
@@ -471,10 +476,10 @@ describe("unified OAuth draft", () => {
     expect(h.update).toHaveBeenCalledTimes(3);
   });
   it("rejects whole-set concurrent changes before any write", async () => {
-    h.list.data.list = [doc()];
+    h.list.data.list = [doc("corp", "https://corp.example.com", "api://old")];
     render(<Harness />);
     await screen.findByRole("checkbox", { name: "Corp" });
-    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://new" } });
+    click("Use default audience");
     h.list.data.list = [...h.list.data.list, doc("new", "https://new.example.com")];
     click("Save");
     await waitFor(() =>
@@ -482,17 +487,25 @@ describe("unified OAuth draft", () => {
     );
     expect(h.update).not.toHaveBeenCalled();
   });
-  it("shows invalid audience errors inline and Discard reloads the saved draft", async () => {
-    h.list.data.list = [doc()];
+  it("shows the audience read-only, built from the gateway before the first save", async () => {
+    h.gateways.data.gateways[0].vhost = "gw.example.com/";
     render(<Harness />);
     await screen.findByRole("checkbox", { name: "Corp" });
-    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "not a URI" } });
-    click("Save");
-    await waitFor(() => expect(screen.getByText(/absolute audience URI/)).toBeInTheDocument());
+    const audience = screen.getByLabelText("Audience");
+    expect(audience).toHaveValue("https://gw.example.com/mcp");
+    expect(audience).toHaveAttribute("readonly");
+  });
+  it("prefers the saved audience and Discard reloads the saved draft", async () => {
+    h.list.data.list = [doc("corp", "https://corp.example.com", "api://custom")];
+    h.gateways.data.gateways[0].vhost = "gw.example.com";
+    h.proxy.data.context = "/wiki/";
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    expect(screen.getByLabelText("Audience")).toHaveValue("api://custom");
+    click("Use default audience");
+    expect(screen.getByLabelText("Audience")).toHaveValue("https://gw.example.com/wiki/mcp");
     click("Discard");
-    await waitFor(() =>
-      expect(screen.getByLabelText("Audience")).toHaveValue("https://mcp.example.com/ledger/mcp"),
-    );
+    await waitFor(() => expect(screen.getByLabelText("Audience")).toHaveValue("api://custom"));
   });
   it("has no mutable controls for read-only users", async () => {
     h.list.data.list = [doc()];
