@@ -21,6 +21,7 @@ package repositories
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -1552,17 +1553,14 @@ func TestShadowConnectionLockedWhileScanned(t *testing.T) {
 			_, err = repo.GetConnection(ctx, ou, c.ID)
 			require.NoError(t, err, "the connection is kept")
 
-			changed := *c
-			changed.SecretEncrypted = []byte("new ciphertext")
-			err = repo.UpdateConnection(ctx, &changed, true)
+			_, err = repo.UpdateConnection(ctx, ou, c.ID, setSecret([]byte("new ciphertext")))
 			require.ErrorIs(t, err, utils.ErrShadowConnectionCredentialScanActive)
 			got, err := repo.GetConnection(ctx, ou, c.ID)
 			require.NoError(t, err)
 			assert.Equal(t, []byte("ciphertext"), got.SecretEncrypted, "the credential is kept")
 
-			renamed := *c
-			renamed.Name = "OpenAI renamed"
-			require.NoError(t, repo.UpdateConnection(ctx, &renamed, false), "a rename is not refused")
+			_, err = repo.UpdateConnection(ctx, ou, c.ID, rename("OpenAI renamed"))
+			require.NoError(t, err, "a rename is not refused")
 			got, err = repo.GetConnection(ctx, ou, c.ID)
 			require.NoError(t, err)
 			assert.Equal(t, "OpenAI renamed", got.Name)
@@ -1586,9 +1584,8 @@ func TestShadowConnectionLockedWhileScanned(t *testing.T) {
 		require.NoError(t, db.GetDB().Create(foreign).Error)
 		t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", foreign.ID) })
 
-		changed := *c
-		changed.SecretEncrypted = []byte("new ciphertext")
-		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+		_, err := repo.UpdateConnection(ctx, ou, c.ID, setSecret([]byte("new ciphertext")))
+		require.NoError(t, err)
 		got, err := repo.GetConnection(ctx, ou, c.ID)
 		require.NoError(t, err)
 		assert.Equal(t, []byte("new ciphertext"), got.SecretEncrypted)
@@ -1603,9 +1600,11 @@ func TestShadowConnectionLockedWhileScanned(t *testing.T) {
 		c := newSourceConnection(t, repo, ou, "repos")
 		pending := newPendingScan(t, repo, ou, c.ID)
 
-		changed := *c
-		changed.Config.Endpoints = map[string]string{"api": "https://api.github.com/v2"}
-		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+		_, err := repo.UpdateConnection(ctx, ou, c.ID, func(u *models.ShadowConnection) (bool, error) {
+			u.Config.Endpoints = map[string]string{"api": "https://api.github.com/v2"}
+			return true, nil
+		})
+		require.NoError(t, err)
 
 		deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
 		require.NoError(t, err)
@@ -1617,14 +1616,86 @@ func TestShadowConnectionLockedWhileScanned(t *testing.T) {
 		assert.Equal(t, models.ShadowScanPlatformDeletedMessage, got.Results[0].Message)
 	})
 
-	t.Run("a credential change of a missing connection is not found", func(t *testing.T) {
-		missing := models.ShadowConnection{
-			ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Name: "gone",
-			Config: models.ShadowConnectionConfig{Endpoints: map[string]string{}}, SecretHints: map[string]string{},
-		}
-		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, true)))
-		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, false)))
+	t.Run("an update of a missing connection is not found", func(t *testing.T) {
+		_, err := repo.UpdateConnection(ctx, "ou-"+uuid.NewString(), uuid.New(), setSecret([]byte("x")))
+		assert.True(t, IsShadowNotFound(err))
+		_, err = repo.UpdateConnection(ctx, "ou-"+uuid.NewString(), uuid.New(), rename("gone"))
+		assert.True(t, IsShadowNotFound(err))
 	})
+}
+
+// setSecret is an update that replaces a connection's stored secret.
+func setSecret(secret []byte) func(*models.ShadowConnection) (bool, error) {
+	return func(c *models.ShadowConnection) (bool, error) {
+		c.SecretEncrypted = secret
+		return true, nil
+	}
+}
+
+// rename is an update that renames a connection.
+func rename(name string) func(*models.ShadowConnection) (bool, error) {
+	return func(c *models.ShadowConnection) (bool, error) {
+		c.Name = name
+		return false, nil
+	}
+}
+
+// An update reads the connection in its own transaction, after any update
+// of the connection in flight: a rename that waits for a key change starts
+// from the new key and keeps it. A refused change saves nothing.
+func TestShadowUpdateConnectionStartsFromTheStoredConnection(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "OpenAI")
+
+	keyRead, keyGo := make(chan struct{}), make(chan struct{})
+	keyDone := make(chan error)
+	go func() {
+		_, err := repo.UpdateConnection(ctx, ou, c.ID, func(u *models.ShadowConnection) (bool, error) {
+			close(keyRead)
+			<-keyGo
+			u.SecretEncrypted = []byte("new ciphertext")
+			return true, nil
+		})
+		keyDone <- err
+	}()
+	<-keyRead
+
+	var renameRead []byte
+	renameDone := make(chan error)
+	go func() {
+		_, err := repo.UpdateConnection(ctx, ou, c.ID, func(u *models.ShadowConnection) (bool, error) {
+			renameRead = u.SecretEncrypted
+			u.Name = "OpenAI renamed"
+			return false, nil
+		})
+		renameDone <- err
+	}()
+	select {
+	case err := <-renameDone:
+		t.Fatalf("the rename did not wait for the key change: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(keyGo)
+	require.NoError(t, <-keyDone)
+	require.NoError(t, <-renameDone)
+	assert.Equal(t, []byte("new ciphertext"), renameRead, "the rename read the new key")
+
+	got, err := repo.GetConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "OpenAI renamed", got.Name)
+	assert.Equal(t, []byte("new ciphertext"), got.SecretEncrypted, "the new key is kept")
+
+	refused := errors.New("refused")
+	_, err = repo.UpdateConnection(ctx, ou, c.ID, func(u *models.ShadowConnection) (bool, error) {
+		u.Name = "not saved"
+		return false, refused
+	})
+	require.ErrorIs(t, err, refused)
+	got, err = repo.GetConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "OpenAI renamed", got.Name)
 }
 
 // A pending scan older than the life of its token takes no publish with a
