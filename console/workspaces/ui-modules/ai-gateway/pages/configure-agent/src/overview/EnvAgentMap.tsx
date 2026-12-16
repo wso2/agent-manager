@@ -25,6 +25,7 @@ import {
   useListAllAgentModelConfigs,
   useListCatalogLLMProviders,
   useListLLMProviderTemplates,
+  useListIdentityProviders,
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { Alert, Stack } from "@wso2/oxygen-ui";
@@ -32,6 +33,7 @@ import {
   AgentMap,
   AgentMapSkeleton,
   NESTED_CARD_SX,
+  useAgentOverviewActions,
   useAgentSetupState,
   type AgentMapResource,
 } from "@agent-management-platform/shared-component";
@@ -49,7 +51,6 @@ import {
 import { summarizeAgentCard } from "./agentCardSummary";
 import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
-import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface EnvAgentMapProps {
   orgId: string;
@@ -91,7 +92,15 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("agent");
   const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
+  // Buttons other modules add, such as observability's "Configure instrumentation".
+  const actions = useAgentOverviewActions({
+    orgId, projectId, agentId, envId, external, variant: "outlined",
+  });
   const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
+  const { data: identityProviders } = useListIdentityProviders(
+    { orgName: orgId },
+    { enabled: !!agent?.identity, silent: true },
+  );
   const isA2A = servesA2A(agent);
   const { data: cardData, isError: cardFailed } = useGetAgentCard(
     { orgName: orgId, projName: projectId, agentName: agentId, envId },
@@ -158,11 +167,17 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     const subType = isExternalAgent(agent) && isA2A
       ? "A2A"
       : displayAgentSubType(agent?.agentType?.subType);
+    const issuer = agent?.identity?.issuer;
+    const providerName = issuer
+      ? identityProviders?.list.find((provider) => provider.issuer === issuer)?.displayName
+        ?? issuer
+      : undefined;
     return {
       name: agent?.displayName ?? agentId,
       subtitle: [kind, subType].filter(Boolean).join(" · ") || undefined,
+      ...(providerName ? { identityProviderName: providerName } : {}),
     };
-  }, [agent, agentId, isA2A]);
+  }, [agent, agentId, identityProviders, isA2A]);
 
   const onAddModel = useCallback(
     () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "llm")),
@@ -219,7 +234,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         onAddModel={canWrite && !modelsFailed ? onAddModel : undefined}
         onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
         onAddInterface={canAddInterface ? onAddInterface : undefined}
-        actions={external ? <ViewApiKeyButton variant="outlined" /> : undefined}
+        actions={actions ?? undefined}
         sx={NESTED_CARD_SX}
       />
     </Stack>

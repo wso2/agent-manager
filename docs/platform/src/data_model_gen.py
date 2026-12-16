@@ -321,7 +321,7 @@ cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
 card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resources",
      "Which module manages a core row it imports from an outside system.",
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
-     rel="Locks the row for users until it is released.")
+     rel="Locks the row for users until it is detached.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
 card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans, subscription_plan_conditions",
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
@@ -492,8 +492,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation", "monitors, runs, scores, evaluators, alerts, eval credentials",
-     "Not in AMP 2.x; returns as a module. Its credentials would live in secrets."),
+    ("d_eval", "Evaluation runs", "runs, scores, alerts",
+     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; running them comes with its data plane."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -542,6 +542,18 @@ card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
+# Evaluation's settings, in a second row.
+EW = 320
+card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
+     "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
+     [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
+card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window.",
+     [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
+      ("started", "false while stopped")])
+card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",
+     "The address and model an organization's LLM judges call, one row per organization. Its key is in Secrets, never here.",
+     [("base_url", ""), ("model", ""), ("has_api_key", "")], chips=["secret"])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -597,7 +609,10 @@ HY = bottom + 22 + 58
 for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
-h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
+OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
+for k in ("obseval", "obsmon", "obsjudge"):
+    cards[k].y = OY
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsjudge"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -741,6 +756,11 @@ arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes
 px = c["hportal"].x + 50
 arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
       (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
+
+# Observability: a monitor names evaluators
+ey = c["obsmon"].y + 50
+arrow([(c["obsmon"].x, ey), (c["obseval"].x + c["obseval"].w, ey)], "uses",
+      ((c["obsmon"].x + c["obseval"].x + c["obseval"].w) / 2, ey - 8, "middle"), "ref")
 
 # OAuth2 key -> its identity provider
 ky = c["okey"].y + 60

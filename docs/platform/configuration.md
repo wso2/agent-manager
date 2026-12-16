@@ -58,15 +58,15 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite or postgres. |
+| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite, postgres or sqlserver. |
 | `DB_PATH` | `db.path` | `<data dir>/agent-manager.db` | The SQLite file. |
-| `DB_HOST` | `db.host` |  | PostgreSQL host. |
-| `DB_PORT` | `db.port` | `5432` | PostgreSQL port. |
-| `DB_USER` | `db.user` |  | PostgreSQL user. |
-| `DB_PASSWORD` | `db.password` |  | PostgreSQL password. **Secret.** |
-| `DB_NAME` | `db.name` |  | PostgreSQL database. |
-| `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
-| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
+| `DB_HOST` | `db.host` |  | Database server host (PostgreSQL or SQL Server). |
+| `DB_PORT` | `db.port` | `5432 (postgres), 1433 (sqlserver)` | Database server port. |
+| `DB_USER` | `db.user` |  | Database server user. |
+| `DB_PASSWORD` | `db.password` |  | Database server password. **Secret.** |
+| `DB_NAME` | `db.name` |  | Database name on the server. |
+| `DB_SSL_MODE` | `db.ssl_mode` |  | TLS mode. PostgreSQL: its sslmode (disable, require, verify-full, ...). SQL Server: disable, require, verify-full or strict. Empty leaves the driver default. |
+| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | CA bundle that verifies the server: a path, or "system" on PostgreSQL. |
 | `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. **Advanced.** |
 | `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. **Advanced.** |
 | `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. **Advanced.** |
@@ -210,7 +210,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_VALIDATE_ID_TOKEN` | `console.validate_id_token` |  | Validate ID tokens in the console. |
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
-| `CONSOLE_ENABLE_UI_MARKETPLACE` | `console.enable_ui_marketplace` |  | Show the UI module marketplace. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
 | `CONSOLE_GUARDRAILS_CATALOG_URL` | `console.guardrails_catalog_url` |  | Guardrail catalog URL. |
 | `CONSOLE_GUARDRAILS_DEFINITION_BASE_URL` | `console.guardrails_definition_base_url` |  | Guardrail definitions URL. |
@@ -335,5 +334,5 @@ modules:
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |

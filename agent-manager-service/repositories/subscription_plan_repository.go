@@ -18,7 +18,6 @@ package repositories
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,6 +117,9 @@ type conditionRow struct {
 const planColumns = `id, org_id, handle, display_name, description, status, expiry_time, created_by, updated_by, ` +
 	`created_at, updated_at, source_changed_at, origin, deprecated_at`
 
+// planOrder lists current plans before deprecated ones, each newest first.
+const planOrder = "CASE WHEN deprecated_at IS NULL THEN 0 ELSE 1 END, created_at DESC, id DESC"
+
 // searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally,
 // as the other control planes' lists do. The database lowers both the stored values and the search, so they are
 // lowered alike: SQLite's LOWER folds ASCII only, and a name is still found in the case it is stored in.
@@ -126,13 +128,14 @@ func searchClause(search string) (string, []any) {
 	if s == "" {
 		return "", nil
 	}
-	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
-	return ` AND (LOWER(display_name) LIKE LOWER(?) ESCAPE '\' OR LOWER(handle) LIKE LOWER(?) ESCAPE '\')`,
+	pattern := dbx.LikePattern(s)
+	return ` AND (LOWER(display_name) LIKE LOWER(?) ` + dbx.LikeEscape + ` OR LOWER(handle) LIKE LOWER(?) ` + dbx.LikeEscape + `)`,
 		[]any{pattern, pattern}
 }
 
+// listFilter is the condition, without WHERE, a list's plans meet.
 func listFilter(orgID string, opts models.SubscriptionPlanListOptions) (string, []any) {
-	where := ` WHERE org_id = ?`
+	where := `org_id = ?`
 	args := []any{orgID}
 	clause, searchArgs := searchClause(opts.Search)
 	where += clause
@@ -153,13 +156,13 @@ func (s *planService) List(ctx context.Context, orgID string, opts models.Subscr
 	var total int64
 	err := s.read(ctx, func(tx *gorm.DB) error {
 		where, args := listFilter(orgID, opts)
-		if err := tx.Raw(`SELECT COUNT(*) FROM subscription_plans`+where, args...).Scan(&total).Error; err != nil {
+		if err := tx.Raw(`SELECT COUNT(*) FROM subscription_plans WHERE `+where, args...).Scan(&total).Error; err != nil {
 			return fmt.Errorf("count plans: %w", err)
 		}
 		var rows []planRow
-		if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans`+where+
-			` ORDER BY CASE WHEN deprecated_at IS NULL THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT ? OFFSET ?`, append(args, opts.Limit, opts.Offset)...).
-			Scan(&rows).Error; err != nil {
+		if err := tx.Table("subscription_plans").Select(planColumns).Where(where, args...).
+			Order(planOrder).
+			Limit(opts.Limit).Offset(opts.Offset).Scan(&rows).Error; err != nil {
 			return fmt.Errorf("list plans: %w", err)
 		}
 		var err error
@@ -172,14 +175,9 @@ func (s *planService) List(ctx context.Context, orgID string, opts models.Subscr
 	return out, int(total), nil
 }
 
-// read runs fn in a read-only transaction that sees one snapshot: REPEATABLE READ on PostgreSQL; on SQLite a
-// transaction already does.
+// read runs fn in a read-only transaction that sees one snapshot.
 func (s *planService) read(ctx context.Context, fn func(tx *gorm.DB) error) error {
-	db := s.db.WithContext(ctx)
-	if db.Name() == "postgres" {
-		return db.Transaction(fn, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	}
-	return db.Transaction(fn)
+	return dbx.ReadSnapshot(s.db.WithContext(ctx), fn)
 }
 
 // lockPlan holds the plan's row until the transaction ends, so two changes of one plan run one after the
@@ -737,8 +735,7 @@ func (s *planService) ListAll(ctx context.Context, orgID string) ([]*models.Subs
 	err := s.read(ctx, func(tx *gorm.DB) error {
 		where, args := listFilter(orgID, models.SubscriptionPlanListOptions{})
 		var rows []planRow
-		if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans`+where+
-			` ORDER BY CASE WHEN deprecated_at IS NULL THEN 0 ELSE 1 END, created_at DESC, id DESC`, args...).
+		if err := tx.Table("subscription_plans").Select(planColumns).Where(where, args...).Order(planOrder).
 			Scan(&rows).Error; err != nil {
 			return fmt.Errorf("list plans: %w", err)
 		}

@@ -149,7 +149,7 @@ func TestTeardownReachesEveryActiveGatewayOfTheOrg(t *testing.T) {
 	f := newProviderFixture(t)
 	other := f.sync.seedGateway(t, f.sync.ouID)
 	inactive := f.sync.seedGateway(t, f.sync.ouID)
-	require.NoError(t, db.GetDB().Exec(`UPDATE mod_ai_gateway_gateways SET is_active = FALSE WHERE id = ?`, inactive).Error)
+	require.NoError(t, db.GetDB().Exec(`UPDATE mod_ai_gateway_gateways SET is_active = ? WHERE id = ?`, false, inactive).Error)
 	provider := f.newProvider(t)
 	_, err := f.providers.SaveGatewayConfig(context.Background(), provider.UUID.String(), f.sync.ouID, provider)
 	require.NoError(t, err)

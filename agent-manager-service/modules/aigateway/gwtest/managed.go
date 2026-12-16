@@ -184,8 +184,8 @@ func (u *fakeManagedTx) Apply(kind string, spec any, revision int64, sourceLabel
 	return res, nil
 }
 
-// Release hands the row to users, who then own the handle: an unknown handle is modkit.ErrNotFound.
-func (u *fakeManagedTx) Release(kind, handle string) error {
+// Detach hands the row to users, who then own the handle: an unknown handle is modkit.ErrNotFound.
+func (u *fakeManagedTx) Detach(kind, handle string) error {
 	f := u.fake
 	f.mu.Lock()
 	defer f.mu.Unlock()

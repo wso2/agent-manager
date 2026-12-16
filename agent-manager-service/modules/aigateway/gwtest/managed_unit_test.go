@@ -87,7 +87,7 @@ func TestFakeManagedSpecsAndRelease(t *testing.T) {
 		require.NoError(t, err)
 		_, err = u.Apply(string(managedv1.MCPServer), 42, 1, "gw")
 		assert.Error(t, err)
-		return u.Release(string(managedv1.MCPServer), "s")
+		return u.Detach(string(managedv1.MCPServer), "s")
 	})
 	require.NoError(t, err)
 
@@ -101,7 +101,7 @@ func TestFakeManagedSpecsAndRelease(t *testing.T) {
 		var clash *modkit.ClashError
 		require.ErrorAs(t, err, &clash)
 		assert.Equal(t, "user", clash.Owner)
-		assert.Error(t, u.Release(string(managedv1.MCPServer), "s"))
+		assert.Error(t, u.Detach(string(managedv1.MCPServer), "s"))
 		return nil
 	})
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestFakeManagedSpecsAndRelease(t *testing.T) {
 
 func TestFakeManagedReleaseUnknownHandle(t *testing.T) {
 	err := (&FakeManaged{}).Do(context.Background(), func(_ context.Context, u modkit.ManagedTx) error {
-		return u.Release(string(managedv1.MCPServer), "nope")
+		return u.Detach(string(managedv1.MCPServer), "nope")
 	})
 
 	assert.ErrorIs(t, err, modkit.ErrNotFound)
@@ -128,7 +128,7 @@ func TestFakeManagedRollsBackAFailedUnit(t *testing.T) {
 		require.NoError(t, err)
 		_, err = u.Apply(string(managedv1.LLMProvider), managedv1.Provider{Handle: "keep"}, 2, "gw")
 		require.NoError(t, err)
-		require.NoError(t, u.Release(string(managedv1.LLMProvider), "gone"))
+		require.NoError(t, u.Detach(string(managedv1.LLMProvider), "gone"))
 		return boom
 	})
 

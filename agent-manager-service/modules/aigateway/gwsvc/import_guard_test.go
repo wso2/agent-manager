@@ -160,7 +160,7 @@ func TestGuardTemplate(t *testing.T) {
 	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "unclaimed"), "a template the module never imported")
 
 	require.NoError(t, f.managed.Do(ctx, func(_ context.Context, u modkit.ManagedTx) error {
-		return u.Release(guardTemplateKind, "custom")
+		return u.Detach(guardTemplateKind, "custom")
 	}))
 	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "custom"))
 	claim, err := f.imports.Claim(ctx, nil, f.ouID, gwmodels.CoreKindTemplate, "custom")

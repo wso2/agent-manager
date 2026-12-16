@@ -307,9 +307,9 @@ func TestAuditIsWrittenAfterCommitOnly(t *testing.T) {
 		if _, err := managedv1.Apply(u, managedv1.LLMProvider, newer); err != nil { // stale: no record
 			return err
 		}
-		return managedv1.Release(u, managedv1.LLMProvider, "kept")
+		return managedv1.Detach(u, managedv1.LLMProvider, "kept")
 	}))
-	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceRelease}, rec.actions())
+	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceDetach}, rec.actions())
 }
 
 // The core refuses to boot a module that manages a kind it does not offer.
@@ -379,6 +379,19 @@ func TestModuleCannotNestATransaction(t *testing.T) {
 	require.ErrorIs(t, err, errNestedInUnit)
 	p, _, _ := f.has(t, "nested", "none")
 	assert.False(t, p, "the unit failed, so nothing committed")
+}
+
+// SQL Server's savepoint statements are refused too, however a module spells them.
+func TestModuleCannotUseSQLServerSavepoints(t *testing.T) {
+	for _, stmt := range []string{"SAVE TRANSACTION sp1", "save tran sp1", "ROLLBACK TRANSACTION sp1", "  rollback tran sp1"} {
+		t.Run(stmt, func(t *testing.T) {
+			f := newUnitFixture(t, "ai-gateway")
+			err := f.m.Do(f.ctx, func(ctx context.Context, u modkit.ManagedTx) error {
+				return u.Tx().Exec(stmt).Error
+			})
+			require.ErrorIs(t, err, errNestedInUnit)
+		})
+	}
 }
 
 type referenceVault struct{ *vaulttest.External }

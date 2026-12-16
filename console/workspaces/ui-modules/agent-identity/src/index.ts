@@ -41,25 +41,6 @@ export const agentIdentityModule: UIModuleManifest = {
   serverModule: "ai-gateway",
   description: "Agent IDs and the groups and roles agents can hold.",
   apiVersion: PLUGIN_API_VERSION,
-  installation: {
-    chart: "wso2-amp-thunder-extension",
-    useDetect: useDetectAgentIdentity,
-    steps: [
-      {
-        title: "Install the Thunder identity provider extension",
-        description: "Deploys the identity provider that issues agent IDs.",
-        command:
-          "helm upgrade --install amp-thunder-extension " +
-          "oci://{chartRegistry}/wso2-amp-thunder-extension --version {chartVersion} " +
-          "--namespace amp-thunder --create-namespace",
-      },
-      {
-        title: "Turn agent identity on in the console",
-        description:
-          "Set console.config.featureFlags.enableAgentIdentity to true in the agent manager " +
-          "Helm values and upgrade the release.",
-      },
-    ],
-  },
+  installation: { useDetect: useDetectAgentIdentity },
   plugins: [agentIdentityPlugin],
 };

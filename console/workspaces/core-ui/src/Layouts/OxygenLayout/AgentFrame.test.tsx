@@ -165,6 +165,18 @@ describe("AgentFrameHeader", { timeout: 30000 }, () => {
     );
   });
 
+  it.each(["/org/acme/agents", "/org/acme/agents/"])(
+    "leads the Agents crumb back to every project's agents when opened from %s",
+    (from) => {
+      renderHeader({ state: { from } });
+      const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+      expect(within(crumbs).getByRole("link", { name: "Agents" })).toHaveAttribute(
+        "href",
+        "/org/acme/agents",
+      );
+    },
+  );
+
   it("shows a tab per agent page and links to each", () => {
     renderHeader();
     const tabs = screen.getByRole("tablist", { name: "Agent pages" });

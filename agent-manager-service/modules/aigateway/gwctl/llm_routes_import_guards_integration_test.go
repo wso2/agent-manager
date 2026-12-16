@@ -119,7 +119,7 @@ func TestImportedProviderAPIKeysAllowed(t *testing.T) {
 
 func TestReleasedProviderGatewayConfigEditableAndCleaned(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
 	rec := a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle})
 
@@ -152,7 +152,7 @@ func teardownGateways(t *testing.T, a *intAPI, providerID string) []string {
 
 func TestDeleteReleasedProviderSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
 	rec := a.raw(http.MethodDelete, "/api/v1/llm-providers/"+handle, nil)
 
@@ -173,7 +173,7 @@ func TestDeleteReleasedProviderSendsNoEventToItsGateway(t *testing.T) {
 
 func TestDeleteProviderAfterLearnedReleaseSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 	// A guarded edit makes the module learn of the release and drop the import placement.
 	require.Equal(t, http.StatusOK, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle}).Code)
 	var placements int64
@@ -194,7 +194,7 @@ func TestDeleteReleasedTemplateHandsBack(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("tpl")
 	pushTemplate(t, a, handle)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-provider-templates/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/llm-provider-templates/"+handle+"/detach", nil), http.StatusOK)
 	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	for _, gw := range []uuid.UUID{a.gateway.UUID, other.UUID} {
 		require.NoError(t, gwrepo.NewGatewayImportRepo(a.db).RefuseTemplate(context.Background(), nil, a.org, gw, handle))

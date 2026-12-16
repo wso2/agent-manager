@@ -23,7 +23,7 @@ import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteMCPServer,
   useListMCPServers,
-  useReleaseMCPServer,
+  useDetachMCPServer,
 } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
@@ -56,11 +56,11 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
   const [searchValue, setSearchValue] = useState("");
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_server");
-  // Releasing is gated by the delete permission, which write alone does not imply.
+  // Detaching is gated by the delete permission, which write alone does not imply.
   const canDelete = useFeatureAccess("mcp_server_delete");
   const { data, isLoading, error } = useListMCPServers({ orgName: orgId }, { limit: 100 });
   const { mutate: deleteServer } = useDeleteMCPServer();
-  const { mutate: releaseServer } = useReleaseMCPServer();
+  const { mutate: detachServer } = useDetachMCPServer();
 
   const servers = useMemo(() => data?.servers ?? [], [data]);
   const filtered = useMemo(() => {
@@ -153,18 +153,18 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                           startIcon={<LockOpen size={14} />}
                           onClick={() =>
                             addConfirmation({
-                              analytics: { entity: "mcp-server", action: "release" },
-                              title: "Release MCP Server",
+                              analytics: { entity: "mcp-server", action: "detach" },
+                              title: "Detach MCP Server",
                               description:
                                 `${server.managed?.managerDisplayName} stops managing this server and it becomes yours to change or delete. A later import of the same name from ${server.managed?.sourceLabel} is refused.`,
-                              confirmButtonText: "Release",
+                              confirmButtonText: "Detach",
                               confirmButtonIcon: <LockOpen size={16} />,
                               onConfirm: () =>
-                                releaseServer({ orgName: orgId, mcpServerId: server.id }),
+                                detachServer({ orgName: orgId, mcpServerId: server.id }),
                             })
                           }
                         >
-                          Release
+                          Detach
                         </Button>
                       )}
                       <Tooltip title={server.managed ? managedLockReason(server.managed) : ""}>

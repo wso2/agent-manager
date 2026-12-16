@@ -36,12 +36,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
-// ManagedWriter applies the managed-resource rules (internal/managed.Service). Apply and Release run in the
+// ManagedWriter applies the managed-resource rules (internal/managed.Service). Apply and Detach run in the
 // transaction they are given.
 type ManagedWriter interface {
 	Kinds() []string
 	Apply(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind string, spec any, revision int64, label string) (modkit.ApplyResult, error)
-	Release(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error
+	Detach(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error
 	List(ctx context.Context, orgID uuid.UUID, module, kind string) ([]modkit.ManagedRow, error)
 }
 
@@ -173,13 +173,13 @@ func (u *managedTx) run(ctx context.Context, tx *gorm.DB, fn func(context.Contex
 
 	core := tx.WithContext(context.WithoutCancel(ctx))
 	u.ctx = fctx
-	if u.m.driver == "postgres" {
-		// A cancelled statement closes a PostgreSQL connection, and with it the transaction, so the server's
-		// statement_timeout bounds the unit's statements instead.
-		ms := max(time.Until(deadline).Milliseconds(), 1)
-		if err := core.Exec(fmt.Sprintf("SET LOCAL statement_timeout = %d", ms)).Error; err != nil {
-			return fmt.Errorf("modkit: bounding the unit's statements: %w", err)
-		}
+	// A cancelled statement closes a PostgreSQL connection, and with it the transaction, so there the server's
+	// statement_timeout bounds the unit's statements instead (dbx.BoundStatements).
+	cancelStatements, err := dbx.BoundStatements(core, deadline)
+	if err != nil {
+		return fmt.Errorf("modkit: bounding the unit's statements: %w", err)
+	}
+	if !cancelStatements {
 		u.ctx = context.WithoutCancel(fctx)
 	}
 	conn := &guardedConn{inner: core.Statement.ConnPool}
@@ -200,7 +200,6 @@ func (u *managedTx) run(ctx context.Context, tx *gorm.DB, fn func(context.Contex
 		}()
 		done <- fn(fctx, u)
 	}()
-	var err error
 	select {
 	case err = <-done:
 	case <-fctx.Done():
@@ -221,8 +220,10 @@ func (u *managedTx) run(ctx context.Context, tx *gorm.DB, fn func(context.Contex
 		err = u.retry
 	}
 	u.mu.Unlock()
-	if err == nil && u.m.driver == "postgres" {
-		err = core.Exec("SET LOCAL statement_timeout TO DEFAULT").Error
+	// Cleared whatever the unit did, unless the database ended the transaction: on SQL Server the limit outlives a
+	// rollback to a savepoint.
+	if ubErr := dbx.UnboundStatements(core); ubErr != nil && err == nil {
+		err = ubErr
 	}
 	if err != nil {
 		return fmt.Errorf("module %s: %w", u.m.module, err)
@@ -243,19 +244,18 @@ func (u *managedTx) inSavepoint(kind string, write func(sp *gorm.DB) error) erro
 	if ended {
 		return errUnitEnded
 	}
-	if u.m.driver == "postgres" {
-		// The statement limit is the time the unit has left, not what it had when it began.
-		ms := max(time.Until(u.deadline).Milliseconds(), 1)
-		if err := u.ctl.Exec(fmt.Sprintf("SET LOCAL statement_timeout = %d", ms)).Error; err != nil {
-			return u.fail(err)
-		}
+	// The statement limit is the time the unit has left, not what it had when it began.
+	if _, err := dbx.BoundStatements(u.ctl, u.deadline); err != nil {
+		return u.fail(err)
 	}
 	sp := fmt.Sprintf("managed_%d", savepoints.Add(1))
 	if err := u.ctl.SavePoint(sp).Error; err != nil {
 		return u.fail(err)
 	}
 	if err := write(u.core); err != nil {
-		if rbErr := u.ctl.RollbackTo(sp).Error; rbErr != nil {
+		// A transaction the database ended has nothing left to undo: the unit fails with the error that ended it,
+		// and runs again when that was a lock conflict.
+		if rbErr := dbx.RollbackToSavepoint(u.ctl, sp); rbErr != nil && !errors.Is(rbErr, dbx.ErrTxEnded) {
 			u.mu.Lock()
 			u.broken = fmt.Errorf("modkit: undoing a failed managed write: %w (after %s)", rbErr, err.Error())
 			u.mu.Unlock()
@@ -291,12 +291,12 @@ func (u *managedTx) Apply(kind string, spec any, revision int64, label string) (
 	return res, nil
 }
 
-func (u *managedTx) Release(kind, handle string) error {
+func (u *managedTx) Detach(kind, handle string) error {
 	err := u.inSavepoint(kind, func(sp *gorm.DB) error {
-		return u.m.writer.Release(u.ctx, sp, u.orgID, u.m.module, kind, handle)
+		return u.m.writer.Detach(u.ctx, sp, u.orgID, u.m.module, kind, handle)
 	})
 	if err == nil {
-		u.add(managedRecord{action: audit.ActionManagedResourceRelease, kind: kind, name: handle})
+		u.add(managedRecord{action: audit.ActionManagedResourceDetach, kind: kind, name: handle})
 	}
 	return err
 }
@@ -335,7 +335,7 @@ func writeAction(kind string, outcome modkit.ApplyOutcome) audit.Action {
 // own record of the request is kept.
 func (r managedRecord) emit(ctx context.Context, ou, module string) {
 	opts := []audit.Option{audit.Org(ou), audit.ResourceNamed(managedAudit[r.kind].resource, r.id, r.name), audit.Detail("module", module)}
-	if r.action == audit.ActionManagedResourceRelease {
+	if r.action == audit.ActionManagedResourceDetach {
 		opts = append(opts, audit.Detail("kind", r.kind))
 	} else {
 		opts = append(opts, audit.Detail("managed", true), audit.Detail("sourceLabel", r.label))
@@ -355,7 +355,8 @@ type noSavepoints struct {
 
 func (n noSavepoints) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	q := strings.ToUpper(strings.TrimSpace(query))
-	if strings.HasPrefix(q, "SAVEPOINT") || strings.HasPrefix(q, "ROLLBACK TO") || strings.HasPrefix(q, "RELEASE") {
+	if strings.HasPrefix(q, "SAVEPOINT") || strings.HasPrefix(q, "ROLLBACK TO") || strings.HasPrefix(q, "RELEASE") ||
+		strings.HasPrefix(q, "SAVE TRAN") || strings.HasPrefix(q, "ROLLBACK TRAN") {
 		n.unit.mu.Lock()
 		n.unit.nested = true
 		n.unit.mu.Unlock()

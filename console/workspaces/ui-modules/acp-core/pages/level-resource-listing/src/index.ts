@@ -21,7 +21,6 @@ import { Box } from '@wso2/oxygen-ui-icons-react';
 import { ProjectListing } from './ProjectListing/ProjectListing';
 import { AgentListing } from './AgentListing/AgentListing';
 import { AgentList } from './AgentListing/AgentList';
-import { AgentProjectPicker } from './AgentListing/AgentProjectPicker';
 
 export const metaData: PageMetadata = {
   title: 'Resource Listing',
@@ -35,6 +34,6 @@ export const metaData: PageMetadata = {
   },
 };
 
-export { ProjectListing, AgentListing, AgentList, AgentProjectPicker };
+export { ProjectListing, AgentListing, AgentList };
 
 export default ProjectListing;

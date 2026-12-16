@@ -28,7 +28,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListMCPServers: () => hoisted.list,
   useDeleteMCPServer: () => ({ mutate: vi.fn() }),
-  useReleaseMCPServer: () => ({ mutate: vi.fn() }),
+  useDetachMCPServer: () => ({ mutate: vi.fn() }),
 }));
 
 import { renderWithProviders } from "./__test__/renderWithProviders";

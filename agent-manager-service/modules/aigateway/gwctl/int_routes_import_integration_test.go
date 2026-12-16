@@ -218,7 +218,7 @@ func TestImportRouteReleasedProviderSaysReleased(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	_, res := pushProvider(t, a, handle, at)
 	require.NotEmpty(t, res.ID, "%+v", res)
-	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
 	dpid, again := pushProvider(t, a, handle, at.Add(time.Minute))
 

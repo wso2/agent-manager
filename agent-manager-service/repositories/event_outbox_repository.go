@@ -33,7 +33,7 @@ import (
 type eventOutboxRow struct {
 	ID           uuid.UUID       `gorm:"column:id;primaryKey"`
 	OrgID        string          `gorm:"column:org_id"`
-	Body         json.RawMessage `gorm:"column:body"`
+	Body         json.RawMessage `gorm:"column:body;serializer:json"`
 	AvailableAt  time.Time       `gorm:"column:available_at"`
 	ClaimedBy    *string         `gorm:"column:claimed_by"`
 	ClaimedUntil *time.Time      `gorm:"column:claimed_until"`

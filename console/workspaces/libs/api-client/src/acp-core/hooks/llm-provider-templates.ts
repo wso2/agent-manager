@@ -32,7 +32,7 @@ import type {
 import {
   createLLMProviderTemplate,
   deleteLLMProviderTemplate,
-  releaseLLMProviderTemplate,
+  detachLLMProviderTemplate,
   getLLMProviderTemplate,
   listLLMProviderTemplates,
   templateDocumentFromRequest,
@@ -51,13 +51,14 @@ interface PaginationQuery {
 export function useListLLMProviderTemplates(
   params: ListLLMProviderTemplatesPathParams,
   query?: PaginationQuery,
+  options?: { enabled?: boolean },
 ) {
   const { getToken } = useAuthHooks();
   return useApiQuery<LLMProviderTemplateListResponse>({
     queryKey: ["llm-provider-templates", params, query],
     queryFn: async () =>
       templateListFromDocuments(await listLLMProviderTemplates(params, query, getToken)),
-    enabled: !!params.orgName,
+    enabled: !!params.orgName && (options?.enabled ?? true),
   });
 }
 
@@ -122,12 +123,12 @@ export function useDeleteLLMProviderTemplate() {
 }
 
 /** Ends a module's management of a resource it manages, for an administrator. */
-export function useReleaseLLMProviderTemplate() {
+export function useDetachLLMProviderTemplate() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<LLMProviderTemplateResponse, unknown, DeleteLLMProviderTemplatePathParams>({
-    action: { verb: "release", target: "llm provider template" },
-    mutationFn: (params) => releaseLLMProviderTemplate(params, getToken),
+    action: { verb: "detach", target: "llm provider template" },
+    mutationFn: (params) => detachLLMProviderTemplate(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-templates"] });
       queryClient.invalidateQueries({ queryKey: ["llm-provider-template"] });

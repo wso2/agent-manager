@@ -30,7 +30,7 @@ type Config struct {
 	AutoMaxProcsEnabled bool
 	LogLevel            string
 	Database            DatabaseConfig
-	POSTGRESQL          POSTGRESQL
+	DBServer            DBServer
 	// HTTP Server timeout configurations
 	ReadTimeoutSeconds  int
 	WriteTimeoutSeconds int
@@ -345,27 +345,31 @@ type GrowthAnalyticsConfig struct {
 
 // Database drivers selectable through DB_DRIVER.
 const (
-	DBDriverPostgres = "postgres"
-	DBDriverSQLite   = "sqlite"
+	DBDriverPostgres  = "postgres"
+	DBDriverSQLite    = "sqlite"
+	DBDriverSQLServer = "sqlserver"
 )
 
-// DatabaseConfig picks the database. POSTGRESQL holds the server settings, and its pool settings apply to every driver.
+// DatabaseConfig picks the database. DBServer holds the server settings, and its pool settings apply to every driver.
 type DatabaseConfig struct {
 	Driver string
 	// SQLitePath is the database file used when Driver is sqlite.
 	SQLitePath string
 }
 
-type POSTGRESQL struct {
+// DBServer is the database server's settings, for PostgreSQL and SQL Server.
+type DBServer struct {
 	Host     string
 	Port     int
 	User     string
 	DBName   string
 	Password string `json:"-"`
-	// SSLMode is the libpq/pgx "sslmode" connection parameter
-	// (disable|allow|prefer|require|verify-ca|verify-full). Empty means the
-	// parameter is omitted from the connection string, which leaves the driver
-	// default ("prefer") — and any PGSSLMODE in the environment — in effect.
+	// SSLMode is, on PostgreSQL, the libpq/pgx "sslmode" connection parameter
+	// (disable|allow|prefer|require|verify-ca|verify-full); on SQL Server one of
+	// disable|require|verify-full|strict, mapped onto the driver's encrypt
+	// settings. Empty means the parameter is omitted from the connection
+	// string, which leaves the driver default in effect (on PostgreSQL
+	// "prefer", and any PGSSLMODE in the environment).
 	SSLMode string
 	// SSLRootCert is the libpq/pgx "sslrootcert" connection parameter: a path to
 	// a PEM CA bundle, or the literal "system" to use the image trust store.

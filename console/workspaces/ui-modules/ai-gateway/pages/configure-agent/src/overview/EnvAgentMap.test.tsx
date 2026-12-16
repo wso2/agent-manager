@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -35,11 +35,16 @@ const state = vi.hoisted(() => ({
   llmList: { data: undefined as unknown, isError: false },
   mcpList: { data: undefined as unknown, isError: false },
   fullListsPending: false,
+  identityProviders: { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } },
   mapProps: undefined as undefined | Record<string, unknown>,
+  // Whether an active module contributes an overview action.
+  hasActions: true,
+  actionProps: undefined as undefined | Record<string, unknown>,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: () => ({ data: state.agent }),
+  useListIdentityProviders: () => state.identityProviders,
   // Like the real hook, a disabled query (not an A2A agent) has no data.
   useGetAgentCard: (_params: unknown, options?: { enabled?: boolean }) =>
     options?.enabled === false ? { data: undefined, isLoading: false, isError: false } : state.card,
@@ -68,6 +73,12 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
   AgentMap: (props: Record<string, unknown> & { actions?: ReactNode }) => {
     state.mapProps = props;
     return <div data-testid="agent-map">{props.actions}</div>;
+  },
+  // Contributed actions are tested in shared-component and their modules; here, what
+  // the panel asks for and where it puts them.
+  useAgentOverviewActions: (props: Record<string, unknown>) => {
+    state.actionProps = props;
+    return state.hasActions ? <button type="button">Module action</button> : null;
   },
 }));
 
@@ -129,6 +140,8 @@ const map = () => state.mapProps as Record<string, never> & {
 
 beforeEach(() => {
   state.canWrite = true;
+  state.hasActions = true;
+  state.actionProps = undefined;
   state.agent = EXTERNAL;
   state.card = {
     data: {
@@ -144,9 +157,22 @@ beforeEach(() => {
   state.mcpList = list([]);
   state.mapProps = undefined;
   state.fullListsPending = false;
+  state.identityProviders = { data: { list: [{ issuer: "https://login.example.com", displayName: "Contoso Entra ID" }] } };
 });
 
 describe("EnvAgentMap", () => {
+  it("shows the configured identity provider name on the agent", () => {
+    state.agent = { ...EXTERNAL, identity: { issuer: "https://login.example.com" } };
+    renderPanel();
+    expect(map().agent).toMatchObject({ identityProviderName: "Contoso Entra ID" });
+  });
+
+  it("keeps the issuer visible if its provider is no longer listed", () => {
+    state.agent = { ...EXTERNAL, identity: { issuer: "https://old.example.com" } };
+    renderPanel();
+    expect(map().agent).toMatchObject({ identityProviderName: "https://old.example.com" });
+  });
+
   it("draws the agent with its card's interfaces and skills", () => {
     renderPanel();
     expect(map().agent).toEqual({ name: "Notes Agent", subtitle: "External · A2A" });
@@ -303,16 +329,20 @@ describe("EnvAgentMap", () => {
     expect(map().onAddInterface).toBeUndefined();
   });
 
-  it("puts View API key in the map's header for an external agent", () => {
+  it("puts the modules' overview actions in the map's header, outlined", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "View API key" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?setup=true`);
+    expect(
+      within(screen.getByTestId("agent-map")).getByRole("button", { name: "Module action" }),
+    ).toBeInTheDocument();
+    expect(state.actionProps).toEqual({
+      orgId: "o", projectId: "p", agentId: "a", envId: "dev", external: true, variant: "outlined",
+    });
   });
 
-  it("has no View API key for a platform-hosted agent", () => {
-    state.agent = PLATFORM_CHAT;
-    renderPanel(false);
-    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
+  it("leaves the map's header actions out when no module contributes one", () => {
+    state.hasActions = false;
+    renderPanel();
+    expect(map().actions).toBeUndefined();
   });
 
   it("leaves the page to the setup checklist while nothing is configured", () => {
