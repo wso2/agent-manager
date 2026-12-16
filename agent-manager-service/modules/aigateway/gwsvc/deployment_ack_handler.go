@@ -63,6 +63,9 @@ func (h *DeploymentAckHandler) HandleMessage(gatewayID string, data []byte) bool
 	case "deployment.ack":
 		h.handleDeploymentAck(gatewayID, msg.Payload)
 		return true
+	case "model.serving":
+		h.handleModelServing(gatewayID, msg.Payload)
+		return true
 	case GatewayMessageBudgetUsage:
 		if h.usage == nil {
 			return false
@@ -104,9 +107,10 @@ func (h *DeploymentAckHandler) handleDeploymentAck(gatewayID string, payload jso
 	}
 
 	// Only process acks for deployable gateway artifacts with current deployment state.
-	// The gateway sends "agentproxy" for Agent acks up to v2026.09.24 and "Agent" after.
+	// The gateway sends "agentproxy" for Agent acks up to v2026.09.24 and "Agent" after; Models and model endpoints
+	// are "model" and "modelendpoint".
 	switch ack.ResourceType {
-	case "llmprovider", "llmproxy", "mcpproxy", "agentproxy", "Agent", "api":
+	case "llmprovider", "llmproxy", "mcpproxy", "agentproxy", "Agent", "api", "model", "modelendpoint":
 		applied, err := h.deploymentRepo.ApplyAck(context.Background(), gatewayID, ack, h.afterLive)
 		switch {
 		case err != nil:
@@ -118,5 +122,36 @@ func (h *DeploymentAckHandler) handleDeploymentAck(gatewayID string, payload jso
 		}
 	default:
 		log.Debug("DeploymentAckHandler: skipping ack for unsupported resource type")
+	}
+}
+
+// modelServingApplier is the deployment repository's handling of a gateway's model.serving report.
+type modelServingApplier interface {
+	ApplyModelServing(ctx context.Context, gatewayID string, serving gwmodels.ModelServing) (bool, error)
+}
+
+// handleModelServing records where a gateway serves a deployed Model: the endpoints it left the Model off after
+// the Model's deploy acked success (a provider or policy change), shown as the reason of the Model's DEPLOYED row.
+func (h *DeploymentAckHandler) handleModelServing(gatewayID string, payload json.RawMessage) {
+	var serving gwmodels.ModelServing
+	if err := json.Unmarshal(payload, &serving); err != nil {
+		slog.Error("DeploymentAckHandler: failed to parse model serving payload", "gatewayID", gatewayID, "error", err)
+		return
+	}
+	log := slog.With("gatewayID", gatewayID, "artifactID", serving.ArtifactID, "model", serving.Handle,
+		"notServed", len(serving.NotServed))
+	applier, ok := h.deploymentRepo.(modelServingApplier)
+	if !ok {
+		log.Debug("DeploymentAckHandler: model serving not recorded by this repository")
+		return
+	}
+	changed, err := applier.ApplyModelServing(context.Background(), gatewayID, serving)
+	switch {
+	case err != nil:
+		log.Error("DeploymentAckHandler: failed to apply model serving", "error", err)
+	case changed && len(serving.NotServed) > 0:
+		log.Warn("Gateway left a deployed Model off endpoints", "reason", gwrepo.ModelServingReason(serving.NotServed))
+	case changed:
+		log.Info("Gateway serves the Model on all its endpoints again")
 	}
 }

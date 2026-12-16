@@ -144,6 +144,16 @@ func CreateAgentYamlZip(agentYamlMap map[string]string) ([]byte, error) {
 	return createYamlZip(agentFilePrefix, agentYamlMap)
 }
 
+// CreateModelYamlZip creates a ZIP file containing gateway Model YAML files.
+func CreateModelYamlZip(modelYamlMap map[string]string) ([]byte, error) {
+	return createYamlZip(modelFilePrefix, modelYamlMap)
+}
+
+// CreateModelEndpointYamlZip creates a ZIP file containing gateway ModelEndpoint YAML files.
+func CreateModelEndpointYamlZip(endpointYamlMap map[string]string) ([]byte, error) {
+	return createYamlZip(modelEndpointFilePrefix, endpointYamlMap)
+}
+
 // ExponentialBackoff is min(base · 2^attempt, maxDelay).
 func ExponentialBackoff(attempt int, base, maxDelay time.Duration) time.Duration {
 	delay := base
@@ -241,6 +251,9 @@ const (
 	llmProxyFilePrefix    = "llm-proxy-"
 	mcpProxyFilePrefix    = "mcp-proxy-"
 	agentFilePrefix       = "agent-"
+	// The Model kinds, served one at a time by GET /api/internal/v1/models/{id} and /model-endpoints/{id}.
+	modelFilePrefix         = "model-"
+	modelEndpointFilePrefix = "model-endpoint-"
 )
 
 var batchFilePrefixes = map[string]string{

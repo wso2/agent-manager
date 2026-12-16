@@ -163,6 +163,10 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService, gw.ModelGatewayService)
 	subscribeModels(rt, gw.ModelGatewayService)
+	// A provider can't be taken off a gateway where a Model that targets it is deployed.
+	if gw.LLMProviderDeploymentService != nil {
+		gw.LLMProviderDeploymentService.SetModelLookup(rt.Core())
+	}
 	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
 	// connectModelBindings(rt, gw)
 	// The core asks this module before it saves a Model or model endpoint change the gateways could not serve.

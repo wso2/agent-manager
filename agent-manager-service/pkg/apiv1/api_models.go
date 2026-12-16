@@ -352,7 +352,7 @@ CreateModelEndpointAPIKey Create a model endpoint API key
 Create a key and send it to the gateways the endpoint is on. The key is in the response only. Creating a key with the name of an existing one replaces its value.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param endpointId Model endpoint handle (metadata.name)
+	@param endpointId Model endpoint handle (metadata.name) or UUID
 	@return ApiCreateModelEndpointAPIKeyRequest
 */
 func (a *ModelsAPIService) CreateModelEndpointAPIKey(ctx context.Context, endpointId string) ApiCreateModelEndpointAPIKeyRequest {
@@ -1696,7 +1696,7 @@ ListModelEndpointAPIKeys List a model endpoint's API keys
 The keys clients send to the endpoint, masked. A key lets its holder call every Model the endpoint serves.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param endpointId Model endpoint handle (metadata.name)
+	@param endpointId Model endpoint handle (metadata.name) or UUID
 	@return ApiListModelEndpointAPIKeysRequest
 */
 func (a *ModelsAPIService) ListModelEndpointAPIKeys(ctx context.Context, endpointId string) ApiListModelEndpointAPIKeysRequest {
@@ -2166,7 +2166,7 @@ func (r ApiRevokeModelEndpointAPIKeyRequest) Execute() (*http.Response, error) {
 RevokeModelEndpointAPIKey Revoke a model endpoint API key
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param endpointId Model endpoint handle (metadata.name)
+	@param endpointId Model endpoint handle (metadata.name) or UUID
 	@param keyName
 	@return ApiRevokeModelEndpointAPIKeyRequest
 */
@@ -2309,7 +2309,7 @@ func (r ApiRotateModelEndpointAPIKeyRequest) Execute() (*CreateLLMAPIKeyResponse
 RotateModelEndpointAPIKey Rotate a model endpoint API key
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param endpointId Model endpoint handle (metadata.name)
+	@param endpointId Model endpoint handle (metadata.name) or UUID
 	@param keyName
 	@return ApiRotateModelEndpointAPIKeyRequest
 */

@@ -243,7 +243,7 @@ func (r *ModelRepo) SaveModelGateway(ctx context.Context, m *gwmodels.Model, cfg
 }
 
 // SaveModelGatewayTx writes the gateway config of the core Model with the id in tx, creating its artifact the first
-// time.
+// time. It reads before it writes, as dbx.Upsert opens a savepoint and a managed unit (an import) refuses one.
 func SaveModelGatewayTx(
 	ctx context.Context, tx *gorm.DB, id uuid.UUID, orgID, handle, version string, cfg gwmodels.ModelGateway,
 ) error {
@@ -253,12 +253,10 @@ func SaveModelGatewayTx(
 	}
 	now := dbx.Now()
 	cfg.ModelID, cfg.OrgID, cfg.CreatedAt, cfg.UpdatedAt = id, orgID, now, now
-	_, err := dbx.Upsert(db, &cfg, func(db *gorm.DB) error {
-		return db.Model(&gwmodels.ModelGateway{}).Where("model_id = ? AND org_id = ?", id, orgID).
-			Updates(map[string]any{
-				"policies": dbx.JSON(cfg.Policies), "fault_policies": dbx.JSON(cfg.FaultPolicies), "updated_at": now,
-			}).Error
-	})
+	err := createOrUpdate(db, &gwmodels.ModelGateway{}, &cfg, "model_id = ? AND org_id = ?", []any{id, orgID},
+		map[string]any{
+			"policies": dbx.JSON(cfg.Policies), "fault_policies": dbx.JSON(cfg.FaultPolicies), "updated_at": now,
+		})
 	if err != nil {
 		return fmt.Errorf("failed to save the Model's gateway config: %w", err)
 	}
@@ -272,8 +270,21 @@ func (r *ModelRepo) SaveEndpointGateway(ctx context.Context, e *gwmodels.ModelEn
 	})
 }
 
+// createOrUpdate creates row when no row of table matches where, and otherwise updates the match. It reads first
+// rather than relying on a failed insert, which would need a savepoint: an import's managed unit refuses those.
+func createOrUpdate(db *gorm.DB, table, row any, where string, args []any, updates map[string]any) error {
+	var count int64
+	if err := db.Model(table).Where(where, args...).Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return db.Create(row).Error
+	}
+	return db.Model(table).Where(where, args...).Updates(updates).Error
+}
+
 // SaveModelEndpointGatewayTx writes the gateway config of the core endpoint with the id in tx, creating its artifact
-// the first time.
+// the first time. It reads before it writes, as an import's managed unit refuses a savepoint.
 func SaveModelEndpointGatewayTx(
 	ctx context.Context, tx *gorm.DB, id uuid.UUID, orgID, handle, version string, cfg gwmodels.ModelEndpointGateway,
 ) error {
@@ -283,13 +294,11 @@ func SaveModelEndpointGatewayTx(
 	}
 	now := dbx.Now()
 	cfg.EndpointID, cfg.OrgID, cfg.CreatedAt, cfg.UpdatedAt = id, orgID, now, now
-	_, err := dbx.Upsert(db, &cfg, func(db *gorm.DB) error {
-		return db.Model(&gwmodels.ModelEndpointGateway{}).Where("endpoint_id = ? AND org_id = ?", id, orgID).
-			Updates(map[string]any{
-				"security": dbx.JSON(cfg.Security), "transformers": dbx.JSON(cfg.Transformers),
-				"policies": dbx.JSON(cfg.Policies), "updated_at": now,
-			}).Error
-	})
+	err := createOrUpdate(db, &gwmodels.ModelEndpointGateway{}, &cfg, "endpoint_id = ? AND org_id = ?",
+		[]any{id, orgID}, map[string]any{
+			"security": dbx.JSON(cfg.Security), "transformers": dbx.JSON(cfg.Transformers),
+			"policies": dbx.JSON(cfg.Policies), "updated_at": now,
+		})
 	if err != nil {
 		return fmt.Errorf("failed to save the model endpoint's gateway config: %w", err)
 	}

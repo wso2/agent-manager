@@ -291,6 +291,24 @@ func TestIsGuardrailPolicy(t *testing.T) {
 	assert.False(t, IsGuardrailPolicy("model-round-robin"))
 }
 
+// A Model's catalog is the guardrails plus the Model rate limits; the guardrail catalog leaves the limits out.
+func TestModelPolicyCatalog(t *testing.T) {
+	available := map[string]llmPolicyManifestItem{}
+	for _, name := range []string{"token-based-ratelimit", "basic-ratelimit", "llm-cost-based-ratelimit", "word-count-guardrail", "jwt-auth"} {
+		available[name] = llmPolicyManifestItem{Name: name, Version: "v1.0.0"}
+	}
+	names := func(resp *gwmodels.LLMPolicyAvailabilityResponse) []string {
+		var out []string
+		for _, p := range resp.List {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	assert.ElementsMatch(t, []string{"basic-ratelimit", "token-based-ratelimit", "word-count-guardrail"},
+		names(llmPolicyAvailability(available, IsModelPolicy)))
+	assert.Equal(t, []string{"word-count-guardrail"}, names(llmPolicyAvailability(available, IsGuardrailPolicy)))
+}
+
 // ListDeployableLLMPolicies: the catalog a provider's guardrails are checked
 // against, chosen by placement, not by whether the provider's list is empty.
 func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {

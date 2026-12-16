@@ -788,7 +788,14 @@ func (a *LLMProvidersAPIService) GetLLMProviderGatewayConfigExecute(r ApiGetLLMP
 type ApiListAvailableLLMPoliciesRequest struct {
 	ctx        context.Context
 	ApiService *LLMProvidersAPIService
+	for_       *string
 	providerId *string
+}
+
+// What the policies are for. model lists the policies a Model takes, its rate limits included.
+func (r ApiListAvailableLLMPoliciesRequest) For_(for_ string) ApiListAvailableLLMPoliciesRequest {
+	r.for_ = &for_
+	return r
 }
 
 // When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
@@ -804,7 +811,7 @@ func (r ApiListAvailableLLMPoliciesRequest) Execute() (*LLMPolicyAvailabilityRes
 /*
 ListAvailableLLMPolicies List available LLM guardrail policies
 
-Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization.
+Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListAvailableLLMPoliciesRequest
@@ -838,6 +845,9 @@ func (a *LLMProvidersAPIService) ListAvailableLLMPoliciesExecute(r ApiListAvaila
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.for_ != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "for", r.for_, "")
+	}
 	if r.providerId != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "providerId", r.providerId, "")
 	}

@@ -59,10 +59,19 @@ func (s *ModelEndpointAPIKeyService) SetBindingLookup(fn func(ctx context.Contex
 	s.bindings = fn
 }
 
-// endpoint loads an endpoint by handle. The built-in endpoint holds keys once a gateway has pushed it: AMP then
-// holds its artifact, and a key issued on it reaches every gateway that runs it.
+// endpoint loads an endpoint by UUID or handle, as the LLM provider key routes take either. The built-in endpoint
+// holds keys once a gateway has pushed it: AMP then holds its artifact, and a key issued on it reaches every gateway
+// that runs it.
 func (s *ModelEndpointAPIKeyService) endpoint(ctx context.Context, ouID, ref string) (*gwmodels.ModelEndpoint, error) {
-	e, err := s.repo.GetEndpointByHandle(ctx, ouID, ref)
+	var (
+		e   *gwmodels.ModelEndpoint
+		err error
+	)
+	if id, parseErr := uuid.Parse(ref); parseErr == nil {
+		e, err = s.repo.GetEndpoint(ctx, ouID, id)
+	} else {
+		e, err = s.repo.GetEndpointByHandle(ctx, ouID, ref)
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, gwerr.ErrModelEndpointNotFound
 	}

@@ -149,9 +149,10 @@ func (s *ModelGatewayService) placement(ctx context.Context, ouID string, id uui
 			continue
 		}
 		updatedAt := row.UpdatedAt
+		user := gwmodels.UserStatusOf(row)
 		out = append(out, gwmodels.DeploymentSummary{
-			GatewayID: row.GatewayUUID, GatewayName: g.Name, Status: gwmodels.UserStatusOf(row).Status,
-			DeployedAt: &updatedAt, VHost: g.Vhost,
+			GatewayID: row.GatewayUUID, GatewayName: g.Name, Status: user.Status,
+			DeployedAt: &updatedAt, VHost: g.Vhost, Reason: user.Reason,
 		})
 	}
 	handles := make([]string, 0, len(placed))

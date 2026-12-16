@@ -69,6 +69,10 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	// LLM Proxy endpoints
 	rr.HandleFuncWithValidation("GET /llm-proxies/{proxyId}", ctrl.GetLLMProxy)
 
+	// The Model kinds: the gateway fetches each after its deployed event, as a ZIP of its YAML.
+	rr.HandleFuncWithValidation("GET /models/{modelId}", ctrl.GetModel)
+	rr.HandleFuncWithValidation("GET /model-endpoints/{endpointId}", ctrl.GetModelEndpoint)
+
 	// MCP Proxy endpoints
 	rr.HandleFuncWithValidation("GET /mcp-proxies/{proxyId}", ctrl.GetMCPProxy)
 

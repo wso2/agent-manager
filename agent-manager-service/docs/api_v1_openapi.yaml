@@ -5990,9 +5990,16 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization.
+      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
       operationId: listAvailableLLMPolicies
       parameters:
+        - name: for
+          in: query
+          required: false
+          description: What the policies are for. model lists the policies a Model takes, its rate limits included.
+          schema:
+            type: string
+            enum: [model]
         - name: providerId
           in: query
           required: false
@@ -10146,7 +10153,7 @@ paths:
       - name: endpointId
         in: path
         required: true
-        description: Model endpoint handle (metadata.name)
+        description: Model endpoint handle (metadata.name) or UUID
         schema:
           type: string
     get:
@@ -10243,7 +10250,7 @@ paths:
       - name: endpointId
         in: path
         required: true
-        description: Model endpoint handle (metadata.name)
+        description: Model endpoint handle (metadata.name) or UUID
         schema:
           type: string
       - name: keyName
@@ -20351,6 +20358,17 @@ components:
         vhost:
           description: Gateway virtual host
           example: api.prod.example.com
+          type: string
+        reason:
+          description: >-
+            Set for Models and model endpoints: why the status is what it is, when there is something to say. It
+            starts with a code, optionally followed by ": " and the gateway's detail. FAILED: the gateway's error code
+            (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the
+            gateway's detail when it sends one, e.g. "MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint
+            'partners' has no transformer for provider 'anthropic-prod'"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model:
+            NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a
+            provider or policy change), e.g. "NOT_SERVED_ON_ENDPOINTS: partners: <why>"; it clears when the gateway
+            serves it on all of them again. Also why a redeploy is waiting.
           type: string
       required:
         - gatewayId

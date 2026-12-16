@@ -179,6 +179,10 @@ func deploymentSummaries(in []gwmodels.DeploymentSummary) []apiv1.DeploymentSumm
 			v := d.VHost
 			s.Vhost = &v
 		}
+		if d.Reason != "" {
+			r := d.Reason
+			s.Reason = &r
+		}
 		out = append(out, s)
 	}
 	return out

@@ -22,6 +22,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -500,4 +501,35 @@ func TestCoreReadAPIListModelsTargeting(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "c", got[0].Handle)
+}
+
+// The built-in endpoint stands in until a gateway pushes it; once stored, the pushed row is the one modules find, by
+// handle and in the list, with its id.
+func TestCoreReadAPIBuiltInEndpointOnceStored(t *testing.T) {
+	ctx := context.Background()
+	api := NewCoreReadAPI(db.GetDB(), testSecrets(t), nil)
+	ou := newOrg(t)
+
+	before, err := api.GetModelEndpoint(ctx, ou, models.BuiltInModelEndpointHandle)
+	require.NoError(t, err)
+	assert.Empty(t, before.ID, "the stand-in has no id until a gateway pushes the endpoint")
+
+	stored := models.ModelEndpoint{
+		ID: uuid.New(), OrgID: uuid.MustParse(ou), Handle: models.BuiltInModelEndpointHandle, DisplayName: "OpenAI",
+		Version: "v1.0", Context: "/openai/v1", InboundFormat: "openai", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	require.NoError(t, db.GetDB().Create(&stored).Error)
+
+	after, err := api.GetModelEndpoint(ctx, ou, models.BuiltInModelEndpointHandle)
+	require.NoError(t, err)
+	assert.Equal(t, stored.ID.String(), after.ID, "the pushed endpoint replaces the stand-in")
+	all, err := api.ListModelEndpoints(ctx, ou)
+	require.NoError(t, err)
+	var builtIns int
+	for _, e := range all {
+		if e.Handle == models.BuiltInModelEndpointHandle {
+			builtIns++
+		}
+	}
+	assert.Equal(t, 1, builtIns, "listed once")
 }

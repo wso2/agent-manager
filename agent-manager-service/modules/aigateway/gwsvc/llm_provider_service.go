@@ -204,7 +204,17 @@ func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID,
 	if err != nil {
 		return nil, err
 	}
-	return llmPolicyAvailability(available), nil
+	return llmPolicyAvailability(available, IsGuardrailPolicy), nil
+}
+
+// ListAvailableModelPolicies is the policy catalog of Models: the guardrails and Model rate limits the
+// organization's active gateways report.
+func (s *LLMProviderService) ListAvailableModelPolicies(ctx context.Context, ouID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	available, err := intersectActiveGatewayLLMPolicies(s.gatewayRepo, ouID)
+	if err != nil {
+		return nil, err
+	}
+	return llmPolicyAvailability(available, IsModelPolicy), nil
 }
 
 // ListDeployableLLMPolicies is the guardrail catalog a provider's guardrails are
@@ -234,7 +244,7 @@ func (s *LLMProviderService) ListDeployableLLMPolicies(ctx context.Context, ouID
 	if err != nil {
 		return nil, err
 	}
-	return llmPolicyAvailability(available), nil
+	return llmPolicyAvailability(available, IsGuardrailPolicy), nil
 }
 
 // policyProvider resolves the provider a policy catalog is scoped to.
@@ -252,13 +262,12 @@ func (s *LLMProviderService) policyProvider(ctx context.Context, providerID, ouI
 	return provider, nil
 }
 
-// llmPolicyAvailability lists the guardrails among the available policies, by
-// name and version.
-func llmPolicyAvailability(available map[string]llmPolicyManifestItem) *gwmodels.LLMPolicyAvailabilityResponse {
+// llmPolicyAvailability lists the available policies keep accepts, by name and version.
+func llmPolicyAvailability(available map[string]llmPolicyManifestItem, keep func(name string) bool) *gwmodels.LLMPolicyAvailabilityResponse {
 	sorted := sortedLLMPolicyManifestItems(available)
 	items := make([]gwmodels.LLMPolicyDefinition, 0, len(sorted))
 	for _, item := range sorted {
-		if !IsGuardrailPolicy(item.Name) {
+		if !keep(item.Name) {
 			continue
 		}
 		items = append(items, gwmodels.LLMPolicyDefinition{
@@ -498,6 +507,18 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	newGatewayMap := make(map[string]bool)
 	for _, gw := range gatewayUUIDs {
 		newGatewayMap[gw.String()] = true
+	}
+
+	// A gateway being dropped must not still run a Model that targets this provider. A Models-only provider is
+	// placed with its Models, so its placement is settled rather than refused.
+	if updated.Configuration.ExposureOrDefault() != gwmodels.LLMProviderExposureNone {
+		for _, gatewayID := range currentGateways {
+			if !newGatewayMap[gatewayID] {
+				if err := deploymentService.modelsOnGateway(ctx, ouID, providerUUID, gatewayID); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 
 	// Deploy to newly added gateways and track results

@@ -111,6 +111,22 @@ func (s *GatewayInternalAPIService) GetActiveAgentDeploymentByGateway(ctx contex
 	return s.getActiveArtifactDeploymentByGateway(ctx, agentID, ouID, gatewayID, gwmodels.KindAgent, gwerr.ErrAgentArtifactNotFound)
 }
 
+// GetActiveModelDeploymentByGateway returns the Model's deployment pulled on this gateway, its YAML with secrets
+// resolved, or gwerr.ErrModelNotFound. The gateway fetches it after a model.deployed event.
+func (s *GatewayInternalAPIService) GetActiveModelDeploymentByGateway(ctx context.Context, modelID, ouID, gatewayID string) (map[string]string, error) {
+	return s.getActiveArtifactDeploymentByGateway(ctx, modelID, ouID, gatewayID, gwmodels.KindModel, gwerr.ErrModelNotFound)
+}
+
+// GetActiveModelEndpointDeploymentByGateway returns the model endpoint's deployment pulled on this gateway, its YAML
+// with secrets resolved, or gwerr.ErrModelEndpointNotFound. The gateway fetches it after a modelendpoint.deployed
+// event.
+func (s *GatewayInternalAPIService) GetActiveModelEndpointDeploymentByGateway(
+	ctx context.Context, endpointID, ouID, gatewayID string,
+) (map[string]string, error) {
+	return s.getActiveArtifactDeploymentByGateway(ctx, endpointID, ouID, gatewayID, gwmodels.KindModelEndpoint,
+		gwerr.ErrModelEndpointNotFound)
+}
+
 // getActiveArtifactDeploymentByGateway returns the artifact's deployed YAML with secrets resolved, or notFound.
 func (s *GatewayInternalAPIService) getActiveArtifactDeploymentByGateway(
 	ctx context.Context, artifactID, ouID, gatewayID, gatewayKind string, notFound error,

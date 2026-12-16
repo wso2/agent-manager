@@ -36,7 +36,7 @@ import (
 
 type activeDeploymentLookup func(s *GatewayInternalAPIService, ctx context.Context, id, ouID, gatewayID string) (map[string]string, error)
 
-// Both artifact kinds share one lookup; each keeps its own not-found sentinel.
+// The artifact kinds share one lookup; each keeps its own not-found sentinel.
 var activeDeploymentLookups = []struct {
 	name        string
 	lookup      activeDeploymentLookup
@@ -59,6 +59,18 @@ var activeDeploymentLookups = []struct {
 		name:        "rest api",
 		lookup:      (*GatewayInternalAPIService).GetActiveRestAPIDeploymentByGateway,
 		notFound:    gwerr.ErrAPINotFound,
+		notNotFound: gwerr.ErrAgentArtifactNotFound,
+	},
+	{
+		name:        "model",
+		lookup:      (*GatewayInternalAPIService).GetActiveModelDeploymentByGateway,
+		notFound:    gwerr.ErrModelNotFound,
+		notNotFound: gwerr.ErrAgentArtifactNotFound,
+	},
+	{
+		name:        "model endpoint",
+		lookup:      (*GatewayInternalAPIService).GetActiveModelEndpointDeploymentByGateway,
+		notFound:    gwerr.ErrModelEndpointNotFound,
 		notNotFound: gwerr.ErrAgentArtifactNotFound,
 	},
 }

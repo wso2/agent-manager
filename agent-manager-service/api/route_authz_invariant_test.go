@@ -161,6 +161,8 @@ var gatewayInternalRoutes = []string{
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
+	"GET /models/{modelId}",
+	"GET /model-endpoints/{endpointId}",
 }
 
 // observabilityHostEnforced are the evaluation permissions, which TestObservabilityRoutesAreAuthorized pins per route.

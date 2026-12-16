@@ -62,6 +62,49 @@ type LLMProviderDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	guard                *ImportGuard
+	// models, when set, refuses taking a provider off a gateway where a Model using it is deployed.
+	models modelsTargeting
+}
+
+// modelsTargeting lists the Models with a target on an LLM provider; the core's read API has it.
+type modelsTargeting interface {
+	ListModelsTargeting(ctx context.Context, orgID, providerID string) ([]modkit.Model, error)
+}
+
+// SetModelLookup lets undeploys check the Models that use a provider.
+func (s *LLMProviderDeploymentService) SetModelLookup(models modelsTargeting) { s.models = models }
+
+// modelsOnGateway refuses an undeploy that would leave a Model deployed on the gateway without its provider. A
+// Model counts while it is meant to be on the gateway (deployed, or a deploy in flight).
+func (s *LLMProviderDeploymentService) modelsOnGateway(ctx context.Context, ouID string, providerID uuid.UUID, gatewayID string) error {
+	if s.models == nil {
+		return nil
+	}
+	using, err := s.models.ListModelsTargeting(ctx, ouID, providerID.String())
+	if err != nil {
+		return fmt.Errorf("failed to list the Models targeting the provider: %w", err)
+	}
+	var on []string
+	for _, m := range using {
+		modelID, err := uuid.Parse(m.ID)
+		if err != nil {
+			continue
+		}
+		gateways, err := s.deploymentRepo.PlacedGateways(ctx, ouID, modelID)
+		if err != nil {
+			return fmt.Errorf("failed to list the model's gateways: %w", err)
+		}
+		for _, g := range gateways {
+			if g == gatewayID {
+				on = append(on, m.Handle)
+				break
+			}
+		}
+	}
+	if len(on) > 0 {
+		return fmt.Errorf("%w deployed on this gateway (%s); undeploy them from it first", gwerr.ErrLLMProviderUsedByModels, strings.Join(on, ", "))
+	}
+	return nil
 }
 
 // NewLLMProviderDeploymentService creates a new LLM deployment service
