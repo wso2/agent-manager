@@ -298,12 +298,10 @@ export function AgentIdentitySection({
                   {(["claim", "value"] as const).map((field) => (
                     <Grid
                       key={field}
-                      size={
-                        field === "claim"
-                          ? { xs: 12, md: 4 }
-                          : { xs: 10, md: 7 }
-                      }
+                      size={{ xs: 12, md: 6, xl: 4 }}
                     >
+                    <Stack direction="row" alignItems="flex-end" spacing={1}>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
                     <TextInput
                       label={`${field === "claim" ? "Claim" : "Value"} ${index + 1}`}
                       size="small"
@@ -338,39 +336,37 @@ export function AgentIdentitySection({
                         });
                       }}
                     />
+                    </Box>
+                    {field === "value" && (
+                      <Box
+                        sx={{
+                          height: 40,
+                          display: "flex",
+                          alignItems: "center",
+                        }}
+                      >
+                        <Tooltip title={`Remove claim ${index + 1}`}>
+                          <span>
+                            <IconButton
+                              size="small"
+                              disabled={disabled}
+                              aria-label={`Remove claim ${index + 1}`}
+                              onClick={() => {
+                                setClaimsTouched(true);
+                                update({
+                                  claims: value.claims.filter((_, i) => i !== index),
+                                });
+                              }}
+                            >
+                              <Trash2 size={16} />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </Box>
+                    )}
+                    </Stack>
                     </Grid>
                   ))}
-                  <Grid size={{ xs: 2, md: 1 }}>
-                  {/* Same height as a small input (40px), so the icon centres on the input. */}
-                  <Box
-                    sx={{
-                      height: 40,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "flex-end",
-                    }}
-                  >
-                    <Tooltip title={`Remove claim ${index + 1}`}>
-                      <span>
-                        <IconButton
-                          size="small"
-                          disabled={disabled}
-                          aria-label={`Remove claim ${index + 1}`}
-                          onClick={() => {
-                            setClaimsTouched(true);
-                            update({
-                              claims: value.claims.filter(
-                                (_, i) => i !== index,
-                              ),
-                            });
-                          }}
-                        >
-                          <Trash2 size={16} />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </Box>
-                  </Grid>
                 </Grid>
               ))}
             </Stack>
