@@ -71,7 +71,7 @@ import (
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
 //			},
-//			UpdateDescriptionFunc: func(handle string, ouID string, description string) error {
+//			UpdateDescriptionFunc: func(ctx context.Context, handle string, ouID string, description string) error {
 //				panic("mock out the UpdateDescription method")
 //			},
 //			UpdateInTxFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error {
@@ -139,7 +139,7 @@ type LLMProxyRepositoryMock struct {
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
 
 	// UpdateDescriptionFunc mocks the UpdateDescription method.
-	UpdateDescriptionFunc func(handle string, ouID string, description string) error
+	UpdateDescriptionFunc func(ctx context.Context, handle string, ouID string, description string) error
 
 	// UpdateInTxFunc mocks the UpdateInTx method.
 	UpdateInTxFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error
@@ -324,6 +324,8 @@ type LLMProxyRepositoryMock struct {
 		}
 		// UpdateDescription holds details about calls to the UpdateDescription method.
 		UpdateDescription []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// Handle is the handle argument value.
 			Handle string
 			// OuID is the ouID argument value.
@@ -1114,15 +1116,17 @@ func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
 }
 
 // UpdateDescription calls UpdateDescriptionFunc.
-func (mock *LLMProxyRepositoryMock) UpdateDescription(handle string, ouID string, description string) error {
+func (mock *LLMProxyRepositoryMock) UpdateDescription(ctx context.Context, handle string, ouID string, description string) error {
 	if mock.UpdateDescriptionFunc == nil {
 		panic("LLMProxyRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProxyRepository.UpdateDescription was just called")
 	}
 	callInfo := struct {
+		Ctx         context.Context
 		Handle      string
 		OuID        string
 		Description string
 	}{
+		Ctx:         ctx,
 		Handle:      handle,
 		OuID:        ouID,
 		Description: description,
@@ -1130,7 +1134,7 @@ func (mock *LLMProxyRepositoryMock) UpdateDescription(handle string, ouID string
 	mock.lockUpdateDescription.Lock()
 	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
 	mock.lockUpdateDescription.Unlock()
-	return mock.UpdateDescriptionFunc(handle, ouID, description)
+	return mock.UpdateDescriptionFunc(ctx, handle, ouID, description)
 }
 
 // UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
@@ -1138,11 +1142,13 @@ func (mock *LLMProxyRepositoryMock) UpdateDescription(handle string, ouID string
 //
 //	len(mockedLLMProxyRepository.UpdateDescriptionCalls())
 func (mock *LLMProxyRepositoryMock) UpdateDescriptionCalls() []struct {
+	Ctx         context.Context
 	Handle      string
 	OuID        string
 	Description string
 } {
 	var calls []struct {
+		Ctx         context.Context
 		Handle      string
 		OuID        string
 		Description string

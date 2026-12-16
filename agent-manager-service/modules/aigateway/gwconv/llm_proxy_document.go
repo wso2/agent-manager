@@ -86,7 +86,7 @@ func LLMProxyDocument(
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     withManaged(resourceStatus(placement, model.CreatedBy, model.UpdatedAt), managed),
+		Status:     withManaged(resourceStatus(placement, model.CreatedBy, model.UpdatedAt), managed, importEditable),
 	}, nil
 }
 

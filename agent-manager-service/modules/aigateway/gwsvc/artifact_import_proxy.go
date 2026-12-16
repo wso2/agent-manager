@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 const (
@@ -95,7 +96,7 @@ func decodeImportedLLMProxy(cfg json.RawMessage) (importedLLMProxy, importMetada
 		}
 	}
 	// The two shapes are exclusive, and the canonical one names exactly one primary.
-	if primaries > 1 || (spec.Provider != nil && len(spec.Providers) > 0) {
+	if primaries > 1 || (len(spec.Providers) > 0 && (primaries == 0 || spec.Provider != nil)) {
 		return importedLLMProxy{}, importMetadata{}, newItemError("%s needs exactly one primary provider", kindLLMProxy)
 	}
 	if spec.Provider != nil && spec.Provider.ID != "" {
@@ -355,6 +356,13 @@ func (i *llmProxyImporter) write(
 ) (proxy *gwmodels.LLMProxy, refresh bool, err error) {
 	s := i.svc
 	stored, err := s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
+	if err == nil {
+		// Every gateway's import, and a delete, lock the row first, so they take turns; read it again under the lock.
+		if err := lockLLMProxy(ctx, tx, stored.UUID); err != nil {
+			return nil, false, err
+		}
+		stored, err = s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
+	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, fmt.Errorf("failed to read LLM proxy %q: %w", in.Handle, err)
 	}
@@ -379,8 +387,12 @@ func (i *llmProxyImporter) write(
 	if stored.ProjectUUID != projectID {
 		return nil, false, newItemError(msgOtherProject, "LLM proxy", in.Handle)
 	}
-	placed, ok := in.Snapshot.Placed[stored.UUID]
-	if ok && placed.Revision > in.Revision {
+	// Gateways share the proxy, so the newest revision any of them runs wins.
+	newest, err := s.deployments.NewestImportRevision(ctx, tx, in.OUID, stored.UUID)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to read the revisions of LLM proxy %q: %w", in.Handle, err)
+	}
+	if newest > in.Revision {
 		return stored, false, nil
 	}
 	removed, err := s.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, stored.UUID), in.Revision)
@@ -402,16 +414,30 @@ func (i *llmProxyImporter) write(
 	return pushed, true, nil
 }
 
-// pushedLLMProxy is the proxy a pushed spec describes.
+// pushedLLMProxy is the proxy a pushed spec describes. Its auth is a copy, since sealing rewrites it and a retried
+// transaction must seal the pushed value again.
 func pushedLLMProxy(cfg importedLLMProxy, projectID, providerID uuid.UUID) *gwmodels.LLMProxy {
+	var auth *gwmodels.UpstreamAuth
+	if cfg.Auth != nil {
+		copied := *cfg.Auth
+		auth = &copied
+	}
 	return &gwmodels.LLMProxy{
 		ProjectUUID: projectID, ProviderUUID: providerID,
 		Configuration: gwmodels.LLMProxyConfig{
 			Name: cfg.DisplayName, Version: cfg.Version, Context: cfg.Context, Vhost: cfg.Vhost,
-			Provider: providerID.String(), UpstreamAuth: cfg.Auth, Resilience: cfg.Resilience,
+			Provider: providerID.String(), UpstreamAuth: auth, Resilience: cfg.Resilience,
 			Security: cfg.Security, Policies: cfg.Policies,
 		},
 	}
+}
+
+// lockLLMProxy locks the proxy's row for the rest of tx.
+func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
+	if _, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id = ?", id); err != nil {
+		return fmt.Errorf("failed to lock LLM proxy %s: %w", id, err)
+	}
+	return nil
 }
 
 // checkNameFree refuses a name and version another LLM proxy of the organization holds, which the artifacts table's

@@ -4040,7 +4040,8 @@ func (s *agentConfigurationService) restorePriorDeployment(res rollbackResource,
 	if res.restoreDeploymentID == uuid.Nil {
 		return
 	}
-	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(
+	// A rollback runs whatever became of the request that started it.
+	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(context.Background(),
 		res.proxyHandle, res.restoreDeploymentID.String(), res.gatewayID, ouID,
 	)
 	if err != nil && !errors.Is(err, gwerr.ErrDeploymentAlreadyDeployed) {

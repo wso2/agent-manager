@@ -102,10 +102,9 @@ func TestDecodeImportedLLMProxyCanonicalShape(t *testing.T) {
 func TestDecodeImportedLLMProxyErrors(t *testing.T) {
 	want := "LlmProxy needs a displayName, a version and a provider"
 	for name, spec := range map[string]map[string]any{
-		"no provider":         {},
-		"empty provider id":   {"provider": map[string]any{"id": ""}},
-		"no primary provider": {"providers": []any{map[string]any{"id": "openai", "isPrimary": false}}},
-		"primary without id":  {"providers": []any{map[string]any{"isPrimary": true}}},
+		"no provider":        {},
+		"empty provider id":  {"provider": map[string]any{"id": ""}},
+		"primary without id": {"providers": []any{map[string]any{"isPrimary": true}}},
 	} {
 		_, _, err := decodeImportedLLMProxy(pushedLLMProxyConfig(t, nil, spec))
 		assert.Equal(t, want, itemErrorText(err), name)
@@ -123,6 +122,7 @@ func TestDecodeImportedLLMProxyAmbiguousPrimary(t *testing.T) {
 		"two primaries": {"providers": []any{
 			map[string]any{"id": "openai", "isPrimary": true}, map[string]any{"id": "anthropic", "isPrimary": true},
 		}},
+		"no primary": {"providers": []any{map[string]any{"id": "openai", "isPrimary": false}}},
 		"provider and providers": {
 			"provider":  map[string]any{"id": "openai"},
 			"providers": []any{map[string]any{"id": "anthropic", "isPrimary": true}},

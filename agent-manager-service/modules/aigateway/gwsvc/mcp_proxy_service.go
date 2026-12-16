@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlnames"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
@@ -984,7 +985,21 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID stri
 
 	if err := s.tx(ctx, func(tx *gorm.DB) error {
 		if imported {
-			// A push can record the import as deployed after the check in Delete; the importer writes under this lock.
+			// A push can bind the proxy to another environment, or record an import as deployed, after the check in
+			// Delete. Every import locks the proxy row first, so this waits for it and then reads the bindings again.
+			if _, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.MCPProxy{}.TableName(), "status", "id = ?", proxy.UUID); err != nil {
+				return fmt.Errorf("failed to lock MCP proxy %s: %w", proxy.UUID, err)
+			}
+			var envs []gwmodels.MCPProxyEndpointEnvironment
+			if err := tx.WithContext(ctx).Where("mcp_proxy_id = ?", proxy.UUID).Find(&envs).Error; err != nil {
+				return fmt.Errorf("failed to list the MCP proxy's bindings: %w", err)
+			}
+			artifactUUIDs = artifactUUIDs[:0]
+			for _, ee := range envs {
+				if ee.ArtifactUUID != uuid.Nil {
+					artifactUUIDs = append(artifactUUIDs, ee.ArtifactUUID)
+				}
+			}
 			if err := s.deploymentRepo.LockStatusRows(ctx, tx, orgUUID, artifactUUIDs); err != nil {
 				return err
 			}

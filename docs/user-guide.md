@@ -325,11 +325,11 @@ EOT
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. Agent Control Plane refuses an item whose handle, or name and version, an MCP proxy created in Agent Control Plane already holds.
 
-**If the gateway controller or Agent Control Plane refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it.
+**If the gateway controller or Agent Control Plane refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, Agent Control Plane logged the cause: `docker compose logs amp-api | grep 'Failed to import a gateway artifact'` shows it.
 
 To remove an imported LLM provider, LLM proxy or MCP server, delete it on the gateway first, for example `gw -X DELETE $GWM/mcp-proxies/deepwiki-mcp`, and remove a proxy before the provider it uses. What you can then delete in Agent Control Plane depends on the kind:
 
-- An LLM proxy, a project's MCP server and an organization MCP server's proxy show as no longer deployed, and you can delete them there too. Until then an MCP proxy's **Delete** button is disabled, and the API refuses the delete with 409 `ARTIFACT_DEPLOYED`. An LLM proxy has no console page, so delete it with `DELETE /api/v1/llm-proxies/{proxy}?project={project}`.
+- An LLM proxy, a project's MCP server and an organization MCP server's proxy show as no longer deployed, and you can delete them there too. Until then an MCP proxy's **Delete** button is disabled, and the API refuses the delete with 409 `ARTIFACT_DEPLOYED`. An MCP proxy that agents use can't be deleted either: remove it from those agents first. An LLM proxy has no console page, so delete it with `DELETE /api/v1/llm-proxies/{proxy}?project={project}`.
 - An LLM provider, a template and an organization MCP server stay managed by the gateway, with no gateway running them. Detach one first (`POST /api/v1/llm-providers/{handle}/detach`, `/api/v1/llm-provider-templates/{handle}/detach` or `/api/v1/mcp-servers/{handle}/detach`), then delete it; until then the delete is refused with 409 `MANAGED_BY_MODULE`. Delete an organization MCP server's proxy before the server.
 
 Deleting in Agent Control Plane never sends a delete to the gateway.

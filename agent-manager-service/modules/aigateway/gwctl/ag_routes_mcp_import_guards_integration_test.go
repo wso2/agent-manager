@@ -120,6 +120,8 @@ func TestImportedMCPProxyDocumentReportsManaged(t *testing.T) {
 	own := unique("own")
 	agCreateMCPProxy(t, a.routeAPI, own)
 
+	// A project proxy refuses every edit, its description's included.
+	editable := map[string][]any{handle: {"description"}, projectHandle: {}}
 	for _, h := range []string{handle, projectHandle} {
 		doc := expect(t, a.do(http.MethodGet, "/mcp-proxies/"+h, nil), http.StatusOK)
 		managed, _ := doc["status"].(map[string]any)["managed"].(map[string]any)
@@ -128,7 +130,7 @@ func TestImportedMCPProxyDocumentReportsManaged(t *testing.T) {
 		assert.Equal(t, "AI Gateway", managed["managerDisplayName"])
 		assert.Equal(t, true, managed["managerActive"])
 		assert.Equal(t, a.gateway.Name, managed["sourceLabel"])
-		assert.Equal(t, []any{"description"}, managed["editableFields"])
+		assert.Equal(t, editable[h], managed["editableFields"], h)
 	}
 
 	list := expect(t, a.do(http.MethodGet, "/mcp-proxies?project="+project, nil), http.StatusOK)

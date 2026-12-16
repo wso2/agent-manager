@@ -206,7 +206,7 @@ func TestImportedLLMProxyDeploymentChangesAreRefused(t *testing.T) {
 
 	_, _, err := svc.SyncPlacement(ctx, p.Handle, f.ouID, nil)
 	require.ErrorIs(t, err, gwerr.ErrArtifactReadOnly)
-	_, err = svc.RestoreLLMProxyDeployment(p.Handle, uuid.NewString(), f.gateway.UUID.String(), f.ouID)
+	_, err = svc.RestoreLLMProxyDeployment(context.Background(), p.Handle, uuid.NewString(), f.gateway.UUID.String(), f.ouID)
 	require.ErrorIs(t, err, gwerr.ErrArtifactReadOnly)
 	_, err = svc.UndeployLLMProxyDeployment(ctx, p.Handle, uuid.NewString(), f.gateway.UUID.String(), f.ouID)
 	require.ErrorIs(t, err, gwerr.ErrArtifactReadOnly)
@@ -227,7 +227,9 @@ func mcpGuardService(f *mcpImportFixture, hub *recordingEventHub, deployments gw
 	kind := NewMCPProxyKind(gdb, &gwtest.Core{}, gwrepo.NewGatewayRepo(gdb), base, nil, nil)
 	core := reconcile.NewCore(gdb, base, hub, reconcile.Kinds{kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
-	noEnvironments := &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) { return nil, nil }}
+	noEnvironments := &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) {
+		return []*modkit.Environment{}, nil
+	}}
 	return &MCPProxyService{
 		coreAPI: noEnvironments, db: gdb, tx: NewTxRunner(gdb), repo: f.proxies, endpointRepo: gwrepo.NewMCPProxyEndpointRepository(gdb),
 		deploymentRepo: deployments, mcpProxyScopeRepo: gwrepo.NewMCPProxyScopeRepository(gdb), core: core, kind: kind,
@@ -335,6 +337,64 @@ func TestImportedMCPProxyUpdateIgnoresGatewayOrder(t *testing.T) {
 	_, err = svc.Update(ctx, f.ouID, "deepwiki", dto)
 
 	require.NoError(t, err)
+}
+
+// staleBindings answers with the bindings a proxy had before another push bound it to a new environment.
+type staleBindings struct {
+	gwrepo.MCPProxyEndpointRepository
+	envs []gwmodels.MCPProxyEndpointEnvironment
+}
+
+func (s staleBindings) ListEndpointEnvironmentsByProxy(context.Context, uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
+	return s.envs, nil
+}
+
+// A binding a push adds after the delete first read the proxy's bindings is checked under the proxy's lock.
+func TestImportedMCPProxyDeleteRereadsBindingsUnderTheLock(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	gone := f.item(t, "deepwiki", "", at)
+	gone.Status, gone.UpdatedAt = ImportStatusUndeployed, at.Add(time.Minute)
+	require.Equal(t, 1, f.run(gone).Success)
+	stale, err := gwrepo.NewMCPProxyEndpointRepository(db.GetDB()).ListEndpointEnvironmentsByProxy(
+		context.Background(), f.proxy(t, "deepwiki").UUID)
+	require.NoError(t, err)
+	before := f.proxy(t, "deepwiki")
+	other, _ := f.otherGateway(t)
+	require.Equal(t, 1, f.runOn(other, f.item(t, "deepwiki", "", at.Add(2*time.Minute))).Success)
+
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, &recordingEventHub{}, deployments)
+	svc.endpointRepo = staleBindings{MCPProxyEndpointRepository: svc.endpointRepo, envs: stale}
+
+	err = svc.deleteLoadedMCPProxy(context.Background(), f.ouID, before, true, true)
+
+	require.ErrorIs(t, err, gwerr.ErrArtifactDeployed)
+	assert.Len(t, bindings(f.proxy(t, "deepwiki")), 2, "nothing is deleted")
+}
+
+// Every gateway of an environment that imported the same server is listed, as each runs it.
+func TestImportedMCPProxyReportsEveryGatewayOfAnEnvironment(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	twin := gwtest.GatewayIn(t, db.GetDB(), f.ouID, gwmodels.GatewayRoleEgress, f.env)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	require.Equal(t, 1, f.runOn(twin, f.item(t, "deepwiki", "", at)).Success)
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, &recordingEventHub{}, deployments).
+		WithImportGuard(NewImportGuard(db.GetDB(), f.imports, deployments, f.managed))
+	svc.gatewayRepo = gwrepo.NewGatewayRepo(db.GetDB())
+	ctx := context.Background()
+
+	dto, err := svc.Get(ctx, f.ouID, "deepwiki")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{f.gateway.Name, twin.Name}, dto.Gateways)
+
+	list, err := svc.List(ctx, f.ouID, nil, 20, 0)
+	require.NoError(t, err)
+	require.Len(t, list.List, 1)
+	assert.Len(t, list.List[0].Placement, 2)
 }
 
 // mcpBindingArtifactOf is the artifact of the proxy's one binding.

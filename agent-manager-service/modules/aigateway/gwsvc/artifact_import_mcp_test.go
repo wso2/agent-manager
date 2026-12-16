@@ -180,6 +180,16 @@ func (f *mcpImportFixture) item(t *testing.T, handle, project string, at time.Ti
 	}
 }
 
+// itemWith is item with mutate applied to the pushed spec.
+func (f *mcpImportFixture) itemWith(
+	t *testing.T, handle, project string, at time.Time, mutate func(spec map[string]any),
+) ImportArtifactRequest {
+	t.Helper()
+	it := f.item(t, handle, project, at)
+	it.Configuration = mcpPush(t, handle, project, mutate)
+	return it
+}
+
 func (f *mcpImportFixture) runOn(gw *gwmodels.Gateway, items ...ImportArtifactRequest) ImportArtifactsResponse {
 	return f.svc.Import(context.Background(), f.ouID, gw.UUID.String(), items)
 }
@@ -541,6 +551,49 @@ func TestImportProjectMCPStagesTheCredentialForAnExternalVault(t *testing.T) {
 	secret, err := vault.Get(context.Background(), f.ouID, gwsecret.MCPEndpoint(proxy.UUID, "default"))
 	require.NoError(t, err)
 	assert.Equal(t, "s3cret", secret)
+}
+
+func TestImportProjectMCPNewestRevisionWinsAcrossGateways(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	other, _ := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	url := func(u string) func(spec map[string]any) {
+		return func(spec map[string]any) { spec["upstream"].(map[string]any)["url"] = u }
+	}
+	require.Equal(t, 1, f.run(f.itemWith(t, "deepwiki", "proj-a", at, url("http://new:8080/mcp"))).Success)
+
+	resp := f.runOn(other, f.itemWith(t, "deepwiki", "proj-a", at.Add(-time.Minute), url("http://old:8080/mcp")))
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	proxy := f.proxy(t, "deepwiki")
+	require.Len(t, proxy.Endpoints, 1)
+	assert.Equal(t, "http://new:8080/mcp", proxy.Endpoints[0].Configuration.Upstream.URL,
+		"an older push from another gateway changes nothing")
+	assert.Len(t, bindings(proxy), 2, "the other gateway's environment is bound")
+}
+
+func TestImportMCPRepairsAgentBindings(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	repaired := make(chan string, 8)
+	f.svc.bindingRepair = func(_ context.Context, ouID, handle string) { repaired <- ouID + "/" + handle }
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+
+	require.Equal(t, 2, f.run(f.item(t, "deepwiki", "", at), f.item(t, "local", "proj-a", at)).Success)
+
+	got := []string{}
+	for range 2 {
+		select {
+		case h := <-repaired:
+			got = append(got, h)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the agent bindings were not repaired")
+		}
+	}
+	assert.Equal(t, []string{f.ouID + "/deepwiki", f.ouID + "/local"}, got, "one at a time, in push order")
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success, "the same revision again")
+	assert.Empty(t, repaired, "a push that changes nothing repairs nothing")
 }
 
 func TestImportProjectMCPByProjectID(t *testing.T) {

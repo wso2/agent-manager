@@ -250,6 +250,28 @@ func (r *DeploymentRepo) ImportPlacements(ctx context.Context, ouID string, gate
 	return out, nil
 }
 
+// NewestImportRevision implements DeploymentRepository.
+func (r *DeploymentRepo) NewestImportRevision(
+	ctx context.Context, tx *gorm.DB, ouID string, artifactIDs ...uuid.UUID,
+) (int64, error) {
+	var newest int64
+	for _, chunk := range dbx.Chunks(artifactIDs) {
+		var rows []gwmodels.Deployment
+		err := r.on(ctx, tx).Table("mod_ai_gateway_artifact_gateway_status s").Select("d.metadata").
+			Joins("INNER JOIN mod_ai_gateway_artifact_deployments d ON d.id = s.deployment_id").
+			Where("s.org_id = ? AND s.artifact_id IN ? AND s.status <> ? AND d.name = ?",
+				ouID, chunk, gwmodels.DeploymentStatusUndeployed, ImportedDeploymentName).
+			Scan(&rows).Error
+		if err != nil {
+			return 0, fmt.Errorf("failed to read the imported revisions: %w", err)
+		}
+		for _, row := range rows {
+			newest = max(newest, metadataRevision(row.Metadata))
+		}
+	}
+	return newest, nil
+}
+
 // DropImportPlacements implements DeploymentRepository.
 func (r *DeploymentRepo) DropImportPlacements(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs []uuid.UUID) error {
 	db := r.on(ctx, tx)

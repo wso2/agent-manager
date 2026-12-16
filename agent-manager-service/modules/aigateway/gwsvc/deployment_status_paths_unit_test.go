@@ -274,7 +274,7 @@ func TestRestoreSendsTheCanonicalDeploymentID(t *testing.T) {
 		proxy := &gwmodels.LLMProxy{UUID: uuid.New()}
 		f := newStatusPathFixture(t, proxy.UUID)
 
-		_, err := f.proxyService(proxy).RestoreLLMProxyDeployment("proxy-handle",
+		_, err := f.proxyService(proxy).RestoreLLMProxyDeployment(context.Background(), "proxy-handle",
 			strings.ToUpper(f.deployment.DeploymentID.String()), f.gateway.UUID.String(), "ou-1")
 
 		require.NoError(t, err)

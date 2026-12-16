@@ -90,7 +90,7 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 	log.Info("RestoreLLMProxyDeployment: calling service layer", "ouID", ouID, "proxyID", proxyID,
 		"deploymentID", deploymentID, "gatewayID", gatewayID)
 
-	deployment, err := c.deploymentService.RestoreLLMProxyDeployment(proxyID, deploymentID, gatewayID, ouID)
+	deployment, err := c.deploymentService.RestoreLLMProxyDeployment(r.Context(), proxyID, deploymentID, gatewayID, ouID)
 	if err != nil {
 		switch {
 		case errors.Is(err, gwerr.ErrContextInUse):

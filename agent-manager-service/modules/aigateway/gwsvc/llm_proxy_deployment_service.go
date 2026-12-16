@@ -276,19 +276,14 @@ func (s *LLMProxyDeploymentService) UndeployLLMProxyDeployment(ctx context.Conte
 }
 
 // RestoreLLMProxyDeployment restores a previous deployment
-func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymentID, gatewayID, ouID string) (*gwmodels.Deployment, error) {
-	// Get proxy
-	proxy, err := s.proxyRepo.GetByID(proxyID, ouID)
+func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(
+	ctx context.Context, proxyID, deploymentID, gatewayID, ouID string,
+) (*gwmodels.Deployment, error) {
+	proxy, err := s.proxyByID(proxyID, ouID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrLLMProxyNotFound
-		}
-		return nil, fmt.Errorf("failed to get proxy: %w", err)
+		return nil, err
 	}
-	if proxy == nil {
-		return nil, gwerr.ErrLLMProxyNotFound
-	}
-	if err := s.requireEditable(context.Background(), ouID, proxy.UUID); err != nil {
+	if err := s.requireEditable(ctx, ouID, proxy.UUID); err != nil {
 		return nil, err
 	}
 
@@ -300,7 +295,8 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 		return nil, gwerr.ErrGatewayIDMismatch
 	}
 
-	ctx := context.Background()
+	// Once checked, the restore runs to the end whatever becomes of the request.
+	ctx = context.WithoutCancel(ctx)
 	placement := proxyPlacement(proxy, proxyID, ouID, deployment.GatewayUUID)
 	current, err := s.deploymentRepo.GetStatusRecord(ctx, placement)
 	if err != nil {

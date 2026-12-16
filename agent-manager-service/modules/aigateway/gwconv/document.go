@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -118,9 +119,12 @@ func WithWarnings(status *apiv1.ResourceStatus, warnings []string) *apiv1.Resour
 // managedDisplayName is how the module names itself in status.managed.
 const managedDisplayName = "AI Gateway"
 
+// importEditable is what Agent Control Plane may still change on an imported proxy.
+var importEditable = []string{"description"}
+
 // withManaged is status with status.managed set from the mark of an artifact a gateway created, or status as it is
 // when mark is nil. A managed artifact always has a status.
-func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact) *apiv1.ResourceStatus {
+func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact, editable []string) *apiv1.ResourceStatus {
 	if mark == nil {
 		return status
 	}
@@ -129,7 +133,7 @@ func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact) 
 	}
 	status.Managed = &apiv1.ManagedStatus{
 		Manager: gwperm.Module, ManagerDisplayName: managedDisplayName, ManagerActive: true,
-		SourceLabel: mark.SourceLabel, EditableFields: []string{"description"},
+		SourceLabel: mark.SourceLabel, EditableFields: slices.Clone(editable),
 	}
 	return status
 }

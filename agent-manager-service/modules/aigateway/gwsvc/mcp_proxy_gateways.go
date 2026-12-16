@@ -176,14 +176,17 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 		// One gateway per (artifact, environment) is the invariant, so the placed row names the binding's gateway.
 		gatewayID := row.GatewayUUID.String()
 		envBinding.GatewayID = &gatewayID
-		gateway, ok := byGateway[row.GatewayUUID]
-		if !ok {
-			continue
+		// An import is the exception: every gateway of the environment that created it runs it, so each is reported.
+		for _, placed := range deployedRows(rowsByArtifact[artifactUUID]) {
+			gateway, ok := byGateway[placed.GatewayUUID]
+			if !ok {
+				continue
+			}
+			// spec.endpoints[].gateways reads back as handles, the form a document writes.
+			endpointDTO.Gateways = append(endpointDTO.Gateways, gateway.Name)
+			gateways = append(gateways, gateway.Name)
+			placement = append(placement, mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status, endpointDTO.ID))
 		}
-		// spec.endpoints[].gateways reads back as handles, the form a document writes.
-		endpointDTO.Gateways = append(endpointDTO.Gateways, gateway.Name)
-		gateways = append(gateways, gateway.Name)
-		placement = append(placement, mcpPlacementOf(*row, gateway, shown.Status, endpointDTO.ID))
 	}
 	dto.Placement, dto.Gateways = placement, gateways
 	return nil
@@ -252,18 +255,27 @@ func (s *MCPProxyService) listMCPPlacement(
 		rowsByArtifact[row.ArtifactUUID] = append(rowsByArtifact[row.ArtifactUUID], row)
 	}
 	for _, artifactUUID := range artifacts {
-		row := gwmodels.ShownStatusRecord(rowsByArtifact[artifactUUID])
-		if row == nil || row.StatusDesired != gwmodels.DeploymentStatusDeployed {
-			continue
-		}
-		gateway, ok := byGateway[row.GatewayUUID]
-		if !ok {
-			continue
-		}
 		at := bindingOf[artifactUUID]
-		out[at.proxy] = append(out[at.proxy], mcpPlacementOf(*row, gateway, gwmodels.UserStatusOf(*row).Status, at.endpoint))
+		for _, placed := range deployedRows(rowsByArtifact[artifactUUID]) {
+			gateway, ok := byGateway[placed.GatewayUUID]
+			if !ok {
+				continue
+			}
+			out[at.proxy] = append(out[at.proxy], mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status, at.endpoint))
+		}
 	}
 	return out, nil
+}
+
+// deployedRows are the rows meant to be deployed.
+func deployedRows(rows []gwmodels.DeploymentStatusRecord) []gwmodels.DeploymentStatusRecord {
+	var out []gwmodels.DeploymentStatusRecord
+	for _, row := range rows {
+		if row.StatusDesired == gwmodels.DeploymentStatusDeployed {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // reportWrittenMCPPlacement reports the placement of a proxy the request has just saved. The write

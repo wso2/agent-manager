@@ -230,7 +230,7 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	}
 	if imported {
 		// The gateway owns everything but the description, so nothing else is checked or written.
-		return s.updateDescription(proxyID, ouID, updates.Description)
+		return s.updateDescription(ctx, proxyID, ouID, updates.Description)
 	}
 
 	// Validate provider if specified
@@ -288,14 +288,14 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 }
 
 // updateDescription saves only the description of a proxy a gateway created and returns the stored proxy.
-func (s *LLMProxyService) updateDescription(proxyID, ouID, description string) (*gwmodels.LLMProxy, error) {
-	if err := s.proxyRepo.UpdateDescription(proxyID, ouID, description); err != nil {
+func (s *LLMProxyService) updateDescription(ctx context.Context, proxyID, ouID, description string) (*gwmodels.LLMProxy, error) {
+	if err := s.proxyRepo.UpdateDescription(ctx, proxyID, ouID, description); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}
 		return nil, fmt.Errorf("failed to update proxy: %w", err)
 	}
-	updated, err := s.proxyRepo.GetByID(proxyID, ouID)
+	updated, err := s.proxyRepo.GetByIDCtx(ctx, proxyID, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch updated proxy: %w", err)
 	}
@@ -385,7 +385,11 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	ref := proxyPlacement(proxy, proxyID, ouID, uuid.Nil).ArtifactRef
 	return proxyDeleteError(deploymentService.tx(ctx, func(tx *gorm.DB) error {
 		if imported {
-			// A push can record the import as deployed after the check above; the importer writes under this lock.
+			// A push can record the import as deployed after the check above, even from a gateway with no status row
+			// yet; every import locks the proxy row first, so this waits for it.
+			if err := lockLLMProxy(ctx, tx, proxy.UUID); err != nil {
+				return err
+			}
 			if err := deploymentService.deploymentRepo.LockStatusRows(ctx, tx, ouID, []uuid.UUID{proxy.UUID}); err != nil {
 				return err
 			}

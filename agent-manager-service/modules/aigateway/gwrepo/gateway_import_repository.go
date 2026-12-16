@@ -135,7 +135,7 @@ func (r *GatewayImportRepo) MarksOf(ctx context.Context, ouID string, artifactID
 	}
 	var marks []gwmodels.ImportedArtifact
 	if err := r.on(ctx, nil).Where("org_id = ? AND artifact_id IN ?", ouID, artifactIDs).Find(&marks).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to list the import marks: %w", err)
 	}
 	for _, m := range marks {
 		out[m.ArtifactUUID] = m

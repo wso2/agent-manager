@@ -289,14 +289,11 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 	// variables per agent, which can outlast the HTTP write timeout and would then report a
 	// committed update as a failure. A caller reading agents straight back may briefly see
 	// them still unbound.
-	// A proxy a gateway created saved only its description, so no binding changed.
-	if resp.Import == nil {
-		reconcileMCPBindingsInBackground(ctx, log, "UpdateMCPProxy",
-			func(reconcileCtx context.Context) error {
-				return c.agentConfigService.ReconcileMCPBindingsForProxy(reconcileCtx, ouID, proxyID)
-			},
-			"ouID", ouID, "proxyID", proxyID)
-	}
+	reconcileMCPBindingsInBackground(ctx, log, "UpdateMCPProxy",
+		func(reconcileCtx context.Context) error {
+			return c.agentConfigService.ReconcileMCPBindingsForProxy(reconcileCtx, ouID, proxyID)
+		},
+		"ouID", ouID, "proxyID", proxyID)
 
 	out, err := gwconv.MCPProxyDocument(resp)
 	if err != nil {

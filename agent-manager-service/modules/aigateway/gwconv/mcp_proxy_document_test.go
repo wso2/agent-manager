@@ -428,3 +428,23 @@ func TestMCPProxyListReportsManaged(t *testing.T) {
 	require.NotNil(t, out.List[1].Status)
 	assert.Nil(t, out.List[1].Status.Managed)
 }
+
+func TestMCPProxyDocumentsOfAProjectImportEditNothing(t *testing.T) {
+	dto := mcpProxy()
+	dto.Import, dto.ProjectName = &gwmodels.ImportedArtifact{SourceLabel: "edge-gw"}, ptr("proj-a")
+
+	doc, err := gwconv.MCPProxyDocument(dto)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, doc.Status.Managed.EditableFields, "a project proxy refuses every edit")
+
+	list, err := gwconv.MCPProxyList(&gwmodels.MCPProxyListResponse{
+		Count: 1,
+		List: []gwmodels.MCPProxyListItem{{
+			ID: ptr("imported"), Name: ptr("Imported"), Version: ptr("v1.0"), ProjectName: ptr("proj-a"),
+			Import: &gwmodels.ImportedArtifact{SourceLabel: "edge-gw"},
+		}},
+		Pagination: gwmodels.PaginationInfo{Count: 1, Limit: 20},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, list.List[0].Status.Managed.EditableFields)
+}

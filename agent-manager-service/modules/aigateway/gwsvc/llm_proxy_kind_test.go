@@ -488,7 +488,7 @@ func TestScenarioBRollbackWhoseRestoreFailsKeepsTheNewDeployment(t *testing.T) {
 func TestScenarioBRollbackAfterTheOldDeploymentIsBackStillDeletesTheNewOne(t *testing.T) {
 	f := newProxyFixture(t)
 	svc, proxy, prior, gateway, old, next := scenarioBRollback(t, f)
-	_, err := f.proxies.RestoreLLMProxyDeployment(proxy.Handle, old.DeploymentID.String(), gateway.String(), f.sync.ouID)
+	_, err := f.proxies.RestoreLLMProxyDeployment(context.Background(), proxy.Handle, old.DeploymentID.String(), gateway.String(), f.sync.ouID)
 	require.NoError(t, err)
 	before := len(f.hub.published)
 

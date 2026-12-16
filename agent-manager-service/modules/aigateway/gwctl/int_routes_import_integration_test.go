@@ -277,7 +277,5 @@ func TestImportRouteOrgMCP(t *testing.T) {
 	assert.Equal(t, handle, spec["mcpServer"], "the proxy fronts the imported server")
 
 	list := expectInto[intDeploymentsResponse](t, a.call(http.MethodGet, "/deployments", nil), http.StatusOK)
-	for _, d := range list.Deployments {
-		assert.NotEqual(t, res.ID, d.ArtifactID, "an import is never sent back to the gateway")
-	}
+	assert.Empty(t, list.Deployments, "an import is never sent back to the gateway")
 }

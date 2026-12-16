@@ -50,9 +50,10 @@ func importedLLMSecurity(
 	return security, policies
 }
 
-// importedMCPSecurity is importedLLMSecurity for an MCP proxy's endpoint, whose security is off when no policy asks
-// for a key.
+// importedMCPSecurity is importedLLMSecurity for an MCP proxy's endpoint. Security is on only for a policy in the
+// exact shape AMP renders; any other policy stays the only key check, since a render would replace it.
 func importedMCPSecurity(policies []gwmodels.MCPPolicy) (*gwmodels.SecurityConfig, []gwmodels.MCPPolicy) {
+	off := false
 	for i, policy := range policies {
 		if policy.Name != apiKeyAuthPolicyName {
 			continue
@@ -63,11 +64,10 @@ func importedMCPSecurity(policies []gwmodels.MCPPolicy) (*gwmodels.SecurityConfi
 		}
 		if policy.Version == apiKeyAuthPolicyVersion && policy.DisplayName == "" && policy.ExecutionCondition == nil &&
 			renderedAPIKeyParams(policy.Params) {
-			policies = slices.Delete(slices.Clone(policies), i, i+1)
+			return apiKeySecurity(key, in), slices.Delete(slices.Clone(policies), i, i+1)
 		}
-		return apiKeySecurity(key, in), policies
+		return &gwmodels.SecurityConfig{Enabled: &off}, policies
 	}
-	off := false
 	return &gwmodels.SecurityConfig{Enabled: &off}, policies
 }
 

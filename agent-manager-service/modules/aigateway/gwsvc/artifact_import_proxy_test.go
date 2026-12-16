@@ -21,6 +21,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -171,6 +172,98 @@ func TestImportLLMProxyStagesTheCredentialForAnExternalVault(t *testing.T) {
 	secret, err := vault.Get(context.Background(), f.ouID, gwsecret.LLMProxy(f.stored(t).UUID))
 	require.NoError(t, err)
 	assert.Equal(t, "sk-rotated", secret)
+}
+
+// replayingVault rolls back a transaction's first run, with the credentials it stored, and runs it again, as a retry
+// after a deadlock does.
+type replayingVault struct {
+	*gwtest.Secrets
+	stored [][2]string
+	runs   int
+}
+
+func (v *replayingVault) Put(ctx context.Context, orgID, path, value string) error {
+	v.stored = append(v.stored, [2]string{orgID, path})
+	return v.Secrets.Put(ctx, orgID, path, value)
+}
+
+func (v *replayingVault) In(*gorm.DB) modkit.Secrets { return v }
+
+func (v *replayingVault) WithCredentialTransaction(
+	ctx context.Context, gdb *gorm.DB, fn func(context.Context, *gorm.DB) error,
+) error {
+	errRetry := errors.New("retry")
+	v.runs, v.stored = v.runs+1, nil
+	err := gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := fn(ctx, tx); err != nil {
+			return err
+		}
+		return errRetry
+	})
+	if !errors.Is(err, errRetry) {
+		return err
+	}
+	for _, s := range v.stored {
+		if err := v.Secrets.Delete(ctx, s[0], s[1]); err != nil {
+			return err
+		}
+	}
+	v.runs++
+	return gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(ctx, tx) })
+}
+
+func TestImportLLMProxyRetryStoresTheCredentialAgain(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	vault := &replayingVault{Secrets: gwtest.NewSecrets()}
+	f.llm = gwrepo.NewLLMProxyRepo(db.GetDB(), vault)
+	f.svc.llmProxies, f.svc.secrets = f.llm, vault
+	f.project(t, "proj-a")
+
+	resp := f.run(f.item(t, "proj-a", time.Now().UTC(), nil))
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, 2, vault.runs)
+	secret, err := vault.Get(context.Background(), f.ouID, gwsecret.LLMProxy(f.stored(t).UUID))
+	require.NoError(t, err, "the retry stores the pushed credential")
+	assert.Equal(t, proxyPrimary, secret)
+}
+
+func TestImportLLMProxyNewestRevisionWinsAcrossGateways(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	other, _ := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	withPath := func(c string) func(spec map[string]any) { return func(spec map[string]any) { spec["context"] = c } }
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, withPath("/new"))).Success)
+
+	resp := f.runOn(other, f.item(t, "proj-a", at.Add(-time.Minute), withPath("/old")))
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	p := f.stored(t)
+	assert.Equal(t, "/new", *p.Configuration.Context, "an older push from another gateway changes nothing")
+	placed, ok := f.placed(t, other, p.UUID)
+	require.True(t, ok, "the other gateway's placement is recorded")
+	assert.Equal(t, at.Add(-time.Minute).UnixMicro(), placed.Revision)
+
+	require.Equal(t, 1, f.runOn(other, f.item(t, "proj-a", at.Add(time.Minute), withPath("/newest"))).Success)
+	assert.Equal(t, "/newest", *f.stored(t).Configuration.Context)
+}
+
+func TestImportLLMProxyOlderRepeatInOnePushChangesNothing(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, nil)).Success)
+	newer := f.item(t, "proj-a", at.Add(2*time.Minute), func(spec map[string]any) { spec["context"] = "/newer" })
+	older := f.item(t, "proj-a", at.Add(time.Minute), func(spec map[string]any) { spec["context"] = "/older" })
+
+	resp := f.run(newer, older)
+
+	require.Equal(t, 2, resp.Success, "%+v", resp)
+	p := f.stored(t)
+	assert.Equal(t, "/newer", *p.Configuration.Context)
+	placed, _ := f.placed(t, f.gateway, p.UUID)
+	assert.Equal(t, at.Add(2*time.Minute).UnixMicro(), placed.Revision)
 }
 
 func TestImportLLMProxyUnknownProvider(t *testing.T) {

@@ -232,7 +232,7 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 	if err != nil {
 		return importOutcome{Err: err}
 	}
-	return importOutcome{ID: id, Err: itemErr}
+	return importOutcome{ID: id, Err: itemErr, RepairBindings: itemErr == nil}
 }
 
 // removedSince is the core id of the organization server when this gateway removed it after the push's revision, and
@@ -377,22 +377,27 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 	if err != nil {
 		return importOutcome{Err: err}
 	}
-	return importOutcome{ID: id}
+	return importOutcome{ID: id, RepairBindings: true}
 }
 
-// projectRefresh is false when this gateway already runs, or removed, a newer revision of the proxy, so an older push
-// leaves the proxy's settings alone. A project proxy has no core row to date the push by.
+// projectRefresh is false when any gateway runs a newer revision of the proxy, or this one removed it after the push,
+// so an older push leaves the proxy's settings alone. A project proxy has no core row to date the push by.
 func (i *mcpImporter) projectRefresh(ctx context.Context, tx *gorm.DB, in importInput) (bool, error) {
+	// Locked, so imports from every gateway and a delete take turns on the proxy.
 	proxy, err := i.svc.mcp.importedProxyRow(ctx, tx, in.OUID, in.Handle)
 	if err != nil || proxy == nil {
 		return true, err
 	}
+	newest, err := i.svc.deployments.NewestImportRevision(ctx, tx, in.OUID, mcpBindingArtifacts(proxy)...)
+	if err != nil {
+		return false, fmt.Errorf("failed to read the revisions of MCP proxy %q: %w", in.Handle, err)
+	}
+	if newest > in.Revision {
+		return false, nil
+	}
 	binding, bound := mcpBindingArtifact(proxy, in.EnvironmentID)
 	if !bound {
 		return true, nil
-	}
-	if placed, ok := in.Snapshot.Placed[binding]; ok && placed.Revision > in.Revision {
-		return false, nil
 	}
 	removed, err := i.svc.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, binding), in.Revision)
 	if err != nil {
