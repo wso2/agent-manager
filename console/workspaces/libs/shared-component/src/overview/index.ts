@@ -23,5 +23,6 @@ export * from "./panelProps";
 export * from "./OverviewPanels";
 export * from "./AgentOverviewActions";
 export * from "./SectionHeader";
+export * from "./OverviewCardHeader";
 export * from "./DonutIcon";
 export * from "./useAgentSetupState";

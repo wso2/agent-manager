@@ -32,10 +32,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: () => true,
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
-  NESTED_CARD_SX: {},
-  DonutIcon: () => null,
-  getDonutColorForPercent: () => "green",
-  SectionHeader: (p: { title: string }) => <h2>{p.title}</h2>,
+  OverviewCardHeader: (p: { title: string }) => <h2>{p.title}</h2>,
 }));
 
 import { useListMonitors, useMonitorScores } from "@agent-management-platform/api-client";
@@ -83,13 +80,33 @@ describe("EnvMonitorsSection", () => {
   it("shows each monitor's score over seven days, read by the IDs it carries", () => {
     setUp();
     renderSection();
-    expect(screen.getByText("50.00%")).toBeInTheDocument();
-    expect(screen.getByText("25.00%")).toBeInTheDocument();
+    expect(screen.getByText("50%")).toBeInTheDocument();
+    expect(screen.getByText("25%")).toBeInTheDocument();
     expect(useMonitorScores).toHaveBeenCalledWith(
       { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-2" },
       { timeRange: TraceListTimeRange.SEVEN_DAYS },
       { enabled: true },
     );
+  });
+
+  it("averages the scores and counts the monitors below the target", () => {
+    setUp();
+    renderSection();
+    // (50 + 25) / 2, rounded.
+    expect(screen.getByText("38%")).toBeInTheDocument();
+    expect(screen.getByText("2 below 80%")).toBeInTheDocument();
+  });
+
+  it("marks monitors continuous or historical and links each to its page", () => {
+    setUp(null, [monitor("m-1", "Tone check"), { ...monitor("m-2", "Helpfulness"), type: "past" }]);
+    renderSection();
+    const rows = screen.getAllByTestId("monitor-row");
+    expect(rows[0]).toHaveAttribute(
+      "href",
+      "/org/default/project/shop/agents/bot/environment/dev/evaluation/monitor/view/m-1",
+    );
+    expect(screen.getByText("Continuous")).toBeInTheDocument();
+    expect(screen.getByText("Historical")).toBeInTheDocument();
   });
 
   it("says once that observability-query isn't answering, in place of the tiles", () => {
@@ -107,7 +124,8 @@ describe("EnvMonitorsSection", () => {
     renderSection();
     expect(screen.queryByText("The observability data plane isn't answering")).not.toBeInTheDocument();
     expect(screen.getByText("Tone check")).toBeInTheDocument();
-    expect(screen.getAllByText("—")).toHaveLength(2);
+    // Each monitor's score and the average.
+    expect(screen.getAllByText("—")).toHaveLength(3);
   });
 
   it("renders nothing when the agent has no monitors", () => {

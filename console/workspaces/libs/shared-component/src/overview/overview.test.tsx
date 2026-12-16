@@ -36,7 +36,7 @@ import type { AgentOverviewActionProps } from "./panelProps";
 import { useSetupAgentDrawer } from "../setupAgent";
 import { SectionHeader, UppercaseCaptionLabel } from "./SectionHeader";
 
-const panel = (name: string, width?: "half" | "full"): ExternalComponentModule =>
+const panel = (name: string, width?: "half" | "full" | "main" | "side"): ExternalComponentModule =>
   ({
     moduleName: name,
     kind: "component",
@@ -70,6 +70,41 @@ describe("OverviewPanels", () => {
     expect(container.querySelectorAll(".MuiGrid-grid-md-12")[0]).toHaveTextContent("d:ag");
     // Full-width panels render without a grid wrapper.
     expect(screen.getByText("c:ag").parentElement).toBe(container);
+  });
+
+  it("puts a run of main panels and the side panels after it in one row", () => {
+    panelsByMount.overview = [
+      panel("cost", "main"),
+      panel("id", "side"),
+      panel("checklist", "main"),
+      panel("map", "main"),
+      panel("evals", "side"),
+      panel("traces", "side"),
+      panel("other", "side"),
+      panel("last"),
+    ];
+    const { container } = render(<OverviewPanels mountPoint="overview" props={{ agentId: "ag" }} />);
+    const rows = screen.getAllByTestId("overview-split-row");
+    // cost | id, then checklist+map | evals+traces, then a side-only row for "other".
+    expect(rows).toHaveLength(2);
+    const text = (el: Element, id: string) =>
+      Array.from(el.querySelectorAll(`[data-testid="${id}"] [data-testid="panel"]`)).map(
+        (p) => p.textContent,
+      );
+    expect(text(rows[0], "overview-main-column")).toEqual(["cost:ag"]);
+    expect(text(rows[0], "overview-side-column")).toEqual(["id:ag"]);
+    expect(text(rows[1], "overview-main-column")).toEqual(["checklist:ag", "map:ag"]);
+    expect(text(rows[1], "overview-side-column")).toEqual(["evals:ag", "traces:ag", "other:ag"]);
+    expect(screen.getByText("last:ag").parentElement).toBe(container);
+  });
+
+  it("starts a new row when a main panel follows side panels", () => {
+    panelsByMount.overview = [panel("a", "side"), panel("b", "main"), panel("c", "side")];
+    render(<OverviewPanels mountPoint="overview" props={{ agentId: "ag" }} />);
+    const rows = screen.getAllByTestId("overview-split-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('[data-testid="overview-main-column"]')).toBeNull();
+    expect(rows[1]).toHaveTextContent("b:agc:ag");
   });
 
   it("renders nothing for an empty mount point", () => {
@@ -198,10 +233,10 @@ describe("getDonutColorForPercent", () => {
   it.each([
     [null, "primary"],
     [100, "success"],
-    [70, "success"],
-    [69.9, "warning"],
-    [40, "warning"],
-    [39, "error"],
+    [80, "success"],
+    [79.9, "warning"],
+    [60, "warning"],
+    [59, "error"],
     [0, "error"],
   ])("%s -> %s", (percent, color) => expect(getDonutColorForPercent(percent)).toBe(color));
 });

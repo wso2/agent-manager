@@ -17,32 +17,66 @@
  */
 
 import { Fragment, type ComponentType } from "react";
-import { Grid } from "@wso2/oxygen-ui";
+import { Box, Card, Grid } from "@wso2/oxygen-ui";
 import {
   useExternalComponentModulesByMountPoint,
   type ExternalComponentModule,
 } from "@agent-management-platform/views";
+import { NESTED_CARD_SX } from "../components/OverviewSectionCard";
 
-/** Consecutive half-width panels pair into one row; a lone one fills its row. */
-function toRows(panels: ExternalComponentModule[]): ExternalComponentModule[][] {
-  const rows: ExternalComponentModule[][] = [];
-  for (let i = 0; i < panels.length; i++) {
-    const next = panels[i + 1];
-    if (panels[i].width === "half" && next?.width === "half") {
-      rows.push([panels[i], next]);
-      i++;
+type Row =
+  | { kind: "full"; panel: ExternalComponentModule }
+  | { kind: "half"; panels: ExternalComponentModule[] }
+  | { kind: "split"; main: ExternalComponentModule[]; side: ExternalComponentModule[] };
+
+/**
+ * Lays the panels out in rows: consecutive half-width panels pair into one row (a lone
+ * one fills its row); a run of "main" panels and the run of "side" panels after it share
+ * one row; anything else takes a row of its own.
+ */
+function toRows(panels: ExternalComponentModule[]): Row[] {
+  const rows: Row[] = [];
+  let i = 0;
+  while (i < panels.length) {
+    const panel = panels[i];
+    if (panel.width === "main" || panel.width === "side") {
+      const main: ExternalComponentModule[] = [];
+      const side: ExternalComponentModule[] = [];
+      while (panels[i]?.width === "main") main.push(panels[i++]);
+      while (panels[i]?.width === "side") side.push(panels[i++]);
+      rows.push({ kind: "split", main, side });
+    } else if (panel.width === "half" && panels[i + 1]?.width === "half") {
+      rows.push({ kind: "half", panels: [panel, panels[i + 1]] });
+      i += 2;
     } else {
-      rows.push([panels[i]]);
+      rows.push(
+        panel.width === "half" ? { kind: "half", panels: [panel] } : { kind: "full", panel },
+      );
+      i += 1;
     }
   }
   return rows;
 }
 
+const rowKey = (panels: ExternalComponentModule[]) => panels.map((p) => p.moduleName).join("+");
+
+// A panel that has nothing to show renders null, leaving its wrapper empty: the wrapper
+// is hidden, and a column whose wrappers are all empty is hidden too, so the other
+// column of the row takes its width.
+const HIDE_EMPTY_SX = {
+  "& > :empty": { display: "none" },
+  "&:not(:has(> :not(:empty)))": { display: "none" },
+} as const;
+
+// Stacked on narrow screens; two thirds and one third side by side from md up.
+const columnFlex = (grow: number) => ({ xs: "none", md: `${grow} 1 0` });
+
 /**
  * Renders the panels modules contribute at an overview mount point, in their
- * `order`, each with `props`. A panel that has nothing to show renders null;
- * to give up its half of a row instead, it should not be active (an
- * activation hook), so its partner takes the full row.
+ * `order`, each with `props`, laid out by their `width` (see PanelWidth). A panel
+ * that has nothing to show should render null: in a main/side row its column then
+ * gives its width to the other; to give up its half of a half-width row instead, it
+ * should not be active (an activation hook), so its partner takes the full row.
  */
 export function OverviewPanels<P extends object>({
   mountPoint,
@@ -52,24 +86,82 @@ export function OverviewPanels<P extends object>({
   props: P;
 }) {
   const panels = useExternalComponentModulesByMountPoint(mountPoint);
+  const render = (panel: ExternalComponentModule) => {
+    const Panel = panel.component as unknown as ComponentType<P>;
+    return <Panel {...props} />;
+  };
   return (
     <>
       {toRows(panels).map((row) => {
-        const render = (panel: ExternalComponentModule) => {
-          const Panel = panel.component as unknown as ComponentType<P>;
-          return <Panel {...props} />;
-        };
-        if (row.length === 1 && row[0].width !== "half") {
-          return <Fragment key={row[0].moduleName}>{render(row[0])}</Fragment>;
+        if (row.kind === "full") {
+          return <Fragment key={row.panel.moduleName}>{render(row.panel)}</Fragment>;
+        }
+        if (row.kind === "half") {
+          return (
+            <Grid key={rowKey(row.panels)} container spacing={2} sx={{ mb: 1.5 }}>
+              {row.panels.map((panel) => (
+                <Grid
+                  key={panel.moduleName}
+                  size={{ xs: 12, md: row.panels.length === 2 ? 6 : 12 }}
+                >
+                  {render(panel)}
+                </Grid>
+              ))}
+            </Grid>
+          );
         }
         return (
-          <Grid key={row.map((p) => p.moduleName).join("+")} container spacing={2} sx={{ mb: 1.5 }}>
-            {row.map((panel) => (
-              <Grid key={panel.moduleName} size={{ xs: 12, md: row.length === 2 ? 6 : 12 }}>
-                {render(panel)}
-              </Grid>
-            ))}
-          </Grid>
+          <Box
+            key={rowKey([...row.main, ...row.side])}
+            data-testid="overview-split-row"
+            sx={{
+              display: "flex",
+              flexDirection: { xs: "column", md: "row" },
+              alignItems: "stretch",
+              gap: 2,
+              mb: 2,
+            }}
+          >
+            {row.main.length > 0 && (
+              <Box
+                data-testid="overview-main-column"
+                sx={{
+                  flex: columnFlex(2),
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 2,
+                  ...HIDE_EMPTY_SX,
+                }}
+              >
+                {row.main.map((panel) => (
+                  <Box key={panel.moduleName}>{render(panel)}</Box>
+                ))}
+              </Box>
+            )}
+            {row.side.length > 0 && (
+              // One card; each panel is a section of it, divided from the one above.
+              <Card
+                variant="outlined"
+                data-testid="overview-side-column"
+                sx={{
+                  ...NESTED_CARD_SX,
+                  flex: columnFlex(1),
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  ...HIDE_EMPTY_SX,
+                  "& > :not(:empty) ~ :not(:empty)": { borderTop: 1, borderColor: "divider" },
+                }}
+              >
+                {row.side.map((panel) => (
+                  <Box key={panel.moduleName} sx={{ px: 2.5, py: 2 }}>
+                    {render(panel)}
+                  </Box>
+                ))}
+              </Card>
+            )}
+          </Box>
         );
       })}
     </>

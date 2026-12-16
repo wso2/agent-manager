@@ -36,7 +36,7 @@ export interface ExternalComponentModule extends ExternalModuleCore {
   /** Sort key at the mount point (plugin panels); modules are listed in this order. */
   order?: number;
   /** Requested width where the mount point lays panels out in rows. */
-  width?: 'full' | 'half';
+  width?: 'full' | 'half' | 'main' | 'side';
 }
 
 export interface ExternalNavItem extends ExternalModuleCore {

@@ -118,17 +118,30 @@ describe("aiCostManagementPlugin", () => {
 
   it("adds the provider's cost to its Overview tab for users who can read cost", async () => {
     const panels = contributions.filter((c) => c.type === "panel");
-    expect(panels).toHaveLength(1);
-    expect(panels[0]).toMatchObject({
-      id: "llm-provider-cost",
-      mountPoint: PLUGIN_MOUNT_POINTS.llmProviderOverview,
+    expect(panels).toHaveLength(2);
+    const panel = panels.find((p) => p.id === "llm-provider-cost")!;
+    expect(panel).toMatchObject({ mountPoint: PLUGIN_MOUNT_POINTS.llmProviderOverview });
+    hoisted.access.add("cost_read");
+    expect(panel.useActivation()).toBe(true);
+    hoisted.access.clear();
+    expect(panel.useActivation()).toBe(false);
+    const loaded = await panel.load();
+    expect(loaded.default.name).toBe("LLMProviderCostPanel");
+  });
+
+  it("adds the agent's Cost card to the agent overview's main column", async () => {
+    const panel = contributions.find((c) => c.id === "agent-overview-cost")!;
+    expect(panel).toMatchObject({
+      type: "panel",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
+      width: "main",
     });
     hoisted.access.add("cost_read");
-    expect(panels[0].useActivation()).toBe(true);
+    expect(panel.useActivation()).toBe(true);
     hoisted.access.clear();
-    expect(panels[0].useActivation()).toBe(false);
-    const loaded = await panels[0].load();
-    expect(loaded.default.name).toBe("LLMProviderCostPanel");
+    expect(panel.useActivation()).toBe(false);
+    const loaded = await panel.load();
+    expect(loaded.default.name).toBe("AgentOverviewCostPanel");
   });
 
   it("limits the overview nav item to its own path", () => {

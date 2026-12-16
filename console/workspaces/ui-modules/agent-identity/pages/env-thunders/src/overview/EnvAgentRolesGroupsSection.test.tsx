@@ -78,6 +78,7 @@ beforeEach(() => {
     isLoading: false,
     isError: false,
   };
+  apiState.queries.useGetAgent = { data: { name: "support-bot", displayName: "Support bot" } };
   apiState.queries.useListAgentIdentityAgents = {
     data: {
       agents: [
@@ -114,11 +115,32 @@ describe("EnvAgentRolesGroupsSection", () => {
     expect(screen.getByText("tid-1")).toBeInTheDocument();
     expect(screen.getByText("Roles: admin, viewer")).toBeInTheDocument();
     expect(screen.getByText("Groups: on-call")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "View" })).toHaveAttribute(
       "href",
       "/org/acme/project/shop/agents/support-bot/agent-id?identityEnv=dev",
     );
     expect(last(rolesAndGroups.calls)).toEqual({ ...IDS, enabled: true });
+  });
+
+  it("shows an externally managed identity's provider and looks up no Thunder identity", () => {
+    apiState.queries.useGetAgent = {
+      data: {
+        name: "support-bot",
+        identity: { source: "trusted_idp", issuer: "https://idp.example/oauth2/token" },
+      },
+    };
+    apiState.queries.useListIdentityProviders = {
+      data: { list: [{ issuer: "https://idp.example/oauth2/token", displayName: "ThunderID" }] },
+    };
+    renderCard();
+
+    expect(screen.getByText("Identity provider")).toBeInTheDocument();
+    expect(screen.getByText("ThunderID")).toBeInTheDocument();
+    expect(screen.getByText("Externally managed")).toBeInTheDocument();
+    expect(screen.queryByText("tid-1")).not.toBeInTheDocument();
+    expect(last(apiState.calls.useListAgentIdentityAgents ?? [])).toEqual([
+      { orgName: "", envName: "" },
+    ]);
   });
 
   it("copies the agent ID", () => {

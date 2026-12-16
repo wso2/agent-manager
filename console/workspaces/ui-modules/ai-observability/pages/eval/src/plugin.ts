@@ -99,11 +99,13 @@ export const evalPlugin: PluginManifest = {
       useActivation: useEvaluatorAccess,
     },
     {
-      // Agent overview, per environment: evaluation monitors and scores.
+      // Agent overview, per environment: evaluation monitors and scores, in the side
+      // column beside the agent map (20), above Traces (70).
       type: "panel",
       id: "overview-monitors",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 60,
+      width: "side",
       useActivation: useMonitorAccess,
       load: () => import("./index").then((m) => ({ default: m.EnvMonitorsSection as ComponentType })),
     },

@@ -105,12 +105,13 @@ export const agentIdentityPlugin: PluginManifest = {
       useSummary: useIdentityRolesSummary,
     },
     {
-      // Agent overview, per environment: the agent's identity, roles and groups.
+      // Agent overview, per environment: the agent's identity, roles and groups, in the
+      // side column beside the Cost card (5), above the agent map's row (10, 20).
       type: "panel",
       id: "overview-roles-groups",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 30,
-      width: "half",
+      order: 8,
+      width: "side",
       load: () => import("./index").then((m) => ({ default: m.EnvAgentRolesGroupsSection as ComponentType })),
     },
     {

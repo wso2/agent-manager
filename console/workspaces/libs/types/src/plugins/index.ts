@@ -240,6 +240,9 @@ export interface PluginAgentTabContribution extends PluginContributionBase {
  * (MountPoints) or a page's (PLUGIN_MOUNT_POINTS). The page decides what props
  * the component receives; see each mount point's documentation.
  */
+/** How much of an overview row a panel takes; see PluginPanelContribution.width. */
+export type PanelWidth = "full" | "half" | "main" | "side";
+
 export interface PluginPanelContribution extends PluginContributionBase {
   type: "panel";
   mountPoint: string;
@@ -247,12 +250,18 @@ export interface PluginPanelContribution extends PluginContributionBase {
   /** Sort key at the mount point; lower comes first. Defaults to 0. */
   order?: number;
   /**
-   * "half" asks for half a row on wide screens, beside the next half-width
-   * panel; one without a partner takes the full row. Defaults to "full".
-   * Only mount points that lay panels out in rows (the overview sections)
-   * honour it.
+   * Where the panel sits, at mount points that lay panels out in rows (the
+   * overview sections); others ignore it. Defaults to "full".
+   * - "half": half a row on wide screens, beside the next half-width panel;
+   *   one without a partner takes the full row.
+   * - "main" and "side": the two columns of a row, two thirds and one third.
+   *   A run of "main" panels stacks in the main column and the run of "side"
+   *   panels after it stacks in the side column of the same row. The side
+   *   column is one card, its panels sections of it split by dividers, so a
+   *   "side" panel draws no card of its own. A column with nothing to show
+   *   gives its width to the other.
    */
-  width?: "full" | "half";
+  width?: PanelWidth;
 }
 
 /** What a resource-summary card shows, from its `useSummary` hook. */

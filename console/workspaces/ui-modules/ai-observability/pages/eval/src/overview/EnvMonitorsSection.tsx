@@ -16,23 +16,10 @@
  * under the License.
  */
 
-import React, { useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useScoreAccess } from "../hooks/useScoreAccess";
-import {
-  NESTED_CARD_SX,
-  DonutIcon,
-  getDonutColorForPercent,
-  SectionHeader,
-} from "@agent-management-platform/shared-component";
-import {
-    Box,
-    Card,
-    CardContent,
-    IconButton,
-    Skeleton,
-    Typography,
-} from "@wso2/oxygen-ui";
-import { ExternalLink } from "@wso2/oxygen-ui-icons-react";
+import { OverviewCardHeader } from "@agent-management-platform/shared-component";
+import { Box, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
 import {
     isQueryUnreachable,
     useListMonitors,
@@ -45,7 +32,7 @@ import {
     type MonitorReadParams,
     type MonitorResponse,
 } from "@agent-management-platform/types";
-import { formatTraceWindow } from "@agent-management-platform/views";
+import { scoreBand, SCORE_GOOD } from "@agent-management-platform/views";
 import { generatePath, Link } from "react-router-dom";
 import { PlaneUnavailableNotice } from "../subComponents/PlaneUnavailableNotice";
 
@@ -56,6 +43,18 @@ interface EnvMonitorsSectionProps {
     envId: string;
 }
 
+/**
+ * Where a score turns good, as a percentage: marked on each bar, and the summary counts
+ * the monitors below it. The same line as on the monitors pages and trace scores.
+ */
+const SCORE_TARGET = SCORE_GOOD * 100;
+
+/** Monitors listed by name; the rest still count towards the average. */
+const LISTED = 5;
+
+const monitorNav = absoluteRouteMap.children.org.children.projects.children.agents
+    .children.environment.children.evaluation.children.monitor;
+
 const getMean = (evaluators: EvaluatorScoreSummary[]): number | null => {
     const means = evaluators
         .map((e) => e.aggregations?.["mean"])
@@ -64,8 +63,8 @@ const getMean = (evaluators: EvaluatorScoreSummary[]): number | null => {
     return means.reduce((a, b) => a + b, 0) / means.length;
 };
 
-/** A tile's score query: the monitor by its IDs, over the last seven days. */
-const tileScores = (orgId: string, projectId: string, monitor: MonitorResponse) => ({
+/** A monitor's score query: the monitor by its IDs, over the last seven days. */
+const monitorScores = (orgId: string, projectId: string, monitor: MonitorResponse) => ({
     params: {
         orgName: orgId,
         projName: projectId,
@@ -76,136 +75,196 @@ const tileScores = (orgId: string, projectId: string, monitor: MonitorResponse) 
 });
 
 /** No monitor yet: a score query that asks nothing. */
-const NO_TILE = {
+const NO_MONITOR = {
     params: { orgName: "", projName: "", agentId: undefined, monitorId: undefined },
     query: {},
 };
 
-/** Human-friendly run cadence for continuous monitors, e.g. "Runs every 10 mins". */
-const formatRunInterval = (minutes?: number): string | null => {
-    if (!minutes || minutes <= 0) return null;
-    if (minutes < 60) return `Runs every ${minutes} min${minutes === 1 ? "" : "s"}`;
-    if (minutes === 60) return "Runs hourly";
-    if (minutes === 1440) return "Runs daily";
-    if (minutes % 1440 === 0) return `Runs every ${minutes / 1440} days`;
-    if (minutes % 60 === 0) return `Runs every ${minutes / 60} hours`;
-    const hours = Math.floor(minutes / 60);
-    return `Runs every ${hours}h ${minutes % 60}m`;
-};
+/** A score's colour, in the bands every evaluation score uses. */
+const scoreColor = (percent: number | null) =>
+    percent === null ? "text.secondary" : `${scoreBand(percent / 100)}.main`;
 
-interface MonitorTileProps {
+/** A monitor's score as a percentage: undefined while loading, null when there is none. */
+type Score = number | null | undefined;
+
+/** Reads one monitor's score and reports it to the section, which averages them. */
+function useReportedScore(
+    orgId: string,
+    projectId: string,
+    monitor: MonitorResponse,
+    onScore: (id: string, score: Score) => void,
+): Score {
+    const canReadScores = useScoreAccess();
+    const { params, query } = useMemo(
+        () => monitorScores(orgId, projectId, monitor),
+        [orgId, projectId, monitor],
+    );
+    const { data, isLoading } = useMonitorScores(params, query, { enabled: canReadScores });
+    const score: Score = !canReadScores
+        ? null
+        : isLoading
+          ? undefined
+          : (() => {
+              const mean = data ? getMean(data.evaluators) : null;
+              return mean === null ? null : mean * 100;
+          })();
+    useEffect(() => onScore(monitor.id, score), [onScore, monitor.id, score]);
+    return score;
+}
+
+interface MonitorProps {
     monitor: MonitorResponse;
     orgId: string;
     projectId: string;
     agentId: string;
     envId: string;
+    onScore: (id: string, score: Score) => void;
 }
 
-const MonitorTile: React.FC<MonitorTileProps> = ({ monitor, orgId, projectId, agentId, envId }) => {
-    const canReadScores = useScoreAccess();
-    const { params, query } = useMemo(
-        () => tileScores(orgId, projectId, monitor),
-        [orgId, projectId, monitor],
-    );
-    const { data: scoresData, isLoading } = useMonitorScores(params, query, {
-        enabled: canReadScores,
+/** A monitor past the listed ones: only its score, for the average. */
+const ScoreProbe: React.FC<MonitorProps> = ({ monitor, orgId, projectId, onScore }) => {
+    useReportedScore(orgId, projectId, monitor, onScore);
+    return null;
+};
+
+const Dot: React.FC<{ live: boolean }> = ({ live }) => (
+    <Box
+        aria-hidden
+        sx={{
+            width: 7,
+            height: 7,
+            borderRadius: "50%",
+            flexShrink: 0,
+            bgcolor: live ? "success.main" : "text.disabled",
+        }}
+    />
+);
+
+/** A score as a bar, with the target marked across it. */
+const ScoreBar: React.FC<{ percent: number | null }> = ({ percent }) => (
+    <Box sx={{ position: "relative", height: 6, borderRadius: 3, bgcolor: "action.selected" }}>
+        {percent !== null && (
+            <Box
+                sx={{
+                    position: "absolute",
+                    inset: 0,
+                    width: `${Math.min(Math.max(percent, 0), 100)}%`,
+                    borderRadius: 3,
+                    bgcolor: scoreColor(percent),
+                }}
+            />
+        )}
+        <Box
+            aria-hidden
+            sx={{
+                position: "absolute",
+                left: `${SCORE_TARGET}%`,
+                top: -3,
+                width: 2,
+                height: 12,
+                borderRadius: 1,
+                bgcolor: "text.secondary",
+            }}
+        />
+    </Box>
+);
+
+const formatPercent = (percent: Score) =>
+    percent === undefined || percent === null ? "—" : `${Math.round(percent)}%`;
+
+/**
+ * One monitor: whether it is continuous or historical (named as on the monitors pages),
+ * its name, and its score as a bar.
+ */
+const MonitorRow: React.FC<MonitorProps> = (props) => {
+    const { monitor, orgId, projectId, agentId, envId, onScore } = props;
+    const score = useReportedScore(orgId, projectId, monitor, onScore);
+    const name = monitor.displayName || monitor.name;
+    const href = generatePath(monitorNav.children.view.path, {
+        orgId, projectId, agentId, envId, monitorId: monitor.name,
     });
-
-    const scorePercent = useMemo(() => {
-        if (!scoresData) return null;
-        const mean = getMean(scoresData.evaluators);
-        return mean !== null ? (mean * 100) : null;
-    }, [scoresData]);
-
-    const monitorHref = generatePath(
-        absoluteRouteMap.children.org.children.projects.children.agents
-            .children.environment.children.evaluation.children.monitor.children.view.path,
-        { orgId, projectId, agentId, envId, monitorId: monitor.name },
-    );
-
-    const evaluatorNames = monitor.evaluators.map((e) => e.displayName).join(" · ");
-    const color = getDonutColorForPercent(scorePercent);
-
-    // Surface a low-priority schedule hint so users understand the score's
-    // cadence: a fixed window for historical monitors, an interval for
-    // continuous (future) ones.
-    const scheduleLabel = useMemo(() => {
-        if (monitor.type === "past") {
-            if (!monitor.traceStart || !monitor.traceEnd) return null;
-            return formatTraceWindow(monitor.traceStart, monitor.traceEnd);
-        }
-        return formatRunInterval(monitor.intervalMinutes);
-    }, [monitor.type, monitor.traceStart, monitor.traceEnd, monitor.intervalMinutes]);
-
     return (
-        <Card variant="outlined" sx={NESTED_CARD_SX}>
-            <CardContent sx={{ display: "flex", alignItems: "center", gap: 2, "&:last-child": { pb: 1.5 } }}>
-                {isLoading ? (
-                    <Skeleton variant="circular" width={52} height={52} />
-                ) : (
-                    <DonutIcon percent={scorePercent ?? 0} color={color} size={72} />
-                )}
-                <Box minWidth={0} flex={1} overflow="hidden">
-                    {isLoading ? (
-                        <Skeleton variant="text" width={48} />
-                    ) : (
-                        <Typography variant="h6" lineHeight={1.2}>
-                            {scorePercent !== null ? `${scorePercent.toFixed(2)}%` : "—"}
-                        </Typography>
-                    )}
-                    <Box display="flex" alignItems="center" gap={0.5} minWidth={0}>
-                        <Typography variant="body2" noWrap fontWeight={500}>
-                            {monitor.displayName || monitor.name}
-                        </Typography>
-                        <IconButton
-                            size="small"
-                            component={Link}
-                            to={monitorHref}
-                            sx={{ p: 0.25, flexShrink: 0 }}
-                        >
-                            <ExternalLink size={12} />
-                        </IconButton>
-                    </Box>
-                    {evaluatorNames && (
-                        <Typography variant="caption" color="text.secondary" noWrap display="block" title={evaluatorNames}>
-                            {evaluatorNames}
-                        </Typography>
-                    )}
-                    {scheduleLabel && (
-                        <Typography variant="caption" color="text.disabled" noWrap display="block" title={scheduleLabel}>
-                            {scheduleLabel}
-                        </Typography>
-                    )}
-                </Box>
-            </CardContent>
-        </Card>
+        <Box
+            component={Link}
+            to={href}
+            data-testid="monitor-row"
+            sx={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(64px, 112px) 44px",
+                alignItems: "center",
+                columnGap: 1.5,
+                py: 0.75,
+                mx: -1,
+                px: 1,
+                borderRadius: 1,
+                color: "inherit",
+                textDecoration: "none",
+                "&:hover": { bgcolor: "action.hover" },
+            }}
+        >
+            <Box display="flex" alignItems="center" gap={1} minWidth={0}>
+                <Dot live={monitor.type !== "past"} />
+                <Typography variant="body2" noWrap title={name}>
+                    {name}
+                </Typography>
+            </Box>
+            {score === undefined ? (
+                <Skeleton variant="rounded" height={6} />
+            ) : (
+                <ScoreBar percent={score} />
+            )}
+            <Typography
+                variant="body2"
+                component="div"
+                fontWeight={600}
+                textAlign="right"
+                color={scoreColor(score ?? null)}
+                sx={{ fontVariantNumeric: "tabular-nums" }}
+            >
+                {score === undefined ? <Skeleton variant="text" width={32} /> : formatPercent(score)}
+            </Typography>
+        </Box>
     );
 };
 
+const Legend: React.FC = () => (
+    <Box display="flex" gap={2} mt={1}>
+        {[
+            { live: true, label: "Continuous" },
+            { live: false, label: "Historical" },
+        ].map(({ live, label }) => (
+            <Box key={label} display="flex" alignItems="center" gap={0.75}>
+                <Dot live={live} />
+                <Typography variant="caption" color="text.secondary">
+                    {label}
+                </Typography>
+            </Box>
+        ))}
+    </Box>
+);
+
 /**
- * The agent's monitors, rendered as a section inside an EnvironmentCard (alongside
- * EnvObservabilitySection). Monitors belong to the agent, not to an environment, so
- * every environment card lists the same ones. Renders nothing when the agent has none.
+ * The agent's monitors: a section of the overview's side card, above Traces. Their
+ * average score over the last seven days, how many fall below the target, and each
+ * monitor's score as a bar. Monitors belong to the agent, not to an environment, so
+ * every environment shows the same ones. Renders nothing when the agent has none.
  */
 export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     orgId, projectId, agentId, envId,
 }) => {
-    const { data: monitorsList, isLoading } = useListMonitors(
-        {
-            orgName: orgId,
-            projName: projectId,
-            agentName: agentId,
-        },
-    );
-
-    const monitors = monitorsList?.monitors ?? [];
+    const { data: monitorsList, isLoading } = useListMonitors({
+        orgName: orgId,
+        projName: projectId,
+        agentName: agentId,
+    });
+    const monitors = useMemo(() => monitorsList?.monitors ?? [], [monitorsList]);
     const canReadScores = useScoreAccess();
 
-    // The first tile's query, shared with it: when observability-query doesn't answer, the
-    // section says so once instead of showing every tile without a score.
-    const firstMonitor = monitorsList?.monitors[0];
+    // The first monitor's query, shared with its row: when observability-query doesn't
+    // answer, the section says so once instead of listing every monitor without a score.
+    const firstMonitor = monitors[0];
     const first = useMemo(
-        () => (firstMonitor ? tileScores(orgId, projectId, firstMonitor) : NO_TILE),
+        () => (firstMonitor ? monitorScores(orgId, projectId, firstMonitor) : NO_MONITOR),
         [orgId, projectId, firstMonitor],
     );
     const { error: firstError, refetch: refetchFirst } = useMonitorScores(
@@ -215,45 +274,85 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     );
     const planeAway = isQueryUnreachable(firstError);
 
+    const [scores, setScores] = useState<Record<string, Score>>({});
+    const onScore = useCallback((id: string, score: Score) => {
+        setScores((prev) => (prev[id] === score ? prev : { ...prev, [id]: score }));
+    }, []);
+
+    const summary = useMemo(() => {
+        const all = monitors.map((m) => scores[m.id]);
+        if (all.some((s) => s === undefined)) return undefined;
+        const known = all.filter((s): s is number => typeof s === "number");
+        if (known.length === 0) return null;
+        return {
+            average: known.reduce((a, b) => a + b, 0) / known.length,
+            below: known.filter((s) => s < SCORE_TARGET).length,
+        };
+    }, [monitors, scores]);
+
     if (!isLoading && monitors.length === 0) {
         return null;
     }
 
-    const allMonitorsHref = generatePath(
-        absoluteRouteMap.children.org.children.projects.children.agents
-            .children.environment.children.evaluation.children.monitor.path,
-        { orgId, projectId, agentId, envId },
-    );
-
-    const gridSx = {
-        display: "grid",
-        gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" },
-        gap: 1.5,
-    };
+    const allMonitorsHref = generatePath(monitorNav.path, { orgId, projectId, agentId, envId });
+    const rowProps = { orgId, projectId, agentId, envId, onScore };
 
     return (
-        <>
-            <SectionHeader title="Evaluations" viewAllHref={allMonitorsHref} />
+        <Box>
+            <OverviewCardHeader
+                title="Evaluations"
+                actionHref={allMonitorsHref}
+                actionLabel="View all"
+            />
             {isLoading ? (
-                <Box sx={gridSx}>
-                    {[1, 2, 3].map((i) => <Skeleton key={i} variant="rounded" height={96} />)}
+                <Box mt={1}>
+                    <Skeleton variant="text" width={120} height={48} />
+                    {[1, 2, 3].map((i) => <Skeleton key={i} variant="text" height={28} />)}
                 </Box>
             ) : planeAway ? (
                 <PlaneUnavailableNotice compact onRetry={() => void refetchFirst()} />
             ) : (
-                <Box sx={gridSx}>
-                    {monitors.map((monitor) => (
-                        <MonitorTile
-                            key={monitor.name}
-                            monitor={monitor}
-                            orgId={orgId}
-                            projectId={projectId}
-                            agentId={agentId}
-                            envId={envId}
-                        />
+                <>
+                    {canReadScores && (
+                        <>
+                            <Box display="flex" alignItems="center" gap={1.5} mt={0.5}>
+                                <Box display="flex" alignItems="baseline" gap={1} flex={1}>
+                                    {summary === undefined ? (
+                                        <Skeleton variant="text" width={72} height={48} />
+                                    ) : (
+                                        <Typography variant="h4" component="p" fontWeight={700}>
+                                            {formatPercent(summary?.average ?? null)}
+                                        </Typography>
+                                    )}
+                                    <Typography variant="body2" color="text.secondary">
+                                        average
+                                    </Typography>
+                                </Box>
+                                {summary && summary.below > 0 && (
+                                    <Chip
+                                        size="small"
+                                        color="warning"
+                                        label={`${summary.below} below ${SCORE_TARGET}%`}
+                                    />
+                                )}
+                            </Box>
+                            <Divider sx={{ my: 1.5 }} />
+                        </>
+                    )}
+                    {monitors.slice(0, LISTED).map((monitor) => (
+                        <MonitorRow key={monitor.id} monitor={monitor} {...rowProps} />
                     ))}
-                </Box>
+                    {monitors.slice(LISTED).map((monitor) => (
+                        <ScoreProbe key={monitor.id} monitor={monitor} {...rowProps} />
+                    ))}
+                    {monitors.length > LISTED && (
+                        <Typography variant="caption" color="text.secondary" display="block" mt={0.5}>
+                            {`+${monitors.length - LISTED} more`}
+                        </Typography>
+                    )}
+                    <Legend />
+                </>
             )}
-        </>
+        </Box>
     );
 };
