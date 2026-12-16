@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,11 +206,13 @@ func (s *publishScanService) PublishRunnerScan(
 	return &models.PublishShadowScanResponse{ScanID: scanID.String(), Status: models.ShadowScanSucceeded, FindingsCount: 1}, nil
 }
 
-func postScanResults(svc services.ShadowAgentService, scanID, body string) *httptest.ResponseRecorder {
+func postScanResults(t *testing.T, svc services.ShadowAgentService, scanID, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	scanClientInTest(t)
 	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results", strings.NewReader(body))
 	r.SetPathValue(PathParamShadowScanID, scanID)
 	w := httptest.NewRecorder()
-	NewShadowAgentController(svc).PublishScanResults(w, r)
+	NewShadowAgentController(svc).PublishScanResults(w, withScanToken(r, "ou-acme"))
 	return w
 }
 
@@ -218,10 +221,10 @@ func TestShadowPublishScanResults_DecodesTheBody(t *testing.T) {
 	body := `{"complete":true,"scannedRepositories":["a"],"failedRepositories":[{"name":"b","reason":"x"}],
 		"agents":[{"externalId":"e","name":"n","repository":"a","attributes":{"reviewedBy":"rules"},
 		"evidence":[{"code":"github.d1_agent_dependency","source":"requirements.txt","observed":{"n":1}}]}]}`
-	w := postScanResults(svc, uuid.NewString(), body)
+	w := postScanResults(t, svc, uuid.NewString(), body)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.True(t, svc.called)
-	assert.Empty(t, svc.ouID, "the org comes only from the scan token")
+	assert.Equal(t, "ou-acme", svc.ouID, "the org comes only from the scan token")
 	assert.True(t, svc.req.Complete)
 	require.Len(t, svc.req.Agents, 1)
 	assert.Equal(t, "github.d1_agent_dependency", svc.req.Agents[0].Evidence[0].Code)
@@ -250,14 +253,14 @@ func TestShadowPublishScanResults_RejectsBadBodies(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := &publishScanService{}
-			w := postScanResults(svc, uuid.NewString(), tc.body)
+			w := postScanResults(t, svc, uuid.NewString(), tc.body)
 			assert.Equal(t, tc.want, w.Code)
 			assert.False(t, svc.called, "a bad body never reaches the service")
 		})
 	}
 
 	svc := &publishScanService{}
-	w := postScanResults(svc, "not-a-uuid", `{}`)
+	w := postScanResults(t, svc, "not-a-uuid", `{}`)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.False(t, svc.called)
 }
@@ -269,7 +272,7 @@ func TestShadowPublishScanResults_RefusesResultsOverTheLimits(t *testing.T) {
 	routes := map[string]func(string) (*httptest.ResponseRecorder, bool){
 		"publish": func(body string) (*httptest.ResponseRecorder, bool) {
 			svc := &publishScanService{}
-			return postScanResults(svc, uuid.NewString(), body), svc.called
+			return postScanResults(t, svc, uuid.NewString(), body), svc.called
 		},
 		"upload": func(body string) (*httptest.ResponseRecorder, bool) {
 			svc := &uploadScanService{}
@@ -291,7 +294,7 @@ func TestShadowPublishScanResults_RefusesResultsOverTheLimits(t *testing.T) {
 // ignored rather than failing a long scan.
 func TestShadowPublishScanResults_IgnoresUnknownFields(t *testing.T) {
 	svc := &publishScanService{}
-	w := postScanResults(svc, uuid.NewString(),
+	w := postScanResults(t, svc, uuid.NewString(),
 		`{"complete":true,"runnerVersion":"2","agents":[{"externalId":"e","score":0.9,"repository":"a"}]}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.True(t, svc.called)
@@ -318,7 +321,7 @@ func TestShadowPublishScanResults_ErrorStatuses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := postScanResults(&publishScanService{err: tc.err}, uuid.NewString(), `{"complete":true}`)
+			w := postScanResults(t, &publishScanService{err: tc.err}, uuid.NewString(), `{"complete":true}`)
 			assert.Equal(t, tc.want, w.Code)
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
@@ -435,6 +438,7 @@ func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 // get the longer read and write deadlines before the body is read, so the
 // sender does not time out on a save that later commits.
 func TestShadowUploads_ExtendDeadlines(t *testing.T) {
+	scanClientInTest(t)
 	results := `{"complete":true}`
 	inventory, inventoryType := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n")}, "agents.csv")
 	routes := map[string]func(http.ResponseWriter){
@@ -443,7 +447,7 @@ func TestShadowUploads_ExtendDeadlines(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
 				strings.NewReader(results))
 			r.SetPathValue(PathParamShadowScanID, scanID)
-			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, r)
+			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, withScanToken(r, "ou-acme"))
 		},
 		"upload": func(w http.ResponseWriter) {
 			NewShadowAgentController(&uploadScanService{}).UploadScanResults(w,
@@ -473,6 +477,7 @@ func TestShadowUploads_ExtendDeadlines(t *testing.T) {
 // A server whose own timeouts are longer than the extended ones keeps its
 // own; shorter ones are extended.
 func TestShadowUploads_KeepLongerServerDeadlines(t *testing.T) {
+	scanClientInTest(t)
 	cases := map[string]struct{ server, wantRead, wantWrite time.Duration }{
 		"longer":  {time.Hour, time.Hour, time.Hour},
 		"shorter": {time.Second, shadowUploadReadTimeout, shadowUploadWriteTimeout},
@@ -487,7 +492,7 @@ func TestShadowUploads_KeepLongerServerDeadlines(t *testing.T) {
 			r.SetPathValue(PathParamShadowScanID, scanID)
 			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			before := time.Now()
-			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, r)
+			NewShadowAgentController(&publishScanService{}).PublishScanResults(w, withScanToken(r, "ou-acme"))
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.WithinRange(t, w.read, before.Add(tc.wantRead), time.Now().Add(tc.wantRead))
 			assert.WithinRange(t, w.write, before.Add(tc.wantWrite), time.Now().Add(tc.wantWrite))
@@ -795,6 +800,7 @@ func decodeJSON[T any](t *testing.T, b []byte) T {
 // inventory upload are answered 503 with Retry-After without decoding or
 // saving their body; a slot is free again once its request is answered.
 func TestShadowUploads_BusyWhenEverySlotIsTaken(t *testing.T) {
+	scanClientInTest(t)
 	inventory := func() *http.Request {
 		body, ct := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n")}, "agents.csv")
 		id := uuid.NewString()
@@ -808,7 +814,7 @@ func TestShadowUploads_BusyWhenEverySlotIsTaken(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
 			strings.NewReader(`{"complete":true}`))
 		r.SetPathValue(PathParamShadowScanID, scanID)
-		return r
+		return withScanToken(r, "ou-acme")
 	}
 	routes := map[string]func(c *shadowAgentController, w http.ResponseWriter) bool{
 		"publish": func(c *shadowAgentController, w http.ResponseWriter) bool {
@@ -832,7 +838,7 @@ func TestShadowUploads_BusyWhenEverySlotIsTaken(t *testing.T) {
 	}
 	for name, serve := range routes {
 		t.Run(name, func(t *testing.T) {
-			c := &shadowAgentController{uploads: make(chan struct{}, 1)}
+			c := &shadowAgentController{uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
 			c.uploads <- struct{}{}
 			w := httptest.NewRecorder()
 			assert.False(t, serve(c, w), "a busy server never decodes or saves the body")
@@ -856,7 +862,363 @@ func TestShadowUploads_SlotsArePerProcess(t *testing.T) {
 	a := NewShadowAgentController(nil).(*shadowAgentController)
 	b := NewShadowAgentController(nil).(*shadowAgentController)
 	assert.Equal(t, a.uploads, b.uploads)
+	assert.Same(t, a.orgUploads, b.orgUploads, "and the same organization holds")
 	assert.Equal(t, 2, cap(a.uploads), "SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS defaults to 2")
+}
+
+// orgUploadService saves every upload and records the organization it
+// counted and saved. The first save waits until release is closed.
+type orgUploadService struct {
+	services.ShadowAgentService
+	started, release chan struct{}
+	mu               sync.Mutex
+	waited           bool
+	counted, saved   []string
+}
+
+func (s *orgUploadService) record(list *[]string, v string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	*list = append(*list, v)
+}
+
+func (s *orgUploadService) save(ouID string) {
+	s.mu.Lock()
+	first := !s.waited
+	s.waited = true
+	s.saved = append(s.saved, ouID)
+	s.mu.Unlock()
+	if first {
+		close(s.started)
+		<-s.release
+	}
+}
+
+func (s *orgUploadService) CountInventoryUpload(ouID string) error {
+	s.record(&s.counted, ouID)
+	return nil
+}
+
+func (s *orgUploadService) CountResultUpload(ouID string) error {
+	s.record(&s.counted, ouID)
+	return nil
+}
+
+func (s *orgUploadService) UploadRunnerScanResults(
+	_ context.Context, ouID string, scanID uuid.UUID, _ *models.PublishShadowScanRequest,
+) (*models.PublishShadowScanResponse, error) {
+	s.save(ouID)
+	return &models.PublishShadowScanResponse{ScanID: scanID.String(), Status: models.ShadowScanSucceeded}, nil
+}
+
+func (s *orgUploadService) PublishRunnerScan(
+	_ context.Context, ouID string, scanID uuid.UUID, _ *models.PublishShadowScanRequest, _ []byte,
+) (*models.PublishShadowScanResponse, error) {
+	s.save(ouID)
+	return &models.PublishShadowScanResponse{ScanID: scanID.String(), Status: models.ShadowScanSucceeded}, nil
+}
+
+func (s *orgUploadService) UploadInventory(
+	_ context.Context, ouID string, id uuid.UUID, _ string, _ []byte,
+) (*services.ShadowInventoryUpload, error) {
+	s.save(ouID)
+	return &services.ShadowInventoryUpload{Scan: &models.ShadowScan{
+		ID: uuid.New(), Status: models.ShadowScanSucceeded, ConnectionIDs: []string{id.String()},
+	}}, nil
+}
+
+// An organization has at most one upload in flight: while one is being
+// saved, another upload of the same organization, of any kind, is answered
+// 503 with Retry-After and counts nothing, and another organization still
+// gets a free slot.
+func TestShadowUploads_OneInFlightPerOrganization(t *testing.T) {
+	scanClientInTest(t)
+	inventory := func(ouID string) *http.Request {
+		body, ct := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n")}, "agents.csv")
+		id := uuid.NewString()
+		r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/"+id+"/inventory", body)
+		r.Header.Set("Content-Type", ct)
+		r.SetPathValue(PathParamShadowConnectionID, id)
+		return r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: ouID}))
+	}
+	upload := func(ouID string) *http.Request {
+		r := orgScanRequest("/results", uuid.NewString(), `{"complete":true}`)
+		return r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: ouID}))
+	}
+	routes := map[string]func(c ShadowAgentController, w http.ResponseWriter, ouID string){
+		"console upload": func(c ShadowAgentController, w http.ResponseWriter, ouID string) {
+			c.UploadScanResults(w, upload(ouID))
+		},
+		"publish": func(c ShadowAgentController, w http.ResponseWriter, ouID string) {
+			c.PublishScanResults(w, publishWithScanToken("/results", ouID, `{"complete":true}`))
+		},
+		"publish part": func(c ShadowAgentController, w http.ResponseWriter, ouID string) {
+			c.PublishScanResultParts(w, publishWithScanToken("/result-parts", ouID,
+				`{"complete":true,"part":1,"parts":2,"resultsId":"r1"}`))
+		},
+		"inventory": func(c ShadowAgentController, w http.ResponseWriter, ouID string) {
+			c.UploadInventory(w, inventory(ouID))
+		},
+	}
+	for holder, hold := range routes {
+		for name, serve := range routes {
+			t.Run(holder+" then "+name, func(t *testing.T) {
+				svc := &orgUploadService{started: make(chan struct{}), release: make(chan struct{})}
+				c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 2), orgUploads: newShadowOrgUploads()}
+				held := make(chan *httptest.ResponseRecorder)
+				go func() {
+					w := httptest.NewRecorder()
+					hold(c, w, "ou-acme")
+					held <- w
+				}()
+				<-svc.started
+
+				w := httptest.NewRecorder()
+				serve(c, w, "ou-acme")
+				assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+				assert.Equal(t, "30", w.Header().Get("Retry-After"))
+				assert.Equal(t, "Agent Manager is busy saving other uploads. Try again in a few seconds.", errorMessage(t, w))
+				assert.Len(t, c.uploads, 1, "a refused upload holds no slot")
+
+				w = httptest.NewRecorder()
+				serve(c, w, "ou-other")
+				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+				close(svc.release)
+				assert.Equal(t, http.StatusOK, (<-held).Code)
+				w = httptest.NewRecorder()
+				serve(c, w, "ou-acme")
+				assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				assert.Equal(t, []string{"ou-acme", "ou-other", "ou-acme"}, svc.counted,
+					"an upload answered as busy does not count")
+				assert.Equal(t, []string{"ou-acme", "ou-other", "ou-acme"}, svc.saved)
+				assert.Empty(t, c.uploads, "every slot was given back")
+				assert.Empty(t, c.orgUploads.orgs, "every organization hold was given back")
+			})
+		}
+	}
+}
+
+// An organization whose upload finds every slot taken gives its hold back,
+// so its next upload gets a slot once one is free.
+func TestShadowUploads_BusySlotsGiveTheOrganizationHoldBack(t *testing.T) {
+	c := &shadowAgentController{
+		svc: &uploadScanService{}, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads(),
+	}
+	c.uploads <- struct{}{}
+	w := httptest.NewRecorder()
+	c.UploadScanResults(w, orgScanRequest("/results", uuid.NewString(), `{"complete":true}`))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.Empty(t, c.orgUploads.orgs)
+
+	<-c.uploads
+	w = httptest.NewRecorder()
+	c.UploadScanResults(w, orgScanRequest("/results", uuid.NewString(), `{"complete":true}`))
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// A scan command that tries a publish again while its first publish is
+// still being saved waits for that save, then gets its own answer, instead
+// of being answered busy.
+func TestShadowUploads_RetryOfTheSameScanWaits(t *testing.T) {
+	scanClientInTest(t)
+	for _, path := range []string{"/results", "/result-parts"} {
+		t.Run(path, func(t *testing.T) {
+			body := `{"complete":true,"part":1,"parts":2,"resultsId":"r1"}`
+			svc := &orgUploadService{started: make(chan struct{}), release: make(chan struct{})}
+			c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 2), orgUploads: newShadowOrgUploads()}
+			serve := func(w http.ResponseWriter, r *http.Request) {
+				if path == "/results" {
+					c.PublishScanResults(w, r)
+				} else {
+					c.PublishScanResultParts(w, r)
+				}
+			}
+			scanID := uuid.NewString()
+			first, retry := make(chan *httptest.ResponseRecorder), make(chan *httptest.ResponseRecorder)
+			go func() {
+				w := httptest.NewRecorder()
+				serve(w, publishToScan(path, scanID, "ou-acme", body))
+				first <- w
+			}()
+			<-svc.started
+			go func() {
+				w := httptest.NewRecorder()
+				serve(w, publishToScan(path, scanID, "ou-acme", body))
+				retry <- w
+			}()
+			select {
+			case w := <-retry:
+				t.Fatalf("the retry was answered %d while the first publish was saved", w.Code)
+			case <-time.After(100 * time.Millisecond):
+			}
+			assert.Len(t, c.uploads, 1, "a waiting retry holds no slot")
+
+			close(svc.release)
+			assert.Equal(t, http.StatusOK, (<-first).Code)
+			w := <-retry
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, []string{"ou-acme", "ou-acme"}, svc.saved, "the retry was saved after the first")
+			assert.Empty(t, c.uploads)
+			assert.Empty(t, c.orgUploads.orgs)
+		})
+	}
+}
+
+// Only a publish to the same scan waits: a publish to another scan of the
+// organization and a console upload of the same scan are answered busy at once.
+func TestShadowUploads_OtherUploadsOfABusyOrganizationDoNotWait(t *testing.T) {
+	scanClientInTest(t)
+	svc := &orgUploadService{started: make(chan struct{}), release: make(chan struct{})}
+	c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 2), orgUploads: newShadowOrgUploads()}
+	scanID := uuid.NewString()
+	held := make(chan *httptest.ResponseRecorder)
+	go func() {
+		w := httptest.NewRecorder()
+		c.PublishScanResults(w, publishToScan("/results", scanID, "ou-acme", `{"complete":true}`))
+		held <- w
+	}()
+	<-svc.started
+	t.Cleanup(func() {
+		close(svc.release)
+		<-held
+	})
+
+	others := map[string]func(w http.ResponseWriter){
+		"publish to another scan": func(w http.ResponseWriter) {
+			c.PublishScanResults(w, publishWithScanToken("/results", "ou-acme", `{"complete":true}`))
+		},
+		"console upload of the same scan": func(w http.ResponseWriter) {
+			c.UploadScanResults(w, withOrg(orgScanRequest("/results", scanID, `{"complete":true}`), "ou-acme"))
+		},
+	}
+	for name, serve := range others {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			start := time.Now()
+			serve(w)
+			assert.Less(t, time.Since(start), time.Second, "answered at once")
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+			assert.Equal(t, "30", w.Header().Get("Retry-After"))
+		})
+	}
+	assert.Equal(t, []string{"ou-acme"}, svc.counted, "a busy answer counts nothing")
+}
+
+// Giving a hold back wakes every request waiting for it; they take the hold
+// one after another.
+func TestShadowOrgUploads_ReleaseWakesWaiters(t *testing.T) {
+	u := newShadowOrgUploads()
+	h, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+	require.NotNil(t, h)
+	assert.False(t, waited)
+
+	const waiters = 3
+	got := make(chan *shadowOrgHold, waiters)
+	for range waiters {
+		go func() {
+			h, waited := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+			assert.True(t, waited)
+			got <- h
+		}()
+	}
+	select {
+	case <-got:
+		t.Fatal("a waiter took the hold before it was given back")
+	case <-time.After(50 * time.Millisecond):
+	}
+	u.release("ou-acme", h)
+	for range waiters {
+		next := <-got
+		require.NotNil(t, next)
+		u.release("ou-acme", next)
+	}
+	assert.Empty(t, u.orgs)
+}
+
+// A waiter gives up when its request ends or its wait is over, and leaves
+// the hold as it was.
+func TestShadowOrgUploads_WaiterGivesUp(t *testing.T) {
+	u := newShadowOrgUploads()
+	h, _ := u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+	require.NotNil(t, h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan *shadowOrgHold)
+	go func() {
+		got, _ := u.hold(ctx, "ou-acme", "scan-1", time.Minute)
+		done <- got
+	}()
+	cancel()
+	assert.Nil(t, <-done, "a cancelled request gets no hold")
+
+	got, waited := u.hold(context.Background(), "ou-acme", "scan-1", 10*time.Millisecond)
+	assert.Nil(t, got, "a wait that is over gets no hold")
+	assert.True(t, waited)
+
+	assert.Same(t, h, u.orgs["ou-acme"], "the hold in flight is kept")
+	u.release("ou-acme", h)
+	assert.Empty(t, u.orgs)
+	h, waited = u.hold(context.Background(), "ou-acme", "scan-1", time.Minute)
+	assert.NotNil(t, h, "the organization can be held again")
+	assert.False(t, waited)
+}
+
+// A publish whose request ends while it waits is answered busy, holds no
+// slot and counts nothing.
+func TestShadowUploads_RetryWhoseRequestEndsGivesUp(t *testing.T) {
+	scanClientInTest(t)
+	svc := &orgUploadService{started: make(chan struct{}), release: make(chan struct{})}
+	c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 2), orgUploads: newShadowOrgUploads()}
+	scanID := uuid.NewString()
+	held := make(chan *httptest.ResponseRecorder)
+	go func() {
+		w := httptest.NewRecorder()
+		c.PublishScanResults(w, publishToScan("/results", scanID, "ou-acme", `{"complete":true}`))
+		held <- w
+	}()
+	<-svc.started
+
+	r := publishToScan("/results", scanID, "ou-acme", `{"complete":true}`)
+	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
+	defer cancel()
+	w := httptest.NewRecorder()
+	c.PublishScanResults(w, r.WithContext(ctx))
+	assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	assert.Len(t, c.uploads, 1, "only the first publish holds a slot")
+	assert.Equal(t, []string{"ou-acme"}, svc.counted)
+
+	close(svc.release)
+	assert.Equal(t, http.StatusOK, (<-held).Code)
+	assert.Empty(t, c.uploads)
+	assert.Empty(t, c.orgUploads.orgs)
+}
+
+// An upload without an organization is refused, holds nothing and counts
+// nothing: every such upload would otherwise share one hold.
+func TestShadowUploads_RefuseAnUploadWithoutAnOrganization(t *testing.T) {
+	svc := &uploadCountService{}
+	c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"complete":true}`))
+	r.SetPathValue(PathParamShadowScanID, uuid.NewString())
+	c.UploadScanResults(w, r)
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Empty(t, svc.counted)
+	assert.Empty(t, c.uploads)
+	assert.Empty(t, c.orgUploads.orgs)
+}
+
+// A count that panics gives the slot and the organization hold back.
+func TestShadowUploads_CountPanicGivesTheSlotBack(t *testing.T) {
+	c := &shadowAgentController{uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
+	w := httptest.NewRecorder()
+	r := withOrg(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)), "ou-acme")
+	assert.Panics(t, func() {
+		_, _ = c.startUpload(w, r, "ou-acme", "", maxShadowPublishBodyBytes, func() error { panic("count failed") })
+	})
+	assert.Empty(t, c.uploads)
+	assert.Empty(t, c.orgUploads.orgs)
 }
 
 // The other JSON routes read at most 1 MiB of body.
@@ -908,7 +1270,10 @@ func TestShadowRequests_BodyLimit(t *testing.T) {
 // before reading the answer, as the scan command does, would never see the
 // 503 or its Retry-After.
 func TestShadowUploads_BusyAnswerReachesAClientSendingALargeBody(t *testing.T) {
-	c := &shadowAgentController{svc: &uploadCountService{}, uploads: make(chan struct{}, 1)}
+	scanClientInTest(t)
+	c := &shadowAgentController{
+		svc: &uploadCountService{}, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads(),
+	}
 	c.uploads <- struct{}{}
 	results := `{"complete":true,"scannedRepositories":["` + strings.Repeat("a", 6<<20) + `"]}`
 	file, ct := multipartBody(t, map[string][]byte{"file": bytes.Repeat([]byte("a,A\n"), 1<<20)}, "agents.csv")
@@ -919,15 +1284,15 @@ func TestShadowUploads_BusyAnswerReachesAClientSendingALargeBody(t *testing.T) {
 	}{
 		"publish": {func(w http.ResponseWriter, r *http.Request) {
 			r.SetPathValue(PathParamShadowScanID, uuid.NewString())
-			c.PublishScanResults(w, r)
+			c.PublishScanResults(w, withScanToken(r, "ou-acme"))
 		}, []byte(results), "application/json"},
 		"upload": {func(w http.ResponseWriter, r *http.Request) {
 			r.SetPathValue(PathParamShadowScanID, uuid.NewString())
-			c.UploadScanResults(w, r)
+			c.UploadScanResults(w, withOrg(r, "ou-acme"))
 		}, []byte(results), "application/json"},
 		"inventory": {func(w http.ResponseWriter, r *http.Request) {
 			r.SetPathValue(PathParamShadowConnectionID, uuid.NewString())
-			c.UploadInventory(w, r)
+			c.UploadInventory(w, withOrg(r, "ou-acme"))
 		}, file.Bytes(), ct},
 	}
 	for name, route := range routes {
@@ -954,12 +1319,13 @@ func TestShadowUploads_BusyAnswerReachesAClientSendingALargeBody(t *testing.T) {
 // Results refused for a limit before the end of their body still give the
 // client the refusal: the rest of the body is read first.
 func TestShadowScanResults_LimitRefusalReachesAClientSendingALargeBody(t *testing.T) {
+	scanClientInTest(t)
 	body := `{"scannedRepositories":[` + strings.TrimSuffix(strings.Repeat(`"r",`, 5001), ",") +
 		`],"note":"` + strings.Repeat("a", 6<<20) + `"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue(PathParamShadowScanID, uuid.NewString())
 		// Only the upload is counted: any other call would panic.
-		NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, r)
+		NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, withScanToken(r, "ou-acme"))
 	}))
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
@@ -982,6 +1348,7 @@ func TestShadowScanResults_LimitRefusalReachesAClientSendingALargeBody(t *testin
 // are refused as too large, as before the body was read one agent at a time.
 // Within the limit they keep their own 400.
 func TestShadowScanResults_RefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
+	scanClientInTest(t)
 	overLimit := strings.Repeat(" ", maxShadowPublishBodyBytes)
 	repos := `{"scannedRepositories":[` + strings.TrimSuffix(strings.Repeat(`"r",`, 5001), ",") + `]}`
 	cases := map[string]struct {
@@ -1002,7 +1369,7 @@ func TestShadowScanResults_RefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
 			r.SetPathValue(PathParamShadowScanID, uuid.NewString())
 			w := httptest.NewRecorder()
 			// Only the upload is counted: any other call would panic.
-			NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, r)
+			NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, withScanToken(r, "ou-acme"))
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}
@@ -1011,6 +1378,7 @@ func TestShadowScanResults_RefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
 // A request gives its slot back however it ends: a bad body, an error from
 // the service, or success.
 func TestShadowUploads_EveryAnswerGivesTheSlotBack(t *testing.T) {
+	scanClientInTest(t)
 	failed := errors.New("the database is down")
 	inventory := func(file []byte) *http.Request {
 		body, ct := multipartBody(t, map[string][]byte{"file": file}, "agents.csv")
@@ -1025,7 +1393,7 @@ func TestShadowUploads_EveryAnswerGivesTheSlotBack(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/results",
 			strings.NewReader(body))
 		r.SetPathValue(PathParamShadowScanID, scanID)
-		return r
+		return withScanToken(r, "ou-acme")
 	}
 	cases := map[string]struct {
 		serve func(c *shadowAgentController, w http.ResponseWriter)
@@ -1060,7 +1428,7 @@ func TestShadowUploads_EveryAnswerGivesTheSlotBack(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			c := &shadowAgentController{uploads: make(chan struct{}, 1)}
+			c := &shadowAgentController{uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
 			w := httptest.NewRecorder()
 			tc.serve(c, w)
 			assert.Equal(t, tc.want, w.Code, w.Body.String())
@@ -1069,12 +1437,16 @@ func TestShadowUploads_EveryAnswerGivesTheSlotBack(t *testing.T) {
 	}
 }
 
-func postScanResultParts(svc services.ShadowAgentService, scanID, body string) *httptest.ResponseRecorder {
+func postScanResultParts(
+	t *testing.T, svc services.ShadowAgentService, scanID, body string,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	scanClientInTest(t)
 	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/result-parts",
 		strings.NewReader(body))
 	r.SetPathValue(PathParamShadowScanID, scanID)
 	w := httptest.NewRecorder()
-	NewShadowAgentController(svc).PublishScanResultParts(w, r)
+	NewShadowAgentController(svc).PublishScanResultParts(w, withScanToken(r, "ou-acme"))
 	return w
 }
 
@@ -1092,7 +1464,7 @@ func TestShadowPublishScanResultParts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc := &publishScanService{}
-			w := postScanResultParts(svc, id, body)
+			w := postScanResultParts(t, svc, id, body)
 			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.False(t, svc.called)
 		})
@@ -1100,7 +1472,7 @@ func TestShadowPublishScanResultParts(t *testing.T) {
 
 	svc := &publishScanService{}
 	body := `{"part":2,"parts":3,"resultsId":"run-1","complete":true,"scannedRepositories":["a"],"agents":[]}`
-	w := postScanResultParts(svc, id, body)
+	w := postScanResultParts(t, svc, id, body)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.True(t, svc.called)
 	assert.Equal(t, 2, *svc.req.Part)
@@ -1111,7 +1483,7 @@ func TestShadowPublishScanResultParts(t *testing.T) {
 
 	// The results route and the console upload take a part too.
 	svc = &publishScanService{}
-	require.Equal(t, http.StatusOK, postScanResults(svc, id, body).Code)
+	require.Equal(t, http.StatusOK, postScanResults(t, svc, id, body).Code)
 	assert.Equal(t, 2, *svc.req.Part)
 	upload := &uploadScanService{}
 	require.Equal(t, http.StatusOK, uploadScanResults(upload, id, body).Code)
@@ -1121,7 +1493,7 @@ func TestShadowPublishScanResultParts(t *testing.T) {
 	svc = &publishScanService{}
 	big := `{"part":1,"parts":1,"resultsId":"r","scannedRepositories":["` +
 		strings.Repeat("a", maxShadowPublishBodyBytes) + `"]}`
-	w = postScanResultParts(svc, id, big)
+	w = postScanResultParts(t, svc, id, big)
 	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 	assert.False(t, svc.called)
 }
@@ -1144,7 +1516,7 @@ func TestShadowPublishScanResultParts_Refusals(t *testing.T) {
 		{utils.ErrShadowScanNotPending, http.StatusConflict},
 	}
 	for _, tc := range cases {
-		w := postScanResultParts(&publishScanService{err: tc.err}, uuid.NewString(), body)
+		w := postScanResultParts(t, &publishScanService{err: tc.err}, uuid.NewString(), body)
 		assert.Equal(t, tc.code, w.Code, tc.err.Error())
 		var part *utils.ShadowScanPartError
 		if errors.As(tc.err, &part) {
@@ -1174,9 +1546,23 @@ func scanClientInTest(t *testing.T) {
 // publishWithScanToken is a publish to path ("/results" or "/result-parts")
 // of a new scan, with a scan token of ouID.
 func publishWithScanToken(path, ouID, body string) *http.Request {
-	scanID := uuid.NewString()
+	return publishToScan(path, uuid.NewString(), ouID, body)
+}
+
+// publishToScan is a publish to path of scanID, with a scan token of ouID.
+func publishToScan(path, scanID, ouID, body string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+path, strings.NewReader(body))
 	r.SetPathValue(PathParamShadowScanID, scanID)
+	return withScanToken(r, ouID)
+}
+
+// withOrg gives r the resolved organization ouID of a signed-in user.
+func withOrg(r *http.Request, ouID string) *http.Request {
+	return r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: ouID}))
+}
+
+// withScanToken gives r a scan token of ouID. The test calls scanClientInTest.
+func withScanToken(r *http.Request, ouID string) *http.Request {
 	return r.WithContext(jwtassertion.ContextWithTokenClaims(r.Context(), &jwtassertion.TokenClaims{
 		ClientID: "amp-shadow-scan-client", Scope: "amp:shadow-agent:publish", OuId: ouID,
 	}))
@@ -1247,7 +1633,7 @@ func TestShadowUploads_OverTheHourlyLimitIs429(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			svc := &uploadCountService{err: tc.err}
-			c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 1)}
+			c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
 			w := httptest.NewRecorder()
 			tc.serve(c, w)
 			assert.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
