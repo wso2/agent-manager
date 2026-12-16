@@ -321,7 +321,7 @@ cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
 card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resources",
      "Which module manages a core row it imports from an outside system.",
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
-     rel="Locks the row for users until it is released.")
+     rel="Locks the row for users until it is detached.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
 card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans, subscription_plan_conditions",
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
