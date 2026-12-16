@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"fmt"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -62,10 +63,10 @@ func (s *GatewayEventsService) publish(gatewayID string, eventType string, actio
 		return err
 	}
 	if err := write(evt); err != nil {
-		slog.Error("Failed to publish event to EventHub", "gatewayID", gatewayID, "type", eventType, "error", err)
+		slog.Error("Failed to publish event to EventHub", "gatewayID", utils.SanitizeForLog(gatewayID), "type", utils.SanitizeForLog(eventType), "error", err)
 		return fmt.Errorf("failed to publish %s event: %w", eventType, err)
 	}
-	slog.Debug("Event published to EventHub", "gatewayID", gatewayID, "type", eventType)
+	slog.Debug("Event published to EventHub", "gatewayID", utils.SanitizeForLog(gatewayID), "type", utils.SanitizeForLog(eventType))
 	return nil
 }
 
