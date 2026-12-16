@@ -111,12 +111,23 @@ func ApplySource(ctx context.Context, client *amsvc.ClientWithResponses, t Targe
 	if err != nil {
 		return res, partialFailure(res, clierr.Newf(clierr.Transport, "%v", err))
 	}
+	if created.StatusCode() == http.StatusConflict && proxyExists(ctx, client, t) {
+		// Another run created it since the read above.
+		res.Routing = RoutingProxied
+		return res, nil
+	}
 	if created.StatusCode() != http.StatusCreated {
 		return res, partialFailure(res, cmdutil.ErrorFromServer(created.HTTPResponse,
 			cmdutil.FirstNonNil(created.JSON400, created.JSON403, created.JSON404, created.JSON409, created.JSON500, created.JSON503)))
 	}
 	res.Routing = RoutingProxied
 	return res, nil
+}
+
+// proxyExists is true when the agent's proxy reads back; a 409 for another reason leaves it false.
+func proxyExists(ctx context.Context, client *amsvc.ClientWithResponses, t Target) bool {
+	cur, err := client.GetA2AProxyWithResponse(ctx, t.Agent, &amsvc.GetA2AProxyParams{Project: t.Proj})
+	return err == nil && cur.StatusCode() == http.StatusOK
 }
 
 func sourceError(src *amsvc.SetAgentCardSourceResp) clierr.CLIError {

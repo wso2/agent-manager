@@ -82,9 +82,9 @@ func withRouteEvent(publisher events.Publisher, meta audit.RouteMeta, eventType 
 			if ae.OUID == "" {
 				return
 			}
-			project := requestProject(r)
+			project := notes.Project()
 			if project == "" {
-				project = notes.Project()
+				project = requestProject(r)
 			}
 			e := events.New("evt_"+uuid.NewString(), eventType, scope, ae.OUID,
 				project, r.PathValue(utils.PathParamAgentName), time.Now())

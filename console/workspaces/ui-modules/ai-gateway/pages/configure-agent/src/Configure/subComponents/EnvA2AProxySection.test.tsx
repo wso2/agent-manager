@@ -39,6 +39,9 @@ vi.mock("./ProxySecurityDrawer", () => ({
   ProxySecurityDrawer: ({ open }: { open: boolean }) => (open ? <div>security drawer</div> : null),
 }));
 
+import {
+  FeatureManagementProvider, type FeatureAccessConfig,
+} from "@agent-management-platform/feature-management";
 import { EnvA2AProxySection } from "./EnvA2AProxySection";
 import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
 
@@ -64,6 +67,33 @@ const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }))
 beforeEach(() => vi.clearAllMocks());
 
 describe("EnvA2AProxySection", () => {
+  describe("permissions", () => {
+    const withAccess = (access: Partial<FeatureAccessConfig>, proxy?: A2AProxy) => render(
+      <FeatureManagementProvider featureAccess={{ agent_write: true, ...access }}>
+        <EnvA2AProxySection params={params} cardUrl={cardUrl} proxy={proxy} />
+      </FeatureManagementProvider>,
+    );
+
+    it("offers routing only with the proxy create scope", () => {
+      withAccess({ a2a_proxy_create: false });
+      expect(screen.queryByLabelText("Route through gateway")).toBeNull();
+    });
+
+    it("offers routing to a proxy writer without agent write", () => {
+      withAccess({ agent_write: false, a2a_proxy_create: true });
+      expect(screen.getByLabelText("Route through gateway")).toBeInTheDocument();
+    });
+
+    it("hides the edit and retry controls without the proxy update and delete scopes", () => {
+      withAccess(
+        { a2a_proxy_update: false, a2a_proxy_delete: false },
+        a2aProxy({ state: "FAILED", reason: "DEPLOYMENT_TIMEOUT" }),
+      );
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    });
+  });
+
   it("saves a toggle-only change", () => {
     render(<EnvA2AProxySection params={params} cardUrl={cardUrl} />);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();

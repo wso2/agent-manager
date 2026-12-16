@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -904,19 +905,28 @@ func TestSetA2AProxyRejectsAnAgentFromAnotherProject(t *testing.T) {
 	assert.Zero(t, h.transactions)
 }
 
-// The list keeps the project's rows, pages them by agent name and leaves out a row whose agent is gone.
-func TestListA2AProxiesPagesTheProjectsProxies(t *testing.T) {
+// listHarness lists cart (header X-Key) and weather in checkout, beside rows of another project and of a gone agent.
+func listHarness(t *testing.T, weatherRowAgent uuid.UUID) *proxyHarness {
+	t.Helper()
 	h := newProxyHarness(t)
+	cartID := uuid.MustParse("0198c0de-0000-7000-8000-0000000000c1")
 	h.oc.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) {
 		return &modkit.Project{Name: "checkout"}, nil
+	}
+	h.oc.GetAgentFunc = func(_ context.Context, _, _, name string) (*modkit.Agent, error) {
+		agent := externalAgent()
+		if name == "cart" {
+			agent.ID, agent.Name = cartID.String(), "cart"
+		}
+		return agent, nil
 	}
 	h.proxies.ListForEnvironmentFunc = func(_ context.Context, ouID string, envUUID uuid.UUID) ([]gwmodels.A2AProxy, error) {
 		assert.Equal(t, "org-1", ouID)
 		assert.Equal(t, uuid.MustParse(proxyTestEnvUUID), envUUID)
 		return []gwmodels.A2AProxy{
 			{ProjectName: "billing", AgentName: "invoices"},
-			{ProjectName: "checkout", AgentName: "cart", UpstreamAuthHeader: "X-Key"},
-			{ProjectName: "checkout", AgentName: "weather"},
+			{ProjectName: "checkout", AgentName: "cart", AgentUUID: &cartID, UpstreamAuthHeader: "X-Key"},
+			{ProjectName: "checkout", AgentName: "weather", AgentUUID: &weatherRowAgent},
 			{ProjectName: "", AgentName: ""},
 		}, nil
 	}
@@ -924,8 +934,14 @@ func TestListA2AProxiesPagesTheProjectsProxies(t *testing.T) {
 		return []*gwmodels.Gateway{{Vhost: "agents.example.com", GatewayFunctionalityType: gwmodels.GatewayRoleIngress}}, nil
 	}
 	h.deployments.StatusRecordsFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
-		return nil, nil
+		return []gwmodels.DeploymentStatusRecord{}, nil
 	}
+	return h
+}
+
+// The list keeps the project's rows, pages them by agent name and leaves out a row whose agent is gone.
+func TestListA2AProxiesPagesTheProjectsProxies(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
 
 	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 1, 0)
 
@@ -934,11 +950,40 @@ func TestListA2AProxiesPagesTheProjectsProxies(t *testing.T) {
 	require.Len(t, page, 1)
 	assert.Equal(t, "X-Key", page[0].UpstreamAuthHeader)
 
+	page, total, err = h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+
 	page, total, err = h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 5)
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, total)
 	assert.Empty(t, page)
+}
+
+// An offset near the int limit must not wrap the page bounds.
+func TestListA2AProxiesTakesAHugeOffset(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, math.MaxInt)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Empty(t, page)
+}
+
+// A row whose agent was deleted and re-created under its name since is not the new agent's proxy.
+func TestListA2AProxiesSkipsARowOfAReCreatedAgent(t *testing.T) {
+	h := listHarness(t, uuid.MustParse("0198c0de-0000-7000-8000-0000000000ff"))
+
+	page, _, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, "cart", page[0].AgentName)
 }
 
 func TestListA2AProxiesRefusesAnUnknownProject(t *testing.T) {

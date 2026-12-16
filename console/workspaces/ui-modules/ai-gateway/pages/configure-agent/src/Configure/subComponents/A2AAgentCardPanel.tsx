@@ -29,7 +29,7 @@ import {
 import { CommandBlock, OverviewSectionCard, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type { AgentCardStatus } from "@agent-management-platform/types";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import { hasStoredSecret, KEEP_ORIGIN_HINT } from "./a2aProxyDraft";
 import { AgentCardSourceForm } from "./AgentCardSourceForm";
 import { A2AProxyUnknown, EnvA2AProxySection } from "./EnvA2AProxySection";
@@ -73,6 +73,7 @@ export function A2AAgentCardPanel({
   const { mutate: removeSource, isPending: isRemoving } = useDeleteAgentCardSource();
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("agent");
+  const canCreateProxy = useFeatureAccess("a2a_proxy_create");
   const [showJson, setShowJson] = useState(false);
   const [editingUrl, setEditingUrl] = useState(false);
 
@@ -148,7 +149,7 @@ export function A2AAgentCardPanel({
           <AgentCardSourceForm
             params={params}
             currentUrl={sourceUrl}
-            offerRouting={proxyIsDirect}
+            offerRouting={proxyIsDirect && canCreateProxy}
           />
           {!proxyKnown && <A2AProxyUnknown failed={proxyIsError} />}
         </>

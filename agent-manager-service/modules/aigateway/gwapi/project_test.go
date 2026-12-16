@@ -34,6 +34,7 @@ type envScope struct{ env string }
 func (s *envScope) AuditDetail(string, any)                                    {}
 func (s *envScope) AuditResource(string, string, string)                       {}
 func (s *envScope) AuditEnvironment(name string)                               { s.env = name }
+func (s *envScope) AuditProject(string)                                        {}
 func (s *envScope) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
 
 func TestInProject(t *testing.T) {

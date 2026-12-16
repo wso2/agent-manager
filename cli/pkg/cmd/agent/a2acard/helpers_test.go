@@ -32,6 +32,8 @@ type route struct {
 	body   any
 	// capture, when non-nil, receives the decoded request body the handler saw.
 	capture *map[string]any
+	// then, when non-nil, answers the route's later calls.
+	then *route
 }
 
 // newClient serves routes keyed by "METHOD /path"; unrouted requests get a 500.
@@ -50,6 +52,9 @@ func newClient(t *testing.T, routes map[string]route) *amsvc.ClientWithResponses
 			w.WriteHeader(http.StatusInternalServerError)
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": "NOT_STUBBED", "message": key})
 			return
+		}
+		if rt.then != nil {
+			routes[key] = *rt.then
 		}
 		if rt.capture != nil {
 			raw, _ := io.ReadAll(r.Body)

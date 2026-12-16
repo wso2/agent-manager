@@ -151,6 +151,21 @@ func TestModuleRouteRecordTakesProjectFromQuery(t *testing.T) {
 	}
 }
 
+// A module names the project a create carries in its body with modkit.AuditProject; it wins over the query.
+func TestModuleRouteRecordCarriesAuditProject(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		modkit.AuditProject(r.Context(), "shop")
+		w.WriteHeader(http.StatusCreated)
+	}
+	for _, target := range []string{"/widgets", "/widgets?project=other"} {
+		rec := &captureRecorder{}
+		serveModuleRoute(t, rec, "POST /widgets", target, audit.RoutePolicy{}, handler)
+		if len(rec.events) != 1 || rec.events[0].ProjectName != "shop" {
+			t.Fatalf("%s: events = %+v, want one naming project shop", target, rec.events)
+		}
+	}
+}
+
 // A module names the environment a route acts on with modkit.AuditEnvironment; an environment in the path still wins.
 func TestModuleRouteRecordCarriesAuditEnvironment(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {

@@ -425,6 +425,7 @@ func (a *recordedAudit) AuditResource(kind, id, name string) {
 	a.resource = []string{kind, id, name}
 }
 func (a *recordedAudit) AuditEnvironment(string)                                    {}
+func (a *recordedAudit) AuditProject(string)                                        {}
 func (a *recordedAudit) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
 
 // A webhook secret change names the secret by its handle and the version, and nothing of the value.

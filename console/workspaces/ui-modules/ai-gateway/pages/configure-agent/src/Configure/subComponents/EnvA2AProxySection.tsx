@@ -22,7 +22,7 @@ import { Copy, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useDeleteA2AProxy, useRefreshA2AProxy, useSetA2AProxy } from "@agent-management-platform/api-client";
 import { copyToClipboard, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { a2aProxyAuthHeader, type A2AProxy, type A2AProxyStatus, type AgentCardPathParams } from "@agent-management-platform/types";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import { A2AProxyFields } from "./A2AProxyFields";
 import {
   draftChanged,
@@ -137,9 +137,14 @@ export function EnvA2AProxySection({
   const { mutate: republish, isPending: isRepublishing } = useRefreshA2AProxy();
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("agent");
+  const canCreate = useFeatureAccess("a2a_proxy_create");
+  const canUpdate = useFeatureAccess("a2a_proxy_update");
+  const canDelete = useFeatureAccess("a2a_proxy_delete");
   const proxied = !!proxy;
   const proxyProblem = proxyProblemOf(proxy);
   const proxyState = proxy?.status?.state;
+  // Saving creates the proxy, or updates or deletes it: each its own permission.
+  const canEdit = proxy ? canUpdate || canDelete : canCreate;
   const savedHeader = a2aProxyAuthHeader(proxy);
 
   // Re-seed when the saved routing changes, not on every status poll, so typing is not overwritten.
@@ -206,7 +211,7 @@ export function EnvA2AProxySection({
           severity={proxyProblem.severity}
           sx={{ mb: 1 }}
           action={
-            canWrite && (
+            canUpdate && (
               <Button size="small" color="inherit" disabled={isRepublishing} onClick={() => republish(params)}>Retry</Button>
             )
           }
@@ -214,7 +219,7 @@ export function EnvA2AProxySection({
           {proxyProblem.message}
         </Alert>
       )}
-      {canWrite && (
+      {canEdit && (
         <>
           <A2AProxyFields
             draft={draft}

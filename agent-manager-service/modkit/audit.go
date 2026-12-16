@@ -20,12 +20,13 @@ import "context"
 
 // AuditScope is the audit record of one API request, MCP tool call or
 // internal-route request. The core puts it on the request's context; a module
-// adds to it with AuditDetail, AuditResource, AuditEnvironment and
-// AuditInternalCaller.
+// adds to it with AuditDetail, AuditResource, AuditEnvironment, AuditProject
+// and AuditInternalCaller.
 type AuditScope interface {
 	AuditDetail(key string, value any)
 	AuditResource(kind, id, name string)
 	AuditEnvironment(name string)
+	AuditProject(name string)
 	AuditInternalCaller(ctx context.Context, c InternalCaller)
 }
 
@@ -66,6 +67,15 @@ func AuditResource(ctx context.Context, kind, id, name string) {
 func AuditEnvironment(ctx context.Context, name string) {
 	if s := auditScope(ctx); s != nil {
 		s.AuditEnvironment(name)
+	}
+}
+
+// AuditProject names the project the current request or tool call acted on,
+// over the one its path or query names: a create names it only in its body.
+// Outside a request it does nothing.
+func AuditProject(ctx context.Context, name string) {
+	if s := auditScope(ctx); s != nil {
+		s.AuditProject(name)
 	}
 }
 

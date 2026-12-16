@@ -189,7 +189,8 @@ func (s *a2aProxyService) ListA2AProxies(
 		}
 	}
 	total := len(inProject)
-	page := inProject[min(offset, total):min(offset+limit, total)]
+	start := min(max(offset, 0), total)
+	page := inProject[start : start+min(max(limit, 0), total-start)]
 	out := make([]gwmodels.A2AProxyStatus, 0, len(page))
 	for i := range page {
 		agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, page[i].AgentName)
@@ -200,6 +201,10 @@ func (s *a2aProxyService) ListA2AProxies(
 		if err != nil {
 			return nil, 0, err
 		}
+		// An agent re-created under the row's name since the list was read is not the row's agent.
+		if !sameAgent(t.key.AgentUUID, page[i].AgentUUID) {
+			continue
+		}
 		status, err := s.describe(ctx, t, &page[i])
 		if err != nil {
 			return nil, 0, err
@@ -207,6 +212,11 @@ func (s *a2aProxyService) ListA2AProxies(
 		out = append(out, *status)
 	}
 	return out, total, nil
+}
+
+// sameAgent is true when both ids are known and equal.
+func sameAgent(a, b *uuid.UUID) bool {
+	return a != nil && b != nil && *a == *b
 }
 
 // describe is the proxy as its routes show it: its agent, its upstream header and its publication on the gateway.

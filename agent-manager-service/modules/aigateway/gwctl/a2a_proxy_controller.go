@@ -65,12 +65,15 @@ func (c *a2aProxyController) CreateA2AProxy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	project, agentName := modkit.ProjectOf(doc.Metadata.Annotations), doc.Spec.Agent
+	// The project is only in the body, so name it for the audit record and the event.
+	modkit.AuditProject(ctx, project)
+	modkit.EventProject(ctx, project)
 	err := c.proxyService.SetA2AProxy(ctx, ouID, project, agentName, gwmodels.DefaultEnvironmentName, gwsvc.A2AProxyCreate, auth)
 	if err != nil {
 		writeA2AProxyError(w, r, err, "Failed to create the A2A proxy")
 		return
 	}
-	c.writeProxy(w, r, ouID, project, agentName, http.StatusCreated)
+	c.writeSavedProxy(w, r, ouID, project, doc, http.StatusCreated)
 }
 
 func (c *a2aProxyController) ListA2AProxies(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +121,7 @@ func (c *a2aProxyController) UpdateA2AProxy(w http.ResponseWriter, r *http.Reque
 		writeA2AProxyError(w, r, err, "Failed to update the A2A proxy")
 		return
 	}
-	c.writeProxy(w, r, ouID, project, agentName, http.StatusOK)
+	c.writeSavedProxy(w, r, ouID, project, doc, http.StatusOK)
 }
 
 func (c *a2aProxyController) DeleteA2AProxy(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +150,20 @@ func (c *a2aProxyController) writeProxy(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	httpx.WriteSuccessResponse(w, code, gwconv.A2AProxyDocument(project, *status))
+}
+
+// writeSavedProxy answers a write with the proxy as it now stands. The write is saved, so a failed re-read
+// answers with the saved document, without status, rather than an error a retry would turn into a 409.
+func (c *a2aProxyController) writeSavedProxy(w http.ResponseWriter, r *http.Request, ouID, project string,
+	doc apiv1.A2aProxyDocument, code int,
+) {
+	status, err := c.proxyService.GetA2AProxy(r.Context(), ouID, project, doc.Spec.Agent, gwmodels.DefaultEnvironmentName)
+	if err == nil {
+		httpx.WriteSuccessResponse(w, code, gwconv.A2AProxyDocument(project, *status))
+		return
+	}
+	logger.GetLogger(r.Context()).Warn("A2A proxy saved, but reading it back failed", "agent", doc.Spec.Agent, "error", err)
+	httpx.WriteSuccessResponse(w, code, gwconv.SavedA2AProxyDocument(project, doc))
 }
 
 // readA2AProxyDocument reads and checks the body of a create or update; false means the response is written.

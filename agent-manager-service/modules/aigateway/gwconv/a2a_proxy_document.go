@@ -62,6 +62,18 @@ func A2AProxyDocument(project string, p gwmodels.A2AProxyStatus) apiv1.A2aProxyD
 	return apiv1.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec, Status: status}
 }
 
+// SavedA2AProxyDocument is a written document as it was saved, when its status cannot be read back: no status,
+// and never the upstream secret.
+func SavedA2AProxyDocument(project string, doc apiv1.A2aProxyDocument) apiv1.A2aProxyDocument {
+	protocol := ProtocolA2A
+	spec := apiv1.A2aProxySpec{Agent: doc.Spec.Agent, Protocol: &protocol}
+	if doc.Spec.Upstream != nil && doc.Spec.Upstream.Auth != nil {
+		spec.Upstream = &apiv1.A2aProxyUpstream{Auth: &apiv1.A2AProxyUpstreamAuth{Header: doc.Spec.Upstream.Auth.Header}}
+	}
+	metadata := apiv1.GatewayDocumentMetadata{Name: doc.Metadata.Name, Annotations: modkit.ProjectAnnotations(project)}
+	return apiv1.A2aProxyDocument{ApiVersion: GroupVersion, Kind: KindA2aProxy, Metadata: metadata, Spec: spec}
+}
+
 // A2AProxyFromDocument decodes a posted or put document and checks what a Go type cannot. The upstream auth keeps
 // its three cases apart: absent (clear the credential), a header alone (keep the stored secret), a header and value.
 func A2AProxyFromDocument(body []byte) (apiv1.A2aProxyDocument, *gwmodels.A2AProxyAuthUpdate, error) {

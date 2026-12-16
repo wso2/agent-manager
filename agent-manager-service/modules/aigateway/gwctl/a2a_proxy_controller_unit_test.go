@@ -253,3 +253,59 @@ func TestA2AProxyErrorsMapToStatusCodes(t *testing.T) {
 		})
 	}
 }
+
+// projectScopes records the project a handler names for its audit record and its event.
+type projectScopes struct{ audit, event string }
+
+func (p *projectScopes) AuditDetail(string, any)                                    {}
+func (p *projectScopes) AuditResource(string, string, string)                       {}
+func (p *projectScopes) AuditEnvironment(string)                                    {}
+func (p *projectScopes) AuditProject(name string)                                   { p.audit = name }
+func (p *projectScopes) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
+func (p *projectScopes) EventEnvironment(string)                                    {}
+func (p *projectScopes) EventProject(name string)                                   { p.event = name }
+func (p *projectScopes) EventData(string, any)                                      {}
+func (p *projectScopes) EventAlso(string, map[string]any)                           {}
+
+// A create names its project only in the body, so the handler hands it to the audit record and the event.
+func TestCreateA2AProxyNamesItsProjectForAuditAndEvents(t *testing.T) {
+	scopes := &projectScopes{}
+	req := proxyRequest(http.MethodPost, false, a2aProxyBody(""))
+	ctx := modkit.WithEventScope(modkit.WithAuditScope(req.Context(), scopes), scopes)
+	stub := &proxyServiceStub{GetFunc: getsWeather, SetFunc: func(
+		context.Context, string, string, string, string, gwsvc.A2AProxyWrite, *gwmodels.A2AProxyAuthUpdate,
+	) error {
+		return nil
+	}}
+	rec := httptest.NewRecorder()
+
+	NewA2AProxyController(stub).CreateA2AProxy(rec, req.WithContext(ctx))
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, projectScopes{audit: "checkout", event: "checkout"}, *scopes)
+}
+
+// A saved write is answered as saved when reading it back fails, so a retried create does not meet a 409.
+func TestA2AProxyWriteAnswersWhenTheReadBackFails(t *testing.T) {
+	stub := &proxyServiceStub{
+		GetFunc: func(context.Context, string, string, string, string) (*gwmodels.A2AProxyStatus, error) {
+			return nil, fmt.Errorf("gateway lookup failed")
+		},
+		SetFunc: func(context.Context, string, string, string, string, gwsvc.A2AProxyWrite, *gwmodels.A2AProxyAuthUpdate) error {
+			return nil
+		},
+	}
+	rec := httptest.NewRecorder()
+
+	NewA2AProxyController(stub).CreateA2AProxy(rec,
+		proxyRequest(http.MethodPost, false, a2aProxyBody(`{"auth":{"header":"X-Key","value":"secret"}}`)))
+
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "secret")
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Nil(t, body["status"])
+	assert.Equal(t, map[string]any{
+		"agent": "weather", "protocol": "a2a", "upstream": map[string]any{"auth": map[string]any{"header": "X-Key"}},
+	}, body["spec"])
+}

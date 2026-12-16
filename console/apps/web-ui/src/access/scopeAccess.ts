@@ -44,6 +44,7 @@ const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
 const mcpProxy = gatewayResource('mcp_proxy');
+const a2aProxy = gatewayResource('a2a_proxy');
 const portalScope = (name: string, action: string) => `amp:ai_hub:${name}:${action}`;
 const apiPortal = {
   read: { anyOf: [portalScope('api_portal', 'read')] },
@@ -100,6 +101,11 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
   mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
   mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
+  a2a_proxy_read: a2aProxy.read,
+  a2a_proxy_write: a2aProxy.write,
+  a2a_proxy_create: { anyOf: [gatewayScope('a2a_proxy', 'create')] },
+  a2a_proxy_update: { anyOf: [gatewayScope('a2a_proxy', 'update')] },
+  a2a_proxy_delete: { anyOf: [gatewayScope('a2a_proxy', 'delete')] },
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
   // Subscription plans (core resources). Each action has its own scope, so a role

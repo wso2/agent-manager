@@ -133,6 +133,40 @@ func TestApplySource_alreadyProxiedSendsNoPut(t *testing.T) {
 	}
 }
 
+// A concurrent run that created the proxy first turns this run's create into a 409; the proxy is there.
+func TestApplySource_proxyCreatedConcurrently(t *testing.T) {
+	c := newClient(t, map[string]route{
+		sourceKey: {status: http.StatusAccepted},
+		proxyGet: {status: http.StatusNotFound, body: map[string]any{"code": "NOT_FOUND", "message": "none"},
+			then: &route{status: http.StatusOK, body: map[string]any{"kind": "A2aProxy"}}},
+		proxyPut: {status: http.StatusConflict, body: map[string]any{"code": "CONFLICT", "message": "exists"}},
+	})
+	got, err := ApplySource(context.Background(), c, target, cardURL, true)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Routing != RoutingProxied {
+		t.Fatalf("routing = %q", got.Routing)
+	}
+}
+
+// A 409 for another reason, with no proxy behind it, is still an error.
+func TestApplySource_proxyConflictWithoutProxy(t *testing.T) {
+	c := newClient(t, map[string]route{
+		sourceKey: {status: http.StatusAccepted},
+		proxyGet:  {status: http.StatusNotFound, body: map[string]any{"code": "NOT_FOUND", "message": "none"}},
+		proxyPut:  {status: http.StatusConflict, body: map[string]any{"code": "CONFLICT", "message": "needs a card source"}},
+	})
+	got, err := ApplySource(context.Background(), c, target, cardURL, true)
+	var ce clierr.CLIError
+	if !errors.As(err, &ce) || ce.Status != http.StatusConflict {
+		t.Fatalf("err = %v", err)
+	}
+	if got.Routing != RoutingDirect {
+		t.Fatalf("routing = %q", got.Routing)
+	}
+}
+
 func TestApplySource_proxyFailsAfterSource(t *testing.T) {
 	c := newClient(t, map[string]route{
 		sourceKey: {status: http.StatusAccepted},

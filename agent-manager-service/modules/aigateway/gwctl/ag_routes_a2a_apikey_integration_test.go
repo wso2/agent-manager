@@ -243,7 +243,9 @@ func TestAGRoutesA2AProxyRejections(t *testing.T) {
 	noDeploy := withScopes(scope(gwperm.A2AProxyCreate), scope(gwperm.A2AProxyUpdate), scope(gwperm.A2AProxyDelete),
 		scope(gwperm.A2AProxyRead))
 	for _, r := range []struct{ method, path string }{
-		{http.MethodPost, "/a2a-proxies"}, {http.MethodPut, agProxyPath("")}, {http.MethodDelete, agProxyPath("")},
+		{http.MethodPost, "/a2a-proxies"},
+		{http.MethodPut, agProxyPath("")},
+		{http.MethodDelete, agProxyPath("")},
 		{http.MethodPost, agProxyPath("/refresh")},
 	} {
 		rec := a.do(r.method, r.path, agProxyDoc(nil), noDeploy)
