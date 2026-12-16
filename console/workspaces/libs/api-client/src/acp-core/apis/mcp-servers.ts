@@ -114,14 +114,14 @@ export async function deleteMCPServer(
 }
 
 /** Ends a module's management of the MCP server: it stays, as one users may change or delete. */
-export async function releaseMCPServer(
+export async function detachMCPServer(
   params: DeleteMCPServerPathParams,
   getToken?: () => Promise<string>,
 ): Promise<MCPServer> {
   const id = encodeRequired(params.mcpServerId, "mcpServerId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPOST(`${SERVERS}/${id}/release`, {}, { token });
+  const res = await httpPOST(`${SERVERS}/${id}/detach`, {}, { token });
   if (!res.ok) throw await res.json();
   return mcpServerFromDocument((await res.json()) as MCPServerDocument);
 }

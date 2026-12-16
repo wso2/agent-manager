@@ -18,6 +18,7 @@ package gwtest
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -41,13 +42,16 @@ type Core struct {
 	DefaultOrg string
 	// TrustedIssuers answers ListTrustedIssuers for every organization.
 	TrustedIssuers []modkit.TrustedIssuer
+	// ManagedResources answers Managed; UnimplementedManaged when nil.
+	ManagedResources modkit.ManagedResources
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
-	mu          sync.Mutex
-	providers   map[string][]modkit.LLMProvider // by organization
-	servers     map[string][]modkit.MCPServer   // by organization
-	credentials map[modkit.CredentialRef]string
+	mu                 sync.Mutex
+	providers          map[string][]modkit.LLMProvider // by organization
+	servers            map[string][]modkit.MCPServer   // by organization
+	credentials        map[modkit.CredentialRef]string
+	credentialVersions map[modkit.CredentialRef]int
 }
 
 // AddMCPServer gives the core the organization's MCP server s, replacing one
@@ -60,10 +64,12 @@ func (c *Core) AddMCPServer(orgID string, s modkit.MCPServer, credential string)
 	}
 	if c.credentials == nil {
 		c.credentials = map[modkit.CredentialRef]string{}
+		c.credentialVersions = map[modkit.CredentialRef]int{}
 	}
 	if credential != "" {
 		s.Upstream.Credential = modkit.CredentialRef{OrgID: orgID, Kind: modkit.ResourceMCPServer, ID: s.ID}
 		c.credentials[s.Upstream.Credential] = credential
+		c.credentialVersions[s.Upstream.Credential]++
 	}
 	list := c.servers[orgID]
 	for i := range list {
@@ -97,10 +103,12 @@ func (c *Core) AddLLMProvider(orgID string, p modkit.LLMProvider, credential str
 	}
 	if c.credentials == nil {
 		c.credentials = map[modkit.CredentialRef]string{}
+		c.credentialVersions = map[modkit.CredentialRef]int{}
 	}
 	if credential != "" && p.Main != nil {
 		p.Main.Credential = modkit.CredentialRef{OrgID: orgID, Kind: modkit.ResourceLLMProvider, ID: p.ID, Endpoint: "main"}
 		c.credentials[p.Main.Credential] = credential
+		c.credentialVersions[p.Main.Credential]++
 	}
 	list := c.providers[orgID]
 	for i := range list {
@@ -133,8 +141,13 @@ func (c *Core) ListTrustedIssuers(context.Context, string) ([]modkit.TrustedIssu
 // DefaultOrgID returns DefaultOrg.
 func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 
-// Managed is not implemented by the test core.
-func (c *Core) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
+// Managed returns ManagedResources, or UnimplementedManaged when it is not set.
+func (c *Core) Managed() modkit.ManagedResources {
+	if c.ManagedResources == nil {
+		return modkit.UnimplementedManaged{}
+	}
+	return c.ManagedResources
+}
 
 func value[T any](p *T, err error) (T, error) {
 	var zero T
@@ -243,6 +256,28 @@ func (c *Core) ListMCPServers(_ context.Context, orgID string) ([]modkit.MCPServ
 	return append([]modkit.MCPServer{}, c.servers[orgID]...), nil
 }
 
+// CredentialVersion is a tag that changes whenever the credential is set; see modkit.CredentialVersioner.
+func (c *Core) CredentialVersion(_ context.Context, ref modkit.CredentialRef) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.credentials[ref]; !ok {
+		return "", modkit.ErrNotFound
+	}
+	return fmt.Sprintf("%s/%s/%s.%d", ref.Kind, ref.ID, ref.Endpoint, c.credentialVersions[ref]), nil
+}
+
+// SetCredential replaces, or with "" removes, the credential ref names, as a rotation or a delete in the core would.
+func (c *Core) SetCredential(ref modkit.CredentialRef, value string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if value == "" {
+		delete(c.credentials, ref)
+		return
+	}
+	c.credentials[ref] = value
+	c.credentialVersions[ref]++
+}
+
 func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -292,13 +327,21 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 		GetAgentFunc: next.GetAgentFunc, GetProjectFunc: next.GetProjectFunc, GetEnvironmentFunc: next.GetEnvironmentFunc,
 		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
-		credentials: next.credentials,
+		credentials:      next.credentials,
+		GetAgentByIDFunc: next.GetAgentByIDFunc, TrustedIssuers: next.TrustedIssuers,
 	}
 	if m.providers == nil && m.servers == nil {
-		m.providers, m.servers, m.credentials = c.providers, c.servers, c.credentials
+		m.providers, m.servers, m.credentials, m.credentialVersions = c.providers, c.servers, c.credentials, c.credentialVersions
 	}
 	if m.GetAgentFunc == nil {
 		m.GetAgentFunc = c.GetAgentFunc
+	}
+	if m.GetAgentByIDFunc == nil {
+		m.GetAgentByIDFunc = c.GetAgentByIDFunc
+	}
+	// A non-nil empty slice is an explicit replacement.
+	if m.TrustedIssuers == nil {
+		m.TrustedIssuers = c.TrustedIssuers
 	}
 	if m.GetProjectFunc == nil {
 		m.GetProjectFunc = c.GetProjectFunc

@@ -40,6 +40,7 @@ import {
 
 export interface FillFromTokenDrawerProps {
   open: boolean;
+  canApply: boolean;
   issuer: string;
   onClose: () => void;
   onApply: (claims: AgentExternalIdentity["claims"]) => void;
@@ -54,7 +55,7 @@ export function FillFromTokenDrawer(props: FillFromTokenDrawerProps) {
   );
 }
 
-function TokenContents({ issuer, onClose, onApply }: FillFromTokenDrawerProps) {
+function TokenContents({ issuer, onClose, onApply, canApply }: FillFromTokenDrawerProps) {
   const [token, setToken] = useState("");
   const [claims, setClaims] = useState<AgentExternalIdentity["claims"]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -146,7 +147,9 @@ function TokenContents({ issuer, onClose, onApply }: FillFromTokenDrawerProps) {
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button
             variant="contained"
-            disabled={!selected.length || selected.length > AGENT_IDENTITY_LIMITS.claims}
+            disabled={
+              !canApply || !selected.length || selected.length > AGENT_IDENTITY_LIMITS.claims
+            }
             onClick={() => {
               onApply(claims.filter((row) => selected.includes(row.claim)));
               close();

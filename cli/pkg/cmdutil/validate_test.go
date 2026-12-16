@@ -88,10 +88,10 @@ func TestValidateEnvVarName(t *testing.T) {
 	}{
 		{name: "valid upper", label: "--url-env", value: "LLM_URL"},
 		{name: "valid leading underscore", label: "--url-env", value: "_PRIVATE"},
-		{name: "valid mixed case and digits", label: "--apikey-env", value: "Api_Key_2"},
+		{name: "valid mixed case and digits", label: "--api-key-env", value: "Api_Key_2"},
 		{name: "empty string", label: "--url-env", value: "", wantErr: true, errMsg: "must not be empty"},
 		{name: "leading digit", label: "--url-env", value: "1VAR", wantErr: true, errMsg: "must match"},
-		{name: "hyphen", label: "--apikey-env", value: "LLM-KEY", wantErr: true, errMsg: "must match"},
+		{name: "hyphen", label: "--api-key-env", value: "LLM-KEY", wantErr: true, errMsg: "must match"},
 		{name: "space", label: "--url-env", value: "LLM URL", wantErr: true, errMsg: "must match"},
 		{name: "dot", label: "--url-env", value: "llm.url", wantErr: true, errMsg: "must match"},
 	}

@@ -38,26 +38,8 @@ const configure =
 describe("configureAgentPlugin", () => {
   it.each([
     ["page", configure.path, pages.ConfigureComponent],
-    [
-      "add-llm-provider-page",
-      configure.children.llmProviders.children.add.path,
-      pages.AddLLMProviderComponent,
-    ],
-    [
-      "edit-llm-provider-page",
-      configure.children.llmProviders.children.edit.path,
-      pages.AddLLMProviderComponent,
-    ],
-    [
-      "view-llm-provider-page",
-      configure.children.llmProviders.children.view.path,
-      pages.ViewLLMProviderComponent,
-    ],
-    [
-      "view-mcp-server-page",
-      configure.children.mcpProxies.children.view.path,
-      pages.ViewMCPServerComponent,
-    ],
+    ["view-llm-provider-page", configure.children.llmProviders.children.view.path, pages.ViewLLMProviderComponent],
+    ["view-mcp-server-page", configure.children.mcpProxies.children.view.path, pages.ViewMCPServerComponent],
   ])("routes %s to its page", async (id, path, component) => {
     const route = byId(id);
     expect(route.type).toBe("route");

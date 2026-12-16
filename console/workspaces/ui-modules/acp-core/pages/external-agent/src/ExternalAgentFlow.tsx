@@ -27,6 +27,7 @@ import {
   type ConnectAgentFormValues,
   CreateButtons,
   buildAgentCreationPayload,
+  SETUP_AGENT_SEARCH_PARAM,
 } from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
@@ -103,7 +104,7 @@ export const ExternalAgentFlow: React.FC = () => {
                   projectId: params.projName ?? "",
                   agentId: payload.body.name,
                 }
-              ) + "?setup=true"
+              ) + `?${SETUP_AGENT_SEARCH_PARAM}=true`
             )
           );
         },

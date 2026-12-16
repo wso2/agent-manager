@@ -196,6 +196,10 @@ func (s *webhookSecretService) create(ctx context.Context, orgID, actor string, 
 	}
 	now := s.now().UTC()
 	var created *webhookSecret
+	ctx, err = s.secrets().Prepare(ctx, orgID, webhookSecretPath(id.String(), 1), value)
+	if err != nil {
+		return nil, "", fmt.Errorf("stage the webhook secret: %w", err)
+	}
 	err = s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id.String(), orgID, in.Handle, in.DisplayName, in.Type, nullable(in.ReferenceID), 1, nullable(actor), now, now).Error; err != nil {
@@ -238,7 +242,7 @@ func (s *webhookSecretService) rotate(ctx context.Context, orgID, actor, handle 
 		return nil, "", err
 	}
 	var rotated *webhookSecret
-	err = s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = modkit.WithSecretTransaction(ctx, s.db(), s.secrets(), func(ctx context.Context, tx *gorm.DB) error {
 		row, err := s.find(tx, orgID, handle)
 		if err != nil {
 			return err

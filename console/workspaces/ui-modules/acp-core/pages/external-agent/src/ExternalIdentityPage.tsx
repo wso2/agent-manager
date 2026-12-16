@@ -95,9 +95,13 @@ function IdentityProviderName({ issuer }: { issuer: string }) {
 function IdentityEditForm({
   agent,
   viewHref,
+  refreshError,
+  onRetry,
 }: {
   agent: AgentResponse;
   viewHref: string;
+  refreshError: boolean;
+  onRetry: () => void;
 }) {
   const { orgId, projectId } = useParams();
   const navigate = useNavigate();
@@ -144,6 +148,16 @@ function IdentityEditForm({
       disableIcon
     >
       <Form.Stack spacing={3}>
+        {refreshError && (
+          <StateNotice
+            compact
+            icon={IdCard}
+            title="Could not refresh agent identity"
+            description="Your unsaved changes are still here. Retry to load the latest agent details."
+            tone="error"
+            actions={<Button variant="outlined" onClick={onRetry}>Retry</Button>}
+          />
+        )}
         <Alert severity="info">
           Changes here do not revoke IdP tokens or remove issuers from MCP
           security.
@@ -201,7 +215,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
   );
   const overviewHref = generatePath(routes.path, routeParams);
   if (edit && !canWrite) return <Navigate to={viewHref} replace />;
-  if (isLoading)
+  if (isLoading && !agent)
     return (
       <PageLayout title="Agent ID" isLoading>
         <Box sx={{ py: 6, textAlign: "center" }}>
@@ -209,7 +223,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
         </Box>
       </PageLayout>
     );
-  if (error || !agent)
+  if (!agent)
     return (
       <PageLayout title="Agent ID">
         <StateNotice
@@ -229,7 +243,13 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
     return <Navigate to={overviewHref} replace />;
   if (edit)
     return (
-      <IdentityEditForm key={viewHref} agent={agent} viewHref={viewHref} />
+      <IdentityEditForm
+        key={viewHref}
+        agent={agent}
+        viewHref={viewHref}
+        refreshError={!!error}
+        onRetry={() => void refetch()}
+      />
     );
   const editAction = canWrite ? (
     <Button

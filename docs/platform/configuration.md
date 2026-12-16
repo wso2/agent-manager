@@ -52,21 +52,21 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. **Advanced.** |
 | `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. **Advanced.** |
 | `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. **Advanced.** |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. **Advanced.** |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | Timeout for each of /healthz and /healthz/vault. **Advanced.** |
 
 ## Database
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite or postgres. |
+| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite, postgres or sqlserver. |
 | `DB_PATH` | `db.path` | `<data dir>/agent-manager.db` | The SQLite file. |
-| `DB_HOST` | `db.host` |  | PostgreSQL host. |
-| `DB_PORT` | `db.port` | `5432` | PostgreSQL port. |
-| `DB_USER` | `db.user` |  | PostgreSQL user. |
-| `DB_PASSWORD` | `db.password` |  | PostgreSQL password. **Secret.** |
-| `DB_NAME` | `db.name` |  | PostgreSQL database. |
-| `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
-| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
+| `DB_HOST` | `db.host` |  | Database server host (PostgreSQL or SQL Server). |
+| `DB_PORT` | `db.port` | `5432 (postgres), 1433 (sqlserver)` | Database server port. |
+| `DB_USER` | `db.user` |  | Database server user. |
+| `DB_PASSWORD` | `db.password` |  | Database server password. **Secret.** |
+| `DB_NAME` | `db.name` |  | Database name on the server. |
+| `DB_SSL_MODE` | `db.ssl_mode` |  | TLS mode. PostgreSQL: its sslmode (disable, require, verify-full, ...). SQL Server: disable, require, verify-full or strict. Empty leaves the driver default. |
+| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | CA bundle that verifies the server: a path, or "system" on PostgreSQL. |
 | `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. **Advanced.** |
 | `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. **Advanced.** |
 | `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. **Advanced.** |
@@ -137,6 +137,23 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
+| `OPENBAO_ADDR` | `openbao.addr` |  | Origin of a standalone OpenBao server, with SECRET_VAULT_PROVIDER=openbao: https://, or http:// only on a loopback host. |
+| `OPENBAO_AUTH_METHOD` | `openbao.auth_method` | `token` | How AMP authenticates to OpenBao: token (a fixed OPENBAO_TOKEN, never renewed) or approle (logs in with OPENBAO_APPROLE_*, renews the token and logs in again before it expires). |
+| `OPENBAO_TOKEN` | `openbao.token` |  | OpenBao token limited to the policy in vault/openbao/policy.hcl, with OPENBAO_AUTH_METHOD=token. **Secret.** |
+| `OPENBAO_APPROLE_MOUNT` | `openbao.approle_mount` | `approle` | Path of the OpenBao AppRole auth mount, with OPENBAO_AUTH_METHOD=approle. |
+| `OPENBAO_APPROLE_ROLE_ID` | `openbao.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl. |
+| `OPENBAO_APPROLE_SECRET_ID_FILE` | `openbao.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
+| `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | Use a separate OpenBao KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
+| `OPENBAO_ALLOW_INSECURE_HTTP` | `openbao.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only. |
+| `HCVAULT_ADDR` | `hcvault.addr` |  | Origin of a HashiCorp Vault server, with SECRET_VAULT_PROVIDER=hcvault: https://, or http:// only on a loopback host. |
+| `HCVAULT_NAMESPACE` | `hcvault.namespace` |  | Vault Enterprise or HCP Vault Dedicated namespace (such as admin), sent as X-Vault-Namespace with every request. Leave empty for Vault Community Edition. |
+| `HCVAULT_AUTH_METHOD` | `hcvault.auth_method` | `token` | How AMP authenticates to HashiCorp Vault: token (a fixed HCVAULT_TOKEN, never renewed) or approle (logs in with HCVAULT_APPROLE_*, renews the token and logs in again before it expires). |
+| `HCVAULT_TOKEN` | `hcvault.token` |  | HashiCorp Vault token limited to the policy in vault/hashicorp/policy.hcl, with HCVAULT_AUTH_METHOD=token. **Secret.** |
+| `HCVAULT_APPROLE_MOUNT` | `hcvault.approle_mount` | `approle` | Path of the HashiCorp Vault AppRole auth mount, with HCVAULT_AUTH_METHOD=approle. |
+| `HCVAULT_APPROLE_ROLE_ID` | `hcvault.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/hashicorp/policy.hcl. |
+| `HCVAULT_APPROLE_SECRET_ID_FILE` | `hcvault.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
+| `HCVAULT_KV_MOUNT` | `hcvault.kv_mount` | `secret` | Use a separate HashiCorp Vault KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
+| `HCVAULT_ALLOW_INSECURE_HTTP` | `hcvault.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback HashiCorp Vault host. Sends the token unencrypted: disposable development servers only. |
 
 ## Subscription plans
 
@@ -193,7 +210,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_VALIDATE_ID_TOKEN` | `console.validate_id_token` |  | Validate ID tokens in the console. |
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
-| `CONSOLE_ENABLE_UI_MARKETPLACE` | `console.enable_ui_marketplace` |  | Show the UI module marketplace. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
 | `CONSOLE_GUARDRAILS_CATALOG_URL` | `console.guardrails_catalog_url` |  | Guardrail catalog URL. |
 | `CONSOLE_GUARDRAILS_DEFINITION_BASE_URL` | `console.guardrails_definition_base_url` |  | Guardrail definitions URL. |
@@ -255,6 +271,7 @@ modules:
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
 | `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none. |
 | `span_keys_file` | `MODULE_AI_GATEWAY_SPAN_KEYS_FILE` |  | Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none. |
+| `default_gateway_secret_delivery` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` | `reference` | The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
@@ -318,5 +335,5 @@ modules:
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |

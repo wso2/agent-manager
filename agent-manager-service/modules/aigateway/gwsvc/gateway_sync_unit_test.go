@@ -167,7 +167,7 @@ func TestFetchDeploymentBatch(t *testing.T) {
 	}
 	// The MCP artifact is no proxy's binding in the scratch database, so it fronts no MCP server.
 	db, _, _ := teardownDB(t)
-	svc := NewGatewayInternalAPIService(db, nil, nil, repo, nil, nil, core, secrets, gatewayKinds())
+	svc := NewGatewayInternalAPIService(db, nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryInline), core, secrets, gatewayKinds())
 
 	got, err := svc.FetchDeploymentBatch(context.Background(), "ou-1", "gw-1", []string{
 		strings.ToUpper(provider.DeploymentID.String()), "", proxy.DeploymentID.String(), "not-a-uuid",

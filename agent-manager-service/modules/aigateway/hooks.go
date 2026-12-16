@@ -19,10 +19,12 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -30,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // The module's tables reference core rows by id, without foreign keys. Its
@@ -46,9 +49,13 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 	h.OnDelete(modkit.ResourceProject, modkit.Finalize, finalizeProject)
 	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
-	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+	imports := gwrepo.NewGatewayImportRepo(h.DB())
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
 		handle, _ := req.Object["handle"].(string)
-		return gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle)
+		if err := gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle); err != nil {
+			return err
+		}
+		return imports.ForgetTemplate(ctx, req.Tx, req.OrgID, handle)
 	})
 	h.OnDelete(modkit.ResourceLLMProvider, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		db := h.DB().WithContext(ctx)
@@ -65,6 +72,17 @@ func (module) DeleteHooks(h modkit.Hooks) {
 		if err := refuseProviderUsedByBudgets(ctx, req.Tx, req); err != nil {
 			return err
 		}
+		// Read before the claim is forgotten: an imported provider is never deleted from the gateway that holds it.
+		claim, err := imports.ClaimOfCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindProvider, req.ID)
+		if err != nil {
+			return fmt.Errorf("read the import claim of LLM provider %s: %w", req.ID, err)
+		}
+		if err := imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindProvider, req.ID); err != nil {
+			return fmt.Errorf("forget the imports of LLM provider %s: %w", req.ID, err)
+		}
+		if claim != nil {
+			return gwsvc.RecordImportedLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
+		}
 		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
 	})
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
@@ -72,8 +90,11 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 	h.OnDelete(modkit.ResourceEventDestination, modkit.Validate, channelInUse(h.DB))
 	// Checked again in the delete's transaction: a proxy may have been created since Validate.
-	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
-		return refuseServerInUse(req.Tx, req)
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		if err := refuseServerInUse(req.Tx, req); err != nil {
+			return err
+		}
+		return imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindMCPServer, req.ID)
 	})
 }
 
@@ -146,55 +167,98 @@ func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
 	}
 }
 
+// proxyRedeployer redeploys the MCP proxies fronting an MCP server.
+type proxyRedeployer interface {
+	RedeployProxiesOn(ctx context.Context, orgID, serverID string) error
+}
+
+// providerDeployer redeploys an LLM provider and drops a deleted one from its gateways.
+type providerDeployer interface {
+	RedeployLLMProvider(ctx context.Context, orgID, providerID string) error
+	TeardownLLMProvider(ctx context.Context, providerID string) error
+}
+
+// fromThisModule reports whether the event is about a row this module manages. The module pushes those rows
+// itself, so it has nothing to redeploy.
+func fromThisModule(e modkit.Event) bool {
+	var d struct {
+		Managed struct {
+			Manager string `json:"manager"`
+		} `json:"managed"`
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return false
+	}
+	return d.Managed.Manager == Name
+}
+
 // subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
 // proxy that fronts the server wherever it is placed, so the gateways pull its
 // new upstream. A server is deleted only when no proxy fronts it, so its
 // deletion leaves nothing to tear down.
-func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService, issuers gwrepo.MCPProxyIssuerRepository) {
-	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
+func subscribeMCPServers(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) {
+	rt.Subscribe(modkit.EventMCPServerUpdated, mcpServerUpdated(rt, proxies, issuers))
+}
+
+func mcpServerUpdated(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) func(context.Context, modkit.Event) error {
+	return func(ctx context.Context, e modkit.Event) error {
+		if fromThisModule(e) {
+			return nil
+		}
 		var d struct {
 			ID string `json:"id"`
 		}
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
-		pruneRulesOfRemovedTools(ctx, rt, issuers, e.OrgID, d.ID)
-		return proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
-	})
+		// The redeploy runs whatever the cleanup does; both errors go back so the dispatcher retries.
+		cleanupErr := pruneRulesOfRemovedTools(ctx, rt, issuers, e.OrgID, d.ID)
+		redeployErr := proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
+		return errors.Join(redeployErr, cleanupErr)
+	}
 }
 
+// pruneSkewMargin is how far before the prune started a rule must have been saved to be pruned. A rule saved within
+// it (the same microsecond, or on a replica whose clock runs behind) is left for the next prune: a leftover rule for a
+// removed tool restricts nothing.
+const pruneSkewMargin = 5 * time.Second
+
+// pruneCutoff is the time before which rules may be pruned, given when the prune started.
+func pruneCutoff(start time.Time) time.Time { return start.Add(-pruneSkewMargin) }
+
 // pruneRulesOfRemovedTools deletes the issuer tool rules for tools the MCP server no longer lists. A server that
-// lists no tools is left alone, as validation treats that as "tools unknown". Best effort: a failure is logged and
-// the redeploy goes on.
-func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) {
+// lists no tools is left alone, as validation treats that as "tools unknown", and so is one whose tool list cannot be
+// parsed (logged; a retry would not help). A failed read or delete is returned. A rule saved within pruneSkewMargin of the
+// tool list being read, or after, is kept: it may have been validated against a newer list.
+func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) error {
+	cutoff := pruneCutoff(dbx.Now()) // the clock the rule writers stamp updated_at with, taken before the tool list is read
 	server, err := rt.Core().GetMCPServerByID(ctx, orgID, serverID)
 	if err != nil {
-		rt.Logger().Warn("MCP server updated: reading its tools failed", "serverId", serverID, "error", err)
-		return
+		return fmt.Errorf("read the tools of MCP server %s: %w", serverID, err)
 	}
 	names, err := gwsvc.MCPServerToolNames(server)
 	if err != nil {
 		rt.Logger().Warn("MCP server updated: reading its tool list failed; tool rules not pruned", "serverId", serverID, "error", err)
-		return
+		return nil
 	}
 	if len(names) == 0 {
-		return
+		return nil
 	}
-	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names)
+	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names, cutoff)
 	if err != nil {
-		rt.Logger().Warn("MCP server updated: pruning tool rules failed", "serverId", serverID, "error", err)
-		return
+		return fmt.Errorf("prune the tool rules of MCP server %s: %w", serverID, err)
 	}
 	if pruned > 0 {
 		rt.Logger().Info("MCP server updated: pruned tool rules of removed tools", "serverId", serverID, "prunedRuleCount", pruned)
 	}
+	return nil
 }
 
 // subscribeLLMProviders has the llm_provider.updated handler redeploy a
 // provider wherever it is placed, so the gateways pull its new upstream, and
 // the llm_provider.deleted handler drop a deleted provider from the gateways
 // its finalize hook recorded.
-func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDeploymentService) {
+func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 	providerID := func(e modkit.Event) (string, error) {
 		var d struct {
 			ID string `json:"id"`
@@ -205,6 +269,9 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDepl
 		return d.ID, nil
 	}
 	rt.Subscribe(modkit.EventLLMProviderUpdated, func(ctx context.Context, e modkit.Event) error {
+		if fromThisModule(e) {
+			return nil
+		}
 		id, err := providerID(e)
 		if err != nil {
 			return err

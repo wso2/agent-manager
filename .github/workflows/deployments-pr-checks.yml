@@ -1,3 +1,19 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
 name: Deployments PR Checks
 
 on:
@@ -313,14 +329,25 @@ jobs:
           git archive HEAD | tar -x -C "$work"
           cd "$work"
           bash .github/scripts/pin-compose-images.sh v0.0.0-check ghcr.io/wso2
+          mkdir -p deployments/compose/secrets
+          printf '%s\n' 'bundle test fixture' > deployments/compose/secrets/fixture
           bash .github/scripts/build-compose-bundle.sh --product ai-gateway 0.0.0-check dist
+          zip_entries="$(unzip -Z1 dist/choreo-ai-gateway-0.0.0-check.zip)"
+          if grep -q '^choreo-ai-gateway-0.0.0-check/secrets\(/\|$\)' <<<"$zip_entries"; then
+            echo "The Compose ZIP must exclude local credentials" >&2
+            exit 1
+          fi
           mkdir unpacked && tar xzf dist/choreo-ai-gateway-0.0.0-check.tar.gz -C unpacked
           cd unpacked/choreo-ai-gateway-0.0.0-check
+          test ! -e secrets
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
           test -z "$(ls docker-compose.observability*.yml 2>/dev/null || true)"
           test -e observability.yaml
+          # The OpenBao setup guide installs this policy from the bundle.
+          cmp openbao-policy.hcl "$work/agent-manager-service/vault/openbao/policy.hcl"
+          cmp hcvault-policy.hcl "$work/agent-manager-service/vault/hashicorp/policy.hcl"
           cp .env.example .env
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env

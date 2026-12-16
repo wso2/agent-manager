@@ -18,7 +18,7 @@
 
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { SelfHostedSetupSteps } from "./SelfHostedSetupSteps";
 import type { ReactNode } from "react";
@@ -55,12 +55,29 @@ vi.mock("@agent-management-platform/api-client", () => ({
   isGatewayActive: (gateway?: { status?: string }) => gateway?.status === "ACTIVE",
 }));
 
+// The block itself (copy feedback, failures) is tested in shared-component; here, what
+// each step shows and what it copies.
 vi.mock("@agent-management-platform/shared-component", () => ({
-  copyToClipboard: hoisted.copy,
   getAgentManagerUrl: () => "https://amp.example.com",
   getInstalledChartVersion: () => "2.0.0-m1",
   getAmpChartRegistry: () => "",
   shellQuote: (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`,
+  CommandBlock: ({
+    display,
+    copyValue,
+    copyLabel,
+  }: {
+    display: string;
+    copyValue?: string;
+    copyLabel: string;
+  }) => (
+    <div>
+      <pre>{display}</pre>
+      <button type="button" aria-label={`Copy ${copyLabel}`} onClick={() => hoisted.copy(copyValue ?? display)}>
+        Copy
+      </button>
+    </div>
+  ),
 }));
 
 // The page around the steps holds the gateway's token, as the setup and view pages do.
@@ -123,7 +140,6 @@ describe("SelfHostedSetupSteps", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Copy token Secret command" }));
     expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("--from-literal=token='tok-secret'"));
-    expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
   it("shows the Docker steps from the release's Compose bundle", async () => {
@@ -144,15 +160,11 @@ describe("SelfHostedSetupSteps", () => {
     expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("GATEWAY_TOKEN=tok-secret"));
   });
 
-  it("does not claim a copy that failed", async () => {
-    hoisted.copy.mockResolvedValue(false);
+  it("copies a command without a token as shown", () => {
     renderSteps("tok-secret");
     fireEvent.click(screen.getByRole("tab", { name: "Docker" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy start command" }));
-    await waitFor(() =>
-      expect(hoisted.copy).toHaveBeenCalledWith("docker compose up -d --force-recreate --wait"),
-    );
-    expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+    expect(hoisted.copy).toHaveBeenCalledWith("docker compose up -d --force-recreate --wait");
   });
 
   it("revokes the active tokens and mints a new one on Reconfigure", async () => {

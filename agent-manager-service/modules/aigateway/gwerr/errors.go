@@ -31,6 +31,14 @@ const (
 	ErrCodeEnvironmentNotFound     = "ENVIRONMENT_NOT_FOUND"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeMCPProxyIssuerNotApplied: an issuer change was saved but the gateway has not applied it yet.
+	ErrCodeMCPProxyIssuerNotApplied = "MCP_PROXY_ISSUER_NOT_APPLIED"
+	// ErrCodeMCPProxyIssuerSaved: an issuer change was saved and applied, but the response could not be built.
+	ErrCodeMCPProxyIssuerSaved = "MCP_PROXY_ISSUER_SAVED"
+	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
+	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
+	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
+	ErrCodeArtifactDeployed = "ARTIFACT_DEPLOYED"
 
 	// Budget errors
 	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
@@ -76,6 +84,12 @@ var (
 	ErrA2AProxyUpstreamAuthNeedsHTTPS = errors.New("the card URL must use https before an upstream credential can be stored, as the gateway would otherwise send it in cleartext")
 	ErrScopeNotFound                  = errors.New("scope not found")
 	ErrMCPProxyIssuerNotFound         = errors.New("MCP proxy issuer not found")
+	// ErrMCPProxyIssuerNotApplied wraps the failure to re-emit the proxy after an issuer change that committed. The
+	// change is stored; redeploying the proxy applies it. Maps to 500 with its own code.
+	ErrMCPProxyIssuerNotApplied = errors.New("the MCP proxy issuer change was saved but the gateway has not applied it yet")
+	// ErrMCPProxyIssuerSaved wraps the failure to build the response of an issuer write that committed and was applied.
+	// The change is stored; reading the issuer returns it. Maps to 500 with its own code.
+	ErrMCPProxyIssuerSaved = errors.New("the MCP proxy issuer change was saved, but its response could not be built")
 	// ErrAPIKeyNotFound means the owner has no API key of that name. Maps to 404.
 	ErrAPIKeyNotFound = errors.New("API key not found")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
@@ -114,7 +128,10 @@ var (
 	ErrMCPProxyNotFound            = errors.New("MCP proxy not found")
 	// ErrAgentArtifactNotFound means no active Agent deployment exists for this
 	// artifact on this gateway.
-	ErrAgentArtifactNotFound     = errors.New("agent artifact not found")
+	ErrAgentArtifactNotFound = errors.New("agent artifact not found")
+	// ErrGatewaySecretNotFound means no artifact deployed to the gateway refers to the secret handle it asked for,
+	// or the gateway doesn't take secrets by reference.
+	ErrGatewaySecretNotFound     = errors.New("secret not found for this gateway")
 	ErrMCPProxyExists            = errors.New("MCP proxy already exists")
 	ErrMCPProxyHasMappings       = errors.New("cannot delete MCP proxy: it has associated MCP proxy mappings. Please delete all mappings before deleting the proxy")
 	ErrMCPEnvAlreadyBound        = errors.New("environment is already assigned to another endpoint in this MCP proxy")
@@ -150,4 +167,11 @@ var (
 	ErrContextInUse = errors.New("the context is already in use on the gateway")
 	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
 	ErrMCPContextInUse = ErrContextInUse
+)
+
+var (
+	// ErrArtifactReadOnly is returned for a runtime change to an artifact a gateway created. Maps to 403.
+	ErrArtifactReadOnly = errors.New("the artifact was created on a gateway, which manages its runtime configuration")
+	// ErrArtifactDeployed is returned when deleting a gateway-created artifact that is still deployed. Maps to 409.
+	ErrArtifactDeployed = errors.New("the artifact is still deployed on the gateway that created it; remove it there first")
 )

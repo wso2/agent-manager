@@ -98,7 +98,8 @@ func (s *subscriptionService) applyFromWebhook(ctx context.Context, orgID string
 	if ch.Event == "created" || ch.Event == "plan_changed" {
 		ch.plan, ch.planErr = s.plans.get(ctx, orgID, ch.PlanHandle)
 	}
-	return s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var newID uuid.UUID
+	return modkit.WithSecretTransaction(ctx, s.db(), s.secrets(), func(ctx context.Context, tx *gorm.DB) error {
 		existing, err := s.find(tx, orgID, ch)
 		if err != nil {
 			return err
@@ -116,7 +117,13 @@ func (s *subscriptionService) applyFromWebhook(ctx context.Context, orgID string
 			return s.remove(ctx, tx, orgID, existing)
 		case "created":
 			if existing == nil {
-				return s.replaceOrInsert(ctx, tx, orgID, ch)
+				if newID == uuid.Nil {
+					newID, err = uuid.NewV7()
+					if err != nil {
+						return fmt.Errorf("new subscription id: %w", err)
+					}
+				}
+				return s.replaceOrInsert(ctx, tx, orgID, ch, newID)
 			}
 		}
 		if existing == nil {
@@ -171,7 +178,7 @@ func (s *subscriptionService) planID(ch subscriptionChange, current string) (str
 // subscriber already has under another portal id is replaced when this one is newer: the subscriber
 // unsubscribed and subscribed again, and the old deletion, arriving after, then finds nothing to delete. An
 // older creation changes nothing.
-func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange) error {
+func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange, id uuid.UUID) error {
 	if ch.SourceID != "" {
 		var rows []subscriptionRow
 		if err := tx.Raw(`SELECT `+subscriptionColumns+` FROM mod_ai_hub_subscriptions `+
@@ -193,20 +200,16 @@ func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, 
 			}
 		}
 	}
-	return s.insert(ctx, tx, orgID, ch)
+	return s.insert(ctx, tx, orgID, ch, id)
 }
 
-func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange) error {
+func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange, id uuid.UUID) error {
 	if ch.Token == nil || *ch.Token == "" {
 		return invalid("a created subscription carries its token")
 	}
 	planID, err := s.planID(ch, "")
 	if err != nil {
 		return err
-	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return fmt.Errorf("new subscription id: %w", err)
 	}
 	now := s.now().UTC()
 	err = tx.Transaction(func(sp *gorm.DB) error {

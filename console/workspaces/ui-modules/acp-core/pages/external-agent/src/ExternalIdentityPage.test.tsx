@@ -110,8 +110,8 @@ const Location = () => {
   const l = useLocation();
   return <div>at {l.pathname}</div>;
 };
-function page(edit = false) {
-  return render(
+function pageElement(edit = false) {
+  return (
     <MemoryRouter
       initialEntries={[
         "/org/acme/project/shop/agents/bot/agent-id" + (edit ? "/edit" : ""),
@@ -129,9 +129,10 @@ function page(edit = false) {
         />
         <Route path="*" element={<Location />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
+const page = (edit = false) => render(pageElement(edit));
 beforeEach(() => {
   vi.clearAllMocks();
   h.agent = {
@@ -177,6 +178,7 @@ describe("External identity view and edit", () => {
     ).not.toBeInTheDocument();
   });
   it("shows loading and retryable errors", () => {
+    h.agent = undefined;
     h.loading = true;
     const view = page();
     expect(screen.getByLabelText("Loading agent identity")).toBeInTheDocument();
@@ -186,6 +188,20 @@ describe("External identity view and edit", () => {
     page();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(h.refetch).toHaveBeenCalledOnce();
+  });
+  it("keeps an unsaved identity draft after a background refresh error", () => {
+    const view = page(true);
+    fireEvent.click(screen.getByRole("button", { name: "Change identity" }));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    h.error = new Error("offline");
+    view.rerender(pageElement(true));
+    expect(screen.getByText("Could not refresh agent identity")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(h.refetch).toHaveBeenCalledOnce();
+    h.error = null;
+    view.rerender(pageElement(true));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
   it("offers configuration when identity is absent", () => {
     h.agent!.identity = undefined;

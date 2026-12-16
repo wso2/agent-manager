@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
 // ---- manifest checks ----
@@ -270,6 +271,30 @@ func (s moduleSecrets) check(ctx context.Context, orgID, path string, write bool
 	return st, tx, kind, owner, err
 }
 
+func (s moduleSecrets) Prepare(ctx context.Context, orgID, path, value string) (context.Context, error) {
+	st, tx, kind, owner, err := s.check(ctx, orgID, path, true)
+	if err != nil {
+		return ctx, err
+	}
+	preparer, ok := st.(interface {
+		Prepare(context.Context, string, string, uuid.UUID, string) (context.Context, error)
+	})
+	if !ok {
+		return ctx, nil
+	}
+	if tx != nil {
+		return ctx, errors.New("module secret preparation requires a context outside the transaction")
+	}
+	return preparer.Prepare(ctx, orgID, kind, owner, value)
+}
+
+func (s moduleSecrets) WithCredentialTransaction(ctx context.Context, db *gorm.DB, fn func(context.Context, *gorm.DB) error) error {
+	if _, isHook := hookTx(ctx); isHook || s.tx != nil {
+		return errors.New("module secret staging requires a context outside the transaction")
+	}
+	return repositories.WithCredentialStaging(ctx, db, fn)
+}
+
 func (s moduleSecrets) Put(ctx context.Context, orgID, path, value string) error {
 	if value == "" {
 		return errors.New("modkit: a secret value cannot be empty; use Delete")
@@ -279,6 +304,24 @@ func (s moduleSecrets) Put(ctx context.Context, orgID, path, value string) error
 		return err
 	}
 	return st.Put(ctx, tx, orgID, kind, owner, value)
+}
+
+// Create stores value at path unless path holds one; see modkit.SecretCreator.
+func (s moduleSecrets) Create(ctx context.Context, orgID, path, value string) (string, error) {
+	if value == "" {
+		return "", errors.New("modkit: a secret value cannot be empty")
+	}
+	st, tx, kind, owner, err := s.check(ctx, orgID, path, true)
+	if err != nil {
+		return "", err
+	}
+	creator, ok := st.(interface {
+		Create(context.Context, *gorm.DB, string, string, uuid.UUID, string) (string, error)
+	})
+	if !ok {
+		return "", modkit.ErrNotImplemented
+	}
+	return creator.Create(ctx, tx, orgID, kind, owner, value)
 }
 
 func (s moduleSecrets) Get(ctx context.Context, orgID, path string) (string, error) {
@@ -291,6 +334,28 @@ func (s moduleSecrets) Get(ctx context.Context, orgID, path string) (string, err
 		return "", err
 	}
 	if !ok {
+		return "", modkit.ErrNotFound
+	}
+	return v, nil
+}
+
+// Version is the stored version of the value at path; see modkit.SecretVersioner.
+func (s moduleSecrets) Version(ctx context.Context, orgID, path string) (string, error) {
+	st, tx, kind, owner, err := s.check(ctx, orgID, path, false)
+	if err != nil {
+		return "", err
+	}
+	versioner, ok := st.(interface {
+		Version(context.Context, *gorm.DB, string, string, uuid.UUID) (string, bool, error)
+	})
+	if !ok {
+		return "", modkit.ErrNotImplemented
+	}
+	v, found, err := versioner.Version(ctx, tx, orgID, kind, owner)
+	if err != nil {
+		return "", err
+	}
+	if !found {
 		return "", modkit.ErrNotFound
 	}
 	return v, nil

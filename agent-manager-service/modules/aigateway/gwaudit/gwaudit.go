@@ -74,6 +74,7 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "api_key:rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
 	{Name: "api_key:sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
 	{Name: "artifact:check_exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
+	{Name: "artifact:import", Class: "config", Severity: "notice", Description: "Import (artifacts)"},
 	{Name: "budget:create", Class: "config", Severity: "info", Description: "Create (budgets)"},
 	{Name: "budget:delete", Class: "config", Severity: "notice", Description: "Delete (budgets)"},
 	{Name: "budget:import", Class: "config", Severity: "notice", Description: "Import (budgets)"},
@@ -110,6 +111,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
+	{Name: "secret:read", Class: "read", Severity: "notice", Description: "Read (secrets)"},
+	{Name: "secret:sync", Class: "read", Severity: "notice", Description: "Sync (secrets)"},
 })
 
 // action is the full name of one of Actions.
@@ -164,7 +167,13 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
-	issuerFields := map[string]string{"toolRuleCount": "count", "audienceOverridden": "flag"}
+	// Names only: tools with rules and the claim keys they use, never claim values or audiences.
+	issuerFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag",
+	}
+	issuerUpdateFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag", "audienceChanged": "flag",
+	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -176,6 +185,8 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"ownerType": "enum", "ownerName": "name", "keyName": "name", "expiresAt": "name", "rotated": "flag",
 		},
 		"api_key:sync": {"keyCount": "count"},
+		"secret:sync":  {"secretCount": "count", "includeValues": "flag"},
+		"secret:read":  {"secretHandle": "identifier"},
 		"gateway_token:rotate": {
 			"gatewayName": "name", "tokenId": "identifier", "expiresAt": "name", "requestedOrgId": "identifier",
 		},
@@ -195,7 +206,10 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
 		},
 		"mcp_proxy_issuer:create": issuerFields,
-		"mcp_proxy_issuer:update": issuerFields,
+		"mcp_proxy_issuer:update": issuerUpdateFields,
+		"mcp_proxy_issuer:delete": issuerFields,
+		// A gateway pushing the artifacts it created: the items it sent and the ones that failed.
+		"artifact:import": {"artifactCount": "count", "failedCount": "count"},
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

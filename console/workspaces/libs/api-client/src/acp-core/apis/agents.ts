@@ -137,8 +137,20 @@ export async function listOrgAgents(
       displayName: doc.spec.displayName,
       projectName: projectOf(doc.metadata),
       projectDisplayName: projectNames.get(projectOf(doc.metadata)) ?? projectOf(doc.metadata),
+      createdAt: doc.metadata.creationTimestamp,
+      updatedAt: doc.status?.updateTimestamp,
+      provisioningType: doc.spec.provisioning?.type,
     })),
   };
+}
+
+// Every agent in every project, in full (type, labels, createdAt); reads every page.
+export async function listAllAgents(
+  _params: ListOrgAgentsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentDocumentList> {
+  const list = await readAllAgents(getToken);
+  return { list, pagination: { total: list.length, limit: list.length, offset: 0 } };
 }
 
 async function readAllAgents(getToken?: () => Promise<string>): Promise<AgentDocument[]> {

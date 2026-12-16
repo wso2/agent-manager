@@ -60,7 +60,7 @@ type A2AAgentCard struct {
 	AgentUUID *uuid.UUID `gorm:"column:agent_id"`
 	// SourceURL is the registered URL for external cards, and the last URL fetched for platform cards.
 	SourceURL string          `gorm:"column:source_url"`
-	Card      json.RawMessage `gorm:"column:card"`
+	Card      json.RawMessage `gorm:"column:card;serializer:json"`
 	CardHash  string          `gorm:"column:card_hash"`
 	FetchedAt *time.Time      `gorm:"column:fetched_at"`
 	// ReleaseName and AttemptedReleaseName named the binding release a platform card came from; AMP 2.x has none.

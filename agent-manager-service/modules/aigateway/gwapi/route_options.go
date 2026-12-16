@@ -53,9 +53,9 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
 	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},
-	"POST /mcp-proxies/{proxyId}/issuers":                {modkit.Audit("mcp_proxy_issuer:create")},
-	"PUT /mcp-proxies/{proxyId}/issuers/{issuerId}":      {modkit.Audit("mcp_proxy_issuer:update")},
-	"DELETE /mcp-proxies/{proxyId}/issuers/{issuerId}":   {modkit.Audit("mcp_proxy_issuer:delete")},
+	"POST /mcp-proxies/{proxyId}/issuers":                {modkit.Audit("mcp_proxy_issuer:create"), modkit.AuditFailClosed()},
+	"PUT /mcp-proxies/{proxyId}/issuers/{issuerId}":      {modkit.Audit("mcp_proxy_issuer:update"), modkit.AuditFailClosed()},
+	"DELETE /mcp-proxies/{proxyId}/issuers/{issuerId}":   {modkit.Audit("mcp_proxy_issuer:delete"), modkit.AuditFailClosed()},
 
 	"DELETE /agent-identities/groups/{groupID}":                              {modkit.Audit("agent_identity:delete")},
 	"DELETE /agent-identities/roles/{roleID}":                                {modkit.Audit("agent_identity:delete")},
@@ -122,11 +122,14 @@ const syncWindow = 5 * time.Minute
 // internalRouteOptions are the audit actions of the controller-facing routes
 // below /api/internal/v1. Reads not listed are not recorded.
 var internalRouteOptions = map[string][]modkit.RouteOption{
-	"GET /llm-providers/api-keys":         {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /llm-proxies/api-keys":           {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /apis/api-keys":                  {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
-	"POST /deployments/fetch-batch":       {modkit.Audit("deployment:sync")},
-	"POST /artifacts/exists":              {modkit.Audit("artifact:check_exists")},
-	"POST /gateways/{gatewayId}/manifest": {modkit.Audit("gateway:push_manifest")},
-	"POST /gateways/{gatewayId}/pricing":  {modkit.Audit("gateway:push_pricing")},
+	"GET /llm-providers/api-keys":              {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /llm-proxies/api-keys":                {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /apis/api-keys":                       {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"POST /deployments/fetch-batch":            {modkit.Audit("deployment:sync")},
+	"POST /artifacts/exists":                   {modkit.Audit("artifact:check_exists")},
+	"POST /artifacts/import-gateway-artifacts": {modkit.Audit("artifact:import")},
+	"POST /gateways/{gatewayId}/manifest":      {modkit.Audit("gateway:push_manifest")},
+	"POST /gateways/{gatewayId}/pricing":       {modkit.Audit("gateway:push_pricing")},
+	"GET /secrets":                             {modkit.Audit("secret:sync")},
+	"GET /secrets/{handle}/value":              {modkit.Audit("secret:read")},
 }

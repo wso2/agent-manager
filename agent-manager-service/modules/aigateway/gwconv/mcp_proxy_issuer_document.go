@@ -107,3 +107,12 @@ func MCPProxyIssuerFromDocument(doc apiv1.McpProxyIssuerDocument) (gwmodels.MCPP
 	}
 	return in, nil
 }
+
+// MCPProxyIssuerCreateFromDocument turns a posted create document into the service input.
+func MCPProxyIssuerCreateFromDocument(doc apiv1.McpProxyIssuerCreateDocument) (gwmodels.MCPProxyIssuerInput, error) {
+	issuer := doc.Spec.Issuer
+	return MCPProxyIssuerFromDocument(apiv1.McpProxyIssuerDocument{
+		ApiVersion: doc.ApiVersion, Kind: doc.Kind, Metadata: doc.Metadata,
+		Spec: apiv1.McpProxyIssuerSpec{Issuer: &issuer, Audience: doc.Spec.Audience, Tools: doc.Spec.Tools},
+	})
+}

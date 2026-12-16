@@ -86,11 +86,6 @@ interface PluginContributionBase {
    * plugin ships several pages that are gated differently.
    */
   useActivation?: PluginActivationHook;
-  /**
-   * A stand-in for something that isn't built yet (e.g. a "Coming soon" page and its
-   * menu item). The AI module manager leaves it out of a plugin's page and item counts.
-   */
-  placeholder?: boolean;
 }
 
 /** A page mounted under a level's route. */
@@ -126,8 +121,7 @@ export interface PluginNavRoute {
  * - "config-module": a server module turned on in the server's configuration (amp.yaml or
  *   the environment), e.g. Agent Identity. The item opens a dialog saying so.
  * - "ui-module": a console UI module that isn't installed. The item opens a dialog saying
- *   so, with a link to the module's setup page when the AI module manager is on. The
- *   shell sets this on the items of a plugin whose module is not installed.
+ *   so. The shell sets this on the items of a plugin whose module is not installed.
  *
  * TODO(per-org modules): modules an org admin switches on per organization will need a
  * third kind that sends the user to that org's Settings page instead of the docs. Ideally
@@ -390,6 +384,13 @@ export const PLUGIN_MOUNT_POINTS = {
   /** Agent identity access contributions. No props; use route-scoped agent hooks. */
   agentIdentityAccess: "agent-identity-access",
   /**
+   * Buttons in the headers of an externally hosted agent's overview (the agent map's and
+   * the first-run checklist's), in `order`: an action a module offers on the agent, such
+   * as setting up its traces. With none, the headers show no action.
+   * Props: AgentOverviewActionProps.
+   */
+  agentOverviewActions: "agent-overview-actions",
+  /**
    * An LLM provider's Overview tab, below the provider's own details: what a module adds
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */
@@ -477,16 +478,10 @@ export interface UIModuleManifest {
    */
   serverModule?: string;
   /**
-   * How the module's backend gets installed. Each module has a setup page
-   * (/org/:orgId/ui-modules/<id>) that walks through these steps. Omit for a
+   * How the console tells whether the module's backend is installed. Omit for a
    * module that needs nothing beyond the console.
    */
   installation?: UIModuleInstallation;
-  /**
-   * Extra, module-specific content for the setup page (settings, health
-   * checks). Rendered below the install and page sections.
-   */
-  setup?: PluginComponentLoader;
   /** The module's page plugins. Plugin ids must be unique across modules. */
   plugins: PluginManifest[];
 }
@@ -496,34 +491,16 @@ export type UIModuleInstallState = "installed" | "not-installed";
 
 /**
  * Where a module is in its install lifecycle, as the console sees it:
- * "checking" while detection runs, "installing" while someone works through
- * the setup page's steps. A module's pages show only when it is installed
- * (or still being checked, to avoid flicker).
+ * "checking" while detection runs. A module's pages show only when it is
+ * installed (or still being checked, to avoid flicker).
  */
-export type UIModuleInstallPhase = UIModuleInstallState | "installing" | "checking";
-
-/** One step on a module's setup page. */
-export interface UIModuleInstallStep {
-  title: string;
-  description?: string;
-  /**
-   * Shell command to run, shown with a copy button. "{chartRegistry}" and
-   * "{chartVersion}" are filled from the runtime config (ampChartRegistry,
-   * chartVersion).
-   */
-  command?: string;
-}
+export type UIModuleInstallPhase = UIModuleInstallState | "checking";
 
 export interface UIModuleInstallation {
-  /** Helm chart that provides the module's backend, e.g. "wso2-amp-observability-extension". */
-  chart?: string;
-  /** Ordered steps for installing the backend. */
-  steps: UIModuleInstallStep[];
   /**
    * React hook, written by the module, that detects whether the backend is
    * installed (for example from the service's /api/v1/config). Return
-   * undefined while checking. Without it the module counts as installed until
-   * someone marks it otherwise on its setup page.
+   * undefined while checking. Without it the module counts as installed.
    */
   useDetect?: () => UIModuleInstallState | undefined;
 }

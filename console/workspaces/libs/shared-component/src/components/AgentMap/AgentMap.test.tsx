@@ -64,12 +64,13 @@ const renderMap = (props: Partial<Parameters<typeof AgentMap>[0]> = {}) =>
   );
 
 describe("AgentMap", () => {
-  it("shows identity status only when the agent has an identity", () => {
-    const { rerender } = renderMap({ agent: { name: "Scout", hasIdentity: true } });
-    expect(screen.getByText("Agent ID configured")).toBeInTheDocument();
+  it("shows the identity provider only when one is configured", () => {
+    const { rerender } = renderMap({ agent: { name: "Scout", identityProviderName: "Contoso Entra ID" } });
+    expect(screen.getByText("Contoso Entra ID")).toBeInTheDocument();
     rerender(<AgentMap agent={{ name: "Scout" }} />);
-    expect(screen.queryByText("Agent ID configured")).not.toBeInTheDocument();
+    expect(screen.queryByText("Contoso Entra ID")).not.toBeInTheDocument();
   });
+
   it("shows the title, the counts and the header actions", () => {
     renderMap({ actions: <button type="button">View API keys</button> });
     expect(screen.getByRole("heading", { name: "Agent map" })).toBeInTheDocument();

@@ -341,7 +341,8 @@ func (r *DeploymentRepo) FailStaleTransitional(ctx context.Context, olderThan ti
 }
 
 // GetPullable returns the deployment the gateway should hold for the artifact: the one its row points at while the
-// row heads for DEPLOYED, whatever its status, because the gateway pulls before it acks. Nil when there is none.
+// row heads for DEPLOYED, whatever its status, because the gateway pulls before it acks. Nil when there is none, and
+// for an import: that gateway already holds it.
 func (r *DeploymentRepo) GetPullable(ctx context.Context, ouID string, artifactUUID uuid.UUID, gatewayID string) (*gwmodels.Deployment, error) {
 	var deployments []gwmodels.Deployment
 	err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifact_gateway_status s").
@@ -351,6 +352,7 @@ func (r *DeploymentRepo) GetPullable(ctx context.Context, ouID string, artifactU
 		Joins("INNER JOIN mod_ai_gateway_artifact_deployments d ON d.id = s.deployment_id").
 		Where("s.artifact_id = ? AND s.org_id = ? AND s.gateway_id = ? AND s.status_desired = ?",
 			artifactUUID, ouID, gatewayID, gwmodels.DeploymentStatusDeployed).
+		Where("NOT " + ImportDeploymentSQL("s")).
 		Scan(&deployments).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to get the pullable deployment: %w", err)
@@ -368,11 +370,14 @@ func (r *DeploymentRepo) PlacedGateways(ctx context.Context, ouID string, artifa
 }
 
 // SentGateways returns the gateways the artifact was ever sent, in gateway order: its row names a deployment,
-// whatever its status. An undeployed artifact is still on the gateway, so a delete goes to these.
+// whatever its status. An undeployed artifact is still on the gateway, so a delete goes to these. An import is left
+// out: that gateway owns it.
 func (r *DeploymentRepo) SentGateways(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error) {
-	return r.gatewaysWhere(ctx, ouID, artifactUUID, "deployment_id IS NOT NULL")
+	return r.gatewaysWhere(ctx, ouID, artifactUUID, "deployment_id IS NOT NULL AND NOT "+
+		ImportDeploymentSQL("mod_ai_gateway_artifact_gateway_status"))
 }
 
+// DeleteEventGateways leaves out every gateway holding an import of the artifact, even an active one.
 func (r *DeploymentRepo) DeleteEventGateways(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error) {
 	sent, err := r.SentGateways(ctx, ouID, artifactUUID)
 	if err != nil {
@@ -383,7 +388,14 @@ func (r *DeploymentRepo) DeleteEventGateways(ctx context.Context, ouID string, a
 		Pluck("id", &active).Error; err != nil {
 		return nil, fmt.Errorf("failed to list the gateways to send the delete to: %w", err)
 	}
-	seen := make(map[string]bool, len(sent)+len(active))
+	importing, err := r.gatewaysWhere(ctx, ouID, artifactUUID, ImportDeploymentSQL("mod_ai_gateway_artifact_gateway_status"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the gateways to send the delete to: %w", err)
+	}
+	seen := make(map[string]bool, len(sent)+len(active)+len(importing))
+	for _, id := range importing {
+		seen[id] = true
+	}
 	out := make([]string, 0, len(sent)+len(active))
 	for _, id := range sent {
 		if !seen[id] {
@@ -474,15 +486,16 @@ type syncRow struct {
 }
 
 // ListForGatewaySync lists what the gateway should hold, as it stored it: each row it was ever sent something for,
-// in its desired state. A row heading for UNDEPLOYED lists an empty deployment id, because undeploy events carry
-// one and the gateway stores it. DeployedAt is the performedAt the gateway was sent. The gateway orders the
-// fetches itself, so there is no ORDER BY.
+// in its desired state, leaving out an import. A row heading for UNDEPLOYED lists an empty deployment id, because
+// undeploy events carry one and the gateway stores it. DeployedAt is the performedAt the gateway was sent. The
+// gateway orders the fetches itself, so there is no ORDER BY.
 func (r *DeploymentRepo) ListForGatewaySync(ctx context.Context, ouID, gatewayID string) ([]gwmodels.GatewaySyncRow, error) {
 	var rows []syncRow
 	err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifact_gateway_status s").
 		Select("s.artifact_id, s.org_id, a.kind, a.handle, s.deployment_id, s.status_desired, s.status_reason, s.performed_at").
 		Joins("INNER JOIN mod_ai_gateway_artifacts a ON a.id = s.artifact_id").
 		Where("s.gateway_id = ? AND s.org_id = ? AND (s.deployment_id IS NOT NULL OR s.status_reason = ?)", gatewayID, ouID, gwmodels.RenderWithdrawalReason).
+		Where("NOT " + ImportDeploymentSQL("s")).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list deployments for gateway sync: %w", err)
@@ -503,7 +516,7 @@ func (r *DeploymentRepo) ListForGatewaySync(ctx context.Context, ouID, gatewayID
 }
 
 // ListContentForGateway returns the deployments among deploymentIDs that belong to the gateway in ouID, with their
-// artifacts. Any other id is left out.
+// artifacts. Any other id, and an import's deployment, is left out.
 func (r *DeploymentRepo) ListContentForGateway(
 	ctx context.Context, ouID, gatewayID string, deploymentIDs []uuid.UUID,
 ) ([]gwmodels.GatewayDeploymentContent, error) {
@@ -524,7 +537,7 @@ func (r *DeploymentRepo) ListContentForGateway(
 		err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifact_deployments d").
 			Select("d.artifact_id, d.org_id, a.kind, a.handle, d.id, d.content").
 			Joins("INNER JOIN mod_ai_gateway_artifacts a ON a.id = d.artifact_id").
-			Where("d.id IN ? AND d.org_id = ? AND d.gateway_id = ?", chunk, ouID, gatewayID).
+			Where("d.id IN ? AND d.org_id = ? AND d.gateway_id = ? AND d.name <> ?", chunk, ouID, gatewayID, ImportedDeploymentName).
 			Scan(&part).Error
 		if err != nil {
 			return nil, fmt.Errorf("failed to get deployment content for gateway: %w", err)

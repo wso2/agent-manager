@@ -161,11 +161,12 @@ func (r *identityProviderRepository) Create(ctx context.Context, idp *models.Ide
 	if idp.ID == uuid.Nil {
 		idp.ID = NewID()
 	}
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		tx = tx.WithContext(ctx)
 		if _, err := EnsureOrg(ctx, tx, idp.OUID); err != nil {
 			return err
 		}
-		secretID, err := r.secrets.Put(tx, idp.OUID, identityProviderSecretOwner, idp.ID, nil, idp.Credential)
+		secretID, err := r.secrets.putCredential(tx, credentialSlot{org: idp.OUID, kind: identityProviderSecretOwner, handle: idp.ID.String()}, idp.ID, nil, idp.Credential)
 		if err != nil {
 			return err
 		}
@@ -181,8 +182,13 @@ func (r *identityProviderRepository) Create(ctx context.Context, idp *models.Ide
 	return nil
 }
 
-func (r *identityProviderRepository) Update(ctx context.Context, idp *models.IdentityProvider) error {
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (r *identityProviderRepository) Update(ctx context.Context, original *models.IdentityProvider) error {
+	// Each retry starts from the caller's revision. Publish changes only after commit.
+	var updated models.IdentityProvider
+	err := WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		updated = *original
+		idp := &updated
+		tx = tx.WithContext(ctx)
 		if err := dbx.LockRow(tx, "identity_providers", "handle", "org_id = ? AND id = ?", idp.OUID, idp.ID); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return utils.ErrIdentityProviderNotFound
@@ -212,7 +218,7 @@ func (r *identityProviderRepository) Update(ctx context.Context, idp *models.Ide
 		}
 		idp.CredentialRef = locked.CredentialRef
 		if idp.Credential != "" {
-			secretID, err := r.secrets.Put(tx, idp.OUID, identityProviderSecretOwner, idp.ID, locked.CredentialRef, idp.Credential)
+			secretID, err := r.secrets.putCredential(tx, credentialSlot{org: idp.OUID, kind: identityProviderSecretOwner, handle: idp.ID.String()}, idp.ID, locked.CredentialRef, idp.Credential)
 			if err != nil {
 				return err
 			}
@@ -229,8 +235,9 @@ func (r *identityProviderRepository) Update(ctx context.Context, idp *models.Ide
 			UpdateColumns(idp).Error
 	})
 	if err != nil {
-		return fmt.Errorf("failed to update identity provider %q: %w", idp.Handle, err)
+		return fmt.Errorf("failed to update identity provider %q: %w", original.Handle, err)
 	}
+	original.UpdatedAt, original.CredentialRef = updated.UpdatedAt, updated.CredentialRef
 	return nil
 }
 

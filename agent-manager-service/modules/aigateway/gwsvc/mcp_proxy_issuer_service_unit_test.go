@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,14 +179,26 @@ func TestEffectiveAudiences(t *testing.T) {
 	}, effectiveAudiences(defaults, &override))
 }
 
-type fakeProxies struct{ redeployed int }
+type fakeProxies struct {
+	redeployed int
+	// onRedeploy runs when the proxy is re-emitted; its error is returned.
+	onRedeploy func() error
+	// identifierErr is returned by MCPResourceServerIdentifier when set.
+	identifierErr error
+}
 
 func (f *fakeProxies) RedeployMCPProxy(context.Context, *gwmodels.MCPProxy, string) error {
 	f.redeployed++
+	if f.onRedeploy != nil {
+		return f.onRedeploy()
+	}
 	return nil
 }
 
 func (f *fakeProxies) MCPResourceServerIdentifier(context.Context, string, uuid.UUID, *gwmodels.MCPProxy) (string, error) {
+	if f.identifierErr != nil {
+		return "", f.identifierErr
+	}
 	return "https://gw.example.com/ledger/mcp", nil
 }
 
@@ -197,20 +210,33 @@ type issuerFixture struct {
 	logs    *bytes.Buffer
 	agents  map[string]modkit.Agent
 	stored  []gwmodels.MCPProxyIssuer
+	locked  int // WithProxyLock calls
+	// beforeLock runs as the lock is taken.
+	beforeLock func()
 }
 
 func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFixture {
 	t.Helper()
 	f := &issuerFixture{proxies: &fakeProxies{}, logs: &bytes.Buffer{}, agents: map[string]modkit.Agent{}}
-	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New()}
+	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New(), Artifact: &gwmodels.Artifact{}}
 	f.repo = &gwrepomocks.MCPProxyIssuerRepositoryMock{
+		WithProxyLockFunc: func(ctx context.Context, _ string, _ uuid.UUID, fn func(context.Context) error) error {
+			f.locked++
+			if f.beforeLock != nil {
+				f.beforeLock() // a concurrent write that commits before the lock is taken
+			}
+			return fn(ctx)
+		},
 		ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 			return f.stored, nil
 		},
 		GetFunc: func(_ context.Context, _ string, _, id uuid.UUID) (*gwmodels.MCPProxyIssuer, error) {
 			for i := range f.stored {
 				if f.stored[i].UUID == id {
-					return &f.stored[i], nil
+					// A copy, as a database read is: a later write to the stored row must not change what was read.
+					cp := f.stored[i]
+					cp.Rules = slices.Clone(f.stored[i].Rules)
+					return &cp, nil
 				}
 			}
 			return nil, gorm.ErrRecordNotFound
@@ -404,13 +430,16 @@ func TestIssuerAudienceMustMatchOtherIssuers(t *testing.T) {
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.NotContains(t, err.Error(), "api://ledger", "the refusal names no audience")
 
-	same := "https://gw.example.com/ledger/mcp" // the proxy's public URL, the first issuer's default
-	view, err := f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: second, Audience: &same})
-	require.NoError(t, err)
+	// Setting the proxy's own URL beside an issuer that leaves it empty is still mixing: that URL moves with the proxy.
+	same := "https://gw.example.com/ledger/mcp"
+	_, err = f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: second, Audience: &same})
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	view, err := f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: second})
+	require.NoError(t, err, "both leave it empty")
 
 	_, err = f.svc.Update(ctx, testOrg, "ledger", first.Issuer.UUID.String(), gwmodels.MCPProxyIssuerInput{Audience: &other})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput, "an update cannot move one issuer away from the others")
-	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), gwmodels.MCPProxyIssuerInput{Audience: &same})
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), gwmodels.MCPProxyIssuerInput{})
 	require.NoError(t, err, "an issuer is not compared with itself")
 }
 
@@ -478,7 +507,7 @@ func identityAgentService(t *testing.T, identity *modkit.AgentIdentity, configur
 				if configured {
 					return []gwmodels.MCPProxyIssuer{{Issuer: testIssuer}}, nil
 				}
-				return nil, nil
+				return []gwmodels.MCPProxyIssuer{}, nil
 			},
 		},
 	}
@@ -525,7 +554,7 @@ func TestConnectTimeIdentityChecks(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := identityAgentService(t, tc.identity, tc.configured)
-			err := svc.requireProxiesAcceptAgentIdentity(ctx, testOrg, "finance", "invoicer",
+			_, err := svc.requireProxiesAcceptAgentIdentity(ctx, testOrg, "finance", "invoicer",
 				map[string]*gwmodels.MCPProxy{"default": proxyWithSecurity(tc.security)})
 			if tc.bad == "" {
 				require.NoError(t, err)
@@ -545,5 +574,56 @@ func TestConnectTimeIdentityChecks(t *testing.T) {
 
 func TestConnectTimeCheckSkippedWithoutIssuerRepo(t *testing.T) {
 	svc := &agentConfigurationService{}
-	require.NoError(t, svc.requireProxiesAcceptAgentIdentity(context.Background(), testOrg, "p", "a", nil))
+	identity, err := svc.requireProxiesAcceptAgentIdentity(context.Background(), testOrg, "p", "a", nil)
+	require.NoError(t, err)
+	assert.False(t, identity.checked)
+}
+
+// A create records the agent's connection in one transaction with a re-check of the proxy's issuers, under the proxy
+// lock: an issuer removed (or, for a platform-identity agent, added) since the first check refuses the connection and
+// nothing is recorded.
+func TestConnectConfigToProxyRechecksUnderTheLock(t *testing.T) {
+	ctx := context.Background()
+	proxy := proxyWithSecurity(oauthSecurity(true))
+	for name, tc := range map[string]struct {
+		identity   agentMCPIdentity
+		configured bool // the proxy's issuers as the lock finds them
+		want       error
+	}{
+		"issuer still configured":               {agentMCPIdentity{checked: true, issuer: testIssuer}, true, nil},
+		"issuer removed before the lock":        {agentMCPIdentity{checked: true, issuer: testIssuer}, false, httpx.ErrInvalidInput},
+		"platform identity, still no issuers":   {agentMCPIdentity{checked: true}, false, nil},
+		"platform identity, issuer added first": {agentMCPIdentity{checked: true}, true, httpx.ErrConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := identityAgentService(t, nil, tc.configured)
+			inLock, recorded := false, 0
+			repo := svc.mcpIssuerRepo.(*gwrepomocks.MCPProxyIssuerRepositoryMock)
+			repo.WithProxyLockFunc = func(ctx context.Context, _ string, id uuid.UUID, fn func(context.Context) error) error {
+				assert.Equal(t, proxy.UUID, id)
+				inLock = true
+				defer func() { inLock = false }()
+				return fn(ctx)
+			}
+			svc.agentConfigRepo = &gwrepomocks.AgentConfigurationRepositoryMock{
+				SetMCPProxyRefFunc: func(context.Context, *gorm.DB, uuid.UUID, uuid.UUID) error {
+					assert.True(t, inLock, "the reference is written under the lock")
+					recorded++
+					return nil
+				},
+			}
+			config := &gwmodels.AgentConfiguration{UUID: uuid.New()}
+			err := svc.connectConfigToProxy(ctx, testOrg, config, map[string]*gwmodels.MCPProxy{"default": proxy}, tc.identity)
+			if tc.want == nil {
+				require.NoError(t, err)
+				assert.Equal(t, 1, recorded)
+				require.NotNil(t, config.MCPProxyRef)
+				assert.Equal(t, proxy.UUID, config.MCPProxyRef.MCPProxyUUID)
+				return
+			}
+			require.ErrorIs(t, err, tc.want)
+			assert.Zero(t, recorded, "nothing is recorded")
+			assert.NotContains(t, err.Error(), testIssuer)
+		})
+	}
 }

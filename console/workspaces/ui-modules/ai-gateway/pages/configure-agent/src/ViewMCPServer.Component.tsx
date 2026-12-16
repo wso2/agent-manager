@@ -27,7 +27,7 @@ import {
   useIsUIModuleInstalled,
 } from "@agent-management-platform/views";
 import {
-  CodeBlock,
+  CommandBlock,
   AGENTID_ENV_VAR_ROWS,
   copyToClipboard,
   EnvironmentVariablesReference,
@@ -765,7 +765,7 @@ export const ViewMCPServerComponent = () => {
               <Form.Section>
                 <Form.Subheader>Connection</Form.Subheader>
                 <Typography variant="body2" color="text.secondary">MCP URL</Typography>
-                <CodeBlock code={providerConfig.url ?? ""} language="text" fieldId="mcp-external-url" />
+                <CommandBlock display={providerConfig.url ?? ""} language="text" copyLabel="MCP URL" analyticsId="mcp-external-url" />
                 {subscriptionHeaderField}
               </Form.Section>
               <Form.Section>
@@ -938,10 +938,11 @@ export const ViewMCPServerComponent = () => {
                 </Form.Section>
                 <Form.Section>
                   <Form.Subheader>Example cURL</Form.Subheader>
-                  <CodeBlock
-                    code={curlCode}
+                  <CommandBlock
+                    display={curlCode}
                     language="bash"
-                    fieldId="mcp-curl"
+                    copyLabel="cURL command"
+                    analyticsId="mcp-curl"
                   />
                 </Form.Section>
               </Stack>
@@ -975,13 +976,14 @@ export const ViewMCPServerComponent = () => {
               </Form.Section>
               <Form.Section>
                 <Form.Subheader>Example cURL</Form.Subheader>
-                <CodeBlock
-                  code={[
+                <CommandBlock
+                  copyLabel="cURL command"
+                  display={[
                     `curl -N ${providerConfig.url || "<endpoint-url>"}`,
                     ...(subscriptionHeader ? [subscriptionKeyCurlLine(subscriptionHeader)] : []),
                   ].join(" \\\n")}
                   language="bash"
-                  fieldId="mcp-curl"
+                  analyticsId="mcp-curl"
                 />
               </Form.Section>
             </Stack>
@@ -1056,10 +1058,11 @@ export const ViewMCPServerComponent = () => {
                 Copy this pattern into your agent code to request a token
                 and call the tool with it.
               </Typography>
-              <CodeBlock
+              <CommandBlock
                 language="python"
-                fieldId="mcp-identity-python-snippet"
-                code={agentIDPythonSnippet}
+                copyLabel="Python snippet"
+                analyticsId="mcp-identity-python-snippet"
+                display={agentIDPythonSnippet}
               />
             </Form.Section>
           </Stack>
@@ -1071,10 +1074,11 @@ export const ViewMCPServerComponent = () => {
                 ? "Copy this pattern into your agent code to load MCP tools through the injected proxy URL and API key."
                 : "Copy this pattern into your agent code to load MCP tools through the injected proxy URL. This server requires no API key."}
             </Typography>
-            <CodeBlock
+            <CommandBlock
               language="python"
-              fieldId="mcp-python-snippet"
-              code={pythonSnippet}
+              copyLabel="Python snippet"
+              analyticsId="mcp-python-snippet"
+              display={pythonSnippet}
             />
           </Form.Section>
         )}

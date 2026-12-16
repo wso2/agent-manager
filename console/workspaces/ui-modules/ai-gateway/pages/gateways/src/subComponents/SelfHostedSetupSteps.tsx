@@ -17,17 +17,7 @@
  */
 
 import { type ReactNode, useEffect, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from "@wso2/oxygen-ui";
-import { Check, Copy } from "@wso2/oxygen-ui-icons-react";
+import { Alert, Button, CircularProgress, Stack, Tab, Tabs, Typography } from "@wso2/oxygen-ui";
 import {
   isGatewayActive,
   useCreateSelfHostedGatewayToken,
@@ -36,7 +26,7 @@ import {
   useSelfHostedGatewayTokens,
 } from "@agent-management-platform/api-client";
 import {
-  copyToClipboard,
+  CommandBlock,
   getAgentManagerUrl,
   getInstalledChartVersion,
 } from "@agent-management-platform/shared-component";
@@ -64,71 +54,6 @@ const DEFAULT_CONTROL_PLANE_URL = "https://localhost:9243";
 const TOKEN_PLACEHOLDER = "<your-gateway-token>";
 /** The namespace the Helm steps install into; the commands show it, to change. */
 const HELM_NAMESPACE = "gateways";
-const COPY_FEEDBACK_MS = 1500;
-
-interface CommandFieldProps {
-  /** What is displayed; carries a placeholder where the token goes. */
-  display: string;
-  /** What is copied; carries the real token. Defaults to `display`. */
-  copyValue?: string;
-  copyLabel: string;
-}
-
-function CommandField({ display, copyValue, copyLabel }: CommandFieldProps) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    void copyToClipboard(copyValue ?? display).then((succeeded) => {
-      if (!succeeded) return;
-      setCopied(true);
-      setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
-    });
-  };
-
-  return (
-    <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          px: 2,
-          py: 0.5,
-          borderBottom: "1px solid",
-          borderColor: "divider",
-        }}
-      >
-        <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace" }}>
-          bash
-        </Typography>
-        <Button
-          size="small"
-          aria-label={`Copy ${copyLabel}`}
-          onClick={handleCopy}
-          startIcon={copied ? <Check size={14} /> : <Copy size={14} />}
-          sx={{ textTransform: "none", color: "text.secondary", minWidth: 0 }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </Button>
-      </Box>
-      <Box
-        component="pre"
-        sx={{
-          m: 0,
-          p: 2,
-          fontFamily: "monospace",
-          fontSize: "0.875rem",
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-all",
-          bgcolor: "action.hover",
-        }}
-      >
-        {display}
-      </Box>
-    </Box>
-  );
-}
-
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
   return (
     <Stack spacing={1}>
@@ -295,7 +220,7 @@ export function SelfHostedSetupSteps({
             <StepText>
               Create the namespace the gateway runs in, and a Secret with the token in it.
             </StepText>
-            <CommandField
+            <CommandBlock
               display={helmShown.secret}
               copyValue={helmCopied.secret}
               copyLabel="token Secret command"
@@ -313,9 +238,9 @@ export function SelfHostedSetupSteps({
           with a ThunderID, also add --set gateway.thunder.issuer=&lt;its issuer&gt; --set
           gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
         </StepText>
-        <CommandField display={helmShown.install} copyLabel="install command" />
+        <CommandBlock display={helmShown.install} copyLabel="install command" />
         <StepText>After a new token, update the Secret and restart the controller:</StepText>
-        <CommandField display={helmShown.restart} copyLabel="restart command" />
+        <CommandBlock display={helmShown.restart} copyLabel="restart command" />
       </Step>
     </>
   );
@@ -328,7 +253,7 @@ export function SelfHostedSetupSteps({
           Each gateway gets a folder and a Compose project of its own; a second one on the same
           machine also needs its own GATEWAY_PORT in .env (19080 is the default).
         </StepText>
-        <CommandField display={dockerShown.download} copyLabel="download command" />
+        <CommandBlock display={dockerShown.download} copyLabel="download command" />
       </Step>
       <Step number={2} title="Configure the gateway">
         {token ? (
@@ -338,7 +263,7 @@ export function SelfHostedSetupSteps({
               Write the gateway&apos;s settings to .env. If agents sign in with a ThunderID, also
               set GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL.
             </StepText>
-            <CommandField
+            <CommandBlock
               display={dockerShown.configure}
               copyValue={dockerCopied.configure}
               copyLabel="configure command"
@@ -355,7 +280,7 @@ export function SelfHostedSetupSteps({
         )}
       </Step>
       <Step number={3} title="Start the gateway">
-        <CommandField display={dockerShown.start} copyLabel="start command" />
+        <CommandBlock display={dockerShown.start} copyLabel="start command" />
       </Step>
     </>
   );

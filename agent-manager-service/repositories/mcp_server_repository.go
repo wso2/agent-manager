@@ -212,7 +212,7 @@ func (r *mcpServerRepo) sealCredential(tx *gorm.DB, s *models.MCPServer, in MCPS
 				if r.secrets == nil {
 					return ErrNoSecretStore
 				}
-				secretID, err := r.secrets.Put(tx, s.OrgID.String(), mcpServerSecretOwner, s.ID, current, *v)
+				secretID, err := r.secrets.putCredential(tx, credentialSlot{org: s.OrgID.String(), kind: mcpServerSecretOwner, handle: s.Handle}, s.ID, current, *v)
 				if err != nil {
 					return fmt.Errorf("failed to store the MCP server credential: %w", err)
 				}
@@ -250,7 +250,8 @@ func (r *mcpServerRepo) Create(ctx context.Context, ouID string, in MCPServerInp
 		return nil, err
 	}
 	var out *models.MCPServerResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		var err error
 		out, err = r.CreateTx(ctx, tx, orgID, in)
 		return err
 	})
@@ -301,7 +302,8 @@ func (r *mcpServerRepo) Update(ctx context.Context, ouID string, in MCPServerInp
 		return nil, err
 	}
 	var out *models.MCPServerResponse
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		var err error
 		out, err = r.UpdateTx(ctx, tx, orgID, in)
 		return err
 	})
@@ -449,6 +451,20 @@ func mcpServerCredential(ctx context.Context, db *gorm.DB, secrets *SecretStore,
 	}
 	value, err := secrets.Get(db.WithContext(ctx), s.SecretID)
 	return &s, value, err
+}
+
+// mcpServerSecretID is the id of the secret holding the server's upstream credential, nil when it has none. A
+// server the organization does not have is modkit.ErrNotFound.
+func mcpServerSecretID(ctx context.Context, db *gorm.DB, orgID, id uuid.UUID) (*uuid.UUID, error) {
+	var s models.MCPServer
+	err := db.WithContext(ctx).Select("id", "secret_id").Where("org_id = ? AND id = ?", orgID, id).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, modkit.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.SecretID, nil
 }
 
 // serverChanges names the locked fields in changes against the stored server.

@@ -216,10 +216,12 @@ export const AgentNode = memo(function AgentNode({ data }: Props<"agent">) {
             {agent.name}
           </Typography>
           {agent.subtitle && <SecondaryText noWrap>{agent.subtitle}</SecondaryText>}
-          {agent.hasIdentity && (
-            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: "text.secondary" }}>
+          {agent.identityProviderName && (
+            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: "text.secondary", minWidth: 0 }}>
               <IdCard size={14} aria-hidden="true" />
-              <Typography variant="caption">Agent ID configured</Typography>
+              <Typography variant="caption" noWrap title={agent.identityProviderName}>
+                {agent.identityProviderName}
+              </Typography>
             </Stack>
           )}
         </Box>

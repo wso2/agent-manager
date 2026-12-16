@@ -25,17 +25,17 @@ test.describe('sign-in', () => {
     await expect(new LoginPage(page).heading).toBeVisible();
   });
 
-  test('the admin signs in and reaches the organization overview', async ({ page }) => {
+  test('the admin signs in and reaches the organization home', async ({ page }) => {
     const login = new LoginPage(page);
     await login.goto();
     await expect(login.signIn).toBeDisabled();
     await login.signInAs(adminUser, adminPassword());
 
-    // Sign-in lands on the organization overview.
+    // Sign-in lands on the organization home.
     const overview = new OrgOverviewPage(page);
     await expect(page).toHaveURL(new RegExp(`/org/${orgName}$`));
     await expect(overview.greeting).toBeVisible();
-    await expect(overview.projectsHeading).toBeVisible();
+    await expect(overview.startHere).toBeVisible();
 
     // The session survives a reload.
     await page.reload();

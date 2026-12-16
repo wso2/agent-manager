@@ -25,7 +25,7 @@ import {
   getLLMProviderTemplate,
   listLLMProviderTemplates,
   templateDocumentFromRequest,
-  releaseLLMProviderTemplate,
+  detachLLMProviderTemplate,
   templateFromDocument,
   templateListFromDocuments,
   updateLLMProviderTemplate,
@@ -123,7 +123,7 @@ const MANAGED = {
     sourceLabel: "prod-eu",
     editableFields: ["description"],
   };
-const releasedTemplate = {
+const detachedTemplate = {
   apiVersion: "ai-control-plane.choreolabs.com/v1" as const,
   kind: "LlmProviderTemplate" as const,
   metadata: { name: "t" },
@@ -133,10 +133,10 @@ const releasedTemplate = {
 
 describeHttpCases("LLM provider template API", httpMocks, [
   {
-    name: "releaseLLMProviderTemplate posts to the release route and returns the template",
-    call: () => releaseLLMProviderTemplate({ ...org, templateId: "t/1" }, getToken),
-    method: "POST", url: `${TEMPLATES}/t%2F1/release`,
-    response: releasedTemplate, expected: templateFromDocument(releasedTemplate),
+    name: "detachLLMProviderTemplate posts to the detach route and returns the template",
+    call: () => detachLLMProviderTemplate({ ...org, templateId: "t/1" }, getToken),
+    method: "POST", url: `${TEMPLATES}/t%2F1/detach`,
+    response: detachedTemplate, expected: templateFromDocument(detachedTemplate),
   },
   {
     name: "listLLMProviderTemplates with paging",
@@ -172,8 +172,8 @@ describeHttpCases("LLM provider template API", httpMocks, [
 
 describe("managed templates", () => {
   it("carries status.managed onto the flat template", () => {
-    expect(templateFromDocument(releasedTemplate).managed).toEqual(MANAGED);
-    expect(templateFromDocument({ ...releasedTemplate, status: undefined }).managed)
+    expect(templateFromDocument(detachedTemplate).managed).toEqual(MANAGED);
+    expect(templateFromDocument({ ...detachedTemplate, status: undefined }).managed)
       .toBeUndefined();
   });
 });

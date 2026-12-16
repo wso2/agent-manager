@@ -72,6 +72,8 @@ type APIClient struct {
 
 	EnvironmentsAPI *EnvironmentsAPIService
 
+	EvaluatorsAPI *EvaluatorsAPIService
+
 	EventsAPI *EventsAPIService
 
 	GatewaySpanKeysAPI *GatewaySpanKeysAPIService
@@ -90,6 +92,8 @@ type APIClient struct {
 
 	IdentityUsersAPI *IdentityUsersAPIService
 
+	JudgeAPI *JudgeAPIService
+
 	LLMAPIKeysAPI *LLMAPIKeysAPIService
 
 	LLMDeploymentsAPI *LLMDeploymentsAPIService
@@ -107,6 +111,8 @@ type APIClient struct {
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
 
 	MCPServersAPI *MCPServersAPIService
+
+	MonitorsAPI *MonitorsAPIService
 
 	OAuth2KeysAPI *OAuth2KeysAPIService
 
@@ -145,6 +151,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.CostsAPI = (*CostsAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
+	c.EvaluatorsAPI = (*EvaluatorsAPIService)(&c.common)
 	c.EventsAPI = (*EventsAPIService)(&c.common)
 	c.GatewaySpanKeysAPI = (*GatewaySpanKeysAPIService)(&c.common)
 	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
@@ -154,6 +161,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.IdentityProvidersAPI = (*IdentityProvidersAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
+	c.JudgeAPI = (*JudgeAPIService)(&c.common)
 	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
 	c.LLMDeploymentsAPI = (*LLMDeploymentsAPIService)(&c.common)
 	c.LLMProviderTemplatesAPI = (*LLMProviderTemplatesAPIService)(&c.common)
@@ -163,6 +171,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.MonitorsAPI = (*MonitorsAPIService)(&c.common)
 	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
 	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)

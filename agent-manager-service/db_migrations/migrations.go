@@ -26,10 +26,11 @@ import (
 )
 
 // SchemaHint says how a database on driver reaches this build's schema: SQLite
-// is migrated by the server, PostgreSQL by its operator.
+// is migrated by the server, PostgreSQL and SQL Server by their operator.
 func SchemaHint(driver string) string {
-	if driver == config.DBDriverPostgres {
-		return "apply this release's schema changes as the database owner (see deployments/compose/db/postgres/README.md)"
+	switch driver {
+	case config.DBDriverPostgres, config.DBDriverSQLServer:
+		return "apply this release's schema changes as the database owner (see deployments/compose/db/" + driver + "/README.md)"
 	}
 	return "restart `amp serve`, which migrates SQLite on start"
 }
@@ -40,7 +41,38 @@ func MissingSchemaHint(driver string) string {
 		return "apply deployments/compose/db/postgres/schema.sql to an empty database as its owner; " +
 			"if it was applied, this login's search_path must resolve to the schema it was applied in"
 	}
+	if driver == config.DBDriverSQLServer {
+		return "apply deployments/compose/db/sqlserver/schema.sql to an empty database as its owner; " +
+			"if it was applied, this login's default schema must be the one it was applied in"
+	}
 	return SchemaHint(driver)
+}
+
+// CheckDatabaseSettings refuses a SQL Server database without the row versioning Agent Manager relies on:
+// READ_COMMITTED_SNAPSHOT, so readers don't wait on writers (or deadlock with them), and ALLOW_SNAPSHOT_ISOLATION,
+// for reads that must see one snapshot. Other databases have nothing to check.
+func CheckDatabaseSettings(ctx context.Context, conn *gorm.DB) error {
+	if conn.Name() != config.DBDriverSQLServer {
+		return nil
+	}
+	conn = conn.WithContext(ctx)
+	var row struct {
+		ReadCommittedSnapshot bool  `gorm:"column:is_read_committed_snapshot_on"`
+		SnapshotIsolation     uint8 `gorm:"column:snapshot_isolation_state"`
+	}
+	if err := conn.Raw(`SELECT is_read_committed_snapshot_on, snapshot_isolation_state FROM sys.databases WHERE name = DB_NAME()`).
+		Scan(&row).Error; err != nil {
+		return fmt.Errorf("reading the database settings: %w", err)
+	}
+	const readme = "see deployments/compose/db/sqlserver/README.md"
+	if !row.ReadCommittedSnapshot {
+		return fmt.Errorf("the database has READ_COMMITTED_SNAPSHOT off: turn it on (%s)", readme)
+	}
+	// 1 is ON; 0 is OFF, and 2 and 3 are on their way between the two.
+	if row.SnapshotIsolation != 1 {
+		return fmt.Errorf("the database has ALLOW_SNAPSHOT_ISOLATION off: turn it on (%s)", readme)
+	}
+	return nil
 }
 
 // HasData reports whether dbConn holds data an encryption key could have
@@ -64,10 +96,14 @@ func HasData(ctx context.Context, dbConn *gorm.DB) (bool, error) {
 // TableExists asks the catalog directly: Migrator().HasTable returns false for a failed query, which would make a
 // database error look like a schema that has not been migrated yet.
 func TableExists(conn *gorm.DB, table string) (bool, error) {
-	// to_regclass resolves the name through search_path, as every other query does.
+	// to_regclass resolves the name through search_path, as every other query does; OBJECT_ID resolves it through the
+	// login's default schema.
 	query := "SELECT CASE WHEN to_regclass(?) IS NULL THEN 0 ELSE 1 END"
-	if conn.Name() == "sqlite" {
+	switch conn.Name() {
+	case config.DBDriverSQLite:
 		query = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?"
+	case config.DBDriverSQLServer:
+		query = "SELECT CASE WHEN OBJECT_ID(?, 'U') IS NULL THEN 0 ELSE 1 END"
 	}
 	var count int64
 	if err := conn.Raw(query, table).Scan(&count).Error; err != nil {

@@ -226,7 +226,11 @@ func (s *registryService) CreateWithStatus(ctx context.Context, orgID string, in
 	}
 	auditPortal(ctx, p)
 	modkit.AuditDetail(ctx, portalAuditKeyFingerprint, keyFingerprint(sharedKey))
-	if err := s.repo.Create(ctx, p, s.putKey(ctx, p, sharedKey)); err != nil {
+	putKey, err := s.prepareKey(ctx, p, sharedKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.Create(ctx, p, putKey); err != nil {
 		if !errors.Is(err, ErrPortalHandleTaken) {
 			err = fmt.Errorf("failed to register API portal: %w", err)
 		}
@@ -282,7 +286,10 @@ func (s *registryService) Update(ctx context.Context, orgID, handle string, in P
 			return nil, err
 		}
 		modkit.AuditDetail(ctx, portalAuditKeyFingerprint, keyFingerprint(sharedKey))
-		also = s.putKey(ctx, p, sharedKey)
+		also, err = s.prepareKey(ctx, p, sharedKey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	modkit.AuditDetail(ctx, portalAuditKeyRotatedDetail, rotated)
 	if err := s.repo.Update(ctx, p, readAt, also); err != nil {
@@ -364,11 +371,16 @@ func (s *registryService) Target(ctx context.Context, p *Portal) (portalclient.T
 	return portalclient.Target{BaseURL: p.URL, Authorization: portalAuthorizationScheme + key}, nil
 }
 
-// putKey stores a portal's shared key inside the transaction that writes the portal.
-func (s *registryService) putKey(ctx context.Context, p *Portal, key string) TxStep {
-	return func(tx *gorm.DB) error {
-		return s.secrets.In(tx).Put(ctx, p.OrgID, sharedKeyPath(p), key)
+// prepareKey stages a shared key and returns the step that commits it with the portal.
+func (s *registryService) prepareKey(ctx context.Context, p *Portal, key string) (TxStep, error) {
+	path := sharedKeyPath(p)
+	ctx, err := s.secrets.Prepare(ctx, p.OrgID, path, key)
+	if err != nil {
+		return nil, fmt.Errorf("stage the API portal's shared key: %w", err)
 	}
+	return func(tx *gorm.DB) error {
+		return s.secrets.In(tx).Put(ctx, p.OrgID, path, key)
+	}, nil
 }
 
 // urlTaken refuses a push URL another registration of the organization (other

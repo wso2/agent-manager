@@ -855,7 +855,7 @@ func TestCreate_External_CardURLFailure_Text(t *testing.T) {
 		t.Fatalf("expected nil error, got %v", err)
 	}
 	stderr := errOut.String()
-	for _, want := range []string{"warning: agent created but card setup failed", "amctl agent card set testing --url '" + testCardURL + "'"} {
+	for _, want := range []string{"warning: agent created but card setup failed", "amctl agent card update testing --url '" + testCardURL + "'"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr missing %q: %q", want, stderr)
 		}

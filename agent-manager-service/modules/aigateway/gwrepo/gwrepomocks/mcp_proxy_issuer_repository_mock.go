@@ -6,6 +6,7 @@ package gwrepomocks
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -35,11 +36,14 @@ import (
 //			ListByProxyFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 //				panic("mock out the ListByProxy method")
 //			},
-//			PruneRulesForServerFunc: func(ctx context.Context, orgID string, serverID string, keep []string) (int64, error) {
+//			PruneRulesForServerFunc: func(ctx context.Context, orgID string, serverID string, keep []string, notAfter time.Time) (int64, error) {
 //				panic("mock out the PruneRulesForServer method")
 //			},
 //			ReplaceFunc: func(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error {
 //				panic("mock out the Replace method")
+//			},
+//			WithProxyLockFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error {
+//				panic("mock out the WithProxyLock method")
 //			},
 //		}
 //
@@ -67,10 +71,13 @@ type MCPProxyIssuerRepositoryMock struct {
 	ListByProxyFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error)
 
 	// PruneRulesForServerFunc mocks the PruneRulesForServer method.
-	PruneRulesForServerFunc func(ctx context.Context, orgID string, serverID string, keep []string) (int64, error)
+	PruneRulesForServerFunc func(ctx context.Context, orgID string, serverID string, keep []string, notAfter time.Time) (int64, error)
 
 	// ReplaceFunc mocks the Replace method.
 	ReplaceFunc func(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error
+
+	// WithProxyLockFunc mocks the WithProxyLock method.
+	WithProxyLockFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -142,6 +149,8 @@ type MCPProxyIssuerRepositoryMock struct {
 			ServerID string
 			// Keep is the keep argument value.
 			Keep []string
+			// NotAfter is the notAfter argument value.
+			NotAfter time.Time
 		}
 		// Replace holds details about calls to the Replace method.
 		Replace []struct {
@@ -149,6 +158,17 @@ type MCPProxyIssuerRepositoryMock struct {
 			Ctx context.Context
 			// Issuer is the issuer argument value.
 			Issuer *gwmodels.MCPProxyIssuer
+		}
+		// WithProxyLock holds details about calls to the WithProxyLock method.
+		WithProxyLock []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+			// Fn is the fn argument value.
+			Fn func(ctx context.Context) error
 		}
 	}
 	lockConnectedAgentIDs   sync.RWMutex
@@ -159,6 +179,7 @@ type MCPProxyIssuerRepositoryMock struct {
 	lockListByProxy         sync.RWMutex
 	lockPruneRulesForServer sync.RWMutex
 	lockReplace             sync.RWMutex
+	lockWithProxyLock       sync.RWMutex
 }
 
 // ConnectedAgentIDs calls ConnectedAgentIDsFunc.
@@ -410,7 +431,7 @@ func (mock *MCPProxyIssuerRepositoryMock) ListByProxyCalls() []struct {
 }
 
 // PruneRulesForServer calls PruneRulesForServerFunc.
-func (mock *MCPProxyIssuerRepositoryMock) PruneRulesForServer(ctx context.Context, orgID string, serverID string, keep []string) (int64, error) {
+func (mock *MCPProxyIssuerRepositoryMock) PruneRulesForServer(ctx context.Context, orgID string, serverID string, keep []string, notAfter time.Time) (int64, error) {
 	if mock.PruneRulesForServerFunc == nil {
 		panic("MCPProxyIssuerRepositoryMock.PruneRulesForServerFunc: method is nil but MCPProxyIssuerRepository.PruneRulesForServer was just called")
 	}
@@ -419,16 +440,18 @@ func (mock *MCPProxyIssuerRepositoryMock) PruneRulesForServer(ctx context.Contex
 		OrgID    string
 		ServerID string
 		Keep     []string
+		NotAfter time.Time
 	}{
 		Ctx:      ctx,
 		OrgID:    orgID,
 		ServerID: serverID,
 		Keep:     keep,
+		NotAfter: notAfter,
 	}
 	mock.lockPruneRulesForServer.Lock()
 	mock.calls.PruneRulesForServer = append(mock.calls.PruneRulesForServer, callInfo)
 	mock.lockPruneRulesForServer.Unlock()
-	return mock.PruneRulesForServerFunc(ctx, orgID, serverID, keep)
+	return mock.PruneRulesForServerFunc(ctx, orgID, serverID, keep, notAfter)
 }
 
 // PruneRulesForServerCalls gets all the calls that were made to PruneRulesForServer.
@@ -440,12 +463,14 @@ func (mock *MCPProxyIssuerRepositoryMock) PruneRulesForServerCalls() []struct {
 	OrgID    string
 	ServerID string
 	Keep     []string
+	NotAfter time.Time
 } {
 	var calls []struct {
 		Ctx      context.Context
 		OrgID    string
 		ServerID string
 		Keep     []string
+		NotAfter time.Time
 	}
 	mock.lockPruneRulesForServer.RLock()
 	calls = mock.calls.PruneRulesForServer
@@ -486,5 +511,49 @@ func (mock *MCPProxyIssuerRepositoryMock) ReplaceCalls() []struct {
 	mock.lockReplace.RLock()
 	calls = mock.calls.Replace
 	mock.lockReplace.RUnlock()
+	return calls
+}
+
+// WithProxyLock calls WithProxyLockFunc.
+func (mock *MCPProxyIssuerRepositoryMock) WithProxyLock(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error {
+	if mock.WithProxyLockFunc == nil {
+		panic("MCPProxyIssuerRepositoryMock.WithProxyLockFunc: method is nil but MCPProxyIssuerRepository.WithProxyLock was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+		Fn        func(ctx context.Context) error
+	}{
+		Ctx:       ctx,
+		OrgID:     orgID,
+		ProxyUUID: proxyUUID,
+		Fn:        fn,
+	}
+	mock.lockWithProxyLock.Lock()
+	mock.calls.WithProxyLock = append(mock.calls.WithProxyLock, callInfo)
+	mock.lockWithProxyLock.Unlock()
+	return mock.WithProxyLockFunc(ctx, orgID, proxyUUID, fn)
+}
+
+// WithProxyLockCalls gets all the calls that were made to WithProxyLock.
+// Check the length with:
+//
+//	len(mockedMCPProxyIssuerRepository.WithProxyLockCalls())
+func (mock *MCPProxyIssuerRepositoryMock) WithProxyLockCalls() []struct {
+	Ctx       context.Context
+	OrgID     string
+	ProxyUUID uuid.UUID
+	Fn        func(ctx context.Context) error
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+		Fn        func(ctx context.Context) error
+	}
+	mock.lockWithProxyLock.RLock()
+	calls = mock.calls.WithProxyLock
+	mock.lockWithProxyLock.RUnlock()
 	return calls
 }

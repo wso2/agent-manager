@@ -50,6 +50,9 @@ vi.mock("./Configure/subComponents/AgentConfigTableSection", () => ({
 vi.mock("./Configure/subComponents/AddMCPToolConfigPanel", () => ({
   AddMCPToolConfigPanel: () => null,
 }));
+vi.mock("./Configure/subComponents/AddLLMConfigPanel", () => ({
+  AddLLMConfigPanel: () => null,
+}));
 vi.mock("./Configure/subComponents/A2AAgentCardPanel", () => ({
   A2AAgentCardPanel: ({ envId, external }: { envId: string; external: boolean }) => (
     <div>{`card panel ${envId} ${external ? "external" : "platform"}`}</div>

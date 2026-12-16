@@ -73,6 +73,7 @@ type Core struct {
 	kinds      []Kind
 	byArtifact map[string]Kind
 	gateways   Gateways
+	imports    gwrepo.GatewayImportRepository
 	now        func() time.Time
 	nudge      func()
 }
@@ -210,6 +211,9 @@ func (c *Core) ServesEnvironment(ctx context.Context, tx *gorm.DB, env, gateway 
 // deployTo renders an inline kind in tx and sends it, or leaves the render to the worker. A render whose context
 // clashes with another artifact's on the gateway is refused (gwerr.ErrContextInUse) with nothing written.
 func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.Placement) (*Applied, error) {
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
+		return nil, err
+	}
 	if err := c.lockGateway(tx, p.GatewayUUID); err != nil {
 		return nil, err
 	}
@@ -236,6 +240,22 @@ func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.
 	return &Applied{Placement: p, DeploymentID: deployment.DeploymentID, Deployment: deployment}, nil
 }
 
+// refuseImport is the read-only backstop behind the services' guard: a gateway owns an artifact it created, so the
+// core never deploys, undeploys or restores one. It does not ask the core whether the row was detached.
+func (c *Core) refuseImport(ctx context.Context, tx *gorm.DB, ref gwmodels.ArtifactRef) error {
+	if c.imports == nil {
+		return nil
+	}
+	mark, err := c.imports.Mark(ctx, tx, ref.OUID, ref.ArtifactUUID)
+	if err != nil {
+		return fmt.Errorf("failed to check whether %s %q was imported: %w", ref.Kind, ref.Handle, err)
+	}
+	if mark != nil {
+		return gwerr.ErrArtifactReadOnly
+	}
+	return nil
+}
+
 // owe leaves the render to the worker: a new PENDING row, or the queue due on the existing one.
 func (c *Core) owe(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, reason string) (*Applied, error) {
 	inserted, err := c.repo.InsertPending(ctx, tx, p, reason)
@@ -257,6 +277,9 @@ func (c *Core) Undeploy(ctx context.Context, tx *gorm.DB, p gwmodels.Placement) 
 	if err != nil {
 		return err
 	}
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
+		return err
+	}
 	sendEvent, err := c.repo.BeginUndeploy(ctx, tx, p)
 	if err != nil || !sendEvent {
 		return err
@@ -270,6 +293,9 @@ func (c *Core) Undeploy(ctx context.Context, tx *gorm.DB, p gwmodels.Placement) 
 func (c *Core) Restore(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, deploymentID uuid.UUID) error {
 	kind, err := c.kindOf(p.Kind)
 	if err != nil {
+		return err
+	}
+	if err := c.refuseImport(ctx, tx, p.ArtifactRef); err != nil {
 		return err
 	}
 	if err := c.lockGateway(tx, p.GatewayUUID); err != nil {

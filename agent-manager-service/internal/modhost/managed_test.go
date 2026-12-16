@@ -42,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
+	"github.com/wso2/agent-manager/agent-manager-service/vault"
 	"github.com/wso2/agent-manager/agent-manager-service/vault/vaulttest"
 )
 
@@ -55,8 +56,12 @@ type unitFixture struct {
 
 func newUnitFixture(t *testing.T, module string, manages ...string) *unitFixture {
 	t.Helper()
+	return newUnitFixtureWithSecrets(t, repositories.NewSecretStore(vaulttest.Local(t)), module, manages...)
+}
+
+func newUnitFixtureWithSecrets(t *testing.T, secrets *repositories.SecretStore, module string, manages ...string) *unitFixture {
+	t.Helper()
 	gdb := db.GetDB()
-	secrets := repositories.NewSecretStore(vaulttest.Local(t))
 	tmplRepo := repositories.NewLLMProviderTemplateRepo(gdb)
 	provRepo := repositories.NewLLMProviderRepo(gdb, secrets)
 	srvRepo := repositories.NewMCPServerRepo(gdb, secrets)
@@ -302,9 +307,9 @@ func TestAuditIsWrittenAfterCommitOnly(t *testing.T) {
 		if _, err := managedv1.Apply(u, managedv1.LLMProvider, newer); err != nil { // stale: no record
 			return err
 		}
-		return managedv1.Release(u, managedv1.LLMProvider, "kept")
+		return managedv1.Detach(u, managedv1.LLMProvider, "kept")
 	}))
-	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceRelease}, rec.actions())
+	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceDetach}, rec.actions())
 }
 
 // The core refuses to boot a module that manages a kind it does not offer.
@@ -374,4 +379,116 @@ func TestModuleCannotNestATransaction(t *testing.T) {
 	require.ErrorIs(t, err, errNestedInUnit)
 	p, _, _ := f.has(t, "nested", "none")
 	assert.False(t, p, "the unit failed, so nothing committed")
+}
+
+// SQL Server's savepoint statements are refused too, however a module spells them.
+func TestModuleCannotUseSQLServerSavepoints(t *testing.T) {
+	for _, stmt := range []string{"SAVE TRANSACTION sp1", "save tran sp1", "ROLLBACK TRANSACTION sp1", "  rollback tran sp1"} {
+		t.Run(stmt, func(t *testing.T) {
+			f := newUnitFixture(t, "ai-gateway")
+			err := f.m.Do(f.ctx, func(ctx context.Context, u modkit.ManagedTx) error {
+				return u.Tx().Exec(stmt).Error
+			})
+			require.ErrorIs(t, err, errNestedInUnit)
+		})
+	}
+}
+
+type referenceVault struct{ *vaulttest.External }
+
+func (v referenceVault) Reserve(ref vault.Ref) (string, error) {
+	return v.PromotionReference(ref)
+}
+
+func (v referenceVault) Abandon(ctx context.Context, ref vault.Ref, path string) error {
+	return v.Destroy(ctx, ref, vault.Sealed{ExternalRef: path})
+}
+
+func TestManagedCredentialsStageBeforeTransaction(t *testing.T) {
+	external := referenceVault{vaulttest.NewExternal()}
+	store := repositories.NewSecretStore(vault.Of(external))
+	f := newUnitFixtureWithSecrets(t, store, "ai-gateway")
+	initial := provider("staged")
+	changed := provider("staged")
+	changed.Revision++
+	rotated := "rotated"
+	changed.Spec.Main.Credential = &rotated
+	require.NoError(t, f.m.Do(f.ctx, func(_ context.Context, u modkit.ManagedTx) error {
+		if err := moduleRow(u.Tx(), f.ou, "staged-env"); err != nil {
+			return err
+		}
+		if _, err := managedv1.Apply(u, managedv1.LLMProvider, initial); err != nil {
+			return err
+		}
+		// The whole unit must retry even if the module treats this failure as nonfatal.
+		_, _ = managedv1.Apply(u, managedv1.LLMProvider, changed)
+		return nil
+	}))
+	p, m, e := f.has(t, "staged", "staged-env")
+	assert.True(t, p && m && e)
+	saved, err := f.providers.Get(f.ctx, f.ou, "staged")
+	require.NoError(t, err)
+	require.NotNil(t, saved.Upstream.Main.Auth.SecretID)
+	var secret models.Secret
+	require.NoError(t, db.GetDB().Where("id = ?", *saved.Upstream.Main.Auth.SecretID).Take(&secret).Error)
+	assert.Equal(t, vaulttest.ExternalProvider, secret.Provider)
+	assert.Empty(t, secret.Ciphertext)
+	require.NotNil(t, secret.ExternalRef)
+	assert.Equal(t, "Bearer "+rotated, external.Value(*secret.ExternalRef))
+}
+
+func TestMCPServerCredentialsStageBeforeTransaction(t *testing.T) {
+	external := referenceVault{vaulttest.NewExternal()}
+	store := repositories.NewSecretStore(vault.Of(external))
+	f := newUnitFixtureWithSecrets(t, store, "ai-gateway")
+	servers := repositories.NewMCPServerRepo(db.GetDB(), store)
+	key := "initial"
+	input := repositories.MCPServerInput{
+		Handle: "staged-server", DisplayName: "Staged server",
+		Upstream: models.MCPServerUpstream{
+			URL:  "https://example.com/mcp",
+			Auth: &models.MCPServerAuth{Type: "api-key", Header: "Authorization", Value: &key},
+		},
+	}
+	created, err := servers.Create(f.ctx, f.ou, input)
+	require.NoError(t, err)
+	require.NotNil(t, created.Upstream.Auth.SecretID)
+	key = "rotated"
+	updated, err := servers.Update(f.ctx, f.ou, input)
+	require.NoError(t, err)
+	assert.Equal(t, created.Upstream.Auth.SecretID, updated.Upstream.Auth.SecretID)
+	var secret models.Secret
+	require.NoError(t, db.GetDB().Where("id = ?", *created.Upstream.Auth.SecretID).Take(&secret).Error)
+	assert.Empty(t, secret.Ciphertext)
+	require.NotNil(t, secret.ExternalRef)
+	assert.Equal(t, key, external.Value(*secret.ExternalRef))
+}
+
+func TestModuleSecretsStageAfterRollingBackTheTransaction(t *testing.T) {
+	external := referenceVault{vaulttest.NewExternal()}
+	store := repositories.NewSecretStore(vault.Of(external))
+	f := newUnitFixtureWithSecrets(t, store, "ai-gateway")
+	gdb := db.GetDB()
+	secrets := repositories.NewModuleSecretStore(gdb, store)
+	owner := uuid.New()
+	var attempts int
+	require.NoError(t, repositories.WithCredentialStaging(f.ctx, gdb, func(ctx context.Context, tx *gorm.DB) error {
+		attempts++
+		if attempts > 1 {
+			_, bounded := ctx.Deadline()
+			assert.True(t, bounded, "credential replay must have a deadline even if the caller had none")
+		}
+		if err := moduleRow(tx, f.ou, "module-staged"); err != nil {
+			return err
+		}
+		return secrets.Put(ctx, tx, f.ou, "test-module", owner, "credential")
+	}))
+	assert.Equal(t, 2, attempts)
+	var row models.Secret
+	require.NoError(t, gdb.Where("org_id = ? AND owner_id = ?", f.ou, owner).Take(&row).Error)
+	assert.Empty(t, row.Ciphertext)
+	require.NotNil(t, row.ExternalRef)
+	assert.Equal(t, "credential", external.Value(*row.ExternalRef))
+	_, _, env := f.has(t, "absent-provider", "module-staged")
+	assert.True(t, env)
 }

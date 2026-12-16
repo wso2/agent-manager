@@ -17,7 +17,7 @@ import (
 // checks if the ManagedStatus type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ManagedStatus{}
 
-// ManagedStatus Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+// ManagedStatus Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
 type ManagedStatus struct {
 	// The managing module, e.g. ai-gateway.
 	Manager string `json:"manager"`

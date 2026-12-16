@@ -30,7 +30,6 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock, X } from "@wso2/oxygen-ui-icons-react";
-import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
 import {
   moduleDocsLabel,
@@ -50,8 +49,6 @@ export interface ModuleRequiredDialogProps {
   docsPath?: string;
   /** Why the module's pages are missing. Defaults to "not-enabled". */
   reason?: ModuleRequiredReason;
-  /** The module's setup page (an in-app path), offered in place of the docs link. */
-  setupHref?: string;
   /** Which of `adds` the user chose, to make it stand out. Defaults to `itemLabel`. */
   highlight?: string;
   onClose: () => void;
@@ -60,7 +57,7 @@ export interface ModuleRequiredDialogProps {
 /**
  * Explains that a sidebar item's feature comes from a module that isn't turned on (an
  * administrator enables it in the server's configuration) or isn't installed. Links to
- * the docs, or to the module's setup page.
+ * the docs.
  */
 export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   const open = props.itemLabel !== null;
@@ -70,7 +67,7 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
   useEffect(() => {
     if (open) lastShown.current = props;
   });
-  const { itemLabel, module, adds, docsPath, reason = "not-enabled", setupHref, highlight } =
+  const { itemLabel, module, adds, docsPath, reason = "not-enabled", highlight } =
     open ? props : lastShown.current;
   const { onClose } = props;
   const docsLabel = moduleDocsLabel(reason, module);
@@ -191,16 +188,11 @@ export function ModuleRequiredDialog(props: ModuleRequiredDialogProps) {
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 4, pt: 4, justifyContent: "center", gap: 1 }}>
-        {/* With setup steps or docs to open, that is the next step; otherwise closing is. */}
-        <Button variant={setupHref || docsHref ? "text" : "contained"} onClick={onClose}>
+        {/* With docs to open, that is the next step; otherwise closing is. */}
+        <Button variant={docsHref ? "text" : "contained"} onClick={onClose}>
           Got it
         </Button>
-        {setupHref && (
-          <Button component={RouterLink} to={setupHref} variant="contained" onClick={onClose}>
-            Set up {module}
-          </Button>
-        )}
-        {!setupHref && docsHref && (
+        {docsHref && (
           <Button
             component="a"
             href={docsHref}
