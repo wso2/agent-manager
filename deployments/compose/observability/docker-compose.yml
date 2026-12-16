@@ -109,6 +109,8 @@ services:
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
       - observability-data:/amp/data
+      # Its state folder, which the image makes the same way.
+      - observability-state:/amp/state
     depends_on:
       observability-migrate:
         condition: service_completed_successfully
@@ -156,6 +158,7 @@ volumes:
   observability-collector-files:
   observability-signing:
   observability-data:
+  observability-state:
 
 networks:
   # Each container on a network of its own, for its route out to your
