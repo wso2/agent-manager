@@ -99,7 +99,7 @@ func TestVerifyRefusals(t *testing.T) {
 		"no permission":          {signed("scope", "amp:agent:read"), errPermission},
 		"no scope":               {signed("scope", nil), errPermission},
 		"a longer permission":    {signed("scope", obsproto.UserTracesScope+"er"), errPermission},
-		"a heartbeat's scope":    {signed("scope", obsproto.ScopeTracesDelete), errPermission},
+		"a heartbeat's scope":    {signed("scope", obsproto.ScopeChannel), errPermission},
 		"no organization":        {signed("ouId", nil), errPermission},
 		"an empty organization":  {signed("ouId", ""), errPermission},
 		"no permission, expired": {core.Sign(t, with(with(user(), "scope", ""), "exp", testNow.Unix())), errToken},

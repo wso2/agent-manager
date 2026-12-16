@@ -295,7 +295,7 @@ jobs:
           same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
-                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
+                .MODULE_OBSERVABILITY_QUERY_CHANNEL_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
                 .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY,
                 .MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
@@ -416,7 +416,7 @@ jobs:
           grep -qx 'clickhouse.database: traces_ci' "$migrate"
           grep -qx 'clickhouse.ttl-days: "7"' "$migrate"
           grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' "$query"
-          grep -qx 'query.heartbeat-url: https://amp-api:9243/api/internal/v1/workloads/heartbeat' "$query"
+          grep -qx 'query.channel-url: wss://amp-api:9243/api/internal/v1/ws/observability/connect' "$query"
           grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
           grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
           grep -qx 'query.allowed-origins: http://localhost:9000,http://localhost:3000' "$query"

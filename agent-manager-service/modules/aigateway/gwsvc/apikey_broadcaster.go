@@ -71,6 +71,9 @@ func (b *apiKeyBroadcaster) broadcastCreateToGateways(gateways []*gwmodels.Gatew
 			return nil, fmt.Errorf("failed to generate API key name: %w", err)
 		}
 	}
+	if keyName == otherKeys {
+		return nil, fmt.Errorf("%w: API key name %q is reserved", httpx.ErrBadRequest, keyName)
+	}
 	if utf8.RuneCountInString(keyName) < gwmodels.MinAPIKeyNameLength {
 		return nil, fmt.Errorf("%w: API key name %q must be at least %d characters",
 			httpx.ErrBadRequest, keyName, gwmodels.MinAPIKeyNameLength)

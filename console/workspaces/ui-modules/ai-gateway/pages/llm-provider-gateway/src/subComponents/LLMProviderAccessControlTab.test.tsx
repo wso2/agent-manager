@@ -67,7 +67,8 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 }));
 
 import type { AccessControlMode, LLMProviderResponse } from "@agent-management-platform/types";
-import { makeProvider, makeSpec, renderWithProviders } from "../__test__/renderWithProviders";
+import { managedLockReason } from "@agent-management-platform/shared-component";
+import { managedByGateway, makeProvider, makeSpec, renderWithProviders } from "../__test__/renderWithProviders";
 import { LLMProviderAccessControlTab } from "./LLMProviderAccessControlTab";
 
 const onUpdate = vi.fn();
@@ -195,5 +196,25 @@ describe("LLMProviderAccessControlTab", () => {
   it("renders nothing without a provider", () => {
     const { container } = renderTab(undefined);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("LLMProviderAccessControlTab of a managed provider", () => {
+  it("is read only and says why", () => {
+    renderTab(makeProvider({ openapi: spec, managed: managedByGateway }));
+    expect(screen.getByText("read only")).toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("stays editable without managed", () => {
+    renderTab(makeProvider({ openapi: spec }));
+    expect(screen.getByText("editable")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows no reason to a read-only user of an unmanaged provider", () => {
+    renderTab(makeProvider({ openapi: spec }), { access: { llm_provider_gateway_write: false } });
+    expect(screen.getByText("read only")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

@@ -3519,7 +3519,7 @@ type BudgetExemption struct {
 	// Expression attribute only: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id LLM provider, project or agent handle, or API key name
+	// Id LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
 	Id *string `json:"id,omitempty"`
 
 	// Project The agent's project; agent only
@@ -3535,7 +3535,7 @@ type BudgetFilter struct {
 	// Expression attribute only, required: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute
+	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, "Other keys" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change
 	Id *string `json:"id,omitempty"`
 
 	// Project agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)
@@ -3695,7 +3695,7 @@ type BudgetUsageEntry struct {
 	Spent            string `json:"spent"`
 	UnpricedRequests int64  `json:"unpricedRequests"`
 
-	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
 	Usage map[string]string `json:"usage"`
 }
 
@@ -3970,7 +3970,7 @@ type CostByGroup struct {
 	// Cost Total over the kept months
 	Cost string `json:"cost"`
 
-	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
+	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user). "Other keys" sums the API keys the caller is not shown.
 	Id nullable.Nullable[string] `json:"id"`
 
 	// Monthly The 3 kept months, oldest first; the last is the current month so far

@@ -21,30 +21,24 @@ package obsproto
 
 import "time"
 
-// Protocol is the version observability-query speaks in its heartbeats.
+// Protocol is the version observability-query speaks on the channel.
 const Protocol = "amp-observability/v1"
 
 // Module is the module's name, as tokens name it.
 const Module = "observability"
 
-// CredentialRefused is the core's heartbeat error for a credential it
-// doesn't hold: unknown, revoked, or for a workload no longer declared.
+// CredentialRefused is amp-api's error for a credential that opens no
+// channel: unknown, revoked, or for a workload no longer declared.
 const CredentialRefused = "invalid_credential"
 
-// ModuleInactive is the core's heartbeat and internal-route error while the
-// module is off.
-const ModuleInactive = "module_inactive"
+// ProtocolRefused is amp-api's error for a protocol it doesn't speak.
+const ProtocolRefused = "unsupported_protocol"
 
 // UserTracesScope is the scope a user token needs to read traces.
 const UserTracesScope = "amp:" + Module + ":trace:read"
 
-// Scopes of the tokens the core issues for the module.
-const (
-	// ScopeTracesDelete is observability-query's: it leases span deletes.
-	ScopeTracesDelete = "traces.delete"
-	// ScopeHealthReport is observability-query's: it reports the store's health.
-	ScopeHealthReport = "health.report"
-)
+// ScopeChannel is observability-query's one scope: it opens the channel.
+const ScopeChannel = "channel"
 
 // The AI Gateway module's gateway keys, which the collector's port 4319
 // accepts: each names its gateway and organization.
@@ -54,48 +48,6 @@ const (
 	// GatewayKeyAudience is a gateway key's audience.
 	GatewayKeyAudience = "amp-gateway-spans"
 )
-
-// The module's internal routes for observability-query, under the module's
-// internal root. The heartbeat response gives each as an absolute URL by its
-// endpoint name.
-const (
-	EndpointLease  = "deletes-lease"
-	PathLease      = "/deletes/lease"
-	EndpointDone   = "deletes-done"
-	PathDone       = "/deletes/done"
-	EndpointReport = "report"
-	PathReport     = "/report"
-)
-
-// MaxLease is the most delete tasks one lease returns.
-const MaxLease = 10
-
-// LeaseRequest asks for up to Max of the delete tasks no live lease holds.
-type LeaseRequest struct {
-	Max int `json:"max"`
-}
-
-// DeleteTask is a leased task: delete one agent's spans in one
-// organization, then report it done under LeaseID before LeaseExpires.
-type DeleteTask struct {
-	ID           string    `json:"id"`
-	OrgID        string    `json:"orgId"`
-	AgentID      string    `json:"agentId"`
-	LeaseID      string    `json:"leaseId"`
-	Attempt      int       `json:"attempt"`
-	LeaseExpires time.Time `json:"leaseExpires"`
-}
-
-// LeaseResponse is the tasks leased, possibly none.
-type LeaseResponse struct {
-	Tasks []DeleteTask `json:"tasks"`
-}
-
-// DoneRequest marks a task done under the lease it was given with.
-type DoneRequest struct {
-	ID      string `json:"id"`
-	LeaseID string `json:"leaseId"`
-}
 
 // Report is observability-query's view of the trace store: aggregates only.
 type Report struct {

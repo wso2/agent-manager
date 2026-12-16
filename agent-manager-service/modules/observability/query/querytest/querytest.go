@@ -110,7 +110,7 @@ func Heartbeat(org string, now time.Time) jwt.MapClaims {
 		"iss": "agent-manager-service/workload", "sub": "observability-query", "aud": "amp-module:" + obsproto.Module, "jti": "jti-1",
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(), "org_id": org + "-id",
 		"mod": obsproto.Module, "wl": "observability-query", "inst": "q-1",
-		"scope": obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport,
+		"scope": obsproto.ScopeChannel,
 	}
 }
 

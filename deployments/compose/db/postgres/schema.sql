@@ -1215,18 +1215,23 @@ CREATE TABLE mod_ai_hub_publication_contents (
 );
 
 -- module observability 001_init
-CREATE TABLE mod_observability_span_deletes (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    agent_id UUID NOT NULL,
-    attempts INTEGER NOT NULL,
-    claimed_by VARCHAR(64),
-    claimed_until TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id)
+CREATE TABLE mod_observability_plane_states (
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+CREATE TABLE mod_observability_plane_messages (
+    id UUID NOT NULL,
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    kind VARCHAR(64) NOT NULL,
+    body JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
 CREATE TABLE mod_observability_reports (
     instance VARCHAR(255) NOT NULL,
     store VARCHAR(64) NOT NULL,
@@ -1319,7 +1324,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '7c0f614c737e8892be56978f45c8c7ed35d17a392387dde05263a04eeb70f1b2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_mcp_proxy_issuers', '2cf8708d8210a38ddf342b53c859a137afe03d170e98fe19a139127a3d180f17', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'c3fad19be54fba1b66a0dc37790bb6d6f9dd785fddbc1ea40a9efd8db648e36b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
 
 COMMIT;

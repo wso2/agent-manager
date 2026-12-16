@@ -1,17 +1,24 @@
 -- Code generated from modules/observability/schema/001_init.yaml by `make schema`. DO NOT EDIT.
 
-CREATE TABLE mod_observability_span_deletes (
-    id TEXT NOT NULL,
-    org_id TEXT NOT NULL,
-    agent_id TEXT NOT NULL,
-    attempts INTEGER NOT NULL,
-    claimed_by TEXT,
-    claimed_until TIMESTAMP,
-    created_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id)
+CREATE TABLE mod_observability_plane_states (
+    plane_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    seen_at TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+
+CREATE TABLE mod_observability_plane_messages (
+    id TEXT NOT NULL,
+    plane_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
+    CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (json_valid(body))
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
 
 CREATE TABLE mod_observability_reports (
     instance TEXT NOT NULL,

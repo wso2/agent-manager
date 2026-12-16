@@ -425,6 +425,9 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 		return n
 	}
 	require.Equal(t, int64(1), count("mod_observability_monitors", w.a.id))
+	// A restart forgets the agents' IDs.
+	deletedA := map[string]string{w.a.id: w.a.agentID}
+	deletedBoth := map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}
 
 	code, body := w.call(t, w.a.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
@@ -432,7 +435,8 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.a.id))
 	assert.Equal(t, int64(1), count("mod_observability_monitors", w.b.id), "another organization's agent keeps its monitor")
 	assert.Equal(t, int64(1), count("mod_observability_monitor_evaluators", w.b.id))
-	eventually(t, "the span delete queued", func() bool { return count("mod_observability_span_deletes", w.a.id) == 1 })
+	eventually(t, "the plane's message of the deleted agent waits", func() bool { return len(w.waitingDeletes(t)) == 1 })
+	assert.Equal(t, deletedA, w.waitingDeletes(t))
 
 	// With the module off, an agent's delete still deletes its monitors.
 	w = w.restart()
@@ -441,5 +445,6 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, count("mod_observability_monitors", w.b.id), "deleted while the module is off")
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.b.id))
 	w = w.restart(observability.Name)
-	eventually(t, "the span delete queued once the module is on", func() bool { return count("mod_observability_span_deletes", w.b.id) == 1 })
+	eventually(t, "the plane's message waits once the module is on", func() bool { return len(w.waitingDeletes(t)) == 2 })
+	assert.Equal(t, deletedBoth, w.waitingDeletes(t))
 }

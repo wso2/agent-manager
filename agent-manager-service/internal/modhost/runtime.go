@@ -453,6 +453,10 @@ func (r *runtime) RevokeCredential(ctx context.Context, id string) error {
 	return r.h.revokeCredential(ctx, r.name, id)
 }
 
+func (r *runtime) CheckIn(ctx context.Context, in modkit.CheckIn) (modkit.Workload, error) {
+	return r.h.checkIn(ctx, r.name, in)
+}
+
 func (r *runtime) Provide(capability string, impl any) {
 	if !r.registering("Provide " + capability) {
 		return

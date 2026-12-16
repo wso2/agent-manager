@@ -25,7 +25,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
@@ -58,80 +57,6 @@ func signalled(ch <-chan struct{}) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// TestSessionTurnsOffAfterTwoRefusalsInARow: two heartbeats in a row refused
-// with module_inactive or invalid_credential turn the module off; any other
-// failure in between starts the count over; an accepted heartbeat turns it on.
-func TestSessionTurnsOffAfterTwoRefusalsInARow(t *testing.T) {
-	for _, code := range []string{obsproto.ModuleInactive, obsproto.CredentialRefused} {
-		t.Run(code, func(t *testing.T) {
-			f, s, _ := newFakeCore(t)
-			ctx := context.Background()
-			answer := func(status int, code string) {
-				f.mu.Lock()
-				f.beatStatus, f.beatError = status, code
-				f.mu.Unlock()
-			}
-			answer(http.StatusUnauthorized, code)
-			_ = s.beat(ctx)
-			answer(http.StatusServiceUnavailable, "unavailable")
-			_ = s.beat(ctx)
-			answer(http.StatusUnauthorized, code)
-			_ = s.beat(ctx)
-			if s.Off() {
-				t.Fatal("off after refusals that weren't in a row")
-			}
-			_ = s.beat(ctx)
-			if !s.Off() || !signalled(s.Changed()) {
-				t.Fatalf("off = %v after two refusals in a row, want true and a signal", s.Off())
-			}
-			answer(http.StatusOK, "")
-			if err := s.beat(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if s.Off() || !signalled(s.Changed()) {
-				t.Fatalf("off = %v after an accepted heartbeat, want false and a signal", s.Off())
-			}
-		})
-	}
-}
-
-// TestSessionRetriesSoonAfterAnOffRefusal: after a refusal with an off code
-// the next heartbeat comes within heartbeatInterval, however many failed
-// before it, so the second refusal turns the module off soon.
-func TestSessionRetriesSoonAfterAnOffRefusal(t *testing.T) {
-	f, s, _ := newFakeCore(t)
-	if w := s.retryWait(6); w <= heartbeatInterval {
-		t.Fatalf("wait after 6 failures = %v, want the backoff, over %v", w, heartbeatInterval)
-	}
-	f.mu.Lock()
-	f.beatStatus, f.beatError = http.StatusUnauthorized, obsproto.ModuleInactive
-	f.mu.Unlock()
-	_ = s.beat(context.Background())
-	if w := s.retryWait(6); w > heartbeatInterval {
-		t.Errorf("wait after a refusal with an off code = %v, want at most %v", w, heartbeatInterval)
-	}
-}
-
-// TestSessionStaysOnForOtherRefusals: a 401 with another code, or a heartbeat
-// that never reaches the core, doesn't turn the module off.
-func TestSessionStaysOnForOtherRefusals(t *testing.T) {
-	f, s, _ := newFakeCore(t)
-	ctx := context.Background()
-	f.mu.Lock()
-	f.beatStatus, f.beatError = http.StatusUnauthorized, "invalid_request"
-	f.mu.Unlock()
-	for range 3 {
-		_ = s.beat(ctx)
-	}
-	f.srv.Close()
-	for range 3 {
-		_ = s.beat(ctx)
-	}
-	if s.Off() {
-		t.Error("off after refusals that don't say the module is off")
 	}
 }
 

@@ -47,6 +47,8 @@ export interface EndpointsEditorSectionProps {
   emptyStateText: string;
   // Whether the open add/edit form holds edits not yet applied to `endpoints`.
   onEndpointFormDirtyChange?: (dirty: boolean) => void;
+  /** Locks adding, editing and removing endpoints. */
+  disabled?: boolean;
 }
 
 // Shared by AddMCPProxyForm and EditMCPProxy: renders the endpoint list with
@@ -65,6 +67,7 @@ export function EndpointsEditorSection({
   onEditingIdChange,
   emptyStateText,
   onEndpointFormDirtyChange,
+  disabled = false,
 }: EndpointsEditorSectionProps) {
   const environmentLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -169,6 +172,7 @@ export function EndpointsEditorSection({
                     : () => onEditingIdChange(endpoint.id)
                 }
                 onRemove={() => handleRemoveEndpoint(endpoint.id)}
+                disabled={disabled}
               />
             ),
           )}
@@ -224,7 +228,7 @@ export function EndpointsEditorSection({
                 variant="outlined"
                 startIcon={<Plus size={16} />}
                 onClick={() => onAddOpenChange(true)}
-                disabled={noEnvironmentsLeft || environments.length === 0}
+                disabled={disabled || noEnvironmentsLeft || environments.length === 0}
               >
                 Add endpoint
               </Button>
