@@ -105,6 +105,13 @@ const seed = (docs: MCPProxyIssuerDocument[], legacy: boolean): Draft => ({
   thunder: docs.length === 0 && legacy,
 });
 const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, "");
+// shortcut: mirrors the server's buildMCPProxyURL for an org-level proxy, used only until an
+// issuer is saved and the API returns the real audience; move to an API field if they drift.
+export const mcpProxyURL = (host: string, context = "") => {
+  const base = host.trim();
+  const path = context.trim() ? `${withoutTrailingSlash(context.trim())}/mcp` : "/mcp";
+  return withoutTrailingSlash(base.includes("://") ? base : `https://${base}`) + path;
+};
 // Organization identity providers with an issuer, one per issuer, once every
 // selected gateway exists. The platform identity provider is left out: the API
 // refuses its issuer, whose rules are the proxy scopes.
@@ -227,15 +234,21 @@ export function MCPExternalIssuerSecurity({
   const envs = new Set(
     selectedGateways.flatMap((g) => (g.environments ?? []).map((e) => e.name)),
   );
-  // The API gives the public MCP URL only as the effective audience of a default-audience issuer.
+  // The API gives the public MCP URL only as the effective audience of a default-audience
+  // issuer; before one is saved, build it from the gateways this endpoint is placed on.
+  const savedDefaults = (list.data?.list ?? [])
+    .filter((d) => !d.spec.audience)
+    .flatMap((d) => d.status?.effectiveAudiences ?? [])
+    .filter((a) => envs.has(a.environment))
+    .map((a) => a.audience)
+    .filter(Boolean);
   const defaultValues = [
     ...new Set(
-      (list.data?.list ?? [])
-        .filter((d) => !d.spec.audience)
-        .flatMap((d) => d.status?.effectiveAudiences ?? [])
-        .filter((a) => envs.has(a.environment))
-        .map((a) => a.audience)
-        .filter(Boolean),
+      savedDefaults.length
+        ? savedDefaults
+        : selectedGateways
+            .filter((g) => proxy.data?.vhost || g.vhost)
+            .map((g) => mcpProxyURL(proxy.data?.vhost || g.vhost, proxy.data?.context)),
     ),
   ];
   const audienceDiffers = !!saved?.some(
@@ -322,7 +335,7 @@ export function MCPExternalIssuerSecurity({
       );
       if (audienceDiffers && !draft.audienceChanged)
         throw new Error(
-          "Edit or reset Audience to use one common audience before saving.",
+          "Use the default audience so every issuer has the same one before saving.",
         );
       if (!draft.issuers.length)
         throw new Error("Select at least one trusted issuer.");
@@ -446,6 +459,42 @@ export function MCPExternalIssuerSecurity({
     return <CircularProgress size={24} aria-label="Loading OAuth settings" />;
   return (
     <Stack spacing={2} sx={{ minWidth: 0 }}>
+      {!draft.thunder && (
+        <>
+          <TextInput
+            label="Audience"
+            placeholder="Shown once this endpoint is placed on a gateway"
+            value={draft.audience ?? defaultValues.join("\n")}
+            multiline={draft.audience === null && defaultValues.length > 1}
+            copyable
+            slotProps={{ input: { readOnly: true } }}
+            error={!!errors.audience}
+            helperText={
+              errors.audience ??
+              (draft.audience === null
+                ? "The deployed MCP URL. Tokens from every selected issuer must carry it as their audience."
+                : "Custom audience saved earlier. Tokens from every selected issuer must carry it.")
+            }
+          />
+          {audienceDiffers && !draft.audienceChanged && (
+            <Alert severity="warning">
+              Issuers have different audiences. Use the default audience to
+              apply one value to all.
+            </Alert>
+          )}
+          {(draft.audience !== null || audienceDiffers) && (
+            <Button
+              sx={{ alignSelf: "flex-start" }}
+              disabled={blocked}
+              onClick={() =>
+                setDraft({ ...draft, audience: null, audienceChanged: true })
+              }
+            >
+              Use default audience
+            </Button>
+          )}
+        </>
+      )}
       <Stack spacing={0.5}>
         <Typography variant="h6">Token issuers</Typography>
         <Typography variant="body2" color="text.secondary">
@@ -520,49 +569,6 @@ export function MCPExternalIssuerSecurity({
           </Typography>
         )}
       </Stack>
-      {!draft.thunder && (
-        <>
-          <TextInput
-            label="Audience"
-            placeholder="e.g. https://gateway.example.com/mcp"
-            value={draft.audience ?? defaultValues.join("\n")}
-            multiline={draft.audience === null && defaultValues.length > 1}
-            copyable
-            disabled={blocked}
-            onChange={(e) =>
-              setDraft({
-                ...draft,
-                audience: e.target.value || null,
-                audienceChanged: true,
-              })
-            }
-            error={!!errors.audience}
-            helperText={
-              errors.audience ??
-              (draft.audience === null
-                ? "Default public MCP URL. Used by every selected issuer."
-                : "Custom audience. Used by every selected issuer.")
-            }
-          />
-          {audienceDiffers && !draft.audienceChanged && (
-            <Alert severity="warning">
-              Issuers have different audiences. Edit or reset Audience to apply
-              one value to all.
-            </Alert>
-          )}
-          {(draft.audience !== null || audienceDiffers) && (
-            <Button
-              sx={{ alignSelf: "flex-start" }}
-              disabled={blocked}
-              onClick={() =>
-                setDraft({ ...draft, audience: null, audienceChanged: true })
-              }
-            >
-              Use default audience
-            </Button>
-          )}
-        </>
-      )}
       {errors.tools && <Alert severity="error">{errors.tools}</Alert>}
       {failure && <Alert severity="error">{failure}</Alert>}
     </Stack>
