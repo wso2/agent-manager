@@ -42,6 +42,8 @@ type agentWorld struct {
 	portal  *Portal
 	catalog *stubAgentCatalog
 	listed  map[string]portalclient.AgentListing
+	// content is the last content ZIP the portal was sent, by file.
+	content map[string]string
 }
 
 func newAgentWorld(t *testing.T) *agentWorld {
@@ -84,7 +86,10 @@ func newAgentWorld(t *testing.T) *agentWorld {
 			delete(w.listed, handle)
 			return nil
 		},
-		PutContentFunc: func(context.Context, portalclient.Target, portalclient.ListingKind, string, []byte) error { return nil },
+		PutContentFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, _ string, archive []byte) error {
+			w.content = zipEntries(t, archive)
+			return nil
+		},
 	}
 	svc := NewAgentPublishingService(portals, pubs,
 		func() (agentcatalogv1.Catalog, bool) { return w.catalog, true }, stubCredentials{}, client, discardLogger())
@@ -136,6 +141,8 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	assert.Equal(t, "/api/v1/api-portals/"+w.portal.Handle+"/agents/triage/publication?project=finance", published.Header().Get("Location"))
 	assert.Equal(t, StatusPublished, decodeBody(t, published)["status"])
 	require.Contains(t, w.listed, "triage")
+	assert.Equal(t, map[string]string{"content/web/api-content.md": "# Triage"}, w.content,
+		"the content sent is the landing page alone, not the card or its URL")
 	assert.JSONEq(t, triageCard, string(w.listed["triage"].Card))
 	assert.Equal(t, "https://gw.example.com/triage/.well-known/agent-card.json", w.listed["triage"].CardURL)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusNotFound)
@@ -150,7 +157,8 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest) // the new draft has no card
 	w.call(t, http.MethodPut, "/draft/definition", triageCard, http.StatusNoContent)
 	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest) // nor a production URL
-	w.call(t, http.MethodPut, "/draft", `{"displayName":"Triage 2","version":"1.3.0","productionUrl":"https://gw.example.com/triage"}`, http.StatusOK)
+	w.call(t, http.MethodPut, "/draft", `{"displayName":"Triage 2","version":"1.3.0","productionUrl":"https://gw.example.com/triage",
+		"cardUrl":"https://gw.example.com/triage/card.json"}`, http.StatusOK)
 	w.call(t, http.MethodPut, "/draft/definition", triageCard, http.StatusNoContent)
 	again := decodeBody(t, w.call(t, http.MethodPost, "/publish", "", http.StatusOK))
 	assert.Equal(t, "Triage 2", again["displayName"])
@@ -162,6 +170,7 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 
 	assert.Equal(t, StatusDeprecated, decodeBody(t, w.call(t, http.MethodPost, "/deprecate", "", http.StatusOK))["status"])
 	assert.JSONEq(t, triageCard, string(w.listed["triage"].Card), "the portal kept the card")
+	assert.Equal(t, "https://gw.example.com/triage/card.json", w.listed["triage"].CardURL, "a deprecation still sends the card URL")
 	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
 	w.call(t, http.MethodPost, "/unpublish", "", http.StatusNoContent)
 	assert.Empty(t, w.listed)

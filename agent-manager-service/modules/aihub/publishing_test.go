@@ -76,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 		}},
 		// No thumbnail or landing page unless a test stores one.
 		pubs: &PublicationRepositoryMock{
-			ContentKindsFunc: func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil },
+			ContentTypesFunc: func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil },
 			GetContentFunc: func(context.Context, string, uuid.UUID, string) (*Content, error) {
 				return nil, gorm.ErrRecordNotFound
 			},
@@ -151,7 +151,7 @@ func TestSaveDraftCreatesWhatWasSent(t *testing.T) {
 	assert.Nil(t, saved.Definition)
 	assert.Nil(t, saved.SyncedDefinition)
 	assert.Nil(t, saved.ProductionURL)
-	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, saved.Plans)
 	assert.Equal(t, DefinitionCounts{}, l.Counts)
 	assert.Empty(t, l.ViewURL, "a draft has no page on the portal")
 }
@@ -458,7 +458,7 @@ func TestSaveDraftCountsCharacters(t *testing.T) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
 	in := DraftInput{
 		DisplayName: strings.Repeat("අ", maxListingName), Version: strings.Repeat("අ", maxListingVersion),
 		Description: strings.Repeat("අ", maxListingDesc),
@@ -719,11 +719,11 @@ func TestPublishingReportsDatabaseFailures(t *testing.T) {
 			return err
 		},
 		"get content": func(s *publishingService) error {
-			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
+			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentImage)
 			return err
 		},
 		"delete content": func(s *publishingService) error {
-			return savedOK(s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail, ListingMatch{}))
+			return savedOK(s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentImage, ListingMatch{}))
 		},
 	}
 	for name, call := range calls {
@@ -952,7 +952,7 @@ func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
 	f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
 	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.True(t, l.Partial)
@@ -966,7 +966,7 @@ func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
 func TestDefinitionReadsDontNeedTheListingsDetails(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
 		t.Fatal("a definition read doesn't read the content")
 		return nil, nil
 	}

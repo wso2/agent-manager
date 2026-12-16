@@ -297,19 +297,19 @@ func (c *mcpController) DeprecateMCPProxy(w http.ResponseWriter, r *http.Request
 }
 
 func (c *mcpController) GetMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, true)
+	c.writeContent(w, r, ContentImage, true)
 }
 
 func (c *mcpController) GetMCPProxyDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, true)
+	c.writeContent(w, r, ContentMarketing, true)
 }
 
 func (c *mcpController) GetMCPProxyPublicationThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, false)
+	c.writeContent(w, r, ContentImage, false)
 }
 
 func (c *mcpController) GetMCPProxyPublicationLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, false)
+	c.writeContent(w, r, ContentMarketing, false)
 }
 
 // writeContent answers with a listing's thumbnail or landing page as stored,
@@ -325,8 +325,8 @@ func (c *mcpController) writeContent(w http.ResponseWriter, r *http.Request, kin
 		writeAPIPortalError(w, r, err, "Failed to get the listing's content")
 		return
 	}
-	mediaType := content.MediaType
-	if kind == ContentLandingPage {
+	mediaType := content.ContentType
+	if kind == ContentMarketing {
 		mediaType = "text/markdown; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", mediaType)
@@ -401,11 +401,11 @@ func (c *mcpController) SaveMCPProxyDraftLandingPage(w http.ResponseWriter, r *h
 }
 
 func (c *mcpController) DeleteMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentThumbnail)
+	c.deleteContent(w, r, ContentImage)
 }
 
 func (c *mcpController) DeleteMCPProxyDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentLandingPage)
+	c.deleteContent(w, r, ContentMarketing)
 }
 
 func (c *mcpController) deleteContent(w http.ResponseWriter, r *http.Request, kind string) {

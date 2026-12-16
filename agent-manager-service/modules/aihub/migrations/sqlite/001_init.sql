@@ -82,13 +82,9 @@ CREATE TABLE mod_ai_hub_publications (
     endpoint_url TEXT NOT NULL,
     production_url TEXT,
     sandbox_url TEXT,
-    card_url TEXT,
-    definition TEXT,
-    synced_definition TEXT,
     agent_visibility TEXT NOT NULL,
     tags TEXT,
     labels TEXT,
-    subscription_plans TEXT,
     business_owner TEXT,
     business_owner_email TEXT,
     technical_owner TEXT,
@@ -104,10 +100,9 @@ CREATE TABLE mod_ai_hub_publications (
     CONSTRAINT ck_mod_ai_hub_publications_1 CHECK (is_draft IN (0, 1)),
     CONSTRAINT ck_mod_ai_hub_publications_2 CHECK (tags IS NULL OR json_valid(tags)),
     CONSTRAINT ck_mod_ai_hub_publications_3 CHECK (labels IS NULL OR json_valid(labels)),
-    CONSTRAINT ck_mod_ai_hub_publications_4 CHECK (subscription_plans IS NULL OR json_valid(subscription_plans)),
-    CONSTRAINT ck_mod_ai_hub_publications_5 CHECK (kind IN ('mcp-proxy', 'agent')),
-    CONSTRAINT ck_mod_ai_hub_publications_6 CHECK (status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')),
-    CONSTRAINT ck_mod_ai_hub_publications_7 CHECK (agent_visibility IN ('VISIBLE', 'HIDDEN'))
+    CONSTRAINT ck_mod_ai_hub_publications_4 CHECK (kind IN ('mcp-proxy', 'agent')),
+    CONSTRAINT ck_mod_ai_hub_publications_5 CHECK (status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')),
+    CONSTRAINT ck_mod_ai_hub_publications_6 CHECK (agent_visibility IN ('VISIBLE', 'HIDDEN'))
 );
 CREATE INDEX idx_mod_ai_hub_publications_portal_id ON mod_ai_hub_publications (portal_id);
 CREATE INDEX idx_mod_ai_hub_publications_item_id ON mod_ai_hub_publications (item_id);
@@ -116,14 +111,28 @@ CREATE TABLE mod_ai_hub_publication_contents (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
     publication_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    media_type TEXT NOT NULL,
+    type TEXT NOT NULL,
+    content_type TEXT NOT NULL,
     file_name TEXT,
     content BLOB NOT NULL,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
     updated_by TEXT,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_hub_publication_contents PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_kind UNIQUE (org_id, publication_id, kind),
+    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_type UNIQUE (org_id, publication_id, type),
     CONSTRAINT fk_mod_ai_hub_publication_contents_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (kind IN ('THUMBNAIL', 'LANDING_PAGE'))
+    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (type IN ('IMAGE', 'MARKETING', 'API_DEFINITION', 'SYNCED_DEFINITION', 'CARD_URL'))
+);
+
+CREATE TABLE mod_ai_hub_publication_plan_mappings (
+    org_id TEXT NOT NULL,
+    publication_id TEXT NOT NULL,
+    subscription_plan_id TEXT NOT NULL,
+    plan_handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publication_plan_mappings PRIMARY KEY (org_id, publication_id, subscription_plan_id),
+    CONSTRAINT fk_mod_ai_hub_publication_plan_mappings_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE
 );

@@ -110,19 +110,10 @@ tables:
       # The URLs the listing shows; NULL shows none.
       - {name: production_url, type: text, size: 255, nullable: true}
       - {name: sandbox_url, type: text, size: 255, nullable: true}
-      # Agents: where A2A clients read the listing's card. NULL means endpoint_url's
-      # /.well-known/agent-card.json (the gateway's); set for an agent listed directly.
-      - {name: card_url, type: text, size: 2048, nullable: true}
-      - {name: definition, type: longtext, nullable: true}
-      # MCP proxies: the proxy's whole definition as the listing was last synced with it,
-      # so changes on the server since then can be shown. NULL: not known (read as definition).
-      - {name: synced_definition, type: longtext, nullable: true}
       # Listing details sent to the portal as Platform API sends them.
       - {name: agent_visibility, type: text, size: 10}
       - {name: tags, type: json, nullable: true}
       - {name: labels, type: json, nullable: true}
-      # Handles of the subscription plans the listing offers (MCP proxies only); NULL offers none.
-      - {name: subscription_plans, type: json, nullable: true}
       - {name: business_owner, type: text, size: 255, nullable: true}
       - {name: business_owner_email, type: text, size: 255, nullable: true}
       - {name: technical_owner, type: text, size: 255, nullable: true}
@@ -141,22 +132,44 @@ tables:
       - "agent_visibility IN ('VISIBLE', 'HIDDEN')"
     indexes: [[portal_id], [item_id]]
 
-  # A listing's thumbnail and landing page, at most one of each per draft or
-  # live listing. Publishing moves the draft's to the live listing.
+  # What a listing holds, at most one of each type per draft or live listing, as the API
+  # Control Plane's api_publication_contents: its thumbnail (IMAGE), landing page (MARKETING)
+  # and the MCP tools or Agent Card it lists (API_DEFINITION). Two types are only here:
+  # SYNCED_DEFINITION (MCP proxies: everything the proxy offered when the listing was last synced
+  # with it; none: read as API_DEFINITION) and CARD_URL (agents: where A2A clients read the card,
+  # as text). Publishing moves the draft's to the live listing.
   - name: mod_ai_hub_publication_contents
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}
       - {name: publication_id, type: id}
-      - {name: kind, type: text, size: 20}
-      - {name: media_type, type: text, size: 64}
+      - {name: type, type: text, size: 20}
+      - {name: content_type, type: text, size: 64}
       - {name: file_name, type: text, size: 255, nullable: true}
       - {name: content, type: binary}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
       - {name: updated_by, type: text, size: 255, nullable: true}
       - {name: updated_at, type: time}
     primary_key: [id]
-    unique: [[org_id, publication_id, kind]]
+    unique: [[org_id, publication_id, type]]
     foreign_keys:
       - {columns: [org_id, publication_id], references: mod_ai_hub_publications, ref_columns: [org_id, id], on_delete: cascade}
     checks:
-      - "kind IN ('THUMBNAIL', 'LANDING_PAGE')"
+      - "type IN ('IMAGE', 'MARKETING', 'API_DEFINITION', 'SYNCED_DEFINITION', 'CARD_URL')"
+
+  # The subscription plans a listing offers (MCP proxies), as the API Control Plane's
+  # api_publication_plan_mappings. Plans are the core's, so nothing references its table: plan_handle
+  # is what the listing sends, also once the plan is gone, and display_name orders the plans.
+  - name: mod_ai_hub_publication_plan_mappings
+    columns:
+      - {name: org_id, type: id}
+      - {name: publication_id, type: id}
+      - {name: subscription_plan_id, type: id}
+      - {name: plan_handle, type: text, size: 40}
+      - {name: display_name, type: text, size: 255}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [org_id, publication_id, subscription_plan_id]
+    foreign_keys:
+      - {columns: [org_id, publication_id], references: mod_ai_hub_publications, ref_columns: [org_id, id], on_delete: cascade}

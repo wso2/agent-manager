@@ -17,9 +17,11 @@
 package aihub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -261,10 +263,11 @@ func (r *portalRepository) Delete(ctx context.Context, orgID string, id uuid.UUI
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -out publication_repository_mock_test.go . PublicationRepository:PublicationRepositoryMock
 type PublicationRepository interface {
-	// Get returns the draft or the live listing of an item on a portal;
-	// gorm.ErrRecordNotFound when there is none.
+	// Get returns the draft or the live listing of an item on a portal, with its definition, card URL
+	// and plans; gorm.ErrRecordNotFound when there is none.
 	Get(ctx context.Context, orgID string, itemID, portalID uuid.UUID, draft bool) (*Publication, error)
-	// ListByItem returns an item's drafts and live listings with their portals.
+	// ListByItem returns an item's drafts and live listings with their portals, without what is kept in
+	// tables of its own (definition, card URL and plans).
 	ListByItem(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error)
 	// RefTakenByOther reports whether another item's draft or live listing of that kind holds
 	// the portal reference (handle) on the portal.
@@ -294,16 +297,16 @@ type PublicationRepository interface {
 	// Deprecate marks a published live listing as deprecated. gorm.ErrRecordNotFound
 	// when it is gone or no longer PUBLISHED.
 	Deprecate(ctx context.Context, orgID string, liveID uuid.UUID, actor string) (*Publication, error)
-	// GetContent returns a listing's content of kind; gorm.ErrRecordNotFound when it has none.
-	GetContent(ctx context.Context, orgID string, publicationID uuid.UUID, kind string) (*Content, error)
-	// ContentKinds lists the kinds of content a listing has.
-	ContentKinds(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
-	// PutDraftContent stores (c != nil) or removes (c == nil) a draft's content of
-	// kind and marks the draft as changed by actor, so a publish that read the
+	// GetContent returns a listing's content of a type; gorm.ErrRecordNotFound when it has none.
+	GetContent(ctx context.Context, orgID string, publicationID uuid.UUID, contentType string) (*Content, error)
+	// ContentTypes lists the types of content a listing has.
+	ContentTypes(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
+	// PutDraftContent stores (c != nil) or removes (c == nil) a draft's content of a
+	// type and marks the draft as changed by actor, so a publish that read the
 	// draft before sees the change. With readAt, only a draft not changed since then: otherwise
 	// httpx.ErrConflict. gorm.ErrRecordNotFound when the draft is gone. It returns the draft's new updated_at.
 	PutDraftContent(
-		ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+		ctx context.Context, orgID string, draftID uuid.UUID, contentType string, c *Content, actor string, readAt *time.Time,
 	) (time.Time, error)
 }
 
@@ -324,7 +327,135 @@ func (r *publicationRepository) Get(
 	if err != nil {
 		return nil, err
 	}
+	if err := loadParts(r.db.WithContext(ctx), &p); err != nil {
+		return nil, err
+	}
 	return &p, nil
+}
+
+// textPart is a part of a listing the repository keeps as text in a Content row.
+type textPart struct {
+	contentType, mediaType string
+	value                  **string
+}
+
+func textParts(p *Publication) []textPart {
+	return []textPart{
+		{ContentAPIDefinition, "application/json", &p.Definition},
+		{ContentSyncedDefinition, "application/json", &p.SyncedDefinition},
+		{ContentCardURL, "text/plain", &p.CardURL},
+	}
+}
+
+// loadParts reads what a listing keeps in tables of its own into p.
+func loadParts(tx *gorm.DB, p *Publication) error {
+	parts := textParts(p)
+	types := make([]string, 0, len(parts))
+	for _, part := range parts {
+		types = append(types, part.contentType)
+	}
+	var contents []Content
+	if err := tx.Where("org_id = ? AND publication_id = ? AND type IN ?", p.OrgID, p.ID, types).Find(&contents).Error; err != nil {
+		return err
+	}
+	for _, part := range parts {
+		*part.value = nil
+		for i := range contents {
+			if contents[i].Type == part.contentType {
+				text := string(contents[i].Content)
+				*part.value = &text
+			}
+		}
+	}
+	p.Plans = nil
+	if err := tx.Where("org_id = ? AND publication_id = ?", p.OrgID, p.ID).Find(&p.Plans).Error; err != nil {
+		return err
+	}
+	sortPlans(p.Plans)
+	return nil
+}
+
+// sortPlans orders a listing's plans by name, the same on every database.
+func sortPlans(plans []PublicationPlan) {
+	slices.SortFunc(plans, func(a, b PublicationPlan) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.DisplayName), strings.ToLower(b.DisplayName)),
+			strings.Compare(a.PlanHandle, b.PlanHandle),
+		)
+	})
+}
+
+// saveParts stores what p keeps in tables of its own where it differs from was, the listing as stored.
+// The caller marks the listing as changed in the same transaction.
+func saveParts(tx *gorm.DB, p, was *Publication, now time.Time) error {
+	before := textParts(was)
+	for i, part := range textParts(p) {
+		value := *part.value
+		if old := *before[i].value; (value == nil && old == nil) || (value != nil && old != nil && *value == *old) {
+			continue
+		}
+		var c *Content
+		if value != nil {
+			c = &Content{ContentType: part.mediaType, Content: []byte(*value)}
+		}
+		if err := putContent(tx, p.OrgID, p.ID, part.contentType, c, p.UpdatedBy, now); err != nil {
+			return err
+		}
+	}
+	return savePlans(tx, p, was.Plans, now)
+}
+
+// savePlans replaces a listing's plans. One it offered already keeps who added it and when.
+func savePlans(tx *gorm.DB, p *Publication, was []PublicationPlan, now time.Time) error {
+	if len(p.Plans) == 0 && len(was) == 0 {
+		return nil
+	}
+	plans := make([]PublicationPlan, 0, len(p.Plans))
+	for _, plan := range p.Plans {
+		plan.OrgID, plan.PublicationID = p.OrgID, p.ID
+		plan.CreatedBy, plan.CreatedAt = p.UpdatedBy, now
+		for _, old := range was {
+			if old.SubscriptionPlanID == plan.SubscriptionPlanID {
+				plan.CreatedBy, plan.CreatedAt = old.CreatedBy, old.CreatedAt
+			}
+		}
+		plans = append(plans, plan)
+	}
+	sortPlans(plans)
+	if err := tx.Where("org_id = ? AND publication_id = ?", p.OrgID, p.ID).Delete(&PublicationPlan{}).Error; err != nil {
+		return err
+	}
+	if len(plans) > 0 {
+		if err := tx.Create(&plans).Error; err != nil {
+			return err
+		}
+	}
+	p.Plans = plans
+	return nil
+}
+
+// putContent stores (c != nil) or removes (c == nil) a listing's content of a type. Replacing it keeps who
+// first added it and when.
+func putContent(
+	tx *gorm.DB, orgID string, publicationID uuid.UUID, contentType string, c *Content, actor *string, now time.Time,
+) error {
+	where := tx.Where("org_id = ? AND publication_id = ? AND type = ?", orgID, publicationID, contentType)
+	if c == nil {
+		return where.Delete(&Content{}).Error
+	}
+	updated := where.Model(&Content{}).Updates(map[string]any{
+		"content_type": c.ContentType,
+		"file_name":    c.FileName,
+		"content":      c.Content,
+		"updated_by":   actor,
+		"updated_at":   now,
+	})
+	if updated.Error != nil || updated.RowsAffected > 0 {
+		return updated.Error
+	}
+	c.ID, c.OrgID, c.PublicationID, c.Type = newID(), orgID, publicationID, contentType
+	c.CreatedBy, c.CreatedAt, c.UpdatedBy, c.UpdatedAt = actor, now, actor, now
+	return tx.Create(c).Error
 }
 
 func (r *publicationRepository) ListByItem(
@@ -404,6 +535,9 @@ func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication,
 		if err := tx.Create(p).Error; err != nil {
 			return err
 		}
+		if err := saveParts(tx, p, &Publication{}, now); err != nil {
+			return err
+		}
 		if !match.isSet() {
 			return nil
 		}
@@ -448,6 +582,12 @@ func (r *publicationRepository) UpdateDraft(ctx context.Context, p *Publication,
 		if !current.UpdatedAt.Equal(readAt) {
 			return fmt.Errorf("%w: the draft changed; read it again and retry", httpx.ErrConflict)
 		}
+		if err := loadParts(tx, &current); err != nil {
+			return err
+		}
+		if err := saveParts(tx, p, &current, now); err != nil {
+			return err
+		}
 		if err := tx.Model(&Publication{}).Where(where, p.OrgID, p.ID, true).Updates(map[string]any{
 			"portal_ref":            p.PortalRef,
 			"display_name":          p.DisplayName,
@@ -456,13 +596,9 @@ func (r *publicationRepository) UpdateDraft(ctx context.Context, p *Publication,
 			"endpoint_url":          p.EndpointURL,
 			"production_url":        p.ProductionURL,
 			"sandbox_url":           p.SandboxURL,
-			"card_url":              p.CardURL,
-			"definition":            p.Definition,
-			"synced_definition":     p.SyncedDefinition,
 			"agent_visibility":      p.AgentVisibility,
 			"tags":                  jsonList(p.Tags),
 			"labels":                jsonList(p.Labels),
-			"subscription_plans":    jsonList(p.SubscriptionPlans),
 			"business_owner":        p.BusinessOwner,
 			"business_owner_email":  p.BusinessOwnerEmail,
 			"technical_owner":       p.TechnicalOwner,
@@ -505,6 +641,9 @@ func (r *publicationRepository) Promote(
 		if !draft.UpdatedAt.Equal(readAt) {
 			return ErrDraftChanged
 		}
+		if err := loadParts(tx, &draft); err != nil {
+			return err
+		}
 		now := dbx.Now()
 		status := StatusPublished
 		liveWhere := "org_id = ? AND item_id = ? AND portal_id = ? AND is_draft = ?"
@@ -541,13 +680,9 @@ func (r *publicationRepository) Promote(
 			"endpoint_url":          draft.EndpointURL,
 			"production_url":        draft.ProductionURL,
 			"sandbox_url":           draft.SandboxURL,
-			"card_url":              draft.CardURL,
-			"definition":            draft.Definition,
-			"synced_definition":     draft.SyncedDefinition,
 			"agent_visibility":      draft.AgentVisibility,
 			"tags":                  jsonList(draft.Tags),
 			"labels":                jsonList(draft.Labels),
-			"subscription_plans":    jsonList(draft.SubscriptionPlans),
 			"business_owner":        draft.BusinessOwner,
 			"business_owner_email":  draft.BusinessOwnerEmail,
 			"technical_owner":       draft.TechnicalOwner,
@@ -557,13 +692,16 @@ func (r *publicationRepository) Promote(
 		}).Error; err != nil {
 			return err
 		}
-		// The draft's thumbnail and landing page replace the live listing's.
-		if err := tx.Where("org_id = ? AND publication_id = ?", orgID, live.ID).Delete(&Content{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&Content{}).Where("org_id = ? AND publication_id = ?", orgID, draft.ID).
-			Update("publication_id", live.ID).Error; err != nil {
-			return err
+		// What the draft holds replaces what the live listing held. It moves before the draft is
+		// deleted, which deletes what is still the draft's.
+		for _, held := range []any{&Content{}, &PublicationPlan{}} {
+			if err := tx.Where("org_id = ? AND publication_id = ?", orgID, live.ID).Delete(held).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(held).Where("org_id = ? AND publication_id = ?", orgID, draft.ID).
+				Update("publication_id", live.ID).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("org_id = ? AND id = ?", orgID, draft.ID).Delete(&Publication{}).Error; err != nil {
 			return err
@@ -571,6 +709,9 @@ func (r *publicationRepository) Promote(
 		liveID, createdAt, createdBy := live.ID, live.CreatedAt, live.CreatedBy
 		live = draft
 		live.ID, live.IsDraft, live.Status = liveID, false, &status
+		for i := range live.Plans {
+			live.Plans[i].PublicationID = liveID
+		}
 		live.CreatedAt, live.CreatedBy, live.UpdatedBy, live.UpdatedAt = createdAt, createdBy, &actor, now
 		return nil
 	})
@@ -633,7 +774,10 @@ func (r *publicationRepository) Deprecate(ctx context.Context, orgID string, liv
 		}).Error; err != nil {
 			return err
 		}
-		return tx.Where("org_id = ? AND id = ?", orgID, liveID).First(&live).Error
+		if err := tx.Where("org_id = ? AND id = ?", orgID, liveID).First(&live).Error; err != nil {
+			return err
+		}
+		return loadParts(tx, &live)
 	})
 	if err != nil {
 		return nil, err
@@ -641,24 +785,26 @@ func (r *publicationRepository) Deprecate(ctx context.Context, orgID string, liv
 	return &live, nil
 }
 
-func (r *publicationRepository) GetContent(ctx context.Context, orgID string, publicationID uuid.UUID, kind string) (*Content, error) {
+func (r *publicationRepository) GetContent(
+	ctx context.Context, orgID string, publicationID uuid.UUID, contentType string,
+) (*Content, error) {
 	var c Content
-	if err := r.db.WithContext(ctx).Where("org_id = ? AND publication_id = ? AND kind = ?", orgID, publicationID, kind).
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND publication_id = ? AND type = ?", orgID, publicationID, contentType).
 		First(&c).Error; err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
-func (r *publicationRepository) ContentKinds(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error) {
-	kinds := []string{}
+func (r *publicationRepository) ContentTypes(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error) {
+	types := []string{}
 	err := r.db.WithContext(ctx).Model(&Content{}).Where("org_id = ? AND publication_id = ?", orgID, publicationID).
-		Order("kind ASC").Pluck("kind", &kinds).Error
-	return kinds, err
+		Order("type ASC").Pluck("type", &types).Error
+	return types, err
 }
 
 func (r *publicationRepository) PutDraftContent(
-	ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+	ctx context.Context, orgID string, draftID uuid.UUID, contentType string, c *Content, actor string, readAt *time.Time,
 ) (time.Time, error) {
 	now := dbx.Now()
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -675,16 +821,8 @@ func (r *publicationRepository) PutDraftContent(
 				return fmt.Errorf("%w: the draft changed; read it again and retry", httpx.ErrConflict)
 			}
 		}
-		if err := tx.Where("org_id = ? AND publication_id = ? AND kind = ?", orgID, draftID, kind).
-			Delete(&Content{}).Error; err != nil {
+		if err := putContent(tx, orgID, draftID, contentType, c, &actor, now); err != nil {
 			return err
-		}
-		if c != nil {
-			c.ID, c.OrgID, c.PublicationID, c.Kind = newID(), orgID, draftID, kind
-			c.UpdatedBy, c.UpdatedAt = &actor, now
-			if err := tx.Create(c).Error; err != nil {
-				return err
-			}
 		}
 		return tx.Model(&Publication{}).Where(where, orgID, draftID, true).
 			Updates(map[string]any{"updated_by": actor, "updated_at": now}).Error

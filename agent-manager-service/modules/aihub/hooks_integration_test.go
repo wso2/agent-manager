@@ -77,8 +77,8 @@ func TestAgentFinalizeRemovesOnlyItsListings(t *testing.T) {
 
 	// The agent: a live listing with content on one portal, a draft on another.
 	first := draft(org, p1, agentID, KindAgent)
-	require.NoError(t, savedOK(pubs.PutDraftContent(ctx, org, first.ID, ContentLandingPage,
-		&Content{MediaType: "text/markdown", Content: []byte("# Triage")}, "alice", nil)))
+	require.NoError(t, savedOK(pubs.PutDraftContent(ctx, org, first.ID, ContentMarketing,
+		&Content{ContentType: "text/markdown", Content: []byte("# Triage")}, "alice", nil)))
 	first, err := pubs.Get(ctx, org, agentID, p1.ID, true)
 	require.NoError(t, err)
 	live, _, err := pubs.Promote(ctx, org, first.ID, first.UpdatedAt, "alice")
@@ -86,8 +86,8 @@ func TestAgentFinalizeRemovesOnlyItsListings(t *testing.T) {
 	draft(org, p2, agentID, KindAgent)
 	// What stays.
 	other := draft(org, p1, otherAgent, KindAgent)
-	require.NoError(t, savedOK(pubs.PutDraftContent(ctx, org, other.ID, ContentLandingPage,
-		&Content{MediaType: "text/markdown", Content: []byte("# Other")}, "alice", nil)))
+	require.NoError(t, savedOK(pubs.PutDraftContent(ctx, org, other.ID, ContentMarketing,
+		&Content{ContentType: "text/markdown", Content: []byte("# Other")}, "alice", nil)))
 	draft(otherOrg, elsewhere, agentID, KindAgent)
 
 	finalize := captureHubHooks(g).hooks[modkit.ResourceAgent+"/"+string(modkit.Finalize)]
@@ -99,13 +99,13 @@ func TestAgentFinalizeRemovesOnlyItsListings(t *testing.T) {
 	left, err := pubs.ListByItem(ctx, org, agentID)
 	require.NoError(t, err)
 	assert.Empty(t, left)
-	_, err = pubs.GetContent(ctx, org, live.ID, ContentLandingPage)
+	_, err = pubs.GetContent(ctx, org, live.ID, ContentMarketing)
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "the content goes with its listing")
 
 	others, err := pubs.ListByItem(ctx, org, otherAgent)
 	require.NoError(t, err)
 	assert.Len(t, others, 1, "another agent's listing stays")
-	c, err := pubs.GetContent(ctx, org, other.ID, ContentLandingPage)
+	c, err := pubs.GetContent(ctx, org, other.ID, ContentMarketing)
 	require.NoError(t, err, "with its content")
 	assert.Equal(t, "# Other", string(c.Content))
 	inOther, err := pubs.ListByItem(ctx, otherOrg, agentID)

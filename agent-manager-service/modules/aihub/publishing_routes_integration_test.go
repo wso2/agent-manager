@@ -91,10 +91,11 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 		CreatePlansFunc: func(context.Context, portalclient.Target, []portalclient.Plan) error { return nil },
 		UpdatePlansFunc: func(context.Context, portalclient.Target, []portalclient.Plan) error { return nil },
 	}
+	goldID := newID().String()
 	svc := NewPublishingService(portals, NewPublicationRepository(db.GetDB()),
 		func() (mcpcatalogv1.Catalog, bool) { return w.catalog, true }, stubCredentials{}, client, discardLogger())
 	svc.(*publishingService).SetPlans(func(context.Context, string, []string) (map[string]ListingPlan, error) {
-		return map[string]ListingPlan{"gold": {Handle: "gold", Name: "Gold", Usable: true}}, nil
+		return map[string]ListingPlan{"gold": {ID: goldID, Handle: "gold", Name: "Gold", Usable: true}}, nil
 	})
 	RegisterMCPRoutes(muxRouter{w.mux}, NewMCPController(svc))
 	return w

@@ -1129,7 +1129,7 @@ func TestAgentDraftContent(t *testing.T) {
 	f.onlyDraft(d)
 	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, id uuid.UUID, kind string, c *Content, _ string, _ *time.Time) (time.Time, error) {
 		assert.Equal(t, d.ID, id)
-		assert.Equal(t, ContentLandingPage, kind)
+		assert.Equal(t, ContentMarketing, kind)
 		if c != nil {
 			assert.Equal(t, "# Triage", string(c.Content))
 		}
@@ -1138,7 +1138,7 @@ func TestAgentDraftContent(t *testing.T) {
 	savedAt, err := f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", triage, []byte("# Triage"), ListingMatch{})
 	require.NoError(t, err)
 	assert.True(t, d.UpdatedAt.Add(time.Second).Equal(savedAt))
-	_, err = f.service().DeleteDraftContent(context.Background(), testPortalOU, "partners", triage, ContentLandingPage, ListingMatch{})
+	_, err = f.service().DeleteDraftContent(context.Background(), testPortalOU, "partners", triage, ContentMarketing, ListingMatch{})
 	require.NoError(t, err)
 	assert.Len(t, f.pubs.PutDraftContentCalls(), 2)
 
@@ -1146,7 +1146,7 @@ func TestAgentDraftContent(t *testing.T) {
 	assert.ErrorIs(t, err, ErrContentInvalid)
 	_, err = f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", triage, "x.svg", []byte("<svg/>"), ListingMatch{})
 	assert.ErrorIs(t, err, ErrContentInvalid)
-	_, err = f.service().GetDraftContent(context.Background(), testPortalOU, "partners", triage, ContentThumbnail)
+	_, err = f.service().GetDraftContent(context.Background(), testPortalOU, "partners", triage, ContentImage)
 	assert.ErrorIs(t, err, ErrContentNotFound)
 }
 
@@ -1310,11 +1310,11 @@ func TestAgentPublishingReportsDatabaseFailures(t *testing.T) {
 			return err
 		},
 		"get content": func(s AgentPublishingService) error {
-			_, err := s.GetDraftContent(ctx, org, "partners", triage, ContentThumbnail)
+			_, err := s.GetDraftContent(ctx, org, "partners", triage, ContentImage)
 			return err
 		},
 		"delete content": func(s AgentPublishingService) error {
-			return savedOK(s.DeleteDraftContent(ctx, org, "partners", triage, ContentThumbnail, ListingMatch{}))
+			return savedOK(s.DeleteDraftContent(ctx, org, "partners", triage, ContentImage, ListingMatch{}))
 		},
 	}
 	for name, call := range calls {
@@ -1339,7 +1339,7 @@ func TestAgentSavedDraftIsReportedWhenItsContentCantBeRead(t *testing.T) {
 	f := newAgentFixture(t)
 	f.onlyDraft(f.agentDraft(ptr(triageCard)))
 	f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
 	l, err := saveTriage(f, DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.True(t, l.Partial)
@@ -1355,8 +1355,8 @@ func TestAgentSavedDraftIsReportedWhenItsContentCantBeRead(t *testing.T) {
 func TestAgentViewFlags(t *testing.T) {
 	f := newAgentFixture(t)
 	f.onlyDraft(f.agentDraft(nil))
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
-		return []string{ContentThumbnail, ContentLandingPage}, nil
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+		return []string{ContentImage, ContentMarketing}, nil
 	}
 	l, err := f.service().GetDraft(context.Background(), testPortalOU, "partners", triage)
 	require.NoError(t, err)

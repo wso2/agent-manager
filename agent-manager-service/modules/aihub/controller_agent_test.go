@@ -299,7 +299,7 @@ func TestAgentRoutesContent(t *testing.T) {
 		return d.UpdatedAt.Add(time.Second), nil
 	}
 	f.pubs.GetContentFunc = func(_ context.Context, _ string, _ uuid.UUID, kind string) (*Content, error) {
-		return &Content{MediaType: "text/markdown", Content: []byte("# Triage")}, nil
+		return &Content{ContentType: "text/markdown", Content: []byte("# Triage")}, nil
 	}
 	mux := f.agentRoutes()
 	w := serveAgent(t, mux, agentRequest(http.MethodPut, agentRoutesBase+"/draft/landing-page?project=finance", "# Triage"))

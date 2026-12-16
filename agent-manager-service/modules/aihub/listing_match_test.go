@@ -105,7 +105,7 @@ func TestOutdatedChangesAreRefused(t *testing.T) {
 			require.ErrorIs(t, err, ErrListingChanged, "synced definition")
 			_, err = s.SaveDraftLandingPage(ctx, testPortalOU, "partners", "deepwiki", []byte("# Hi"), tc.match)
 			require.ErrorIs(t, err, ErrListingChanged, "landing page")
-			_, err = s.DeleteDraftContent(ctx, testPortalOU, "partners", "deepwiki", ContentThumbnail, tc.match)
+			_, err = s.DeleteDraftContent(ctx, testPortalOU, "partners", "deepwiki", ContentImage, tc.match)
 			require.ErrorIs(t, err, ErrListingChanged, "thumbnail")
 			_, _, err = s.Publish(ctx, testPortalOU, "partners", "deepwiki", tc.match)
 			require.ErrorIs(t, err, ErrListingChanged, "publish")

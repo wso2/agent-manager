@@ -214,7 +214,7 @@ func portalListing(p *Publication, status string) portalclient.Listing {
 		},
 		ProductionURL:     productionURL(p),
 		SandboxURL:        valueOrEmpty(p.SandboxURL),
-		SubscriptionPlans: p.SubscriptionPlans,
+		SubscriptionPlans: p.PlanHandles(),
 	}
 }
 
@@ -222,15 +222,15 @@ func portalListing(p *Publication, status string) portalclient.Listing {
 // content ZIP the portal takes.
 func (s *publishingService) contentArchive(ctx context.Context, orgID string, pub *Publication) ([]byte, error) {
 	var thumb *portalclient.Thumbnail
-	c, err := s.optionalContent(ctx, orgID, pub, ContentThumbnail)
+	c, err := s.optionalContent(ctx, orgID, pub, ContentImage)
 	if err != nil {
 		return nil, err
 	}
 	if c != nil {
-		thumb = &portalclient.Thumbnail{MediaType: c.MediaType, Content: c.Content}
+		thumb = &portalclient.Thumbnail{MediaType: c.ContentType, Content: c.Content}
 	}
 	var landing []byte
-	if c, err = s.optionalContent(ctx, orgID, pub, ContentLandingPage); err != nil {
+	if c, err = s.optionalContent(ctx, orgID, pub, ContentMarketing); err != nil {
 		return nil, err
 	}
 	if c != nil {
@@ -356,7 +356,7 @@ func (s *publishingService) SaveDraftThumbnail(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentThumbnail, c, match)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentImage, c, match)
 }
 
 // thumbnailContent checks a thumbnail and makes it a listing's content.
@@ -379,7 +379,7 @@ func thumbnailContent(fileName string, data []byte) (*Content, error) {
 	if utf8.RuneCountInString(name) > maxContentFileName {
 		name = string([]rune(name)[:maxContentFileName])
 	}
-	return &Content{MediaType: mediaType, FileName: &name, Content: data}, nil
+	return &Content{ContentType: mediaType, FileName: &name, Content: data}, nil
 }
 
 func (s *publishingService) SaveDraftLandingPage(
@@ -389,7 +389,7 @@ func (s *publishingService) SaveDraftLandingPage(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentLandingPage, c, match)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentMarketing, c, match)
 }
 
 // landingPageContent checks a Markdown landing page and makes it a listing's
@@ -403,7 +403,7 @@ func landingPageContent(markdown []byte) (*Content, error) {
 		return nil, fmt.Errorf("%w: the landing page must be UTF-8 text", ErrContentInvalid)
 	}
 	cleaned := []byte(stripEmbeddedHTML(string(markdown)))
-	return &Content{MediaType: "text/markdown", Content: cleaned}, nil
+	return &Content{ContentType: "text/markdown", Content: cleaned}, nil
 }
 
 func (s *publishingService) DeleteDraftContent(

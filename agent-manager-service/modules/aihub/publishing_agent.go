@@ -592,7 +592,7 @@ func (s *agentPublishingService) SaveDraftThumbnail(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putAgentDraftContent(ctx, orgID, portalHandle, ref, ContentThumbnail, c, match)
+	return s.putAgentDraftContent(ctx, orgID, portalHandle, ref, ContentImage, c, match)
 }
 
 func (s *agentPublishingService) SaveDraftLandingPage(
@@ -602,7 +602,7 @@ func (s *agentPublishingService) SaveDraftLandingPage(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putAgentDraftContent(ctx, orgID, portalHandle, ref, ContentLandingPage, c, match)
+	return s.putAgentDraftContent(ctx, orgID, portalHandle, ref, ContentMarketing, c, match)
 }
 
 func (s *agentPublishingService) DeleteDraftContent(

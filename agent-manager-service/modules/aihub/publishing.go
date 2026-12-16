@@ -166,7 +166,7 @@ type PublishingService interface {
 	// listing stays until it is unpublished; publishing again lifts it.
 	Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) (*Listing, error)
 	// GetDraftContent and GetPublicationContent return a listing's thumbnail or
-	// landing page (ContentThumbnail, ContentLandingPage); ErrContentNotFound when it has none.
+	// landing page (ContentImage, ContentMarketing); ErrContentNotFound when it has none.
 	GetDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error)
 	GetPublicationContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error)
 	// SaveDraftThumbnail stores a PNG or JPEG as the draft's thumbnail.
@@ -284,9 +284,9 @@ func (s *publishingService) SaveDraft(
 	if description != "" {
 		desc = &description
 	}
-	var current []string
+	var current []PublicationPlan
 	if existing != nil {
-		current = existing.SubscriptionPlans
+		current = existing.Plans
 	}
 	var requested []string
 	if in.SubscriptionPlans != nil {
@@ -302,7 +302,10 @@ func (s *publishingService) SaveDraft(
 			return nil, lerr
 		}
 		if published {
-			kept = append(livePlans, current...)
+			kept = livePlans
+			for _, p := range current {
+				kept = append(kept, p.PlanHandle)
+			}
 		}
 	}
 	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, kept, requested, keepPlans)
@@ -313,19 +316,19 @@ func (s *publishingService) SaveDraft(
 		// A new draft holds only what the caller sent, as on Platform API: the publish page
 		// fills in the gateway URL and the tools. Publishing needs a definition.
 		draft := &Publication{
-			OrgID:             orgID,
-			PortalID:          portal.ID,
-			ItemID:            proxy.itemID,
-			Kind:              KindMCPProxy,
-			IsDraft:           true,
-			PortalRef:         proxy.Handle,
-			DisplayName:       displayName,
-			Version:           version,
-			Description:       desc,
-			EndpointURL:       proxy.URL,
-			CreatedBy:         actor,
-			UpdatedBy:         actor,
-			SubscriptionPlans: plans,
+			OrgID:       orgID,
+			PortalID:    portal.ID,
+			ItemID:      proxy.itemID,
+			Kind:        KindMCPProxy,
+			IsDraft:     true,
+			PortalRef:   proxy.Handle,
+			DisplayName: displayName,
+			Version:     version,
+			Description: desc,
+			EndpointURL: proxy.URL,
+			CreatedBy:   actor,
+			UpdatedBy:   actor,
+			Plans:       plans,
 		}
 		details.applyTo(draft)
 		if err := s.publications.CreateDraft(ctx, draft, in.Match); err != nil {
@@ -361,7 +364,7 @@ func (s *publishingService) SaveDraft(
 	readAt := existing.UpdatedAt
 	existing.DisplayName, existing.Version, existing.Description = displayName, version, desc
 	existing.EndpointURL, existing.UpdatedBy = proxy.URL, actor
-	existing.SubscriptionPlans = plans
+	existing.Plans = plans
 	details.applyTo(existing)
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
 		err = in.Match.conflict(err)
@@ -526,7 +529,7 @@ func (s *publishingService) livePlans(
 	case err != nil:
 		return nil, false, fmt.Errorf("failed to read the published listing: %w", err)
 	}
-	return live.SubscriptionPlans, true, nil
+	return live.PlanHandles(), true, nil
 }
 
 func (s *publishingService) Publish(
@@ -555,7 +558,7 @@ func (s *publishingService) Publish(
 	if err != nil {
 		return nil, false, err
 	}
-	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, livePlans, draft.SubscriptionPlans)
+	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, livePlans, draft.PlanHandles())
 	if err != nil {
 		return nil, false, err
 	}
@@ -813,10 +816,10 @@ func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandl
 	}
 	// Until the plan names and content are read, they are unknown (Partial), not absent.
 	out.Partial = true
-	for _, h := range p.SubscriptionPlans {
-		out.Plans = append(out.Plans, PlanRef{Handle: h})
+	for _, plan := range p.Plans {
+		out.Plans = append(out.Plans, PlanRef{Handle: plan.PlanHandle})
 	}
-	plans, err := s.planRefs(ctx, p.OrgID, p.SubscriptionPlans)
+	plans, err := s.planRefs(ctx, p.OrgID, p.PlanHandles())
 	if err != nil {
 		return out, err
 	}
@@ -830,15 +833,15 @@ func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandl
 
 // contentFlags says whether a listing has a thumbnail and a landing page.
 func (s *publishingService) contentFlags(ctx context.Context, p *Publication) (thumbnail, landingPage bool, err error) {
-	kinds, err := s.publications.ContentKinds(ctx, p.OrgID, p.ID)
+	types, err := s.publications.ContentTypes(ctx, p.OrgID, p.ID)
 	if err != nil {
 		return false, false, fmt.Errorf("failed to read the listing's content: %w", err)
 	}
-	for _, kind := range kinds {
-		switch kind {
-		case ContentThumbnail:
+	for _, contentType := range types {
+		switch contentType {
+		case ContentImage:
 			thumbnail = true
-		case ContentLandingPage:
+		case ContentMarketing:
 			landingPage = true
 		}
 	}
