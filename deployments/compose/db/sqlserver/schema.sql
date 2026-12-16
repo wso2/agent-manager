@@ -1290,6 +1290,45 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
 
+-- module ai-gateway 003_gateway_imports
+CREATE TABLE mod_ai_gateway_imported_artifacts (
+    artifact_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    core_kind NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NULL,
+    core_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NULL,
+    source_label NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
+    CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IS NULL OR LEN(CONCAT(CAST(core_kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_2 CHECK (LEN(CONCAT(CAST(source_label AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_3 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
+CREATE TABLE mod_ai_gateway_import_claims (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    kind NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    core_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    detached BIT NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY NONCLUSTERED (org_id, kind, handle),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_3 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
+CREATE TABLE mod_ai_gateway_import_refused_templates (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    template_handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY NONCLUSTERED (org_id, gateway_id, template_handle),
+    CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_import_refused_templates_1 CHECK (LEN(CONCAT(CAST(template_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscriptions (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1620,6 +1659,7 @@ CREATE TABLE schema_migrations (
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'b5dbb21e1ed9688a754d357cef7e1fcc7b13137c74d896febf0ab7b35e5969a1', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'f2bd66a2d53f3fdc732080f33e0a977f34d11fa90026aeb909297d72bce4a1f2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'444cf9314b5f7e4b92f4f846d9f177fd26a13b0e1bec990121b12fdfc0beedca', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'd0727ba3d436bad07f0c122998db1a83cac738b541cc56ba972201df20226d4d', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());

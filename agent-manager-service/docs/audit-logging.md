@@ -358,6 +358,7 @@ The operations below emit a record describing what actually changed, not just th
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
 | A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
 | Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
+| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle) | Fail-open |
 
 Three of these carry detail worth calling out:
 
@@ -433,7 +434,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `workload-credential:revoke` | credential | 4 critical | `module` |
 | `workload-token:exchange` | credential | 4 critical | `module`, `workload`, `instance`, `credentialId`, `expiresIn`, `reason` |
 
-AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's manifest declares. A dash means the action permits only the shared keys:
+AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
@@ -460,6 +461,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:api_key:rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
 | `ai_gateway:api_key:sync` | read | 2 notice | `keyCount` |
 | `ai_gateway:artifact:check_exists` | read | 1 info | — |
+| `ai_gateway:artifact:import` | config | 2 notice | `artifactCount`, `failedCount` |
 | `ai_gateway:budget:create` | config | 1 info | — |
 | `ai_gateway:budget:delete` | config | 2 notice | `budgetName` |
 | `ai_gateway:budget:import` | config | 2 notice | `createdCount`, `createdNames`, `updatedCount`, `updatedNames` |
@@ -515,6 +517,8 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
+| `ai_gateway:secret:read` | read | 2 notice | `secretHandle` |
+| `ai_gateway:secret:sync` | read | 2 notice | `includeValues`, `secretCount` |
 
 Observability actions (`modules/observability/observability.go`), all the module's manifest declares:
 
