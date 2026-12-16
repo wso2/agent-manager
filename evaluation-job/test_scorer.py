@@ -27,6 +27,7 @@ from typing import Any, List
 
 import pytest
 
+import prompts
 import scorer
 import settings
 from sandbox import Outcome
@@ -120,11 +121,19 @@ def test_a_plain_openai_style_address_gets_a_bearer_key(llm):
     assert llm.requests[0][0]["authorization"] == f"Bearer {KEY}"
 
 
+def test_an_anthropic_style_judge_sends_a_bearer_key_too(llm):
+    judge = {"baseUrl": llm.url, "model": "anthropic/claude-sonnet-4-6", "apiKey": KEY, "apiKeyHeader": "Authorization"}
+    score(body([{"name": "Helpful", "identifier": "helpfulness", "builtin": True}], [small_trace("t1")], judge))
+    headers, request = llm.requests[0]
+    assert headers["authorization"] == f"Bearer {KEY}" and "x-api-key" not in headers
+    assert request["model"] == "claude-sonnet-4-6"
+
+
 def test_a_builtin_judge_uses_the_connection_model(llm):
-    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    judge = {"baseUrl": llm.url, "model": "gpt-4.1", "apiKey": KEY}
     out = score(body([{"name": "Helpful", "identifier": "helpfulness", "builtin": True}], [small_trace("t1")], judge))
     assert [e["score"] for e in of(out, "Helpful")] == [0.75]
-    assert llm.requests[0][1]["model"] == "gpt-4o-mini"
+    assert llm.requests[0][1]["model"] == "gpt-4.1"
 
 
 def test_a_judge_model_of_another_provider_is_an_evaluator_error(llm):
@@ -221,13 +230,59 @@ def test_a_judge_that_stalls_ends_by_the_stop_mark_and_the_batch_keeps_its_score
     started = time.monotonic()
     try:
         status, out, _ = scorer.answer({"customCodeOff": "off", "seconds": 4}, json.dumps(request).encode(), CFG)
+        took = time.monotonic() - started
     finally:
         stalled.close()
-    assert status == 200 and time.monotonic() - started < 4
+    assert status == 200 and took < 4
     assert len(of(out, "Speed")) == 2 and len(stalled.requests) == 1
     assert "timed out" in of(out, "Polite")[0]["skipReason"]
     assert of(out, "Polite")[1]["error"] == "the batch ran out of time before this trace"
     assert out["errors"] == [{"evaluator": "Helpful", "error": "the batch ran out of time before this evaluator"}]
+
+
+def test_out_of_time_part_way_through_a_trace_keeps_the_spans_already_scored(llm, monkeypatch):
+    judge_call = scorer.Scorer.judge_call
+
+    def one_call(self, attempts):
+        kwargs, calls = judge_call(self, attempts), []
+
+        def then_late(model):
+            calls.append(model)
+            if len(calls) > 1:
+                raise scorer.OutOfTime()
+            return kwargs(model)
+
+        return then_late
+
+    monkeypatch.setattr(scorer.Scorer, "judge_call", one_call)
+    trace = small_trace("t1")
+    trace["spans"] += [{**trace["spans"][1], "spanId": "s3"}, {**trace["spans"][1], "spanId": "s4"}]
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    out = score(body([custom_judge("Polite", "Rate: {llm_span.output}", "llm")], [trace], judge=judge))
+    late = "the batch ran out of time before this span"
+    assert [(e["spanId"], e.get("score", e.get("error"))) for e in out["scores"]] == [
+        ("s2", 0.75),
+        ("s3", late),
+        ("s4", late),
+    ]
+    assert len(llm.requests) == 1 and out["errors"] == []
+
+
+def test_a_span_whose_prompt_cannot_be_filled_in_keeps_the_other_spans_scores(llm, monkeypatch):
+    monkeypatch.setattr(prompts, "MAX_PROMPT_CHARS", 1000)
+    trace = small_trace("t1")
+    answer = {"role": "assistant", "content": "y" * 5000}
+    long = {**trace["spans"][1], "spanId": "s3"}
+    long["ampAttributes"] = {**long["ampAttributes"], "output": [answer]}
+    trace["spans"] += [long, {**trace["spans"][1], "spanId": "s4"}]
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    out = score(body([custom_judge("Polite", "Rate: {llm_span.output}", "llm")], [trace], judge=judge))
+    assert [(e["spanId"], e.get("score", e.get("error"))) for e in out["scores"]] == [
+        ("s2", 0.75),
+        ("s3", "PromptError: the filled-in prompt is longer than 1000 characters"),
+        ("s4", 0.75),
+    ]
+    assert len(llm.requests) == 2 and out["errors"] == []
 
 
 def test_a_batch_out_of_time_says_so():
