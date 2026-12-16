@@ -40,6 +40,7 @@ import {
   Repeat,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  useGetMonitorRun,
   useListMonitorRuns,
   useRerunMonitor,
 } from "@agent-management-platform/api-client";
@@ -169,13 +170,17 @@ export default function MonitorRunList() {
     [page, rowsPerPage],
   );
 
-  const { data, isLoading, error, refetch, isRefetching } = useListMonitorRuns(
-    {
+  const monitorParams = useMemo(
+    () => ({
       monitorName: monitorId ?? "",
       orgName: orgId ?? "",
       projName: projectId ?? "",
       agentName: agentId ?? "",
-    },
+    }),
+    [monitorId, orgId, projectId, agentId],
+  );
+  const { data, isLoading, error, refetch, isRefetching } = useListMonitorRuns(
+    monitorParams,
     paginationParams,
   );
 
@@ -183,13 +188,21 @@ export default function MonitorRunList() {
   const totalCount = data?.total ?? 0;
 
   const selectedRunId = searchParams.get("runId");
+  // The open run is read on its own, so a link to a run on another page opens too.
+  const { data: openedRun } = useGetMonitorRun({
+    ...monitorParams,
+    runId: selectedRunId ?? undefined,
+  });
 
   const selectedRun = useMemo(() => {
     if (!selectedRunId) {
       return null;
     }
+    if (openedRun?.id === selectedRunId) {
+      return openedRun;
+    }
     return runs.find((run) => run.id === selectedRunId) ?? null;
-  }, [runs, selectedRunId]);
+  }, [runs, selectedRunId, openedRun]);
 
   const handleRowClick = useCallback(
     (run: MonitorRunResponse) => {
@@ -409,13 +422,7 @@ export default function MonitorRunList() {
                             run.status === "pending"
                           }
                           onClick={() =>
-                            rerunMonitor({
-                              monitorName: monitorId ?? "",
-                              orgName: orgId ?? "",
-                              projName: projectId ?? "",
-                              agentName: agentId ?? "",
-                              runId: run.id,
-                            })
+                            rerunMonitor({ ...monitorParams, runId: run.id })
                           }
                         >
                           <Repeat size={16} />

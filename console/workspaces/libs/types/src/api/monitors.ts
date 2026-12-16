@@ -55,13 +55,24 @@ export interface MonitorResponse {
   agentId: string;
   evaluators: MonitorEvaluator[];
   intervalMinutes?: number;
-  nextRunTime?: string;
   traceStart?: string;
   traceEnd?: string;
   samplingRate: number;
   status: MonitorStatus;
-  latestRun?: MonitorRunResponse;
+  latestRun?: MonitorLatestRun;
   createdAt: string;
+}
+
+/** The last ended run observability-query reported to Agent Manager, with its totals. */
+export interface MonitorLatestRun {
+  id: string;
+  traceStart: string;
+  traceEnd: string;
+  startedAt?: string;
+  completedAt: string;
+  status: "success" | "failed";
+  errorMessage?: string;
+  scores: EvaluatorScoreSummary[];
 }
 
 export interface MonitorListResponse {
@@ -69,13 +80,9 @@ export interface MonitorListResponse {
   total: number;
 }
 
-/** Whether an evaluation runner can score runs, as observability-query last reported. */
-export type EvaluationRunnerState = "connected" | "unreachable" | "none" | "unknown";
-
 export interface MonitorRunListResponse {
   runs: MonitorRunResponse[];
   total: number;
-  evaluationRunner: EvaluationRunnerState;
 }
 
 export interface CreateMonitorRequest {
@@ -125,6 +132,7 @@ export interface MonitorRunPathParams extends MonitorPathParams {
   runId: string | undefined;
 }
 
+export type GetMonitorRunPathParams = MonitorRunPathParams;
 export type RerunMonitorPathParams = MonitorRunPathParams;
 
 export interface MonitorScoresQueryParams {

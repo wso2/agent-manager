@@ -35,7 +35,25 @@ const QUERY_UNREACHABLE =
   "observability-query is not reachable, or doesn't allow this console's address";
 
 /** GETs path from observability-query with the user token and no cookies. */
-export async function queryGET(
+export function queryGET(
+  path: string,
+  searchParams: Record<string, string>,
+  reader: TraceReader,
+): Promise<Response> {
+  return queryCall("GET", path, searchParams, reader);
+}
+
+/** POSTs to path in observability-query with no body, the user token and no cookies. */
+export function queryPOST(
+  path: string,
+  searchParams: Record<string, string>,
+  reader: TraceReader,
+): Promise<Response> {
+  return queryCall("POST", path, searchParams, reader);
+}
+
+async function queryCall(
+  method: "GET" | "POST",
   path: string,
   searchParams: Record<string, string>,
   reader: TraceReader,
@@ -43,7 +61,7 @@ export async function queryGET(
   const { queryUrl, projectId, agentId, token } = await reader();
   const query = new URLSearchParams({ projectId, agentId, ...searchParams });
   const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
-    method: "GET",
+    method,
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     credentials: "omit",
   }).catch((cause: unknown) => {

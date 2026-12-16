@@ -28,7 +28,6 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetMonitor: vi.fn(),
   useGroupedScores: vi.fn(),
-  useListMonitorRuns: vi.fn(),
   useListMonitors: vi.fn(),
   useMonitorScores: vi.fn(),
 }));
@@ -76,7 +75,6 @@ vi.mock("./subComponents/MonitorRunList", () => ({ default: () => <div>run list<
 import {
   useGetMonitor,
   useGroupedScores,
-  useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -94,14 +92,12 @@ const mocked = <T,>(value: unknown) => value as T;
 function setUp({
   scores,
   evaluators = [],
-  runner = "ready",
   failure,
   monitor = { name: "tone", displayName: "Tone check", type: "future" },
   loading = false,
 }: {
   scores: boolean;
   evaluators?: unknown[];
-  runner?: string;
   failure?: string;
   monitor?: Record<string, unknown>;
   loading?: boolean;
@@ -109,22 +105,17 @@ function setUp({
   vi.mocked(useFeatureAccess).mockImplementation(
     (feature: string) => scores || feature !== "score_read",
   );
+  const latestRun = failure
+    ? { id: "r-1", status: "failed", errorMessage: failure, scores: [] }
+    : undefined;
   vi.mocked(useGetMonitor).mockReturnValue(
-    mocked({ data: monitor, refetch, isLoading: loading, isRefetching: false }),
+    mocked({ data: { ...monitor, latestRun }, refetch, isLoading: loading, isRefetching: false }),
   );
   vi.mocked(useMonitorScores).mockReturnValue(
     mocked({ data: { evaluators }, refetch, isLoading: false, isRefetching: false }),
   );
   vi.mocked(useGroupedScores).mockReturnValue(
     mocked({ data: undefined, isLoading: false, refetch }),
-  );
-  vi.mocked(useListMonitorRuns).mockReturnValue(
-    mocked({
-      data: {
-        evaluationRunner: runner,
-        runs: failure ? [{ status: "failed", errorMessage: failure }] : [],
-      },
-    }),
   );
   vi.mocked(useListMonitors).mockReturnValue(
     mocked({
@@ -161,20 +152,26 @@ describe("ViewMonitorComponent", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("hides scores and Compare without the permission to read scores", () => {
-    setUp({ scores: false, runner: "none", failure: "judge refused" });
+    setUp({ scores: false });
     renderPage();
     expect(screen.getByText("Scores are hidden")).toBeInTheDocument();
     expect(screen.getByText("run summary")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Compare" })).not.toBeInTheDocument();
-    expect(screen.getByText("No evaluation runner is set up")).toBeInTheDocument();
-    expect(screen.getByText("The latest run failed: judge refused")).toBeInTheDocument();
     expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: false });
   });
 
-  it("says when the runner stopped answering", () => {
-    setUp({ scores: true, runner: "unreachable", evaluators: EVALUATORS });
+  it("says why the last run failed, from the monitor Agent Manager returns", () => {
+    setUp({ scores: true, evaluators: EVALUATORS, failure: "judge refused" });
     renderPage();
-    expect(screen.getByText("The evaluation runner can't be reached")).toBeInTheDocument();
+    expect(screen.getByText("The latest run failed: judge refused")).toBeInTheDocument();
+  });
+
+  it("says a historical monitor's results show when its first run ends", () => {
+    setUp({ scores: true, monitor: { name: "tone", type: "past", traceStart: "A", traceEnd: "B" } });
+    renderPage();
+    expect(screen.getByText("No evaluation data yet")).toBeInTheDocument();
+    expect(screen.getByText(/show here when its first run ends/)).toBeInTheDocument();
+    expect(screen.queryByText(/Run this monitor/)).not.toBeInTheDocument();
   });
 
   it("shows the score cards and both breakdowns with scores", () => {

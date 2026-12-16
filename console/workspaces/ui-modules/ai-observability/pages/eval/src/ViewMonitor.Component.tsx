@@ -40,7 +40,6 @@ import {
   useTheme,
 } from "@wso2/oxygen-ui";
 import {
-  AlertTriangle,
   Lock,
   ChevronDown,
   Clock,
@@ -74,7 +73,6 @@ import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
   useGetMonitor,
   useGroupedScores,
-  useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -211,11 +209,9 @@ export const ViewMonitorComponent: React.FC = () => {
     isRefetching: isScoresMainRefetching,
   } = useMonitorScores(commonParams, scoreQueryParams, { enabled: canReadScores });
 
-  // The latest run, and whether the evaluation runner can be reached.
-  const { data: latestRuns } = useListMonitorRuns(commonParams, { limit: 1 });
-  const runnerState = latestRuns?.evaluationRunner;
+  // The last ended run, as Agent Manager holds it.
   const latestFailure =
-    latestRuns?.runs?.[0]?.status === "failed" ? latestRuns.runs[0].errorMessage : undefined;
+    monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
 
   const isLoading = isMonitorLoading || isScoresMainLoading;
   const isRefetching = isMonitorRefetching || isScoresMainRefetching;
@@ -369,17 +365,6 @@ export const ViewMonitorComponent: React.FC = () => {
   const isFutureMonitor = monitorData?.type === "future";
   const hasNoData = evaluators.length === 0 && !monitorData?.latestRun;
 
-  const nextRunLabel = useMemo(() => {
-    if (!monitorData?.nextRunTime) return null;
-    const next = new Date(monitorData.nextRunTime);
-    return next.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }, [monitorData?.nextRunTime]);
-
   return (
     <Routes>
       <Route
@@ -516,23 +501,6 @@ export const ViewMonitorComponent: React.FC = () => {
             }
           >
             <Stack spacing={3}>
-              {(runnerState === "none" || runnerState === "unreachable") && (
-                <StateNotice
-                  compact
-                  tone="warning"
-                  icon={AlertTriangle}
-                  title={
-                    runnerState === "none"
-                      ? "No evaluation runner is set up"
-                      : "The evaluation runner can't be reached"
-                  }
-                  description={
-                    runnerState === "none"
-                      ? "Runs wait for a runner and fail after 30 minutes without one."
-                      : "Runs wait until it answers again, and fail after 30 minutes. Scores already written stay."
-                  }
-                />
-              )}
               {latestFailure && (
                 <Alert severity="error">The latest run failed: {latestFailure}</Alert>
               )}
@@ -586,12 +554,8 @@ export const ViewMonitorComponent: React.FC = () => {
                     maxWidth={480}
                   >
                     {isFutureMonitor
-                      ? `This monitor will automatically start evaluating incoming traces.${
-                          nextRunLabel
-                            ? ` The first run is scheduled for ${nextRunLabel}.`
-                            : " The first run will begin shortly."
-                        }`
-                      : "Run this monitor to see evaluation results, performance trends, and score breakdowns."}
+                      ? "This monitor will automatically start evaluating incoming traces. The first run will begin shortly."
+                      : "Evaluation results, performance trends and score breakdowns show here when its first run ends."}
                   </Typography>
                   <IconButton
                     size="small"

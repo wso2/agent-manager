@@ -24,7 +24,6 @@ import type {
   GetMonitorPathParams,
   GroupedScoresQueryParams,
   GroupedScoresResponse,
-  ListMonitorRunsPathParams,
   ListMonitorRunsQueryParams,
   ListMonitorsPathParams,
   MonitorListResponse,
@@ -34,7 +33,6 @@ import type {
   MonitorScoresQueryParams,
   MonitorScoresResponse,
   MonitorScoresTimeSeriesQueryParams,
-  RerunMonitorPathParams,
   StartMonitorPathParams,
   StopMonitorPathParams,
   UpdateMonitorPathParams,
@@ -48,7 +46,7 @@ import {
   httpPOST,
   SERVICE_BASE,
 } from "../../shared/utils";
-import { queryGET } from "./traces";
+import { queryGET, queryPOST } from "./traces";
 import type { TraceReader } from "./traceAccess";
 
 /** An agent's monitors in the observability module, and the project query they need. */
@@ -137,31 +135,49 @@ export async function startMonitor(
   return res.json();
 }
 
+/** A monitor's run path in observability-query, by the monitor's ID. */
+function runsPath(monitorId: string, suffix = ""): string {
+  return `/monitors/${encodeRequired(monitorId, "monitorId")}/runs${suffix}`;
+}
+
+/** A page of the monitor's runs, newest first, from observability-query. */
 export async function listMonitorRuns(
-  params: ListMonitorRunsPathParams,
-  queryParams?: ListMonitorRunsQueryParams,
-  getToken?: () => Promise<string>
+  monitorId: string,
+  queryParams: ListMonitorRunsQueryParams | undefined,
+  reader: TraceReader,
 ): Promise<MonitorRunListResponse> {
-  const searchParams = projectQuery(params);
+  const searchParams: Record<string, string> = {};
   if (queryParams?.limit != null) {
     searchParams.limit = String(queryParams.limit);
   }
   if (queryParams?.offset != null) {
     searchParams.offset = String(queryParams.offset);
   }
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(monitorPath(params, "/runs"), { searchParams, token });
+  const res = await queryGET(runsPath(monitorId), searchParams, reader);
   return res.json();
 }
 
-export async function rerunMonitor(
-  params: RerunMonitorPathParams,
-  getToken?: () => Promise<string>
+/** One run of the monitor, from observability-query. */
+export async function getMonitorRun(
+  monitorId: string,
+  runId: string,
+  reader: TraceReader,
 ): Promise<MonitorRunResponse> {
-  const run = encodeRequired(params.runId, "runId");
-  const searchParams = projectQuery(params);
-  const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(monitorPath(params, `/runs/${run}/rerun`), {}, { searchParams, token });
+  const res = await queryGET(runsPath(monitorId, `/${encodeRequired(runId, "runId")}`), {}, reader);
+  return res.json();
+}
+
+/** Asks observability-query for a new run over the window of runId. */
+export async function rerunMonitor(
+  monitorId: string,
+  runId: string,
+  reader: TraceReader,
+): Promise<MonitorRunResponse> {
+  const res = await queryPOST(
+    runsPath(monitorId, `/${encodeRequired(runId, "runId")}/rerun`),
+    {},
+    reader,
+  );
   return res.json();
 }
 

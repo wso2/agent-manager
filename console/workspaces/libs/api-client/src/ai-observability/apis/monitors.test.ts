@@ -23,6 +23,7 @@ import {
   deleteMonitor,
   getGroupedScores,
   getMonitor,
+  getMonitorRun,
   getMonitorScores,
   getMonitorScoresTimeSeries,
   listMonitorRuns,
@@ -32,7 +33,7 @@ import {
   stopMonitor,
   updateMonitor,
 } from "./monitors";
-import { queryGET } from "./traces";
+import { queryGET, queryPOST } from "./traces";
 import type { TraceReader } from "./traceAccess";
 
 vi.mock("../../shared/utils", async (importOriginal) => ({
@@ -42,7 +43,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpPATCH: vi.fn(),
   httpDELETE: vi.fn(),
 }));
-vi.mock("./traces", () => ({ queryGET: vi.fn() }));
+vi.mock("./traces", () => ({ queryGET: vi.fn(), queryPOST: vi.fn() }));
 
 const getToken = async () => "token";
 const ok = (body: unknown = {}) => new Response(JSON.stringify(body), { status: 200 });
@@ -54,7 +55,7 @@ const reader: TraceReader = async () => ({ queryUrl: "http://q", projectId: "p",
 const WINDOW = { startTime: "2026-12-01T00:00:00Z", endTime: "2026-12-02T00:00:00Z" };
 
 beforeEach(() => {
-  for (const fn of [httpGET, httpPOST, httpPATCH, httpDELETE, queryGET]) {
+  for (const fn of [httpGET, httpPOST, httpPATCH, httpDELETE, queryGET, queryPOST]) {
     vi.mocked(fn).mockReset().mockImplementation(async () => ok());
   }
 });
@@ -77,26 +78,44 @@ describe("monitor calls to amp-api", () => {
     expect(httpDELETE).toHaveBeenCalledWith(`${BASE}/tone`, opts);
   });
 
-  it("start, stop and rerun", async () => {
+  it("start and stop", async () => {
     await startMonitor(MONITOR, getToken);
     expect(httpPOST).toHaveBeenCalledWith(`${BASE}/tone/start`, {}, opts);
     await stopMonitor(MONITOR, getToken);
     expect(httpPOST).toHaveBeenCalledWith(`${BASE}/tone/stop`, {}, opts);
-    await rerunMonitor({ ...MONITOR, runId: "r-1" }, getToken);
-    expect(httpPOST).toHaveBeenCalledWith(`${BASE}/tone/runs/r-1/rerun`, {}, opts);
-  });
-
-  it("page the runs", async () => {
-    await listMonitorRuns(MONITOR, { limit: 10, offset: 20 }, getToken);
-    expect(httpGET).toHaveBeenCalledWith(`${BASE}/tone/runs`, {
-      searchParams: { project: "shop", limit: "10", offset: "20" },
-      token: "token",
-    });
   });
 
   it("refuse a call with no project before sending it", async () => {
     await expect(listMonitors({ ...AGENT, projName: undefined })).rejects.toThrow("projName");
     expect(httpGET).not.toHaveBeenCalled();
+  });
+});
+
+describe("run calls to observability-query", () => {
+  it("page the runs by the monitor's ID", async () => {
+    await listMonitorRuns("m-1", { limit: 10, offset: 20 }, reader);
+    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/runs", { limit: "10", offset: "20" }, reader);
+    await listMonitorRuns("m-1", undefined, reader);
+    expect(queryGET).toHaveBeenLastCalledWith("/monitors/m-1/runs", {}, reader);
+  });
+
+  it("read one run", async () => {
+    await getMonitorRun("m-1", "r 1", reader);
+    expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/runs/r%201", {}, reader);
+  });
+
+  it("rerun with a POST", async () => {
+    await rerunMonitor("m-1", "r-1", reader);
+    expect(queryPOST).toHaveBeenCalledWith("/monitors/m-1/runs/r-1/rerun", {}, reader);
+  });
+
+  it("call nothing on amp-api, and refuse a run with no ID", async () => {
+    await expect(getMonitorRun("m-1", "", reader)).rejects.toThrow("runId");
+    await expect(rerunMonitor("", "r-1", reader)).rejects.toThrow("monitorId");
+    expect(queryGET).not.toHaveBeenCalled();
+    expect(queryPOST).not.toHaveBeenCalled();
+    expect(httpGET).not.toHaveBeenCalled();
+    expect(httpPOST).not.toHaveBeenCalled();
   });
 });
 

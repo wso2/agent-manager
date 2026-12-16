@@ -24,6 +24,8 @@ import {
   getSpanDetail,
   getTraceList,
   listTraceSpans,
+  queryGET,
+  queryPOST,
   toSpanList,
   toTraceExport,
   toTraceList,
@@ -144,6 +146,23 @@ describe("observability-query calls", () => {
       status: 403,
       message: "the permission to read traces is required",
     });
+  });
+
+  it("GET and POST a path at the query URL with the project, the agent and the user token", async () => {
+    await queryGET("/monitors/m-1/runs", { limit: "5" }, reader);
+    await queryPOST("/monitors/m-1/runs/r-1/rerun", {}, reader);
+    expect(sent(0).init.method).toBe("GET");
+    expect(sent(0).url.pathname).toBe("/monitors/m-1/runs");
+    expect(Object.fromEntries(sent(0).url.searchParams)).toEqual({
+      projectId: "p-1", agentId: "a-1", limit: "5",
+    });
+    const post = sent(1);
+    expect(post.init.method).toBe("POST");
+    expect(post.init.body).toBeUndefined();
+    expect(post.init.credentials).toBe("omit");
+    expect(new Headers(post.init.headers).get("Authorization")).toBe("Bearer user-token");
+    expect(`${post.url.origin}${post.url.pathname}`).toBe(`${QUERY_URL}/monitors/m-1/runs/r-1/rerun`);
+    expect(Object.fromEntries(post.url.searchParams)).toEqual({ projectId: "p-1", agentId: "a-1" });
   });
 
   it("read a trace's spans and one span at the query URL", async () => {

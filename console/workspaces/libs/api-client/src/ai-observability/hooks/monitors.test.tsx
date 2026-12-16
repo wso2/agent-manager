@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TraceListTimeRange } from "@agent-management-platform/types";
 import { renderHook, waitFor, type RenderedHook } from "../../test-utils/render-hook";
@@ -25,6 +26,8 @@ const reader = vi.hoisted(() => vi.fn());
 const api = vi.hoisted(() => ({
   listMonitors: vi.fn(),
   listMonitorRuns: vi.fn(),
+  getMonitorRun: vi.fn(),
+  rerunMonitor: vi.fn(),
   getMonitor: vi.fn(),
   getMonitorScores: vi.fn(),
   getMonitorScoresTimeSeries: vi.fn(),
@@ -46,11 +49,13 @@ vi.mock("../apis/monitors", async (importOriginal) => ({
 
 import {
   useGetMonitor,
+  useGetMonitorRun,
   useGroupedScores,
   useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
   useMonitorScoresTimeSeriesForEvaluators,
+  useRerunMonitor,
 } from "./monitors";
 
 const MONITOR = { orgName: "default", projName: "shop", agentName: "bot", monitorName: "tone" };
@@ -137,12 +142,40 @@ describe("monitor and run hooks", () => {
     expect(api.listMonitors).not.toHaveBeenCalled();
   });
 
-  it("list a monitor's runs with the query", async () => {
+  it("list a monitor's runs from observability-query by the monitor's ID", async () => {
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
     api.listMonitorRuns.mockResolvedValue({ runs: [], total: 0 });
     const r = await renderHook(() => useListMonitorRuns(MONITOR, { limit: 1 }));
     rendered = r;
     await waitFor(() => r.result.current.isSuccess);
-    expect(api.listMonitorRuns).toHaveBeenCalledWith(MONITOR, { limit: 1 }, ui.getToken);
+    expect(api.getMonitor).toHaveBeenCalledWith(MONITOR, ui.getToken);
+    expect(api.listMonitorRuns).toHaveBeenCalledWith("m-1", { limit: 1 }, reader);
+  });
+
+  it("read one run, looking the monitor up without the run's ID", async () => {
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+    api.getMonitorRun.mockResolvedValue({ id: "r-1", status: "success" });
+    const r = await renderHook(() => useGetMonitorRun({ ...MONITOR, runId: "r-1" }));
+    rendered = r;
+    await waitFor(() => r.result.current.isSuccess);
+    expect(api.getMonitor).toHaveBeenCalledWith(MONITOR, ui.getToken);
+    expect(api.getMonitorRun).toHaveBeenCalledWith("m-1", "r-1", reader);
+  });
+
+  it("read no run while none is open", async () => {
+    rendered = await renderHook(() => useGetMonitorRun({ ...MONITOR, runId: undefined }));
+    expect(api.getMonitorRun).not.toHaveBeenCalled();
+  });
+
+  it("rerun a run in observability-query", async () => {
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+    api.rerunMonitor.mockResolvedValue({ id: "r-2", status: "pending" });
+    const r = await renderHook(() => useRerunMonitor());
+    rendered = r;
+    await act(async () => {
+      await r.result.current.mutateAsync({ ...MONITOR, runId: "r-1" });
+    });
+    expect(api.rerunMonitor).toHaveBeenCalledWith("m-1", "r-1", reader);
   });
 
   it("answer an empty time series without asking when no evaluator is named", async () => {
