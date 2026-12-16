@@ -503,7 +503,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "q-0", h.Detail["instance"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "fetched 12 s ago", h.Detail["keys"])
+	assert.Equal(t, "fetched, or observability-query started, 12 s ago", h.Detail["keys"])
 
 	// A revoked credential opens no channel.
 	_, err = w.host.RevokeAllCredentials(audit.WithRecorder(ctx, audit.NewNoopRecorder()), observability.Name)
