@@ -351,14 +351,6 @@ func TestObservabilityUserTokens(t *testing.T) {
 	}
 	code, body := list(w.a, w.heartbeat(t))
 	assert.Equal(t, http.StatusUnauthorized, code, "a workload token: "+body)
-	code, raw := w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
-	require.Equal(t, http.StatusOK, code, string(raw))
-	var key struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &key))
-	code, body = list(w.a, key.Token)
-	assert.Equal(t, http.StatusUnauthorized, code, "an agent key: "+body)
 }
 
 // heartbeat exchanges a credential of observability-query at the core for a workload token.
@@ -499,7 +491,9 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 
 	// Its report on the channel is the module's health detail.
 	reachable := true
-	require.NoError(t, plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}))
+	eventually(t, "the report sent", func() bool {
+		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}) == nil
+	})
 	eventually(t, "the report kept", func() bool {
 		h, err = w.host.Health(ctx, observability.Name)
 		require.NoError(t, err)
@@ -509,7 +503,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "q-0", h.Detail["instance"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "fetched 12 s ago", h.Detail["keys"])
+	assert.Equal(t, "fetched, or observability-query started, 12 s ago", h.Detail["keys"])
 
 	// A revoked credential opens no channel.
 	_, err = w.host.RevokeAllCredentials(audit.WithRecorder(ctx, audit.NewNoopRecorder()), observability.Name)
@@ -577,7 +571,18 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 
 	// A second instance connects and is sent nothing that was confirmed.
 	w.connect(t, credential, "q-1", handle)
-	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
+	eventually(t, "q-1 listed in the module's health", func() bool {
+		h, err := w.host.Health(context.Background(), observability.Name)
+		require.NoError(t, err)
+		for _, wl := range h.Workloads {
+			for _, in := range wl.Instances {
+				if in.Instance == "q-1" {
+					return true
+				}
+			}
+		}
+		return false
+	})
 	time.Sleep(2 * time.Second)
 	assert.Equal(t, want, cleaner.deleted(), "a confirmed delete is not sent again")
 
@@ -717,25 +722,16 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, int64(720*3600), key.ExpiresAt-key.IssuedAt)
 	assert.True(t, verifiesAt(t, signer, key.Token), "the span key doesn't verify at the keys URL")
 
-	// Its claims are the core's agent key's for the same agent, but for the issuer and the key's own ID and times; the core's key doesn't verify.
-	code, body = w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
-	require.Equal(t, http.StatusOK, code, string(body))
-	var core struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(body, &core))
-	assert.False(t, verifiesAt(t, signer, core.Token), "the core's agent key verifies at the keys URL")
-	spanClaims, coreClaims := claimsOf(t, key.Token), claimsOf(t, core.Token)
-	assert.Equal(t, obsproto.AgentKeyIssuer, spanClaims["iss"])
-	assert.NotEqual(t, coreClaims["iss"], spanClaims["iss"])
-	for _, c := range []map[string]any{spanClaims, coreClaims} {
-		for _, k := range []string{"iss", "jti", "iat", "nbf", "exp"} {
-			delete(c, k)
-		}
-	}
-	assert.Equal(t, coreClaims, spanClaims)
-	assert.Equal(t, w.a.id, spanClaims["org_id"])
-	assert.Equal(t, w.a.agentID, spanClaims["component_uid"])
+	// Its claims name the agent, under the plane's issuer.
+	claims := claimsOf(t, key.Token)
+	assert.Equal(t, obsproto.AgentKeyIssuer, claims["iss"])
+	assert.Equal(t, w.a.id, claims["org_id"])
+	assert.Equal(t, w.a.projectID, claims["project_uid"])
+	assert.Equal(t, w.a.agentID, claims["component_uid"])
+	assert.NotEmpty(t, claims["environment_uid"])
+	assert.Equal(t, obsAgent, claims["sub"])
+	assert.Equal(t, obsAgent, claims["agent"])
+	assert.Equal(t, obsProject, claims["project"])
 
 	// The organization is the caller's: another organization's agent isn't found, and the body names nothing but the lifetime.
 	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v1/agents", map[string]any{

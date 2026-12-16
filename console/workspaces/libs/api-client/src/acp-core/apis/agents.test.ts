@@ -38,7 +38,6 @@ import {
   agentListFromDocuments,
   createAgent,
   deleteAgent,
-  generateAgentToken,
   getAgent,
   getAgentGroups,
   getAgentIdentity,
@@ -214,35 +213,6 @@ describe("createAgent / updateAgent", () => {
   });
 });
 
-describe("generateAgentToken", () => {
-  it("posts the body with the project and defined query values", async () => {
-    http.httpPOST.mockResolvedValue(json({ token: "jwt" }));
-
-    await expect(
-      generateAgentToken(params, { expiresIn: "1h" } as never,
-        { environment: "dev", other: undefined } as never, getToken),
-    ).resolves.toEqual({ token: "jwt" });
-
-    expect(http.httpPOST).toHaveBeenCalledWith(`${AGENT}/token`, { expiresIn: "1h" }, {
-      searchParams: { environment: "dev", project: P },
-      token: "tok",
-    });
-  });
-
-  it("posts an empty body when given none", async () => {
-    http.httpPOST.mockResolvedValue(json({ token: "jwt" }));
-    await generateAgentToken({ projName: "p", agentName: "a" } as never);
-    expect(http.httpPOST).toHaveBeenCalledWith(
-      "/api/v1/agents/a/token", {}, { searchParams: { project: "p" }, token: undefined },
-    );
-  });
-
-  it("throws the server's error body on a non-OK response", async () => {
-    http.httpPOST.mockResolvedValue(json({ code: "X" }, 400));
-    await expect(generateAgentToken(params)).rejects.toEqual({ code: "X" });
-  });
-});
-
 describe("deleteAgent", () => {
   it("deletes the encoded agent in its project and resolves to nothing", async () => {
     http.httpDELETE.mockResolvedValue(new Response(null, { status: 204 }));
@@ -261,7 +231,6 @@ describe("agent-scoped calls without an agent or project", () => {
     ["getAgent", "agentName", () => getAgent({ orgName: "o", projName: "p" } as never)],
     ["deleteAgent", "agentName", () => deleteAgent({ orgName: "o", projName: "p" } as never)],
     ["updateAgent", "agentName", () => updateAgent({ orgName: "o", projName: "p" } as never, {} as never)],
-    ["generateAgentToken", "agentName", () => generateAgentToken({ orgName: "o", projName: "p" } as never)],
     ["getAgent", "projName", () => getAgent({ orgName: "o", agentName: "a" } as never)],
     ["getAgentRoles", "projName", () => getAgentRoles({ orgName: "o", agentName: "a" } as never, { environment: "dev" })],
   ])("%s without %s refuses before sending anything", async (_name, missing, call) => {

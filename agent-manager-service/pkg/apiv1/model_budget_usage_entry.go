@@ -19,7 +19,7 @@ var _ MappedNullable = &BudgetUsageEntry{}
 
 // BudgetUsageEntry One usage's spend this period
 type BudgetUsageEntry struct {
-	// The allocated values, e.g. {\"project\":\"api-platform\",\"agent\":\"support-agent\"}; empty when shared
+	// The allocated values, e.g. {\"project\":\"api-platform\",\"agent\":\"support-agent\"}; empty when shared. An apiKey of \"Other keys\" sums the keys the caller is not shown, each with its own limit
 	Usage map[string]string `json:"usage"`
 	// USD
 	Spent            string `json:"spent"`

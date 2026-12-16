@@ -29,6 +29,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,6 +387,10 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status, "a check that failed is no refusal of the credential")
 	assert.Equal(t, "unavailable", code)
 	assert.NotContains(t, body, "database")
+	core.fail(modkit.ErrInvalidCheckIn)
+	status, code, _ = refusal(t, h.url, planeHeaders(good, "q 0"))
+	assert.Equal(t, http.StatusBadRequest, status, "a header the core takes no check-in with")
+	assert.Equal(t, "invalid_request", code)
 	core.fail(nil)
 	assert.Zero(t, h.connected(), "a refused request opens no channel")
 
@@ -465,8 +470,8 @@ func TestChannelNumbersAPlanesFirstMessagesFromTwoCopies(t *testing.T) {
 
 	// A plane that connects before it has any message gets its row from the connection.
 	other := copies[0]
-	other.seen(context.Background(), orgB, true)
-	other.seen(context.Background(), orgB, true)
+	other.seen(context.Background(), orgB)
+	other.seen(context.Background(), orgB)
 	var state planeState
 	require.NoError(t, db.Where("plane_id = ?", orgB).Take(&state).Error)
 	assert.NotNil(t, state.SeenAt)
@@ -490,7 +495,7 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 2 }, 5*time.Second, 10*time.Millisecond)
 	_ = p.ws.Close()
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
-	healthBecomes(t, db, "not connected: 2 messages wait for observability-query")
+	assert.Equal(t, "not connected: 2 messages wait for observability-query", channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
 
 	again := h.connect(t, credential, "q-0", true)
 	again.fullCopy()
@@ -499,6 +504,52 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	again.quiet("the confirmed message is not sent again")
 	again.confirm(ids[0])
 	again.confirm(ids[2])
+	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+// TestChannelTriesThriceToRemoveAConfirmedMessage: a confirmed message's delete that fails is tried three times, then the message waits, unsent, for the plane's next connection.
+func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
+	db := queueDB(t)
+	var failing, tries atomic.Int64
+	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("test:failing_delete", func(tx *gorm.DB) {
+		if tx.Statement.Table != (planeMessage{}).TableName() {
+			return
+		}
+		tries.Add(1)
+		if failing.Add(-1) >= 0 {
+			_ = tx.AddError(errors.New("the database is busy"))
+		}
+	}))
+	core := &fakeCore{}
+	credential := core.newCredential(QueryWorkload, "")
+	h := startHub(t, db, core, nil)
+
+	ids := queued(t, h, 2)
+	p := h.connect(t, credential, "q-0", true)
+	p.fullCopy()
+	for range ids {
+		p.next()
+	}
+	failing.Store(2)
+	p.confirm(ids[0])
+	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 1 }, 5*time.Second, 10*time.Millisecond)
+	assert.EqualValues(t, 3, tries.Load(), "removed at the third try")
+
+	tries.Store(0)
+	failing.Store(100)
+	p.confirm(ids[1])
+	require.Eventually(t, func() bool { return tries.Load() == confirmTries }, 5*time.Second, 10*time.Millisecond)
+	p.quiet("a message that couldn't be removed is not sent again on the same connection")
+	assert.EqualValues(t, confirmTries, tries.Load(), "the delete is not tried for ever")
+	assert.Equal(t, []string{ids[1]}, waiting(t, db, obsproto.SharedPlane))
+
+	failing.Store(0)
+	_ = p.ws.Close()
+	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
+	again := h.connect(t, credential, "q-0", true)
+	again.fullCopy()
+	assert.Equal(t, ids[1], again.next().ID, "sent again after a reconnect")
+	again.confirm(ids[1])
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
 
@@ -581,7 +632,7 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 	assert.Equal(t, before, h.connected())
 }
 
-// TestChannelKeepsPlanesApart: a plane gets and confirms only its own messages, and an expired message is dropped unsent.
+// TestChannelKeepsPlanesApart: a plane gets and confirms only its own messages.
 func TestChannelKeepsPlanesApart(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -591,16 +642,14 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	expired, live, theirs := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: expired, Kind: "test.work", Expires: time.Now().Add(-time.Second)}))
-	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: live, Kind: "test.work", Expires: time.Now().Add(time.Hour)}))
+	live, theirs := uuid.NewString(), uuid.NewString()
+	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: live, Kind: "test.work"}))
 	require.NoError(t, h.queue(ctx, orgA, outbound{ID: theirs, Kind: "test.work"}))
 
 	p := h.connect(t, shared, "q-0", true)
 	assert.Equal(t, obsproto.SharedPlane, p.fullCopy().Plane)
 	assert.Equal(t, live, p.next().ID)
-	p.quiet("the expired message and the other plane's are not sent")
-	assert.Equal(t, []string{live}, waiting(t, db, obsproto.SharedPlane), "the expired message is dropped")
+	p.quiet("the other plane's message is not sent")
 
 	p.confirm(theirs)
 	p.confirm("not-a-uuid")
@@ -611,8 +660,6 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 	other := h.connect(t, own, "q-0", true)
 	assert.Equal(t, orgA, other.fullCopy().Plane)
 	assert.Equal(t, theirs, other.next().ID)
-	require.NoError(t, h.drop(ctx, theirs))
-	assert.Empty(t, waiting(t, db, orgA))
 }
 
 // TestChannelClosesAConnectionItNoLongerTrusts: a newer connection of the same instance, a revoked credential and unanswered pings each close a connection.
@@ -641,7 +688,7 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	core.revoke(credential)
 	assert.Equal(t, websocket.ClosePolicyViolation, second.gone(), "a connection whose credential was revoked")
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
-	healthBecomes(t, db, channelNotConnected)
+	assert.Equal(t, channelNotConnected, channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
 	assert.NotContains(t, h.logs.String(), credential)
 
 	silent := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 60*time.Millisecond })
@@ -715,4 +762,6 @@ func TestChannelHealthLine(t *testing.T) {
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	assert.Equal(t, "not connected: 1 message waits for observability-query", channelHealth(ctx, db, now.Add(time.Second)))
+	require.NoError(t, db.Migrator().DropTable(&planeMessage{}))
+	assert.Equal(t, "unknown: counting the plane's messages failed", channelHealth(ctx, db, now.Add(time.Second)), "a failed count is no empty queue")
 }

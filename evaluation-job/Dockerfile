@@ -14,39 +14,42 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# Production Dockerfile for AMP Evaluation Monitor Job
-# Builds amp-evaluation SDK directly from source in libs/amp-evaluation
-# Build context: project root
 
-FROM public.ecr.aws/docker/library/python:3.11-alpine
+# evaluation-runner: asks observability-query for batches of traces, scores them and runs custom
+# evaluator code in a locked-down sandbox. Build context: the repository root. Run it with the
+# settings in README.md: read-only, no network but the server's and the judge's, and only the
+# SETUID, SETGID and KILL capabilities.
+
+FROM public.ecr.aws/docker/library/python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d
 
 LABEL org.opencontainers.image.source="https://github.com/wso2/ai-agent-management-platform"
-LABEL org.opencontainers.image.description="AMP Evaluation Monitor - AI Agent evaluation job for monitoring workflows"
+LABEL org.opencontainers.image.description="AMP evaluation runner: scores agent traces with built-in, judge and custom evaluators"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 
-WORKDIR /app
+# libseccomp for the sandbox's system call filter; tini reaps what the sandbox leaves behind.
+RUN apk add --no-cache libseccomp=2.6.2-r0 tini=0.19.0-r3 \
+    ca-certificates=20261020-r0 ca-certificates-bundle=20261020-r0
 
-# Install system dependencies
-RUN apk add --no-cache git 'ca-certificates>=20261020' 'ca-certificates-bundle>=20261020'
+COPY libs/amp-evaluation/pyproject.toml libs/amp-evaluation/README.md /build/sdk/
+COPY libs/amp-evaluation/src/ /build/sdk/src/
+COPY evaluation-job/requirements.txt evaluation-job/constraints.txt /build/
+RUN pip install --no-cache-dir --prefer-binary -c /build/constraints.txt /build/sdk -r /build/requirements.txt \
+    && pip check \
+    && rm -rf /build
 
-# Install amp-evaluation SDK from local source
-# This is temporary until amp-evaluation is published to PyPI. It allows us to use the latest code without needing a release.
-COPY libs/amp-evaluation/pyproject.toml libs/amp-evaluation/README.md ./sdk/
-COPY libs/amp-evaluation/src/ ./sdk/src/
-COPY evaluation-job/requirements.txt ./
-RUN pip install --no-cache-dir --prefer-binary ./sdk -r requirements.txt
+# The sandbox user: its own ID, no home, no shell. /sandbox is its temp folder, a tmpfs at run time.
+RUN addgroup -S -g 47110 sandbox \
+    && adduser -S -D -H -u 47110 -G sandbox -h /sandbox -s /sbin/nologin sandbox \
+    && mkdir /sandbox && chown sandbox:sandbox /sandbox && chmod 0755 /sandbox \
+    && find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
+    && chmod 0700 /tmp /var/tmp
 
-# Copy the job entrypoint
-COPY evaluation-job/main.py ./
+# The harness's files: root's only, so the sandbox can't read them.
+COPY evaluation-job/main.py evaluation-job/scorer.py evaluation-job/sandbox.py evaluation-job/sandbox_child.py \
+     evaluation-job/settings.py evaluation-job/prompts.py /app/
+RUN python -m compileall -q /app && chmod -R go-rwx /app
 
-# Create non-root user
-RUN adduser -D -u 1000 ampuser && \
-    chown -R ampuser:ampuser /app
-
-USER ampuser
-
-# Set Python to run in unbuffered mode for better logging
-ENV PYTHONUNBUFFERED=1
-
-# Run the monitor job
-ENTRYPOINT ["python", "main.py"]
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+EXPOSE 8080
+WORKDIR /
+ENTRYPOINT ["/sbin/tini", "--", "python", "/app/main.py"]

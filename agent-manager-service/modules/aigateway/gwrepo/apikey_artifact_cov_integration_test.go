@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
 func covKeyIDs(keys []gwmodels.StoredAPIKey) []uuid.UUID {
@@ -120,6 +121,54 @@ func TestCovAPIKeyRepoUpsertsListsAndDeletes(t *testing.T) {
 	byArtifact, err = repo.ListByArtifact(context.Background(), provider.String())
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{userKey.UUID}, covKeyIDs(byArtifact))
+}
+
+// The user-managed keys of the proxies agent configurations map to an environment are listed per organization,
+// apart from those of a proxy no agent uses, one mapped to another environment, a test key and any other artifact's.
+func TestCovAPIKeyRepoListsKeysOfAgentProxies(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewAPIKeyRepo(gdb)
+	mappings := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
+	configs := NewAgentConfigurationRepository(gdb)
+	// An organization's proxy that an agent uses in an environment, and one no agent uses.
+	agentProxy := func(ou, agent, env string) uuid.UUID {
+		_, proxy := seedLLMProxy(t, ou)
+		cfg := covConfig(t, configs, ou, ensureAgent(t, ou, "shop", agent), "llm", gwmodels.AgentConfigTypeLLM)
+		require.NoError(t, mappings.Create(context.Background(), gdb, &gwmodels.EnvAgentModelMapping{
+			ConfigUUID: cfg.UUID, EnvironmentUUID: envOf(t, ou, env), OrgID: ou, LLMProxyUUID: proxy,
+		}))
+		return proxy
+	}
+	ou, other := newOrg(t), newOrg(t)
+	used := agentProxy(ou, "cart", "dev")
+	staged := agentProxy(ou, "checkout", "staging")
+	_, standalone := seedLLMProxy(t, ou)
+	provider := newArtifact(t, ou, gwmodels.KindLLMProvider, "p-"+uuid.NewString()[:8])
+	elsewhere := agentProxy(other, "cart", "dev")
+
+	listed := covKey(t, repo, ou, used, "team-a", gwmodels.APIKeyPurposeUserManaged, nil)
+	covKey(t, repo, ou, used, "console", gwmodels.APIKeyPurposeTest, nil)
+	stagedKey := covKey(t, repo, ou, staged, "team-staging", gwmodels.APIKeyPurposeUserManaged, nil)
+	covKey(t, repo, ou, standalone, "standalone", gwmodels.APIKeyPurposeUserManaged, nil)
+	covKey(t, repo, ou, provider, "org-key", gwmodels.APIKeyPurposeUserManaged, nil)
+	elsewhereKey := covKey(t, repo, other, elsewhere, "team-a", gwmodels.APIKeyPurposeUserManaged, nil)
+
+	ctx := context.Background()
+	got, err := repo.ListPermanentByAgentProxies(ctx, ou, envOf(t, ou, "dev").String())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{listed.UUID}, covKeyIDs(got))
+	got, err = repo.ListPermanentByAgentProxies(ctx, ou, envOf(t, ou, "staging").String())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{stagedKey.UUID}, covKeyIDs(got))
+	got, err = repo.ListPermanentByAgentProxies(ctx, other, envOf(t, other, "dev").String())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{elsewhereKey.UUID}, covKeyIDs(got))
+	got, err = repo.ListPermanentByAgentProxies(ctx, other, envOf(t, ou, "dev").String())
+	require.NoError(t, err)
+	assert.Empty(t, got, "another organization's environment names none of this one's")
+	got, err = repo.ListPermanentByAgentProxies(ctx, ou, uuid.NewString())
+	require.NoError(t, err)
+	assert.Empty(t, got)
 }
 
 // The keys a gateway would still accept are the active, unexpired ones, oldest first.

@@ -174,10 +174,11 @@ func collectorLine(r healthReport, now time.Time) string {
 	}
 }
 
-// keysAgeLine says when the keys were last fetched good; past a stale
-// report, only as it was reported.
+// keysAgeLine says when the keys were last fetched good, or, before the first
+// good fetch, observability-query started; past a stale report, only as it
+// was reported.
 func keysAgeLine(r healthReport, now time.Time) string {
-	line := "fetched " + age(keysFileAge(r, now)) + " ago"
+	line := "fetched, or observability-query started, " + age(keysFileAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}

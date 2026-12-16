@@ -161,16 +161,17 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %w", err)
 	}
 	// amp-api shows an open channel as connected, so it opens once reads get in.
-	if cleaner == nil {
-		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+	if cleaner != nil {
+		deleter := query.NewDeleter(cleaner, log)
+		channel.Handle(obsproto.KindAgentDeleted, func(ctx context.Context, msg obsproto.Message) error {
+			if err := settings.AgentDeleted(ctx, msg); err != nil {
+				return err
+			}
+			return deleter.AgentDeleted(ctx, msg)
+		})
+	} else {
+		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
 	}
-	deleter := query.NewDeleter(cleaner, log)
-	channel.Handle(obsproto.KindAgentDeleted, func(ctx context.Context, msg obsproto.Message) error {
-		if err := settings.AgentDeleted(ctx, msg); err != nil {
-			return err
-		}
-		return deleter.AgentDeleted(ctx, msg)
-	})
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)

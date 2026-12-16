@@ -456,3 +456,42 @@ func TestWebhookSecretAuditRecord(t *testing.T) {
 		ActionWebhookSecretVersionDelete: true,
 	}, declared, "each change is a credential action; those that make or remove a version declare it")
 }
+
+// deprecationsCore knows one organization and records the plans the webhook deprecates.
+type deprecationsCore struct {
+	knownOrgs
+	deprecated *[]string
+}
+
+func (c deprecationsCore) DeprecateSubscriptionPlanFromSource(_ context.Context, orgID, handle string, occurredAt time.Time) error {
+	*c.deprecated = append(*c.deprecated, orgID+"/"+handle+"@"+occurredAt.UTC().Format(time.RFC3339))
+	return nil
+}
+
+// The developer portal deprecates plans and says so with subscription_plan.deprecated; a portal that predates
+// it sends subscription_plan.deleted. Both deprecate the plan by its handle, dated by the portal.
+func TestReceiverDeprecatesOnDeprecatedAndDeletedEvents(t *testing.T) {
+	for _, eventType := range []string{EventSubscriptionPlanDeprecated, EventSubscriptionPlanDeleted} {
+		t.Run(eventType, func(t *testing.T) {
+			org := uuid.NewString()
+			var deprecated []string
+			core := deprecationsCore{knownOrgs: knownOrgs{ids: []string{org}}, deprecated: &deprecated}
+			r := &webhookReceiver{
+				cfg: webhookConfig{
+					Enabled: true, SignatureHeader: DefaultWebhookSignatureHeader,
+					SignatureTolerance: time.Minute, MaxBodyBytes: 1 << 20,
+				}, secrets: stubSecrets{signers: []webhookSigner{{Secret: testSecret, OrgID: org}}},
+				core: core, plans: corePlans{core: func() modkit.CoreAPI { return core }},
+				log: slog.New(slog.DiscardHandler), now: time.Now,
+			}
+			body := []byte(`{"event_id":"e1","event_type":"` + eventType + `","occurred_at":"2026-12-16T09:30:00Z",` +
+				`"org":{"ref_id":"` + org + `"},"secret_hash":"` + SecretHash(testSecret) + `","data":{"handle":"gold"}}`)
+			req := httptest.NewRequest(http.MethodPost, WebhookRoutePath, bytes.NewReader(body))
+			req.Header.Set(DefaultWebhookSignatureHeader, Sign(testSecret, body, time.Now()))
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, []string{org + "/gold@2026-12-16T09:30:00Z"}, deprecated)
+		})
+	}
+}

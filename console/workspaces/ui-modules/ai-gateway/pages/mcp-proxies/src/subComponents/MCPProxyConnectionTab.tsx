@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import { generatePath, Link as RouterLink, useParams } from "react-router-dom";
 import {
   absoluteRouteMap,
+  type ManagedStatus,
   type MCPEndpointConfig,
   type MCPProxy,
 } from "@agent-management-platform/types";
@@ -37,6 +38,7 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   ResilienceTimeoutFields,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -56,6 +58,8 @@ export type MCPProxyConnectionTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 /**
@@ -70,9 +74,12 @@ export function MCPProxyConnectionTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  managed,
 }: MCPProxyConnectionTabProps) {
   const { orgId = "" } = useParams<{ orgId: string }>();
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   const savedTimeout = config?.resilience?.timeout ?? "";
   const savedIdle = config?.resilience?.idleTimeout ?? "";
   const [timeout, setTimeoutValue] = useState(savedTimeout);
@@ -118,6 +125,7 @@ export function MCPProxyConnectionTab({
   const upstream = config.upstream?.main;
   return (
     <Stack spacing={2.5}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       {mcpServerUnreadable && (
         <Alert severity="warning">
           The MCP server {mcpServer} could not be read, so its URL and credential are not shown.
