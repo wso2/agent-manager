@@ -92,6 +92,8 @@ type importInput struct {
 type importOutcome struct {
 	ID  string
 	Err error
+	// SyncProxies asks for the proxies over the provider with this ID to take its API-key settings.
+	SyncProxies bool
 }
 
 // kindImporter imports one pushed kind.
@@ -222,6 +224,7 @@ func (s *ArtifactImportService) Import(
 
 	// The snapshot predates the push, so it can't vouch for a handle an earlier item of the push wrote.
 	written := map[[2]string]bool{}
+	var resync []uuid.UUID
 	for _, p := range pushed {
 		imp := s.importers[p.kind]
 		in := importInput{
@@ -242,6 +245,18 @@ func (s *ArtifactImportService) Import(
 			out = imp.apply(ctx, in)
 		}
 		report(p, out.ID, out.Err)
+		if out.SyncProxies {
+			resync = append(resync, uuid.MustParse(out.ID))
+		}
+	}
+	if len(resync) > 0 && s.proxySync != nil {
+		// Detached and best-effort, as a console edit's sync runs, and one provider at a time so that a large push
+		// does not start a sync per provider at once.
+		go func(ctx context.Context) {
+			for _, id := range resync {
+				s.proxySync(ctx, id, ouID)
+			}
+		}(context.WithoutCancel(ctx))
 	}
 	return resp
 }

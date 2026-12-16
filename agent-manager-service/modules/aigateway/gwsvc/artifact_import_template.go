@@ -113,7 +113,7 @@ func (i *templateImporter) apply(ctx context.Context, in importInput) importOutc
 			return i.refused(ctx, u, in, clash, &id, &itemErr)
 		}
 		if err != nil {
-			return fmt.Errorf("failed to apply template %q: %w", in.Handle, err)
+			return applyError("template", in.Handle, err)
 		}
 		tx := u.Tx()
 		if res.Outcome != modkit.OutcomeStale {

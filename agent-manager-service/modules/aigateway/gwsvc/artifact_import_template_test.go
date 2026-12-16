@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const templateCoreKind = "llm_provider_template/v1"
@@ -194,6 +195,19 @@ func TestImportTemplateOtherModule(t *testing.T) {
 	resp := f.run(it)
 
 	assert.Equal(t, `an artifact named "custom" is managed by other in Agent Control Plane`, resp.Artifacts[it.DPID].Error)
+}
+
+func TestImportTemplateCoreRefusal(t *testing.T) {
+	f := newTemplateFixture(t)
+	f.managed.Refuse = map[string]error{
+		"llm_provider_template/custom": httpx.NewValidationError("Invalid LLM provider template", "spec.displayName is required"),
+	}
+	it := f.item("custom", time.Now().UTC())
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, "Invalid LLM provider template: spec.displayName is required", resp.Artifacts[it.DPID].Error)
 }
 
 func TestImportTemplateAcceptedClearsRefusal(t *testing.T) {
