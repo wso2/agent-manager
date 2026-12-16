@@ -2037,6 +2037,16 @@ func TestShadowCreatePendingScan(t *testing.T) {
 	got, err = repo.GetScan(ctx, ou, withToken.ID)
 	require.NoError(t, err)
 	assert.Equal(t, hash[:], got.ScanTokenSHA256, "the token hash is stored with the scan")
+	sum, err := repo.GetScanTokenSHA256(ctx, ou, withToken.ID)
+	require.NoError(t, err)
+	assert.Equal(t, hash[:], sum, "the token hash alone is read")
+	sum, err = repo.GetScanTokenSHA256(ctx, ou, s.ID)
+	require.NoError(t, err)
+	assert.Empty(t, sum)
+	_, err = repo.GetScanTokenSHA256(ctx, "ou-"+uuid.NewString(), withToken.ID)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "the scan of another org")
+	_, err = repo.GetScanTokenSHA256(ctx, ou, uuid.New())
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "an unknown scan")
 
 	other := &models.ShadowScan{
 		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanPending,

@@ -37,6 +37,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -196,6 +197,10 @@ type publishScanService struct {
 
 func (s *publishScanService) CountResultUpload(string) error { return nil }
 
+func (s *publishScanService) CheckRunnerScanToken(context.Context, string, uuid.UUID) error {
+	return nil
+}
+
 func (s *publishScanService) PublishRunnerScan(
 	_ context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest, bodySHA256 []byte,
 ) (*models.PublishShadowScanResponse, error) {
@@ -263,6 +268,18 @@ func TestShadowPublishScanResults_RejectsBadBodies(t *testing.T) {
 	w := postScanResults(t, svc, "not-a-uuid", `{}`)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.False(t, svc.called)
+
+	// An invalid scan ID is not found before the publish holds the
+	// organization, takes an upload slot or counts: every slot is in use, so
+	// taking one would be answered busy.
+	counts := &uploadCountService{}
+	c := &shadowAgentController{svc: counts, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
+	c.uploads <- struct{}{}
+	w = httptest.NewRecorder()
+	c.PublishScanResults(w, publishToScan("/results", "not-a-uuid", "ou-acme", `{}`))
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Empty(t, counts.counted, "an invalid scan ID does not count")
+	assert.Empty(t, c.orgUploads.orgs, "and holds no organization")
 }
 
 // Results over a publish limit are refused while the body is read, with
@@ -905,6 +922,8 @@ func (s *orgUploadService) CountResultUpload(ouID string) error {
 	return nil
 }
 
+func (s *orgUploadService) CheckRunnerScanToken(context.Context, string, uuid.UUID) error { return nil }
+
 func (s *orgUploadService) UploadRunnerScanResults(
 	_ context.Context, ouID string, scanID uuid.UUID, _ *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
@@ -1108,6 +1127,85 @@ func TestShadowUploads_OtherUploadsOfABusyOrganizationDoNotWait(t *testing.T) {
 		})
 	}
 	assert.Equal(t, []string{"ou-acme"}, svc.counted, "a busy answer counts nothing")
+}
+
+// A publish whose scan token was not issued for the scan in its path is
+// refused with the answer the publish itself gives, before it holds the
+// organization, takes an upload slot or counts. It does not wait for a
+// publish in flight to that scan either.
+func TestShadowPublishScanResults_TokenOfAnotherScanTakesNoSlot(t *testing.T) {
+	scanClientInTest(t)
+	body := `{"complete":true,"part":1,"parts":2,"resultsId":"r1"}`
+	for _, path := range []string{"/results", "/result-parts"} {
+		t.Run(path, func(t *testing.T) {
+			svc := &uploadCountService{tokenErr: utils.ErrShadowScanTokenNotForScan}
+			c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
+			serve := func(r *http.Request) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				if path == "/results" {
+					c.PublishScanResults(w, r)
+				} else {
+					c.PublishScanResultParts(w, r)
+				}
+				return w
+			}
+			w := serve(publishWithScanToken(path, "ou-acme", body))
+			assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+			assert.Equal(t, "The scan token was not issued for this scan", errorMessage(t, w))
+			assert.Empty(t, svc.counted, "a refused publish does not count")
+			assert.Empty(t, c.uploads, "and takes no upload slot")
+			assert.Empty(t, c.orgUploads.orgs, "and holds no organization")
+
+			// Another publish to the scan is being saved.
+			scanID := uuid.NewString()
+			h, _ := c.orgUploads.hold(context.Background(), "ou-acme", scanID, time.Minute)
+			require.NotNil(t, h)
+			start := time.Now()
+			w = serve(publishToScan(path, scanID, "ou-acme", body))
+			assert.Less(t, time.Since(start), time.Second, "answered at once")
+			assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+			assert.Same(t, h, c.orgUploads.orgs["ou-acme"], "the publish in flight keeps its hold")
+			assert.Empty(t, svc.counted)
+			c.orgUploads.release("ou-acme", h)
+		})
+	}
+}
+
+// With the service, a token whose hash is not the scan's is refused, and a
+// scan the organization does not have is not found, before the count: the
+// organization's next publish still gets its upload.
+func TestShadowPublishScanResults_TokenCheckedBeforeTheCount(t *testing.T) {
+	scanClientInTest(t)
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsResultUploadsPerHour
+	t.Cleanup(func() { cfg.ShadowAgentsResultUploadsPerHour = prev })
+	cfg.ShadowAgentsResultUploadsPerHour = 1
+	own, unknown := uuid.New(), uuid.New()
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetScanTokenSHA256Func: func(_ context.Context, ouID string, id uuid.UUID) ([]byte, error) {
+			switch id {
+			case own:
+				sum := sha256.Sum256([]byte(scanTokenOf(ouID)))
+				return sum[:], nil
+			case unknown:
+				return nil, gorm.ErrRecordNotFound
+			}
+			sum := sha256.Sum256([]byte("the token of another scan"))
+			return sum[:], nil
+		},
+	}
+	c := NewShadowAgentController(services.NewShadowAgentService(repo, services.ShadowConnectors{},
+		nil, nil, slog.New(slog.DiscardHandler)))
+	serve := func(scanID uuid.UUID) int {
+		w := httptest.NewRecorder()
+		// The body is invalid, so the publish never reaches the save.
+		c.PublishScanResults(w, publishToScan("/results", scanID.String(), "ou-tokens", `{"complete":`))
+		return w.Code
+	}
+	assert.Equal(t, http.StatusForbidden, serve(uuid.New()), "a scan with another token")
+	assert.Equal(t, http.StatusNotFound, serve(unknown), "an unknown scan")
+	assert.Equal(t, http.StatusBadRequest, serve(own), "the refusals did not count")
+	assert.Equal(t, http.StatusTooManyRequests, serve(own), "a publish with the scan's token counts")
 }
 
 // Giving a hold back wakes every request waiting for it; they take the hold
@@ -1566,19 +1664,30 @@ func withOrg(r *http.Request, ouID string) *http.Request {
 	return r.WithContext(middleware.WithResolvedOrg(r.Context(), middleware.ResolvedOrg{OUID: ouID}))
 }
 
-// withScanToken gives r a scan token of ouID. The test calls scanClientInTest.
+// withScanToken gives r a scan token of ouID, scanTokenOf(ouID). The test
+// calls scanClientInTest.
 func withScanToken(r *http.Request, ouID string) *http.Request {
-	return r.WithContext(jwtassertion.ContextWithTokenClaims(r.Context(), &jwtassertion.TokenClaims{
+	ctx := jwtassertion.ContextWithJWT(r.Context(), scanTokenOf(ouID))
+	return r.WithContext(jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{
 		ClientID: "amp-shadow-scan-client", Scope: "amp:shadow-agent:publish", OuId: ouID,
 	}))
 }
 
+// scanTokenOf is the raw scan token withScanToken gives a request of ouID.
+func scanTokenOf(ouID string) string { return "scan-token-" + ouID }
+
 // uploadCountService answers the upload counts only, with err, and records
-// the organization counted. Any other call panics.
+// the organization counted, and answers the scan token check with tokenErr.
+// Any other call panics.
 type uploadCountService struct {
 	services.ShadowAgentService
-	err     error
-	counted []string
+	err      error
+	tokenErr error
+	counted  []string
+}
+
+func (s *uploadCountService) CheckRunnerScanToken(context.Context, string, uuid.UUID) error {
+	return s.tokenErr
 }
 
 func (s *uploadCountService) CountInventoryUpload(ouID string) error {
@@ -1693,8 +1802,15 @@ func TestShadowUploads_ConsoleAndPublishShareTheResultsCount(t *testing.T) {
 	prev := cfg.ShadowAgentsResultUploadsPerHour
 	t.Cleanup(func() { cfg.ShadowAgentsResultUploadsPerHour = prev })
 	cfg.ShadowAgentsResultUploadsPerHour = 3
-	// The bodies are invalid, so the repository is never reached.
-	svc := services.NewShadowAgentService(&repomocks.ShadowAgentRepositoryMock{}, services.ShadowConnectors{},
+	// The bodies are invalid, so the repository is reached only for the scan
+	// token check, which every scan passes.
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetScanTokenSHA256Func: func(_ context.Context, ouID string, _ uuid.UUID) ([]byte, error) {
+			sum := sha256.Sum256([]byte(scanTokenOf(ouID)))
+			return sum[:], nil
+		},
+	}
+	svc := services.NewShadowAgentService(repo, services.ShadowConnectors{},
 		nil, nil, slog.New(slog.DiscardHandler))
 	c := NewShadowAgentController(svc)
 	serve := func(serve http.HandlerFunc, r *http.Request) int {

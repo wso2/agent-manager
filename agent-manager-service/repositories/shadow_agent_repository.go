@@ -206,6 +206,10 @@ type ShadowAgentRepository interface {
 	// count of all its scans.
 	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int64, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
+	// GetScanTokenSHA256 returns the SHA-256 of the scan token issued for the
+	// org's scan id (nil when the scan has none), or gorm.ErrRecordNotFound
+	// when the org has no scan id. It reads that one column only.
+	GetScanTokenSHA256(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error)
 	// DeleteFinishedScans deletes the org's scans that are not pending, queued
 	// or running, and returns how many it deleted. In the same transaction it
 	// removes the agents that are no longer live (gone or deleted), not
@@ -602,6 +606,15 @@ func (r *shadowAgentRepository) GetScan(ctx context.Context, ouID string, id uui
 		return nil, err
 	}
 	return &s, nil
+}
+
+func (r *shadowAgentRepository) GetScanTokenSHA256(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error) {
+	var s models.ShadowScan
+	if err := r.db.WithContext(ctx).Select("scan_token_sha256").Where("ou_id = ? AND id = ?", ouID, id).
+		Take(&s).Error; err != nil {
+		return nil, err
+	}
+	return s.ScanTokenSHA256, nil
 }
 
 func (r *shadowAgentRepository) GetScanPart(
