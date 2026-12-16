@@ -242,6 +242,11 @@ func (r *AgentThunderClientRepo) LockBinding(ctx context.Context, key string) (f
 }
 
 func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThunderClient) error {
+	// The binding keeps the audit chain of the request that created it, so the
+	// reconciler's later retries and injections join that chain.
+	if c.AuditChainID == "" {
+		c.AuditChainID = audit.ChainID(ctx)
+	}
 	// DoNothing (not DoUpdates): Upsert is only ever used to write-ahead a brand
 	// new binding. If a concurrent caller already wrote one for this
 	// (org,project,agent,environment) — e.g. the explicit provision endpoint
@@ -250,9 +255,6 @@ func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThun
 	// blank, orphaning it. On conflict, GORM leaves c's fields (including ID)
 	// unpopulated from the DB; callers must treat that as "someone else owns
 	// this binding" rather than assume c now reflects a real row.
-	if c.AuditChainID == "" {
-		c.AuditChainID = audit.ChainID(ctx)
-	}
 	if err := r.db.WithContext(ctx).Select("*").Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "ou_id"}, {Name: "project_name"}, {Name: "agent_name"}, {Name: "environment_name"},
