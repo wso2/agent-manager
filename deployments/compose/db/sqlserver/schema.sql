@@ -1504,7 +1504,6 @@ CREATE TABLE mod_observability_plane_messages (
     seq BIGINT NOT NULL,
     kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    expires_at DATETIMEOFFSET(6) NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
     CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
@@ -1626,7 +1625,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'444cf9314b5f7e4b92f4f846d9f177fd26a13b0e1bec990121b12fdfc0beedca', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'703a47a67323ddd12a6fd9285998e053de98e2a1f2d2c922652167666f4ac25a', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'964c1e05fea2819fefb74f4f66ed90905629a6daf6ee3b5f93050f1ea9a47341', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

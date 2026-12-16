@@ -102,22 +102,17 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 }
 
-// TestDeleterWithNoCleanerConfirmsAndDeletesNothing: with no cleaner login each agent.deleted message is confirmed, so it doesn't wait in amp-api for ever.
-func TestDeleterWithNoCleanerConfirmsAndDeletesNothing(t *testing.T) {
+// TestDeleteWithNoHandlerWaitsInAmpAPI: with no cleaner login no handler is set, so an agent.deleted message is left unconfirmed.
+func TestDeleteWithNoHandlerWaitsInAmpAPI(t *testing.T) {
 	f, c, logs := newFakeAmp(t)
-	c.Handle(obsproto.KindAgentDeleted, NewDeleter(nil, slog.New(slog.DiscardHandler)).AgentDeleted)
 	run(t, c)
 	ws := f.accepted(t)
-	for _, id := range []string{"m1", "m2"} {
-		if err := ws.WriteJSON(agentDeleted(id, "org-a", "x")); err != nil {
-			t.Fatal(err)
-		}
-		if got := f.sent(t); got.Kind != obsproto.KindConfirm || got.ID != id {
-			t.Fatalf("the plane sent %s %s, want the confirmation of %s", got.Kind, got.ID, id)
-		}
+	if err := ws.WriteJSON(agentDeleted("m1", "org-a", "x")); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(logs.String(), "handles no kind of") || strings.Contains(logs.String(), "trying it again later") {
-		t.Errorf("a delete with no cleaner was left unconfirmed:\n%s", logs.String())
+	f.silent(t, "a delete with no cleaner is not confirmed")
+	if !strings.Contains(logs.String(), "it waits in amp-api") {
+		t.Errorf("the unhandled delete was not logged:\n%s", logs.String())
 	}
 }
 

@@ -126,6 +126,9 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, modkit.ErrUnsupportedProtocol):
 		refuse(w, http.StatusConflict, obsproto.ProtocolRefused, "amp-api speaks "+obsproto.Protocol)
 		return
+	case errors.Is(err, modkit.ErrInvalidCheckIn):
+		refuse(w, http.StatusBadRequest, "invalid_request", "the instance, protocol and version headers hold no spaces")
+		return
 	case err != nil:
 		h.log.ErrorContext(ctx, "observability: checking a plane's connection failed", "error", err)
 		refuse(w, http.StatusServiceUnavailable, "unavailable", "the connection could not be checked; retry")
@@ -147,15 +150,6 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		c.pong.Store(time.Now().UnixNano())
 		return nil
 	})
-	first, err := h.fullCopy(ctx, plane)
-	if err == nil {
-		err = c.send(first)
-	}
-	if err != nil {
-		h.log.ErrorContext(ctx, "observability: sending a plane its full copy failed", "plane", plane, "instance", c.instance, "error", err)
-		c.close(websocket.CloseInternalServerErr, "the full copy could not be sent")
-		return
-	}
 	h.register(c)
 	h.seen(ctx, plane, true)
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)

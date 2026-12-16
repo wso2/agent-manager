@@ -881,6 +881,7 @@ type CheckIn struct {
 var (
 	ErrInvalidCredential   = errors.New("modkit: unknown or revoked workload credential")
 	ErrUnsupportedProtocol = errors.New("modkit: the workload doesn't speak this protocol")
+	ErrInvalidCheckIn      = errors.New("modkit: a check-in needs a credential and a protocol; instance, protocol and version hold no spaces")
 )
 
 // Workload is the caller of an internal route, from its verified token, or a

@@ -138,10 +138,11 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %w", err)
 	}
 	// amp-api shows an open channel as connected, so it opens once reads get in.
-	if cleaner == nil {
-		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+	if cleaner != nil {
+		channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
+	} else {
+		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
 	}
-	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
 	go channel.Run(ctx)
 	go query.NewReporter(channel, b.Name, traces, keys, idpKeys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)

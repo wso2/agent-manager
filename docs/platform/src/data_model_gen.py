@@ -538,7 +538,7 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
-     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted"), ("expires_at", "dropped unsent after")])
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])

@@ -17,7 +17,7 @@ tables:
 
   # Messages for a plane, in seq order. The amp-api copy the plane is
   # connected to sends them over the channel; they wait here while the plane
-  # is away and go when it confirms them. One past expires_at is dropped.
+  # is away and go when it confirms them.
   - name: mod_observability_plane_messages
     columns:
       - {name: id, type: id}
@@ -25,7 +25,6 @@ tables:
       - {name: seq, type: bigint}
       - {name: kind, type: text, size: 64}
       - {name: body, type: json}
-      - {name: expires_at, type: time, nullable: true}
       - {name: created_at, type: time}
     primary_key: [id]
     indexes: [[plane_id, seq]]

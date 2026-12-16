@@ -15,7 +15,6 @@ CREATE TABLE mod_observability_plane_messages (
     seq BIGINT NOT NULL,
     kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    expires_at DATETIMEOFFSET(6) NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
     CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),

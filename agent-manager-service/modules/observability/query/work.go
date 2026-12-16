@@ -50,7 +50,7 @@ type Deleter struct {
 	log     *slog.Logger
 }
 
-// NewDeleter deletes through cleaner; with none it confirms each message and deletes nothing.
+// NewDeleter deletes through cleaner.
 func NewDeleter(cleaner store.Cleaner, log *slog.Logger) *Deleter {
 	return &Deleter{cleaner: cleaner, log: log}
 }
@@ -60,9 +60,6 @@ func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error 
 	var agent obsproto.AgentDeleted
 	if err := json.Unmarshal(msg.Body, &agent); err != nil || agent.OrgID == "" || agent.AgentID == "" {
 		d.log.Warn("observability-query: dropped an agent.deleted message that names no organization and agent", "message", msg.ID)
-		return nil
-	}
-	if d.cleaner == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)

@@ -97,8 +97,6 @@ func startCore(t *testing.T) *coreFake {
 			return
 		}
 		defer ws.Close()
-		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane})
-		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		for {
 			var msg obsproto.Message
 			if err := ws.ReadJSON(&msg); err != nil {

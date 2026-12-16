@@ -14,7 +14,6 @@ CREATE TABLE mod_observability_plane_messages (
     seq INTEGER NOT NULL,
     kind TEXT NOT NULL,
     body TEXT NOT NULL,
-    expires_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
     CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (json_valid(body))

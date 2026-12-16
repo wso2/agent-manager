@@ -228,17 +228,6 @@ func (p *testPlane) next() obsproto.Message {
 	}
 }
 
-// fullCopy is the next message, which must be the full copy.
-func (p *testPlane) fullCopy() obsproto.Copy {
-	p.t.Helper()
-	msg := p.next()
-	require.Equal(p.t, obsproto.KindCopy, msg.Kind)
-	require.Empty(p.t, msg.ID, "the full copy asks for no confirmation")
-	var full obsproto.Copy
-	require.NoError(p.t, json.Unmarshal(msg.Body, &full))
-	return full
-}
-
 // quiet fails if the hub sends anything within twenty of its polls.
 func (p *testPlane) quiet(why string) {
 	p.t.Helper()
@@ -370,11 +359,14 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, status, "a check that failed is no refusal of the credential")
 	assert.Equal(t, "unavailable", code)
 	assert.NotContains(t, body, "database")
+	core.fail(modkit.ErrInvalidCheckIn)
+	status, code, _ = refusal(t, h.url, planeHeaders(good, "q 0"))
+	assert.Equal(t, http.StatusBadRequest, status, "a header the core takes no check-in with")
+	assert.Equal(t, "invalid_request", code)
 	core.fail(nil)
 	assert.Zero(t, h.connected(), "a refused request opens no channel")
 
-	p := h.connect(t, good, "q-0", true)
-	assert.Equal(t, obsproto.Copy{Plane: obsproto.SharedPlane}, p.fullCopy())
+	h.connect(t, good, "q-0", true)
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	healthBecomes(t, db, channelConnected)
 	for _, credential := range []string{good, otherPlane, otherWorkload, wrong} {
@@ -397,7 +389,6 @@ func TestChannelSendsWaitingMessagesOnceInOrder(t *testing.T) {
 	assert.Equal(t, "not connected: 3 messages wait for observability-query", channelHealth(ctx, db, time.Now()))
 
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
-	assert.Equal(t, int64(4), p.fullCopy().Seq, "the copy says the number of the newest message made before it")
 	for i, id := range ids {
 		assert.Equal(t, obsproto.Message{ID: id, Kind: "test.work", Seq: int64(i + 1), Body: json.RawMessage(fmt.Sprintf(`{"n":%d}`, i))}, p.next())
 	}
@@ -466,7 +457,6 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 
 	ids := queued(t, h, 3)
 	p := h.connect(t, credential, "q-0", true)
-	p.fullCopy()
 	for range ids {
 		p.next()
 	}
@@ -477,7 +467,6 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	healthBecomes(t, db, "not connected: 2 messages wait for observability-query")
 
 	again := h.connect(t, credential, "q-0", true)
-	again.fullCopy()
 	assert.Equal(t, ids[0], again.next().ID)
 	assert.Equal(t, ids[2], again.next().ID)
 	again.quiet("the confirmed message is not sent again")
@@ -505,7 +494,6 @@ func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
 
 	ids := queued(t, h, 2)
 	p := h.connect(t, credential, "q-0", true)
-	p.fullCopy()
 	for range ids {
 		p.next()
 	}
@@ -526,7 +514,6 @@ func TestChannelTriesThriceToRemoveAConfirmedMessage(t *testing.T) {
 	_ = p.ws.Close()
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
 	again := h.connect(t, credential, "q-0", true)
-	again.fullCopy()
 	assert.Equal(t, ids[1], again.next().ID, "sent again after a reconnect")
 	again.confirm(ids[1])
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
@@ -541,7 +528,6 @@ func TestChannelAcrossTwoCopiesOfAmpAPI(t *testing.T) {
 	ctx := context.Background()
 
 	p := b.connect(t, credential, "q-0", true)
-	p.fullCopy()
 	healthBecomes(t, db, channelConnected)
 
 	ids := queued(t, a, 2)
@@ -564,54 +550,12 @@ func TestChannelAcrossTwoCopiesOfAmpAPI(t *testing.T) {
 	_ = p.ws.Close()
 	require.Eventually(t, func() bool { return b.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
 	moved := a.connect(t, credential, "q-0", true)
-	moved.fullCopy()
 	assert.Equal(t, ids[1], moved.next().ID)
 	moved.confirm(ids[1])
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }
 
-// TestChannelSendsTheFullCopyFirst: every connection starts with the full copy of each part, read as it is then.
-func TestChannelSendsTheFullCopyFirst(t *testing.T) {
-	db := queueDB(t)
-	core := &fakeCore{}
-	credential := core.newCredential(QueryWorkload, "")
-	var mu sync.Mutex
-	limit, failing := 1, false
-	h := startHub(t, db, core, func(h *hub) {
-		h.addCopy("limits", func(_ context.Context, plane string) (any, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			if failing {
-				return nil, errors.New("reading the limits failed")
-			}
-			return map[string]any{"plane": plane, "limit": limit}, nil
-		})
-	})
-
-	ids := queued(t, h, 2)
-	p := h.connect(t, credential, "q-0", true)
-	full := p.fullCopy()
-	assert.Equal(t, obsproto.SharedPlane, full.Plane)
-	assert.Equal(t, int64(2), full.Seq)
-	assert.JSONEq(t, `{"plane":"shared","limit":1}`, string(full.Parts["limits"]))
-	assert.Equal(t, ids[0], p.next().ID, "messages follow the copy")
-
-	mu.Lock()
-	limit = 2
-	mu.Unlock()
-	again := h.connect(t, credential, "q-1", true)
-	assert.JSONEq(t, `{"plane":"shared","limit":2}`, string(again.fullCopy().Parts["limits"]), "a new connection gets the copy as it is now")
-
-	mu.Lock()
-	failing = true
-	mu.Unlock()
-	before := h.connected()
-	broken := h.connect(t, credential, "q-2", true)
-	assert.Equal(t, websocket.CloseInternalServerErr, broken.gone(), "a connection with no copy is closed, not kept")
-	assert.Equal(t, before, h.connected())
-}
-
-// TestChannelKeepsPlanesApart: a plane gets and confirms only its own messages, and an expired message is dropped unsent.
+// TestChannelKeepsPlanesApart: a plane gets and confirms only its own messages.
 func TestChannelKeepsPlanesApart(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -621,16 +565,13 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	expired, live, theirs := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: expired, Kind: "test.work", Expires: time.Now().Add(-time.Second)}))
-	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: live, Kind: "test.work", Expires: time.Now().Add(time.Hour)}))
+	live, theirs := uuid.NewString(), uuid.NewString()
+	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{ID: live, Kind: "test.work"}))
 	require.NoError(t, h.queue(ctx, orgA, outbound{ID: theirs, Kind: "test.work"}))
 
 	p := h.connect(t, shared, "q-0", true)
-	assert.Equal(t, obsproto.SharedPlane, p.fullCopy().Plane)
 	assert.Equal(t, live, p.next().ID)
-	p.quiet("the expired message and the other plane's are not sent")
-	assert.Equal(t, []string{live}, waiting(t, db, obsproto.SharedPlane), "the expired message is dropped")
+	p.quiet("the other plane's message is not sent")
 
 	p.confirm(theirs)
 	p.confirm("not-a-uuid")
@@ -639,10 +580,7 @@ func TestChannelKeepsPlanesApart(t *testing.T) {
 	assert.Equal(t, []string{theirs}, waiting(t, db, orgA), "a plane can't confirm another plane's message")
 
 	other := h.connect(t, own, "q-0", true)
-	assert.Equal(t, orgA, other.fullCopy().Plane)
 	assert.Equal(t, theirs, other.next().ID)
-	require.NoError(t, h.drop(ctx, theirs))
-	assert.Empty(t, waiting(t, db, orgA))
 }
 
 // TestChannelClosesAConnectionItNoLongerTrusts: a newer connection of the same instance, a revoked credential and unanswered pings each close a connection.
@@ -653,10 +591,8 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	h := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 5*time.Second })
 
 	first := h.connect(t, credential, "q-0", true)
-	first.fullCopy()
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	second := h.connect(t, credential, "q-0", true)
-	second.fullCopy()
 	assert.Equal(t, websocket.CloseNormalClosure, first.gone(), "the older connection of the same instance")
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	ids := queued(t, h, 1)
@@ -676,7 +612,6 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 
 	silent := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 60*time.Millisecond })
 	mute := silent.connect(t, core.newCredential(QueryWorkload, ""), "q-0", false)
-	mute.fullCopy()
 	assert.Equal(t, websocket.CloseGoingAway, mute.gone(), "a plane that answers no ping")
 }
 
@@ -717,7 +652,6 @@ func TestChannelHandlesWhatAPlaneSends(t *testing.T) {
 		})
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-7", true)
-	p.fullCopy()
 
 	require.NoError(t, p.ws.WriteMessage(websocket.TextMessage, []byte("not a message")))
 	p.send(obsproto.Message{ID: uuid.NewString(), Kind: "test.unknown"})
@@ -745,4 +679,20 @@ func TestChannelHealthLine(t *testing.T) {
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	assert.Equal(t, "not connected: 1 message waits for observability-query", channelHealth(ctx, db, now.Add(time.Second)))
+}
+
+// TestChannelSeenLeavesAnotherCopysConnection: a copy whose last connection closes leaves a seen_at another copy wrote since.
+func TestChannelSeenLeavesAnotherCopysConnection(t *testing.T) {
+	db := queueDB(t)
+	ctx := context.Background()
+	copyOf := func() *hub { return newHub(func() *gorm.DB { return db }, slog.New(slog.DiscardHandler), nil) }
+	first, second := copyOf(), copyOf()
+
+	first.seen(ctx, obsproto.SharedPlane, true)
+	time.Sleep(time.Millisecond)
+	second.seen(ctx, obsproto.SharedPlane, true)
+	first.seen(ctx, obsproto.SharedPlane, false)
+	assert.Equal(t, channelConnected, channelHealth(ctx, db, time.Now()), "the plane is still connected to the second copy")
+	second.seen(ctx, obsproto.SharedPlane, false)
+	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, time.Now()))
 }

@@ -564,7 +564,18 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 
 	// A second instance connects and is sent nothing that was confirmed.
 	w.connect(t, credential, "q-1", handle)
-	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
+	eventually(t, "q-1 listed in the module's health", func() bool {
+		h, err := w.host.Health(context.Background(), observability.Name)
+		require.NoError(t, err)
+		for _, wl := range h.Workloads {
+			for _, in := range wl.Instances {
+				if in.Instance == "q-1" {
+					return true
+				}
+			}
+		}
+		return false
+	})
 	time.Sleep(2 * time.Second)
 	assert.Equal(t, want, cleaner.deleted(), "a confirmed delete is not sent again")
 

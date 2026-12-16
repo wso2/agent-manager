@@ -42,8 +42,6 @@ type Message struct {
 
 // Message kinds.
 const (
-	// KindCopy, from amp-api, is the first message on every connection; its body is a Copy.
-	KindCopy = "copy"
 	// KindAgentDeleted, from amp-api, asks for an agent's spans to be deleted; its body is an AgentDeleted.
 	KindAgentDeleted = "agent.deleted"
 	// KindHealthReport, from the plane, is its view of the trace store; its body is a Report.
@@ -51,16 +49,6 @@ const (
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )
-
-// Copy is the full copy of what a plane must hold, which replaces what it holds of each part.
-type Copy struct {
-	// Plane is the ID of the plane the connection is.
-	Plane string `json:"plane"`
-	// Seq is the newest message made for the plane when the copy was read.
-	Seq int64 `json:"seq"`
-	// Parts is the copy, by part name.
-	Parts map[string]json.RawMessage `json:"parts,omitempty"`
-}
 
 // AgentDeleted names a deleted agent.
 type AgentDeleted struct {

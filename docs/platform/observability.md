@@ -334,17 +334,15 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 observability-query keeps one WebSocket open to `amp-api`, the way an AI Gateway controller does. Everything `amp-api` tells the data plane, and everything the data plane tells `amp-api`, goes over it. observability-query makes no timed calls to `amp-api` for work.
 
 1. **Connect.** observability-query opens `query.channel-url` (`GET /api/internal/v1/ws/observability/connect` on `amp-api`'s internal port) with its credential in the `Authorization: Bearer` header, never in the URL. `amp-api` checks the credential before it upgrades the connection: a wrong one, none, or another workload's is answered `401`. It checks the credential again every 20 seconds while the connection is open, so a revoked credential closes it.
-2. **Full copy.** The first message on every connection is a full copy of what the data plane must hold, so a data plane that was away never works from old data. Today the copy holds nothing; later message kinds add their parts to it.
-3. **Messages.** A message has an ID, a kind and a number. `amp-api` writes each message for the data plane into its database, in the transaction of the change it tells of or, as for [a deleted agent](#deleted-agents), when it handles the change's event, and keeps it until the data plane confirms it by ID. The data plane confirms a message only after the work is done.
-4. **Away.** While no observability-query is connected, messages wait in the table. When it connects they are sent in order. After a reconnect, every message not yet confirmed is sent again; observability-query remembers the IDs it has handled and confirms a repeat without doing the work twice.
-5. **More than one `amp-api`.** Any copy of `amp-api` can write a message. The copy the data plane is connected to reads the table every second and sends it.
-6. **Reconnect.** When the connection drops, observability-query opens it again, waiting 2 seconds at first and up to a minute after failures in a row. `amp-api` pings every 20 seconds; observability-query opens a new connection when it hears nothing for 45 seconds.
+2. **Messages.** A message has an ID, a kind and a number. `amp-api` writes each message for the data plane into its database, in the transaction of the change it tells of or, as for [a deleted agent](#deleted-agents), when it handles the change's event, and keeps it until the data plane confirms it by ID. The data plane confirms a message only after the work is done.
+3. **Away.** While no observability-query is connected, messages wait in the table. When it connects they are sent in order. After a reconnect, every message not yet confirmed is sent again; observability-query remembers the IDs it has handled and confirms a repeat without doing the work twice.
+4. **More than one `amp-api`.** Any copy of `amp-api` can write a message. The copy the data plane is connected to reads the table every second and sends it.
+5. **Reconnect.** When the connection drops, observability-query opens it again, waiting 2 seconds at first and up to a minute after failures in a row. `amp-api` pings every 20 seconds; observability-query opens a new connection when it hears nothing for 45 seconds.
 
 The message kinds:
 
 | Kind | From | What it says |
 |---|---|---|
-| `copy` | `amp-api` | The full copy, first on every connection |
 | `agent.deleted` | `amp-api` | An agent was deleted: delete its spans |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
 | `confirm` | either | The message with this ID was handled |
@@ -374,7 +372,7 @@ Every change is written to the audit log. A custom evaluator's record has its ki
 
 ## Deleted agents
 
-Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's spans with the cleaner login and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
+Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)); once written, the message waits for the data plane however long it is away. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's spans with the cleaner login and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query handles no `agent.deleted` message: the messages wait in `amp-api` until a cleaner login is set, and a deleted agent's spans stay until then or until the TTL removes them.
 
 ## Health
 
