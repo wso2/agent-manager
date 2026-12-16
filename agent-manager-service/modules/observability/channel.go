@@ -42,6 +42,8 @@ const (
 	seenFor = 2*pingEvery + 5*time.Second
 	// deliverBatch is the most messages one read of the table sends.
 	deliverBatch = 200
+	// confirmTries is how often removing a confirmed message is tried.
+	confirmTries = 3
 )
 
 // planeState is a plane's row: its newest message's number and when it was last seen connected.
@@ -116,9 +118,7 @@ type hub struct {
 	tries  map[string][]time.Time
 	// opening counts each plane's connections being opened on this copy.
 	opening map[string]int
-	// marked is when this copy last recorded each plane as connected.
-	marked map[string]time.Time
-	wake   chan struct{}
+	wake    chan struct{}
 }
 
 // newHub is a hub with no connection, for an install with a shared plane; its full copy says which organizations a plane serves.
@@ -126,7 +126,7 @@ func newHub(db func() *gorm.DB, log *slog.Logger, checkIn func(context.Context, 
 	h := &hub{
 		db: db, log: log, checkIn: checkIn, shared: true, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
 		copies: map[string]copySource{}, handlers: map[string]inbound{},
-		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, opening: map[string]int{}, marked: map[string]time.Time{},
+		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, opening: map[string]int{},
 		wake: make(chan struct{}, 1),
 	}
 	h.addCopy(obsproto.PartOrgs, h.orgsCopy)
@@ -198,14 +198,26 @@ func (h *hub) drop(ctx context.Context, id string) error {
 	return h.db().WithContext(ctx).Where("id = ?", id).Delete(&planeMessage{}).Error
 }
 
-// confirmed removes a message its plane confirmed.
+// confirmed removes a message its plane confirmed, in up to confirmTries tries; one left behind is sent again when the plane next connects.
 func (h *hub) confirmed(ctx context.Context, plane, id string) {
 	if !isUUID(id) {
 		return
 	}
-	if err := h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err != nil {
-		h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again", "plane", plane, "message", id, "error", err)
+	var err error
+	for try := 1; ; try++ {
+		if err = h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err == nil {
+			return
+		}
+		if try == confirmTries {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(h.poll):
+		}
 	}
+	h.log.WarnContext(ctx, "observability: removing a confirmed message failed; it is sent again when its plane next connects", "plane", plane, "message", id, "error", err)
 }
 
 // nudge asks run to read the table now.
@@ -366,8 +378,8 @@ func (h *hub) register(c *planeConn) {
 	h.nudge()
 }
 
-// unregister removes a connection and closes it; it reports whether the plane has none left on this copy.
-func (h *hub) unregister(c *planeConn) (last bool) {
+// unregister removes a connection and closes it.
+func (h *hub) unregister(c *planeConn) {
 	h.mu.Lock()
 	if p := h.planes[c.plane]; p != nil {
 		kept := p.conns[:0]
@@ -379,7 +391,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 		if len(kept) != len(p.conns) {
 			p.conns, p.sent = kept, 0
 			p.changes++
-			last = len(kept) == 0
 		}
 		if len(p.conns) == 0 {
 			delete(h.planes, c.plane)
@@ -391,7 +402,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 	h.mu.Unlock()
 	c.close(closeNormal, "closed")
 	h.nudge()
-	return last
 }
 
 // closeAll closes every connection.
@@ -446,42 +456,24 @@ func (h *hub) fullCopy(ctx context.Context, plane string) (obsproto.Message, err
 	return obsproto.Message{Kind: obsproto.KindCopy, Body: body}, nil
 }
 
-// seen records that plane is connected now, or, with connected false, that its last connection here closed; that clears
-// seen_at only if no other copy recorded the plane as connected since this one did.
-func (h *hub) seen(ctx context.Context, plane string, connected bool) {
-	h.mark(ctx, plane, connected, true)
+// seen records that plane is connected now; only live connections write seen_at, so it goes stale once none is left.
+func (h *hub) seen(ctx context.Context, plane string) {
+	h.mark(ctx, plane, true)
 }
 
 // mark is seen; with add false a plane with no row, one disconnected meanwhile, gets none.
-func (h *hub) mark(ctx context.Context, plane string, connected, add bool) {
+func (h *hub) mark(ctx context.Context, plane string, add bool) {
 	db := h.db().WithContext(ctx)
 	now := dbx.Now()
-	var at *time.Time
-	h.mu.Lock()
-	last, markedHere := h.marked[plane]
-	if connected {
-		at = &now
-		h.marked[plane] = now
-	} else {
-		delete(h.marked, plane)
-	}
-	h.mu.Unlock()
-	if !connected && !markedHere {
-		return
-	}
 	mark := func() (int64, error) {
-		q := db.Model(&planeState{}).Where("plane_id = ?", plane)
-		if !connected {
-			q = q.Where("seen_at <= ?", last)
-		}
-		r := q.Update("seen_at", at)
+		r := db.Model(&planeState{}).Where("plane_id = ?", plane).Update("seen_at", now)
 		return r.RowsAffected, r.Error
 	}
 	marked, err := mark()
-	if err == nil && marked == 0 && connected && add {
+	if err == nil && marked == 0 && add {
 		// The plane has no row yet: add it, which another copy may do at the same time, and mark it again if so.
 		var added bool
-		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: at, UpdatedAt: now}); err == nil && !added {
+		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: &now, UpdatedAt: now}); err == nil && !added {
 			_, err = mark()
 		}
 	}
@@ -518,7 +510,10 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 	}
 	var waiting int64
 	live := db.Model(&planeMessage{}).Where("plane_id = ? AND (expires_at IS NULL OR expires_at > ?)", obsproto.SharedPlane, now.UTC())
-	if err := live.Count(&waiting).Error; err != nil || waiting == 0 {
+	if err := live.Count(&waiting).Error; err != nil {
+		return "unknown: counting the plane's messages failed"
+	}
+	if waiting == 0 {
 		return channelNotConnected
 	}
 	if waiting == 1 {

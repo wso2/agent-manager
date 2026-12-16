@@ -1451,65 +1451,6 @@ paths:
   # AI GATEWAY ENDPOINTS
   # ============================================
 
-  /agents/{agentName}/token:
-    post:
-      summary: Generate authentication token for an agent
-      description: |
-        Generates a signed JWT token an external agent publishes its traces with: the
-        observability collector accepts it as the agent's key.
-        The token includes claims for component, environment, organization, and project identifiers.
-      operationId: generateAgentToken
-      parameters:
-        - name: agentName
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Agent name
-        - name: project
-          in: query
-          required: true
-          description: Project handle.
-          schema:
-            type: string
-        - name: environment
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Environment name (defaults to configured default if not provided)
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TokenRequest"
-      responses:
-        "200":
-          description: Token generated successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TokenResponse"
-        "400":
-          description: Invalid request (e.g., invalid expiry duration)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Agent, project, or organization not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
   /agents/{agentName}/identities:
     parameters:
       - name: agentName
@@ -12492,7 +12433,7 @@ paths:
         spans to the OTel collector with, as `Authorization: Bearer`. observability-query
         signs it; amp-api passes the request on and waits up to 10 seconds. The key is
         returned once and stored nowhere. The organization is the caller's; the body names
-        only the lifetime. Needs the same permission as the core's agent key route.
+        only the lifetime, 90 days when not given. Needs `agent:token_manage`.
       operationId: createSpanKey
       parameters:
         - name: agentName
@@ -12529,7 +12470,7 @@ paths:
         "401":
           $ref: "#/components/responses/ObservabilityUnauthorized"
         "404":
-          description: The agent is not in that project of the caller's organization, or the module is not active
+          description: The agent is not in that project of the caller's organization
           content:
             application/json:
               schema:
@@ -15015,7 +14956,7 @@ components:
           type: string
           description: |
             Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-            If not provided, the default expiry from configuration is used.
+            If not provided, the key lasts 90 days.
           example: "720h"
 
     TokenResponse:
@@ -20756,6 +20697,7 @@ components:
           description: >-
             The groupBy value (a project, agent, LLM provider or organization handle, an API
             key name, a user id or a model); null when requests carried none (e.g. no user).
+            "Other keys" sums the API keys the caller is not shown.
           example: support-prod
         project:
           type: string
@@ -20877,7 +20819,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: LLM provider, project or agent handle, or API key name
+          description: LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
         project:
           type: string
           description: The agent's project; agent only
@@ -20952,7 +20894,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute"
+          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change"
         project:
           type: string
           description: "agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)"
@@ -21026,7 +20968,7 @@ components:
       properties:
         usage:
           type: object
-          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
           additionalProperties:
             type: string
         spent:

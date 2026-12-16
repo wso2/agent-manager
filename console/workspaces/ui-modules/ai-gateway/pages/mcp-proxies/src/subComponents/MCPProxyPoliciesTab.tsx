@@ -22,14 +22,17 @@ import {
   type MCPPolicyDefinition,
 } from "@agent-management-platform/api-client";
 import type {
+  ManagedStatus,
   MCPEndpointConfig,
   MCPProxy,
   MCPProxyPolicy,
 } from "@agent-management-platform/types";
 import {
+  managedLockReason,
   PolicyListSection,
   type PolicySelection,
 } from "@agent-management-platform/shared-component";
+import { Alert, Stack } from "@wso2/oxygen-ui";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { MANAGED_MCP_POLICY_NAMES } from "../constants";
 
@@ -65,14 +68,19 @@ export type MCPProxyPoliciesTabProps = {
   orgName?: string;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 export function MCPProxyPoliciesTab({
   config,
   orgName,
   onUpdate,
+  managed,
 }: MCPProxyPoliciesTabProps) {
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   const {
     data: catalogData,
     isLoading: isLoadingCatalog,
@@ -146,40 +154,43 @@ export function MCPProxyPoliciesTab({
   );
 
   return (
-    <PolicyListSection
-      policies={visibleSelections}
-      onAdd={replacePolicy}
-      onEdit={replacePolicy}
-      onRemove={removePolicy}
-      onReorder={reorderPolicies}
-      readOnly={!canWrite}
-      catalogData={catalogData}
-      isLoadingCatalog={isLoadingCatalog}
-      catalogError={catalogError}
-      filterPolicies={(items) =>
-        items.filter((policy) => !isManagedMCPPolicy(policy.name))
-      }
-      getPolicyDefinitionVersion={(policy) =>
-        (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
-      }
-      getPolicyUnavailableReason={(policy) =>
-        (policy as MCPPolicyDefinition).unavailableReason
-      }
-      title="Policies"
-      description="Add policies to this server and drag to change their execution order."
-      addButtonLabel="Add policy"
-      drawerAddTitle="Add Policy"
-      drawerEditTitle="Edit Policy"
-      drawerAddSubtitle="Choose a policy to configure advanced options."
-      drawerEditSubtitle="Update the policy configuration."
-      policyNoun="policy"
-      loadingLabel="Loading policies..."
-      searchPlaceholder="Search policies"
-      catalogErrorLabel="Failed to load policies."
-      emptySearchTitle="No policies match your search"
-      emptyCatalogTitle="No policies available"
-      emptyCatalogDescription="The policy hub lists no MCP policies."
-    />
+    <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
+      <PolicyListSection
+        policies={visibleSelections}
+        onAdd={replacePolicy}
+        onEdit={replacePolicy}
+        onRemove={removePolicy}
+        onReorder={reorderPolicies}
+        readOnly={!canWrite}
+        catalogData={catalogData}
+        isLoadingCatalog={isLoadingCatalog}
+        catalogError={catalogError}
+        filterPolicies={(items) =>
+          items.filter((policy) => !isManagedMCPPolicy(policy.name))
+        }
+        getPolicyDefinitionVersion={(policy) =>
+          (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
+        }
+        getPolicyUnavailableReason={(policy) =>
+          (policy as MCPPolicyDefinition).unavailableReason
+        }
+        title="Policies"
+        description="Add policies to this server and drag to change their execution order."
+        addButtonLabel="Add policy"
+        drawerAddTitle="Add Policy"
+        drawerEditTitle="Edit Policy"
+        drawerAddSubtitle="Choose a policy to configure advanced options."
+        drawerEditSubtitle="Update the policy configuration."
+        policyNoun="policy"
+        loadingLabel="Loading policies..."
+        searchPlaceholder="Search policies"
+        catalogErrorLabel="Failed to load policies."
+        emptySearchTitle="No policies match your search"
+        emptyCatalogTitle="No policies available"
+        emptyCatalogDescription="The policy hub lists no MCP policies."
+      />
+    </Stack>
   );
 }
 

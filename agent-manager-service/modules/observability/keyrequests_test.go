@@ -481,7 +481,7 @@ func TestSignedKeyIsKeptOnceFromItsOwnPlane(t *testing.T) {
 	assert.Equal(t, "first", string(opened), "a second answer replaced the first")
 }
 
-// TestKeySignIsNotSentOnceItsCallGaveUp: a key.sign whose wait has ended is dropped unsent when the plane connects.
+// TestKeySignIsNotSentOnceItsCallGaveUp: a key.sign whose wait has ended is not counted as waiting, and is dropped unsent when the plane connects.
 func TestKeySignIsNotSentOnceItsCallGaveUp(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
@@ -491,6 +491,7 @@ func TestKeySignIsNotSentOnceItsCallGaveUp(t *testing.T) {
 	require.NoError(t, h.queue(ctx, obsproto.SharedPlane, outbound{
 		ID: id, Kind: obsproto.KindKeySign, Body: obsproto.KeySign{Kind: obsproto.KeyKindAgent}, Expires: dbx.Now().Add(-time.Second),
 	}))
+	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, time.Now()), "health counts no message whose wait has ended")
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	conn.fullCopy()
 	conn.quiet("the call's wait has ended")

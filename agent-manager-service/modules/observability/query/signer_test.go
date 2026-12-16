@@ -120,20 +120,28 @@ func TestSignerMakesItsKeyOnceAndKeepsIt(t *testing.T) {
 	}
 }
 
-// TestSignerRefusesAKeyFileOthersMayRead: a key file a group or others may
-// read, or one that isn't a P-256 PKCS #8 key, stops the start, and no error
-// holds the file.
+// TestSignerRefusesAKeyFileOthersMayRead: a key file others may read or its
+// group may change, or one that isn't a P-256 PKCS #8 key, stops the start,
+// and no error holds the file. One its group may only read loads.
 func TestSignerRefusesAKeyFileOthersMayRead(t *testing.T) {
-	_, path := newSigner(t)
+	s, path := newSigner(t)
 	pemBytes, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0o640); err != nil {
+	for _, mode := range []os.FileMode{0o644, 0o604, 0o660, 0o620} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadSigner(path); err == nil || !strings.Contains(err.Error(), "0600") {
+			t.Errorf("a key file of mode %v: %v, want a refusal", mode, err)
+		}
+	}
+	if err := os.Chmod(path, 0o440); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadSigner(path); err == nil || !strings.Contains(err.Error(), "0600") {
-		t.Errorf("a key file its group may read: %v, want a refusal", err)
+	if again, err := LoadSigner(path); err != nil || again.kid != s.kid {
+		t.Errorf("a key file its group may read, as a Kubernetes Secret is mounted: %v", err)
 	}
 	dir := t.TempDir()
 	for name, body := range map[string][]byte{

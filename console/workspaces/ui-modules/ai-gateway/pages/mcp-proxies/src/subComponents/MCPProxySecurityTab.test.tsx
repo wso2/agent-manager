@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
+import type { ManagedStatus, MCPEndpointConfig } from "@agent-management-platform/types";
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
@@ -53,6 +53,7 @@ vi.mock("./CreateScopeDrawer", () => ({
   },
 }));
 
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { MCPProxySecurityTab } from "./MCPProxySecurityTab";
 
 const onUpdate = vi.fn();
@@ -307,5 +308,31 @@ describe("MCPProxySecurityTab with OAuth security", () => {
     const props = hoisted.drawerProps[hoisted.drawerProps.length - 1];
     expect(props.tools).toEqual(["search", "delete_repo"]);
     expect([...(props.blockedTools as Set<string>)]).toEqual(["delete_repo"]);
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxySecurityTab of a managed proxy", () => {
+  it("is read only, hides Save and Create Scope, and says why", () => {
+    renderTab(apiKeyConfig, { managed: managedByGateway });
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Create Scope/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(apiKeyConfig);
+    expect(screen.getByLabelText("Header Key")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

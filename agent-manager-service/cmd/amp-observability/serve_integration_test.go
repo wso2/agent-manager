@@ -175,20 +175,23 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	// Reads wait until the channel's full copy says which organizations the plane serves.
-	status := http.StatusServiceUnavailable
-	for deadline = time.Now().Add(10 * time.Second); status == http.StatusServiceUnavailable && time.Now().Before(deadline); {
+	// The keys download after serve answers, and the channel's full copy says which organizations the plane serves;
+	// until both, a user token gets 503.
+	deadline = time.Now().Add(10 * time.Second)
+	for {
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		if status = resp.StatusCode; status == http.StatusServiceUnavailable {
+		if resp.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline) {
 			time.Sleep(50 * time.Millisecond)
+			continue
 		}
-	}
-	if status != http.StatusOK {
-		t.Errorf("a user token: %d, want 200", status)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("a user token: %d, want 200", resp.StatusCode)
+		}
+		break
 	}
 	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)

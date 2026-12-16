@@ -349,7 +349,7 @@ export function LLMProviderGatewaySummary({
                   <Typography variant="body2" color="text.secondary">
                     Not deployed
                   </Typography>
-                  {onGoToDeploymentTab && (
+                  {onGoToDeploymentTab && !providerData.managed && (
                     <Link
                       component="button"
                       variant="body2"
@@ -376,6 +376,7 @@ export function LLMProviderGatewaySummary({
           onClearApiKeyError={() => setApiKeyError(null)}
           emptyMessage="No invoke URLs available. Deploy this provider to an AI gateway to see invoke URLs and generate API keys."
           readOnly={!canManageKeys}
+          locked={!!providerData.managed}
         />
       )}
     </Stack>

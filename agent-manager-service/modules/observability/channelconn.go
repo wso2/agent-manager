@@ -131,6 +131,9 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, modkit.ErrUnsupportedProtocol):
 		refuse(w, http.StatusConflict, obsproto.ProtocolRefused, "amp-api speaks "+obsproto.Protocol)
 		return
+	case errors.Is(err, modkit.ErrInvalidCheckIn):
+		refuse(w, http.StatusBadRequest, "invalid_request", "the instance, protocol and version headers hold no spaces")
+		return
 	case err != nil:
 		h.log.ErrorContext(ctx, "observability: checking a plane's connection failed", "error", err)
 		refuse(w, http.StatusServiceUnavailable, "unavailable", "the connection could not be checked; retry")
@@ -179,7 +182,7 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Seen before it can get a message, so a call that gives up on a message sent to it cancels what it asked for.
-	h.seen(ctx, plane, true)
+	h.seen(ctx, plane)
 	h.register(c)
 	h.release(plane)
 	reserved = false
@@ -188,11 +191,7 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	go h.keepAlive(ctx, c, in, stop)
 	h.read(ctx, c)
 	close(stop)
-	if h.unregister(c) {
-		gone, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		h.seen(gone, plane, false)
-		cancel()
-	}
+	h.unregister(c)
 	h.log.InfoContext(ctx, "observability: a plane disconnected", "plane", plane, "instance", c.instance)
 }
 
@@ -294,7 +293,7 @@ func (h *hub) keepAlive(ctx context.Context, c *planeConn, in modkit.CheckIn, st
 			c.close(closeRefused, "the credential is no longer accepted")
 			return
 		}
-		h.mark(ctx, c.plane, true, false)
+		h.mark(ctx, c.plane, false)
 		if err := c.frame(websocket.PingMessage, nil); err != nil {
 			c.close(closeGoingAway, "ping failed")
 			return

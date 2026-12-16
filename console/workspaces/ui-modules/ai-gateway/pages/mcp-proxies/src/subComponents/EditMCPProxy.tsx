@@ -39,7 +39,10 @@ import {
   useListGateways,
   useUpdateMCPProxy,
 } from "@agent-management-platform/api-client";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  managedLockReason,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
   type Environment,
@@ -85,6 +88,8 @@ function EditMCPProxyForm({
   viewHref,
 }: EditMCPProxyFormProps) {
   const navigate = useNavigate();
+  // A proxy an AI Gateway manages keeps only its description editable.
+  const locked = !!proxy.managed;
   const [formData, setFormData] = useState<EditMCPProxyFormValues>({
     name: proxy.name,
     version: proxy.version,
@@ -143,14 +148,17 @@ function EditMCPProxyForm({
         (proxy.endpoints ?? []).map((endpoint) => [endpoint.id, endpoint]),
       );
       const usedHandles = new Set<string>();
-      const nextEndpoints = endpoints.map((draft, index) =>
-        draftToEndpoint(
-          draft,
-          index,
-          existingByHandle.get(draft.id),
-          usedHandles,
-        ),
-      );
+      // Locked endpoints go back exactly as read, so the backend sees them unchanged.
+      const nextEndpoints = locked
+        ? (proxy.endpoints ?? [])
+        : endpoints.map((draft, index) =>
+            draftToEndpoint(
+              draft,
+              index,
+              existingByHandle.get(draft.id),
+              usedHandles,
+            ),
+          );
 
       try {
         await updateMCPProxy({
@@ -170,7 +178,7 @@ function EditMCPProxyForm({
       }
     },
     [
-      formData, validateForm, endpoints, updateMCPProxy, orgId, proxy,
+      formData, validateForm, endpoints, updateMCPProxy, orgId, proxy, locked,
       allowNavigation, navigate, viewHref,
     ],
   );
@@ -189,6 +197,7 @@ function EditMCPProxyForm({
   return (
     <form onSubmit={handleSubmit}>
       <Stack spacing={3}>
+        {proxy.managed && <Alert severity="info">{managedLockReason(proxy.managed)}</Alert>}
         {errorMessage && (
           <Alert severity="error">
             <Typography variant="body2">{errorMessage}</Typography>
@@ -206,7 +215,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("name", e.target.value)}
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isPending}
+                disabled={isPending || locked}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -232,7 +241,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("version", e.target.value)}
                 error={Boolean(errors.version)}
                 helperText={errors.version}
-                disabled={isPending}
+                disabled={isPending || locked}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -247,7 +256,7 @@ function EditMCPProxyForm({
                 onChange={(e) => handleFieldChange("context", e.target.value)}
                 error={Boolean(errors.context)}
                 helperText={errors.context}
-                disabled={isPending}
+                disabled={isPending || locked}
               />
             </Grid>
             <Grid
@@ -293,6 +302,7 @@ function EditMCPProxyForm({
               onEditingIdChange={setEditingId}
               emptyStateText="No endpoints configured yet."
               onEndpointFormDirtyChange={setIsEndpointFormDirty}
+              disabled={locked}
             />
           </Stack>
         </Form.Stack>
