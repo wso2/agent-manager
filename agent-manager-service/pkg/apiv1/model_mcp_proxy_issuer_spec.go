@@ -21,7 +21,7 @@ var _ MappedNullable = &McpProxyIssuerSpec{}
 type McpProxyIssuerSpec struct {
 	// The exact issuer URL (iss), the issuer of one of the organization's identity providers. Required on create; fixed afterwards.
 	Issuer *string `json:"issuer,omitempty"`
-	// Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+	// Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
 	Audience NullableString       `json:"audience,omitempty"`
 	Tools    []McpProxyIssuerTool `json:"tools,omitempty"`
 }

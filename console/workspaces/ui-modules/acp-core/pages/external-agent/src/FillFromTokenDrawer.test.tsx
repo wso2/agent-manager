@@ -60,12 +60,26 @@ const decode = async (payload: unknown) => {
 };
 
 describe("FillFromTokenDrawer", () => {
+  it("keeps a selected token while trust is rechecked, but blocks applying it", async () => {
+    const apply = vi.fn();
+    const props = { issuer, onClose: vi.fn(), onApply: apply };
+    const { rerender } = render(<FillFromTokenDrawer open canApply {...props} />);
+    await decode({ iss: issuer, sub: "agent" });
+    fireEvent.click(screen.getByRole("checkbox"));
+    rerender(<FillFromTokenDrawer open canApply={false} {...props} />);
+    expect(screen.getByLabelText("Token")).toHaveValue(jwt({ iss: issuer, sub: "agent" }));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Use selected claims" })).toBeDisabled();
+    rerender(<FillFromTokenDrawer open canApply {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "Use selected claims" }));
+    expect(apply).toHaveBeenCalledOnce();
+  });
   it("copies only selected claims without network or storage", async () => {
     const apply = vi.fn(),
       close = vi.fn();
     const network = vi.spyOn(globalThis, "fetch");
     const storage = vi.spyOn(Storage.prototype, "setItem");
-    render(<FillFromTokenDrawer open issuer={issuer} onClose={close} onApply={apply} />);
+    render(<FillFromTokenDrawer open canApply issuer={issuer} onClose={close} onApply={apply} />);
     expect(screen.getByText(/signature is not verified/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use selected claims" })).toBeDisabled();
     await decode({ iss: issuer, sub: "agent", roles: "admin", oid: "object" });
@@ -79,7 +93,7 @@ describe("FillFromTokenDrawer", () => {
     storage.mockRestore();
   });
   it("clears token, results, selection and errors on close and issuer change", async () => {
-    const props = { issuer, onClose: vi.fn(), onApply: vi.fn() };
+    const props = { issuer, canApply: true, onClose: vi.fn(), onApply: vi.fn() };
     const { rerender } = render(<FillFromTokenDrawer open {...props} />);
     await decode({ iss: issuer, sub: "agent" });
     fireEvent.click(screen.getByRole("checkbox"));
@@ -95,7 +109,9 @@ describe("FillFromTokenDrawer", () => {
     expect(screen.getByRole("button", { name: "Use selected claims" })).toBeDisabled();
   });
   it("limits selection to ten and clears results when token changes", async () => {
-    render(<FillFromTokenDrawer open issuer={issuer} onClose={vi.fn()} onApply={vi.fn()} />);
+    render(
+      <FillFromTokenDrawer open canApply issuer={issuer} onClose={vi.fn()} onApply={vi.fn()} />,
+    );
     await decode({
       iss: issuer,
       ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`c${i}`, "a"])),
@@ -113,7 +129,7 @@ describe("FillFromTokenDrawer", () => {
   });
   it("explains tokens without eligible strings and supports drawer close", async () => {
     const close = vi.fn();
-    render(<FillFromTokenDrawer open issuer={issuer} onClose={close} onApply={vi.fn()} />);
+    render(<FillFromTokenDrawer open canApply issuer={issuer} onClose={close} onApply={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Token"), { target: { value: jwt({ iss: issuer, exp: 1 }) } });
     await screen.findByText(/No eligible string claims/, {}, { timeout: 2000 });
     fireEvent.click(screen.getByRole("button", { name: /close/i }));

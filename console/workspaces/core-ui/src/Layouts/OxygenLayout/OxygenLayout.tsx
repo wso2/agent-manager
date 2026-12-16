@@ -26,7 +26,7 @@ import {
   UserMenu,
 } from "@wso2/oxygen-ui";
 import { generatePath, Outlet, useNavigate, useParams } from "react-router-dom";
-import { Boxes, LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
+import { LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
 import { ProfileDrawer } from "./ProfileDrawer";
 import { hasIdentityProvider, useAuthHooks } from "@agent-management-platform/auth";
 import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
@@ -37,7 +37,6 @@ import { AgentFrameHeader, AgentTabsContext } from "./AgentFrame";
 import { TopNavigation } from "./TopNavigation";
 import { orgRouteId, useGetUserProfile, useListOrganizations } from "@agent-management-platform/api-client";
 import { MountPoints } from "../../types";
-import { isMarketplaceEnabled, MODULE_MANAGER_ROUTE } from "../../pages/ModuleManager";
 
 // Oxygen UI's UserMenu treats a non-URL `avatar` string as literal initials
 // text (see getUserMenuAvatarProps), so this doubles as the no-picture
@@ -247,13 +246,6 @@ export function OxygenLayout() {
                     icon={<Settings />}
                     label="Profile settings"
                     onClick={() => setProfileOpen(true)}
-                  />
-                )}
-                {orgId && isMarketplaceEnabled() && (
-                  <UserMenu.Item
-                    icon={<Boxes />}
-                    label="AI module manager"
-                    onClick={() => navigate(generatePath(MODULE_MANAGER_ROUTE, { orgId }))}
                   />
                 )}
                 <UserMenu.Logout icon={<LogOut />} label="Sign out" onClick={handleLogout} />

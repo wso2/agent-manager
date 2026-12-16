@@ -25,6 +25,7 @@ import {
   getAgent,
   listAgents,
   listOrgAgents,
+  listAllAgents,
   generateAgentToken,
   updateAgent,
   getAgentRoles,
@@ -90,6 +91,17 @@ export function useListAgents(
     queryKey: ['agents', params, query],
     queryFn: async () => agentListFromDocuments(await listAgents(params, query, getToken)),
     enabled: !!params.orgName && !!params.projName,
+  });
+}
+
+// Every agent in every project, in full, for the org-level agents table. Keyed under
+// 'agents' so creating or deleting an agent refreshes it too.
+export function useListAllAgents(params: ListOrgAgentsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentListResponse>({
+    queryKey: ['agents', params, 'all'],
+    queryFn: async () => agentListFromDocuments(await listAllAgents(params, getToken)),
+    enabled: !!params.orgName,
   });
 }
 

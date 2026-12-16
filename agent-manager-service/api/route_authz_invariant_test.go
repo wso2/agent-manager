@@ -95,6 +95,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and judge connection routes, mounted with modkit.Runtime.Handle: " +
+		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
@@ -106,7 +108,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"audited as authn:login.",
 	{"registerFileAuthRoutes", "Handle", "OPTIONS /auth/login"}: "the CORS preflight for the sign-in route above. ServeMux matches by method, so " +
 		"without its own pattern the browser's preflight would 405 before reaching the CORS middleware.",
-	{"registerHealthCheck", "HandleFunc", "GET /healthz"}: "unauthenticated liveness probe.",
+	{"registerHealthCheck", "HandleFunc", "GET /healthz"}:       "database readiness probe.",
+	{"registerHealthCheck", "HandleFunc", "GET /healthz/vault"}: "vault monitoring probe exposing only aggregate availability.",
 	{"registerTelemetryRoutes", "HandleFuncWithValidation", "POST /telemetry/console-actions"}: "lets an authenticated user report their own console UI activity under their own " +
 		"identity; any permission gating it would have to be granted to every role that can open the console, and the payload is " +
 		"validated against a server-side action allowlist rather than by RBAC.",
@@ -149,6 +152,7 @@ var gatewayInternalRoutes = []string{
 	"GET /deployments",
 	"POST /deployments/fetch-batch",
 	"POST /artifacts/exists",
+	"POST /artifacts/import-gateway-artifacts",
 	"GET /applications",
 	"POST /gateways/{gatewayId}/manifest",
 	"POST /gateways/{gatewayId}/pricing",
@@ -156,9 +160,27 @@ var gatewayInternalRoutes = []string{
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
+	// Authenticated by the gateway's api-key inside the handler, and scoped to the secrets the calling gateway's
+	// own deployed artifacts refer to.
+	"GET /secrets",
+	"GET /secrets/{handle}/value",
+}
+
+// observabilityHostEnforced are the evaluation permissions, which TestObservabilityRoutesAreAuthorized pins per route.
+var observabilityHostEnforced = []string{
+	"observability.EvaluatorRead", "observability.EvaluatorCreate", "observability.EvaluatorUpdate",
+	"observability.EvaluatorDelete", "observability.MonitorRead", "observability.MonitorCreate",
+	"observability.MonitorUpdate", "observability.MonitorDelete", "observability.MonitorExecute",
+	"observability.JudgeManage",
 }
 
 func init() {
+	for _, perm := range observabilityHostEnforced {
+		declaredButUnenforcedPermissions[perm] = "ENFORCED BY THE MODULE HOST: the route's permission is applied by " +
+			"RouteRegistrar.HandleModuleRoute, and TestObservabilityRoutesAreAuthorized checks which route it gates."
+	}
+	declaredButUnenforcedPermissions["observability.EvaluatorWriteCode"] = "ENFORCED BY THE OBSERVABILITY MODULE: " +
+		"creating or changing a code evaluator needs it besides the route's own permission (evaluation.mayWrite)."
 	for _, pattern := range gatewayInternalRoutes {
 		unguardedRouteAllowlist[routeKey{"RegisterGatewayInternalRoutes", "HandleFuncWithValidation", pattern}] = "gateway-to-control-plane endpoint on the separately exposed internal listener."
 	}

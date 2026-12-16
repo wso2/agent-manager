@@ -108,8 +108,7 @@ spec:
               port: http
             periodSeconds: 5
           livenessProbe:
-            httpGet:
-              path: /healthz
+            tcpSocket:
               port: http
             periodSeconds: 10
             failureThreshold: 6

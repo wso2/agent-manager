@@ -70,6 +70,7 @@ type Gateway struct {
 	LLMProviderDeploymentService *gwsvc.LLMProviderDeploymentService
 	PlatformGatewayService       *gwsvc.PlatformGatewayService
 	MCPProxyService              *gwsvc.MCPProxyService
+	AgentCatalog                 *gwsvc.AgentCatalog
 	AgentConfigurationService    gwsvc.AgentConfigurationService
 	AgentGateway                 *gwsvc.AgentGatewayService
 	IdentityDirectory            *gwsvc.IdentityDirectory

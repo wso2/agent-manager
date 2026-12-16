@@ -103,16 +103,16 @@ describe("ProviderSelectDrawer", () => {
     renderDrawer();
     expect(screen.getByText("Pick one for dev.")).toBeInTheDocument();
     // Per-consumer limits.
-    expect(screen.getByText("Your Quota:")).toBeInTheDocument();
-    expect(screen.getByText("Requests: 1,000/min · Tokens: 50,000/2 hr · Budget: $0.005000/day")).toBeInTheDocument();
+    expect(screen.getByText("1,000 req/min · 50,000 tokens/2 hr · $0.005000/day")).toBeInTheDocument();
     expect(screen.getByText("pii, toxicity, jailbreak +1 more")).toBeInTheDocument();
     expect(screen.getByText(/Deployed/)).toBeInTheDocument();
     // Falls back to the org-wide provider limit.
-    expect(screen.getAllByText("Your Quota (org-wide limit):")).toHaveLength(2);
-    expect(screen.getByText("Budget: $25.00/month")).toBeInTheDocument();
-    expect(screen.getByText("Enabled (no numeric limits set)")).toBeInTheDocument();
-    expect(screen.getByText("Configured (disabled)")).toBeInTheDocument();
-    expect(screen.getAllByText("None").length).toBeGreaterThan(0);
+    expect(screen.getByText("Org-wide: $25.00/month")).toBeInTheDocument();
+    expect(screen.getByText("Rate limited")).toBeInTheDocument();
+    expect(screen.getByText("Rate limit off")).toBeInTheDocument();
+    expect(screen.getAllByText("No guardrails").length).toBeGreaterThan(0);
+    // The provider's template shows under its name.
+    expect(screen.getByText("OpenAI")).toBeInTheDocument();
   });
 
   it("marks the selected provider", () => {

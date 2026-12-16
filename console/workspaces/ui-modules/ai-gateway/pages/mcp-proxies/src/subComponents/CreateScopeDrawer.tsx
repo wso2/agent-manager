@@ -293,6 +293,7 @@ export function CreateScopeDrawer({
       selectedRolesByEnv,
       updateRole,
       onClose,
+      markCompleted,
     ],
   );
 

@@ -18,6 +18,7 @@ package aigateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -65,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 40)
+	require.Len(t, tables, 43)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -276,6 +278,146 @@ func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
 	assert.Contains(t, refused.Message, "weather-proxy")
 }
 
+// eventRuntime keeps the handlers a module subscribes, by event type.
+type eventRuntime struct {
+	modkit.Runtime
+	handlers map[string]modkit.EventHandler
+}
+
+func (r *eventRuntime) Subscribe(eventType string, h modkit.EventHandler) {
+	r.handlers[eventType] = h
+}
+
+type redeployRecorder struct{ calls []string }
+
+func (r *redeployRecorder) RedeployLLMProvider(_ context.Context, _, id string) error {
+	r.calls = append(r.calls, id)
+	return nil
+}
+
+func (r *redeployRecorder) TeardownLLMProvider(context.Context, string) error { return nil }
+
+func (r *redeployRecorder) RedeployProxiesOn(_ context.Context, _, id string) error {
+	r.calls = append(r.calls, id)
+	return nil
+}
+
+const (
+	importedData = `{"id":"p1","managed":{"manager":"ai-gateway","sourceLabel":"gw"}}`
+	otherData    = `{"id":"p1","managed":{"manager":"other-module","sourceLabel":"x"}}`
+	userData     = `{"id":"p1"}`
+)
+
+func deliver(t *testing.T, eventType string, h modkit.EventHandler, data string) {
+	t.Helper()
+	require.NoError(t, h(context.Background(), modkit.Event{Type: eventType, OrgID: "org", Data: json.RawMessage(data)}))
+}
+
+func TestProviderUpdatedEventFromImportRedeploysNothing(t *testing.T) {
+	rec := &redeployRecorder{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviders(rt, rec)
+	h := rt.handlers[modkit.EventLLMProviderUpdated]
+	require.NotNil(t, h)
+
+	deliver(t, modkit.EventLLMProviderUpdated, h, importedData)
+
+	assert.Empty(t, rec.calls)
+}
+
+func TestProviderUpdatedEventFromUserRedeploys(t *testing.T) {
+	rec := &redeployRecorder{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviders(rt, rec)
+	h := rt.handlers[modkit.EventLLMProviderUpdated]
+
+	deliver(t, modkit.EventLLMProviderUpdated, h, userData)
+	deliver(t, modkit.EventLLMProviderUpdated, h, otherData)
+
+	assert.Equal(t, []string{"p1", "p1"}, rec.calls, "an unmanaged row and another module's row are redeployed")
+}
+
+func TestMCPServerUpdatedEventFromImportRedeploysNothing(t *testing.T) {
+	rec := &redeployRecorder{}
+	// A server that lists no tools: nothing to prune, so only the redeploy is observed.
+	core := pruneRuntime{core: serverWithTools(`[]`), logger: slog.New(slog.DiscardHandler)}
+	rt := &eventRuntime{Runtime: core, handlers: map[string]modkit.EventHandler{}}
+	subscribeMCPServers(rt, rec, &gwrepomocks.MCPProxyIssuerRepositoryMock{})
+	h := rt.handlers[modkit.EventMCPServerUpdated]
+	require.NotNil(t, h)
+
+	deliver(t, modkit.EventMCPServerUpdated, h, importedData)
+	assert.Empty(t, rec.calls)
+	deliver(t, modkit.EventMCPServerUpdated, h, userData)
+	assert.Equal(t, []string{"p1"}, rec.calls)
+}
+
+func TestFromThisModuleIgnoresMalformedData(t *testing.T) {
+	assert.False(t, fromThisModule(modkit.Event{Data: json.RawMessage(`not json`)}))
+	assert.False(t, fromThisModule(modkit.Event{}))
+}
+
+// The delete hooks forget what the module imported of a row, in the delete's transaction.
+// A budget on an imported provider refuses its delete before the import is forgotten.
+func TestFinalizeKeepsTheImportOfAProviderABudgetUses(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	org, provider, handle := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String(), "openai-gw"
+	repo := gwrepo.NewGatewayImportRepo(g)
+	require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{OUID: org, Kind: "llm_provider", Handle: handle, CoreID: provider}))
+	budget := gwmodels.Budget{OrgID: org, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Gateway cap", Status: "active",
+		Limit:   gwmodels.BudgetLimit{Amount: "50", Period: "month", Action: "allow"},
+		Filters: []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &handle}},
+	}}
+	require.NoError(t, gwrepo.NewBudgetRepository(g, nil).CreateForControlPlane(ctx, &budget, "gateway-cap"))
+
+	finalize := captureHooks(g).hooks[modkit.ResourceLLMProvider+"/"+string(modkit.Finalize)]
+	require.NotNil(t, finalize)
+	err := g.Transaction(func(tx *gorm.DB) error {
+		return finalize(ctx, modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: provider, Object: map[string]any{"handle": handle}, Tx: tx})
+	})
+	var refused *modkit.Error
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Contains(t, refused.Message, "gateway-cap")
+
+	c, err := repo.Claim(ctx, nil, org, "llm_provider", handle)
+	require.NoError(t, err)
+	require.NotNil(t, c, "the refused delete keeps the import's claim")
+	assert.Equal(t, provider, c.CoreID)
+}
+
+func TestFinalizeHooksForgetImports(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	id := func() string { return uuid.Must(uuid.NewV7()).String() }
+	org, provider, server := id(), id(), id()
+	repo := gwrepo.NewGatewayImportRepo(g)
+	for kind, core := range map[string]string{"llm_provider": provider, "mcp_server": server} {
+		require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{OUID: org, Kind: kind, Handle: "h-" + kind, CoreID: core}))
+	}
+	require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{OUID: org, Kind: "llm_provider_template", Handle: "tpl", CoreID: id()}))
+	hooks := captureHooks(g)
+	run := func(resource, coreID string, obj map[string]any) {
+		h := hooks.hooks[resource+"/"+string(modkit.Finalize)]
+		require.NotNil(t, h, resource)
+		require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+			return h(ctx, modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: coreID, Object: obj, Tx: tx})
+		}))
+	}
+
+	run(modkit.ResourceLLMProvider, provider, map[string]any{"handle": "h-llm_provider"})
+	run(modkit.ResourceMCPServer, server, map[string]any{"handle": "h-mcp_server"})
+	run(modkit.ResourceLLMProviderTemplate, id(), map[string]any{"handle": "tpl"})
+
+	for kind, handle := range map[string]string{"llm_provider": "h-llm_provider", "mcp_server": "h-mcp_server", "llm_provider_template": "tpl"} {
+		c, err := repo.Claim(ctx, nil, org, kind, handle)
+		require.NoError(t, err)
+		assert.Nil(t, c, kind)
+	}
+}
+
 // An LLM provider that a budget filters on, and a notification channel a budget sends warnings to, are not
 // deleted: the provider's Validate and Finalize hooks and the channel's Validate hook refuse with a 409 naming the
 // budget. Another provider, another channel and another organization are not affected.
@@ -343,4 +485,99 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 		require.NoError(t, validate(ctx, req(org, "ops-email")), "no budget sends to it")
 		require.NoError(t, validate(ctx, req(other, channel)), "the budget is another organization's")
 	})
+}
+
+// pruneRuntime is the part of the module runtime the MCP server handler reads: the core and a logger.
+type pruneRuntime struct {
+	modkit.Runtime
+	core   modkit.CoreAPI
+	logger *slog.Logger
+}
+
+func (r pruneRuntime) Core() modkit.CoreAPI { return r.core }
+func (r pruneRuntime) Logger() *slog.Logger { return r.logger }
+
+type redeployerFunc func(ctx context.Context, orgID, serverID string) error
+
+func (f redeployerFunc) RedeployProxiesOn(ctx context.Context, orgID, serverID string) error {
+	return f(ctx, orgID, serverID)
+}
+
+// serverCore answers the one core call the handler makes.
+type serverCore struct {
+	modkit.CoreAPI
+	server modkit.MCPServer
+	err    error
+}
+
+func (c serverCore) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	return c.server, c.err
+}
+
+func serverWithTools(tools string) serverCore {
+	return serverCore{server: modkit.MCPServer{ID: "srv", Handle: "ledger", Tools: json.RawMessage(tools)}}
+}
+
+// The handler always redeploys, then returns the redeploy and cleanup errors together so the dispatcher retries.
+func TestMCPServerUpdatedRedeploysAndReturnsBothErrors(t *testing.T) {
+	event := modkit.Event{OrgID: "org1", Data: json.RawMessage(`{"id":"srv"}`)}
+	readErr, pruneErr, redeployErr := errors.New("core down"), errors.New("db down"), errors.New("queue down")
+	prune := func(err error, calls *[]time.Time) *gwrepomocks.MCPProxyIssuerRepositoryMock {
+		return &gwrepomocks.MCPProxyIssuerRepositoryMock{
+			PruneRulesForServerFunc: func(_ context.Context, _, _ string, keep []string, notAfter time.Time) (int64, error) {
+				assert.Equal(t, []string{"a"}, keep)
+				*calls = append(*calls, notAfter)
+				return 1, err
+			},
+		}
+	}
+	discard := slog.New(slog.DiscardHandler)
+	var calls []time.Time
+
+	for name, tc := range map[string]struct {
+		core       modkit.CoreAPI
+		repo       *gwrepomocks.MCPProxyIssuerRepositoryMock
+		redeploy   error
+		want       []error
+		wantPrunes int
+	}{
+		"all fine":             {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), nil, nil, 1},
+		"server read fails":    {serverCore{err: readErr}, prune(nil, &calls), nil, []error{readErr}, 0},
+		"prune fails":          {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), nil, []error{pruneErr}, 1},
+		"redeploy fails":       {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), redeployErr, []error{redeployErr}, 1},
+		"both fail":            {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), redeployErr, []error{redeployErr, pruneErr}, 1},
+		"redeploy after read":  {serverCore{err: readErr}, prune(nil, &calls), redeployErr, []error{redeployErr, readErr}, 0},
+		"unparsable tool list": {serverWithTools(`not json`), prune(nil, &calls), nil, nil, 0},
+		"no tools listed":      {serverWithTools(`[]`), prune(nil, &calls), nil, nil, 0},
+	} {
+		calls = nil
+		redeployed := 0
+		h := mcpServerUpdated(pruneRuntime{core: tc.core, logger: discard},
+			redeployerFunc(func(context.Context, string, string) error { redeployed++; return tc.redeploy }), tc.repo)
+		before := time.Now().UTC()
+		err := h(context.Background(), event)
+		assert.Equal(t, 1, redeployed, name+": the redeploy always runs")
+		assert.Len(t, calls, tc.wantPrunes, name)
+		if tc.wantPrunes > 0 {
+			assert.False(t, calls[0].Before(before.Add(-pruneSkewMargin-time.Second)) || calls[0].After(time.Now().UTC().Add(-pruneSkewMargin)),
+				name+": the cutoff is the start of the prune minus the skew margin")
+		}
+		if len(tc.want) == 0 {
+			assert.NoError(t, err, name)
+		}
+		for _, w := range tc.want {
+			assert.ErrorIs(t, err, w, name)
+		}
+	}
+}
+
+// A rule saved within the margin of the prune's start is not before the cutoff, so it is not pruned.
+func TestPruneCutoffLeavesRulesSavedWithinTheMargin(t *testing.T) {
+	start := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+	cutoff := pruneCutoff(start)
+	assert.Equal(t, start.Add(-5*time.Second), cutoff)
+	for _, saved := range []time.Time{start, start.Add(-time.Second), cutoff} {
+		assert.False(t, saved.Before(cutoff), "saved %v is kept", saved)
+	}
+	assert.True(t, start.Add(-time.Minute).Before(cutoff), "an older rule is pruned")
 }

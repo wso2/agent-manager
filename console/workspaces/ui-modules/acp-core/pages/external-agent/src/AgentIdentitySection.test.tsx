@@ -73,6 +73,9 @@ vi.mock("@agent-management-platform/views", () => ({
     children,
     maxLength,
     hideCharacterCount,
+    multiline,
+    minRows,
+    slotProps,
     ...props
   }: {
     label: string;
@@ -80,8 +83,14 @@ vi.mock("@agent-management-platform/views", () => ({
     children?: React.ReactNode;
     maxLength?: number;
     hideCharacterCount?: boolean;
+    multiline?: boolean;
+    minRows?: number;
+    slotProps?: unknown;
   }) => {
     void hideCharacterCount;
+    void multiline;
+    void minRows;
+    void slotProps;
     return (
       <label>
         {label}
@@ -183,7 +192,7 @@ describe("AgentIdentitySection", () => {
     fireEvent.click(screen.getByRole("switch"));
     expect(
       screen.getByRole("button", { name: "Add claim" }),
-    ).not.toHaveTextContent("Add claim");
+    ).toHaveTextContent("Add claim");
     expect(
       screen.getByRole("button", { name: "Remove claim 1" }),
     ).not.toHaveTextContent("Remove");
@@ -201,6 +210,16 @@ describe("AgentIdentitySection", () => {
     expect(state.options[state.options.length - 1]).toEqual({ enabled: false });
     fireEvent.click(screen.getByRole("switch"));
     expect(state.options[state.options.length - 1]).toEqual({ enabled: true });
+  });
+  it("keeps the token drawer mounted during a provider refresh", () => {
+    const { rerender } = render(<Harness initial={identity} />);
+    fireEvent.click(screen.getByRole("button", { name: "Fill from token" }));
+    fireEvent.change(screen.getByLabelText("Token"), {
+      target: { value: "pasted token" },
+    });
+    state.query.isFetching = true;
+    rerender(<Harness initial={identity} />);
+    expect(screen.getByLabelText("Token")).toHaveValue("pasted token");
   });
   it("does not offer a provider whose issuer an agent identity cannot use", () => {
     state.query.data.list = [

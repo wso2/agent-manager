@@ -33,7 +33,7 @@ type LLMProviderTemplate struct {
 	DisplayName string    `gorm:"column:display_name"`
 	Description *string   `gorm:"column:description"`
 	// Metadata is the stored LLMProviderTemplateMetadata, or nil.
-	Metadata  json.RawMessage `gorm:"column:metadata"`
+	Metadata  json.RawMessage `gorm:"column:metadata;serializer:json"`
 	CreatedBy *string         `gorm:"column:created_by"`
 	CreatedAt time.Time       `gorm:"column:created_at"`
 	UpdatedAt time.Time       `gorm:"column:updated_at"`

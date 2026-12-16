@@ -29,7 +29,7 @@ import {
   listMCPServers,
   mcpServerFromDocument,
   mcpServerListFromDocuments,
-  releaseMCPServer,
+  detachMCPServer,
   updateMCPServer,
 } from "./mcp-servers";
 
@@ -95,9 +95,9 @@ describeHttpCases("MCP server API", httpMocks, [
     method: "DELETE", url: `${SERVERS}/orders%2Fv1`, returnsBody: false,
   },
   {
-    name: "releaseMCPServer posts to the release route and returns the server",
-    call: () => releaseMCPServer(server, getToken),
-    method: "POST", url: `${SERVERS}/orders%2Fv1/release`,
+    name: "detachMCPServer posts to the detach route and returns the server",
+    call: () => detachMCPServer(server, getToken),
+    method: "POST", url: `${SERVERS}/orders%2Fv1/detach`,
     response: doc, expected: mcpServerFromDocument(doc),
   },
   {

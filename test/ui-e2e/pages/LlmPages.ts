@@ -45,28 +45,34 @@ export class ConfigureAgentPage {
   }
 }
 
+/** The Configure page's "Add LLM Configuration" drawer. */
 export class AddLlmConfigPage {
   readonly heading: Locator;
-  readonly selectProvider: Locator;
   readonly providerSearch: Locator;
   readonly name: Locator;
+  readonly editName: Locator;
   readonly save: Locator;
 
   constructor(readonly page: Page) {
-    this.heading = page.getByRole('heading', { name: 'Add LLM Configuration' });
-    this.selectProvider = page.getByRole('button', { name: 'Select a Service Provider' });
+    this.heading = page.getByText('Add LLM Configuration', { exact: true });
     this.providerSearch = page.getByRole('textbox', { name: 'Search providers' });
-    this.name = page.getByLabel(/^Name/);
+    this.name = page.getByLabel(/^Configuration name/);
+    this.editName = page.getByRole('button', { name: 'Edit configuration name' });
     this.save = page.getByRole('button', { name: 'Save', exact: true });
   }
 
   async chooseProvider(displayName: string): Promise<void> {
-    await this.selectProvider.click();
     await this.providerSearch.fill(displayName);
     await this.page.getByRole('button', { name: `${displayName}. Click to select` }).click();
   }
 
   selected(displayName: string): Locator {
     return this.page.getByRole('button', { name: `Selected: ${displayName}. Click to change.` });
+  }
+
+  /** The generated name is read-only until unlocked with its edit icon. */
+  async rename(value: string): Promise<void> {
+    await this.editName.click();
+    await this.name.fill(value);
   }
 }

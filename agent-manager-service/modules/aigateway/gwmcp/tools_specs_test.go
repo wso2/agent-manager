@@ -91,6 +91,21 @@ func llmProviderToolSpecs() []toolTestSpec {
 			},
 		},
 		{
+			name:                "get_llm_provider_guardrails",
+			toolset:             "llm-provider",
+			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
+			descriptionKeywords: []string{"guardrail", "params", "routes"},
+			descriptionMinLen:   20,
+			requiredParams:      []string{"provider_id"},
+			testArgs:            map[string]any{"provider_id": testProviderID},
+			expectedMethod:      "GetLLMProvider",
+			validateCall: func(t *testing.T, args []interface{}) {
+				if got := args[1]; got != testProviderID {
+					t.Errorf("providerID: got %v, want %q", got, testProviderID)
+				}
+			},
+		},
+		{
 			name:                "list_llm_guardrails",
 			toolset:             "llm-provider",
 			permissions:         []rbac.Permission{gwperm.LLMProviderGatewayRead},
@@ -290,12 +305,12 @@ func TestListLLMGuardrailsFiltersAndReturnsSchemaByName(t *testing.T) {
 	if strings.Contains(text, `"cors"`) {
 		t.Errorf("list includes a non-guardrail policy: %s", text)
 	}
-	if strings.Contains(text, `"parameters"`) {
+	if strings.Contains(text, `"params_schema"`) {
 		t.Errorf("list includes parameter schemas: %s", text)
 	}
 
 	isErr, text = call(map[string]any{"name": testGuardrailName})
-	if isErr || !strings.Contains(text, `"parameters"`) || !strings.Contains(text, `"mask"`) {
+	if isErr || !strings.Contains(text, `"params_schema"`) || !strings.Contains(text, `"mask"`) {
 		t.Errorf("lookup by name: got %s", text)
 	}
 

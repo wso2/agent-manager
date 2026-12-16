@@ -21,6 +21,7 @@ package gwctl_test
 import (
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -342,6 +343,9 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 		"issuer": issuerOne, "tools": []any{agRule("get_balance", "roles", "r"), agRule("transfer", "roles", "r")},
 	})), http.StatusCreated)
 	require.EqualValues(t, 2, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
+	// Rules saved within the prune's skew margin are left for the next prune, so these are made older.
+	require.NoError(t, a.db.Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ?",
+		time.Now().UTC().Add(-time.Minute), a.org).Error)
 
 	expect(t, a.do(http.MethodPut, "/mcp-servers/ledger", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer", "metadata": map[string]any{"name": "ledger"},
@@ -356,4 +360,87 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
 	require.Len(t, got.Spec.Tools, 1)
 	assert.Equal(t, "get_balance", got.Spec.Tools[0].Name)
+}
+
+// Two creates for different issuers with different audiences, sent together, cannot both succeed: the audience
+// check and the write run under the proxy's lock.
+func TestAGRoutesMCPProxyIssuerConcurrentAudienceCreates(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance", "transfer")
+	agTrustIssuer(t, a, "corp", issuerOne)
+	agTrustIssuer(t, a, "other", issuerTwo)
+
+	for round := 0; round < 3; round++ {
+		codes := make([]int, 2)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, issuer := range []string{issuerOne, issuerTwo} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				codes[i] = a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{
+					"issuer": issuer, "audience": fmt.Sprintf("api://ledger-%d", i),
+				})).Code
+			}()
+		}
+		close(start)
+		wg.Wait()
+		assert.ElementsMatch(t, []int{http.StatusCreated, http.StatusBadRequest}, codes, "round %d: exactly one create succeeds", round)
+
+		list := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+		require.Len(t, list.List, 1)
+		expect(t, a.do(http.MethodDelete, issuersBase+"/"+list.List[0].Metadata.Name, nil), http.StatusNoContent)
+	}
+}
+
+// agPendingMCPConnection is a connection that holds its proxy reference but has no environment mapping yet.
+func agPendingMCPConnection(t *testing.T, a *routeAPI, project, agent, proxyHandle string) {
+	t.Helper()
+	var proxyID string
+	require.NoError(t, a.db.Raw("SELECT id FROM mod_ai_gateway_artifacts WHERE org_id = ? AND handle = ? AND kind = 'McpProxy'", a.org, proxyHandle).Scan(&proxyID).Error)
+	require.NotEmpty(t, proxyID)
+	cfgID := uuid.NewString()
+	now := time.Now()
+	require.NoError(t, a.db.Exec(`INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at)
+		VALUES (?, ?, ?, 'pending', 'mcp', ?, ?)`, cfgID, a.org, a.agent(project, agent).String(), now, now).Error)
+	require.NoError(t, a.db.Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp (config_id, org_id, mcp_proxy_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)`, cfgID, a.org, proxyID, now, now).Error)
+}
+
+// A connection with the proxy reference but no environment mapping yet still blocks deleting an issuer its agent
+// uses and adding an external issuer beside platform-identity agents.
+func TestAGRoutesPendingMCPConnectionGuardsIssuers(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance")
+	agCreateToolProxy(t, a, "other", true, "get_balance")
+	agTrustIssuer(t, a, "corp", issuerOne)
+
+	// An agent without an external identity, connected to "other" only through its pending connection.
+	agPendingMCPConnection(t, a, agProject, agAgent, "other")
+	rec := a.do(http.MethodPost, "/mcp-proxies/other/issuers", agIssuerDoc("x", map[string]any{"issuer": issuerOne}))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, errorMessage(t, rec), "platform identity")
+
+	// An agent with an external identity, connected to "ledger" only through its pending connection.
+	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	agSetAgentIdentity(t, a, agProject, agAgent, issuerOne)
+	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_agent_model_configs WHERE org_id = ?", a.org).Error)
+	agPendingMCPConnection(t, a, agProject, agAgent, "ledger")
+	rec = a.do(http.MethodDelete, issuersBase+"/"+created.Metadata.Name, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, errorMessage(t, rec), "1 connected agents")
+}
+
+// The create document requires spec.issuer; one without it is a 400, while an update keeps the stored issuer.
+func TestAGRoutesMCPProxyIssuerCreateRequiresIssuer(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance")
+	agTrustIssuer(t, a, "corp", issuerOne)
+	for name, spec := range map[string]map[string]any{"empty spec": {}, "audience only": {"audience": "api://ledger"}} {
+		rec := a.do(http.MethodPost, issuersBase, agIssuerDoc("x", spec))
+		require.Equal(t, http.StatusBadRequest, rec.Code, name+": "+rec.Body.String())
+		assert.Contains(t, errorMessage(t, rec), "spec.issuer is required", name)
+	}
+	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 }

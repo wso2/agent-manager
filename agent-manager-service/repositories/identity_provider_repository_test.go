@@ -28,6 +28,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -234,4 +235,73 @@ func TestIdentityProviderRepositoryReportsWhatItCannotDo(t *testing.T) {
 		require.NoError(t, repo.Update(ctx, stored))
 		assert.True(t, stored.UpdatedAt.After(ahead), "the revision moves past the stored one")
 	})
+}
+
+// referenceWriter exercises the synchronous staging path with an in-memory vault.
+type referenceWriter struct{ *vaulttest.External }
+
+func (w referenceWriter) Reserve(ref vault.Ref) (string, error) { return w.PromotionReference(ref) }
+func (w referenceWriter) Abandon(ctx context.Context, ref vault.Ref, path string) error {
+	return w.Destroy(ctx, ref, vault.Sealed{ExternalRef: path})
+}
+
+func TestIdentityProviderStagesRegistrationCredentials(t *testing.T) {
+	ctx := t.Context()
+	writer := referenceWriter{vaulttest.NewExternal()}
+	store := NewSecretStore(vault.Of(writer))
+	gdb := db.GetDB()
+	org := newOrg(t)
+	_, err := store.PrepareWrite(ctx, gdb, org, identityProviderSecretOwner, NewID(), nil)
+	require.ErrorContains(t, err, "empty")
+	require.Zero(t, writer.Len())
+	providers := NewIdentityProviderRepository(gdb, store)
+	keys := NewOAuth2KeyRepository(gdb, store)
+	idp := registeringIdentityProvider(org, "example")
+	require.NoError(t, providers.Create(ctx, idp))
+	got, err := providers.GetWithSecret(ctx, org, idp.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "secret-1", got.Credential)
+	got.Credential = "secret-2"
+	require.NoError(t, providers.Update(ctx, got))
+	updated, err := providers.GetWithSecret(ctx, org, idp.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "secret-2", updated.Credential)
+	key := &models.OAuth2Key{OUID: org, Handle: "orders", IdentityProviderID: idp.ID, RegisteredAt: idp.Config.RegistrationEndpoint, DisplayName: "Orders", ConsumerKey: "client", RegistrationToken: "first"}
+	require.NoError(t, keys.Create(ctx, key))
+	saved, err := keys.GetWithSecret(ctx, org, key.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "first", saved.RegistrationToken)
+	saved.RegistrationToken = "second"
+	require.NoError(t, keys.SetRegistration(ctx, saved))
+	rotated, err := keys.GetWithSecret(ctx, org, key.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "second", rotated.RegistrationToken)
+	require.Equal(t, key.RegistrationTokenRef, rotated.RegistrationTokenRef)
+}
+
+func TestIdentityProviderUpdateRetriesFromOriginalRevision(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewIdentityProviderRepository(gdb, testSecrets(t))
+	idp := registeringIdentityProvider(newOrg(t), "retry-update")
+	require.NoError(t, repo.Create(t.Context(), idp))
+	t.Cleanup(func() { assert.NoError(t, repo.Delete(context.Background(), idp.OUID, idp.ID)) })
+	original := idp.UpdatedAt
+	idp.Credential = ""
+	idp.DisplayName = "Retried"
+	type retryKey struct{}
+	ctx := context.WithValue(t.Context(), retryKey{}, true)
+	attempts := 0
+	const callback = "test:retry_identity_provider_update"
+	require.NoError(t, gdb.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+		if _, saving := tx.Statement.Dest.(*models.IdentityProvider); saving && tx.Statement.Context.Value(retryKey{}) == true {
+			attempts++
+			if attempts == 1 {
+				tx.AddError(connpool.ErrWriterBusy)
+			}
+		}
+	}))
+	t.Cleanup(func() { assert.NoError(t, gdb.Callback().Update().Remove(callback)) })
+	require.NoError(t, repo.Update(ctx, idp))
+	assert.Equal(t, 2, attempts)
+	assert.True(t, idp.UpdatedAt.After(original))
 }

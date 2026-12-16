@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,4 +47,18 @@ func TestCancelledContextIsAnError(t *testing.T) {
 	assert.ErrorIs(t, row.Err(), context.Canceled)
 	_, err = pool.BeginTx(ctx, nil)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// Times are sent in UTC; on SQL Server they are also truncated to the microsecond, as PostgreSQL's driver does,
+// rather than left for the server to round up.
+func TestNormalizeTimes(t *testing.T) {
+	at := time.Date(2026, 12, 15, 17, 29, 34, 812345999, time.FixedZone("IST", 19800))
+	got := normalize([]interface{}{at, &at}, argConv{})
+	assert.Equal(t, at.UTC(), got[0])
+	assert.Equal(t, 812345999, got[0].(time.Time).Nanosecond(), "kept as is")
+	got = normalize([]interface{}{at, &at}, argConv{microseconds: true})
+	want := time.Date(2026, 12, 15, 11, 59, 34, 812345000, time.UTC)
+	assert.Equal(t, want, got[0])
+	assert.Equal(t, want, *got[1].(*time.Time))
+	assert.Equal(t, 812345999, at.Nanosecond(), "the caller's time is unchanged")
 }

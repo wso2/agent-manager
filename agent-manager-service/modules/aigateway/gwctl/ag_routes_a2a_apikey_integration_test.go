@@ -67,7 +67,7 @@ func TestAGRoutesAgentCardSource(t *testing.T) {
 	// The card worker stores what it fetched; the route serves it as is.
 	fetchedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_agent_cards SET card = ?, status = 'fetched', fetched_at = ?
-		WHERE org_id = ?`, []byte(`{"name":"Weather agent","version":"1.0.0","skills":[{"id":"forecast"}],"capabilities":{"streaming":true},"n":12345678901234567890}`),
+		WHERE org_id = ?`, `{"name":"Weather agent","version":"1.0.0","skills":[{"id":"forecast"}],"capabilities":{"streaming":true},"n":12345678901234567890}`,
 		fetchedAt, a.org).Error)
 	card = expect(t, a.do(http.MethodGet, agAgentPath("/agent-card"), nil), http.StatusOK)
 	assert.Equal(t, "fetched", card["status"])

@@ -1876,7 +1876,8 @@ func (r ApiGenerateAgentTokenRequest) Execute() (*TokenResponse, *http.Response,
 /*
 GenerateAgentToken Generate authentication token for an agent
 
-Generates a signed JWT token for an external agent to authenticate API requests.
+Generates a signed JWT token an external agent publishes its traces with: the
+observability collector accepts it as the agent's key.
 The token includes claims for component, environment, organization, and project identifiers.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().

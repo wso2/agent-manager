@@ -24,6 +24,7 @@ The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds 
 From a release bundle (this folder, unpacked), the images are already pinned in `.env.example`. Each release attaches the bundle as a `.tar.gz` and as a `.zip`; on Linux and macOS:
 
 ```bash
+mkdir -p -m 700 secrets
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -153,6 +154,136 @@ SQLite is the default database, and `amp-api` migrates it on start. The stack bu
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
 
+### Store secrets in OpenBao
+
+Stored secrets are sealed into the database by default. To keep them in a standalone OpenBao server instead:
+
+1. On OpenBao, enable a KV v2 mount for this deployment, install the policy in `openbao-policy.hcl` next to this README, and create an AppRole whose tokens carry it. Keep the token TTLs short; AMP renews the token and logs in again before it expires:
+
+   ```bash
+   bao secrets enable -path=secret kv-v2
+   # For a custom mount, replace secret/ in all three KV policy paths before installing.
+   bao policy write amp-api openbao-policy.hcl
+   bao auth enable approle
+   bao write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   bao read -field=role_id auth/approle/role/amp-api/role-id
+   ```
+
+2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The secret ID lets anyone who reads it log in to OpenBao as AMP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
+
+   ```bash
+   write_secret_id() (
+     set -eu
+     umask 077
+     mkdir -p secrets
+     # An earlier Docker run may have created this directory as root.
+     if [ ! -O secrets ]; then sudo chown "$(id -u):$(id -g)" secrets; fi
+     if [ "$(uname -s)" = Linux ]; then
+       sudo chgrp 1000 secrets
+       chmod 0710 secrets
+     else
+       chmod 0700 secrets
+     fi
+     tmp=$(mktemp secrets/.secret-id.XXXXXX)
+     trap 'rm -f "$tmp"' EXIT
+     chmod 0600 "$tmp"
+     "$1" write -f -field=secret_id auth/approle/role/amp-api/secret-id > "$tmp"
+     grep -q '[^[:space:]]' "$tmp"
+     if [ "$(uname -s)" = Linux ]; then sudo chown 1000:1000 "$tmp"; fi
+     mv -f "$tmp" "secrets/$2"
+   )
+   write_secret_id bao openbao-secret-id
+   ```
+
+   Run the function directly in Bash. Stop if it fails. It creates a private file in the same directory and replaces the destination only after the command succeeds and returns a nonempty ID. On Linux, UID 1000 owns the file and GID 1000 can traverse the directory. The installer owns the directory and can replace the file during rotation.
+
+3. Uncomment the OpenBao block in `amp.yaml`. Set `kv_mount` to the mount enabled in step 1. For example, a mount named `team-a` requires `team-a/data/amp/*`, `team-a/destroy/amp/*` and `team-a/metadata/amp/*` in the policy. Leave `auth/` and `sys/` paths unchanged.
+
+   ```yaml
+   secret:
+     vault_provider: openbao
+   openbao:
+     addr: https://openbao.example.com:8200
+     auth_method: approle
+     approle_role_id: YOUR_ROLE_ID
+     approle_secret_id_file: /run/secrets/openbao-secret-id
+     kv_mount: secret
+   ```
+
+4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps amp-api` after changing the vault settings. The API reads `amp.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
+
+   Monitor `GET /healthz/vault` separately after startup. The database readiness probe at `/healthz` makes no vault requests, so a vault outage leaves unrelated traffic available. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
+
+`addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
+
+AMP reads the secret ID file at each AppRole login. Rotate the ID before its TTL or use limit runs out.
+
+1. Keep the old ID or its accessor in secure storage for rollback and revocation. Run `write_secret_id bao openbao-secret-id` from step 2 again. If it fails, stop and keep the old ID active.
+2. Restart `amp-api` to clear its token cache or wait for a fresh AppRole login. Confirm a successful login with the replacement in the vault audit log for each API instance. If login fails, restore the previous file securely and keep the old ID active.
+3. Only after every instance has logged in with the replacement, revoke the old ID using its accessor at `auth/approle/role/amp-api/secret-id-accessor/destroy`.
+
+For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/platform/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
+
+### Store secrets in HashiCorp Vault
+
+HashiCorp Vault works the same way as OpenBao, under its own provider name `hcvault` and an `hcvault:` block. Follow the OpenBao steps above with these changes:
+
+1. Use the `vault` CLI, and install `hcvault-policy.hcl` next to this README as the policy. On Vault Enterprise or HCP Vault Dedicated, run the commands in the namespace AMP will use (for example `export VAULT_NAMESPACE=admin`).
+
+   ```bash
+   vault secrets enable -path=secret kv-v2
+   # For a custom kv_mount, change the secret/ prefix in all three KV paths first.
+   vault policy write amp-api hcvault-policy.hcl
+   vault auth enable approle
+   vault write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   vault read -field=role_id auth/approle/role/amp-api/role-id
+   # Define only the write_secret_id function from OpenBao step 2 above.
+   write_secret_id vault hcvault-secret-id
+   ```
+
+   Use `write_secret_id vault hcvault-secret-id` for rotation as well. Stop on any failure and confirm fresh logins before revoking the old ID.
+
+2. Set the block in `amp.yaml`. Leave `namespace` out on Vault Community Edition:
+
+   ```yaml
+   secret:
+     vault_provider: hcvault
+   hcvault:
+     addr: https://vault.example.com:8200
+     namespace: admin
+     auth_method: approle
+     approle_role_id: YOUR_ROLE_ID
+     approle_secret_id_file: /run/secrets/hcvault-secret-id
+     kv_mount: secret
+   ```
+
+For a highly available Vault cluster, point `hcvault.addr` at the active node or at an endpoint that forwards requests to it server-side. AMP treats redirects from standby nodes as errors.
+
+`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao.
+
+#### Retire the OpenBao reader
+
+Changing the writer does not copy existing values. Switch every API instance to `hcvault` and keep `openbao` in `secret.vault_readers` with cleanup permissions. Wait for old writers and in-flight writes to finish. Re-save each credential with its value or rotate it through the owning resource.
+
+Run this read-only query on the primary AMP database across all organizations. It counts credentials and outstanding jobs, including jobs that reference OpenBao as their staging target.
+
+```sql
+SELECT
+  (SELECT COUNT(*) FROM secrets WHERE provider = 'openbao') AS remaining_credentials,
+  (SELECT COUNT(*) FROM secret_jobs
+   WHERE provider = 'openbao' OR staged_provider = 'openbao') AS remaining_jobs;
+```
+
+If credentials remain, identify the resources that still need a rewrite without reading secret values.
+
+```sql
+SELECT org_id, owner_kind, owner_id
+FROM secrets
+WHERE provider = 'openbao';
+```
+
+Let the worker finish cleanup and investigate any jobs that keep retrying. Remove `openbao` from `secret.vault_readers` only when both counts are zero. Restart the API instances and verify `/healthz/vault` before retiring the old credentials.
+
 ## Spend and restarts
 
 The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[redis]` in the gateway's `config.toml` (`APIP_GW_REDIS_ENABLED`, `APIP_GW_REDIS_ADDRESS`).
@@ -171,6 +302,7 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 
 ## Files
 
+- `secrets/` — files `amp.yaml` reads by `${file:/run/secrets/...}` reference, such as the OpenBao or HashiCorp Vault token; git-ignored.
 - `docker-compose.yml` — every service: Agent Manager, ThunderID, the bundled gateway, and the optional modules' containers in their profiles.
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.

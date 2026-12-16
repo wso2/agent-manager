@@ -27,7 +27,7 @@ var (
 	ErrManagedFieldLocked = errors.New("a module manages this resource; only its description can change")
 	// ErrManagedByModule is a delete of a resource a module manages.
 	ErrManagedByModule = errors.New("a module manages this resource")
-	// ErrNotManaged is a release of a resource no module manages.
+	// ErrNotManaged is a detach of a resource no module manages.
 	ErrNotManaged = errors.New("no module manages this resource")
 )
 
@@ -47,7 +47,7 @@ func (e *ManagedFieldLockedError) Is(target error) bool { return target == ErrMa
 type ManagedByModuleError struct{ Manager string }
 
 func (e *ManagedByModuleError) Error() string {
-	return fmt.Sprintf("managed by %s; remove it there, or release it", e.Manager)
+	return fmt.Sprintf("managed by %s; remove it there, or detach it", e.Manager)
 }
 
 func (e *ManagedByModuleError) Is(target error) bool { return target == ErrManagedByModule }

@@ -51,15 +51,15 @@ func DeleteProject(g Gomega, h *amctl.Harness, org, name string) DeleteResult {
 	return amctl.DecodeData[DeleteResult](g, h.Run("project", "delete", name, "--org", org, "--yes", "--json"))
 }
 
-// GetProject runs `amctl project get` and returns the project.
+// GetProject runs `amctl project show` and returns the project.
 func GetProject(g Gomega, h *amctl.Harness, org, name string) Project {
-	return amctl.DecodeData[Project](g, h.Run("project", "get", name, "--org", org, "--json"))
+	return amctl.DecodeData[Project](g, h.Run("project", "show", name, "--org", org, "--json"))
 }
 
-// GetProjectExpectError runs `amctl project get` expecting a non-zero exit
+// GetProjectExpectError runs `amctl project show` expecting a non-zero exit
 // (e.g. the project no longer exists) and returns the error envelope.
 func GetProjectExpectError(g Gomega, h *amctl.Harness, org, name string) amctl.EnvelopeError {
-	return h.Run("project", "get", name, "--org", org, "--json").ExpectError(g)
+	return h.Run("project", "show", name, "--org", org, "--json").ExpectError(g)
 }
 
 // ListProjects runs `amctl project list` and returns the project list.

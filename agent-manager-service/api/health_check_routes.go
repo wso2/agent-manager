@@ -18,15 +18,17 @@ package api
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/vault"
 )
 
-func registerHealthCheck(mux *http.ServeMux) {
+func registerHealthCheck(mux *http.ServeMux, vaults *vault.Vaults) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(config.GetConfig().HealthCheckTimeoutSeconds)*time.Second)
 		defer cancel()
@@ -41,5 +43,21 @@ func registerHealthCheck(mux *http.ServeMux) {
 			"timestamp": time.Now(),
 		}
 		httpx.WriteSuccessResponse(w, http.StatusOK, response)
+	})
+
+	// External vault availability must not gate requests that need only the database.
+	mux.HandleFunc("GET /healthz/vault", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Duration(config.GetConfig().HealthCheckTimeoutSeconds)*time.Second)
+		defer cancel()
+		if vaults == nil {
+			httpx.WriteErrorResponse(w, http.StatusServiceUnavailable, "secret vault unavailable")
+			return
+		}
+		if err := vaults.Check(ctx); err != nil {
+			slog.WarnContext(ctx, "health check: secret vault unavailable", "error", err)
+			httpx.WriteErrorResponse(w, http.StatusServiceUnavailable, "secret vault unavailable")
+			return
+		}
+		httpx.WriteSuccessResponse(w, http.StatusOK, map[string]any{"message": "secret vault is healthy", "timestamp": time.Now()})
 	})
 }

@@ -50,6 +50,9 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	rr.HandleFuncWithValidation("POST /deployments/fetch-batch", ctrl.FetchDeploymentBatch)
 	rr.HandleFuncWithValidation("POST /artifacts/exists", ctrl.CheckArtifactsExist)
 
+	// The gateway pushes the artifacts it created itself, as a zip.
+	rr.HandleFuncWithValidation("POST /artifacts/import-gateway-artifacts", ctrl.ImportGatewayArtifacts)
+
 	// AI applications endpoint (bulk-sync for per-consumer rate limiting)
 	rr.HandleFuncWithValidation("GET /applications", ctrl.GetApplications)
 
@@ -58,6 +61,10 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 
 	// Gateway model price file: after it connects, the gateway sends the prices its cost policy uses.
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/pricing", ctrl.PushPricing)
+	// Secret endpoints. A gateway that takes secrets by reference fetches the values its artifacts' {{ secret }}
+	// placeholders name; both hand plaintext credentials to the gateway.
+	rr.HandleFuncWithValidation("GET /secrets", ctrl.GetSecrets)
+	rr.HandleFuncWithValidation("GET /secrets/{handle}/value", ctrl.GetSecretValue)
 
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)

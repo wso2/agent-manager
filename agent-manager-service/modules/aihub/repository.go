@@ -156,8 +156,8 @@ func (r *portalRepository) List(ctx context.Context, orgID string, q PortalListQ
 		db := r.db.WithContext(ctx).Model(&Portal{}).Where("org_id = ?", orgID)
 		if s := strings.TrimSpace(q.Search); s != "" {
 			// LIKE wildcards in the search match themselves.
-			like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s)) + "%"
-			db = db.Where(`(LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`, like, like)
+			like := dbx.LikePattern(strings.ToLower(s))
+			db = db.Where(`(LOWER(display_name) LIKE ? `+dbx.LikeEscape+` OR LOWER(handle) LIKE ? `+dbx.LikeEscape+`)`, like, like)
 		}
 		return db
 	}
@@ -266,6 +266,11 @@ type PublicationRepository interface {
 	Get(ctx context.Context, orgID string, itemID, portalID uuid.UUID, draft bool) (*Publication, error)
 	// ListByItem returns an item's drafts and live listings with their portals.
 	ListByItem(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error)
+	// RefTakenByOther reports whether another item's draft or live listing of that kind holds
+	// the portal reference (handle) on the portal.
+	RefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID) (bool, error)
+	// LiveRefTakenByOther is RefTakenByOther for live listings only.
+	LiveRefTakenByOther(ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID) (bool, error)
 	// DeleteByItem removes every listing of an item, draft and live, with their content.
 	DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error
 	// DeleteDraft removes one draft, with its content, only as it was at readAt: a draft another
@@ -354,6 +359,27 @@ func (r *publicationRepository) ListByItem(
 	return out, nil
 }
 
+func (r *publicationRepository) RefTakenByOther(
+	ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID,
+) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&Publication{}).
+		Where("org_id = ? AND portal_id = ? AND kind = ? AND portal_ref = ? AND item_id <> ?", orgID, portalID, kind, ref, itemID).
+		Count(&n).Error
+	return n > 0, err
+}
+
+func (r *publicationRepository) LiveRefTakenByOther(
+	ctx context.Context, orgID string, portalID uuid.UUID, kind, ref string, itemID uuid.UUID,
+) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&Publication{}).
+		Where("org_id = ? AND portal_id = ? AND kind = ? AND portal_ref = ? AND item_id <> ? AND is_draft = ?",
+			orgID, portalID, kind, ref, itemID, false).
+		Count(&n).Error
+	return n > 0, err
+}
+
 func (r *publicationRepository) DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error {
 	return r.db.WithContext(ctx).Where("org_id = ? AND item_id = ?", orgID, itemID).Delete(&Publication{}).Error
 }
@@ -423,6 +449,7 @@ func (r *publicationRepository) UpdateDraft(ctx context.Context, p *Publication,
 			return fmt.Errorf("%w: the draft changed; read it again and retry", httpx.ErrConflict)
 		}
 		if err := tx.Model(&Publication{}).Where(where, p.OrgID, p.ID, true).Updates(map[string]any{
+			"portal_ref":            p.PortalRef,
 			"display_name":          p.DisplayName,
 			"version":               p.Version,
 			"description":           p.Description,

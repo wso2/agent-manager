@@ -71,10 +71,14 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production " +
 	// The observability module's permissions.
 	"amp:observability:trace:read " +
+	"amp:observability:evaluator:read amp:observability:evaluator:create amp:observability:evaluator:update " +
+	"amp:observability:evaluator:delete amp:observability:evaluator:write_code " +
+	"amp:observability:monitor:read amp:observability:monitor:create amp:observability:monitor:update " +
+	"amp:observability:monitor:delete amp:observability:monitor:execute amp:observability:judge:manage " +
 	// The AI Hub module's permissions.
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
 	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +
-	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish"
+	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish amp:ai_hub:publication:agent_publish"
 
 // FetchToken obtains an OAuth2 access token from the Thunder IDP using the
 // client_credentials grant type, carrying the full ampScopes superset. It
