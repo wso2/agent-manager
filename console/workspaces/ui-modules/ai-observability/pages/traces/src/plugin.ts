@@ -28,7 +28,7 @@ import {
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
-import { useRuntimeConfig } from "@agent-management-platform/api-client";
+import { useAgentSetup, useRuntimeConfig } from "@agent-management-platform/api-client";
 import { comingSoon } from "@agent-management-platform/views";
 
 const orgNav = absoluteRouteMap.children.org.children;
@@ -45,6 +45,19 @@ export function useObservabilityModule(): PluginActivationState {
   const { data, isLoading } = useRuntimeConfig();
   if (isLoading) return undefined;
   return data?.modules?.includes("observability") ?? false;
+}
+
+/**
+ * Whether a plane serves the organization, with the module active: the trace pages and the setup
+ * drawer's trace steps show only then. A setup that fails to load leaves them to show their error.
+ */
+export function useObservabilityPlaneServes(): PluginActivationState {
+  const on = useObservabilityModule();
+  const { data, isError } = useAgentSetup(on === true);
+  if (on !== true) return on;
+  if (isError) return true;
+  if (!data) return undefined;
+  return data.plane !== "none";
 }
 
 export const tracesPlugin: PluginManifest = {
@@ -80,7 +93,7 @@ export const tracesPlugin: PluginManifest = {
       id: "overview-observability",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 15,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
     },
     {
@@ -89,7 +102,7 @@ export const tracesPlugin: PluginManifest = {
       id: "setup-agent-steps",
       mountPoint: PLUGIN_MOUNT_POINTS.setupAgentSteps,
       order: 10,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () => import("./index").then((m) => ({ default: m.SetupAgentStepsPanel as ComponentType })),
     },
     {
@@ -98,7 +111,7 @@ export const tracesPlugin: PluginManifest = {
       id: "overview-setup-instrumentation",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
       order: 10,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () =>
         import("./index").then((m) => ({
           default: m.ConfigureInstrumentationButton as ComponentType,
@@ -109,7 +122,7 @@ export const tracesPlugin: PluginManifest = {
       id: "page",
       level: "agent",
       path: observability.children.traces.path,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () =>
         import("./Traces.Component").then((m) => ({ default: m.TracesComponent })),
     },
@@ -121,7 +134,7 @@ export const tracesPlugin: PluginManifest = {
       label: "Traces",
       icon: Workflow,
       route: observability.children.traces,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
     },
   ],
 };
