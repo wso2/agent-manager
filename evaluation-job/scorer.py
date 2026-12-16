@@ -220,7 +220,7 @@ def _llm_keys() -> frozenset:
 
 
 def build(spec: Spec, judge: Optional[Judge]) -> Any:
-    """The library evaluator for a built-in or a custom judge, set up as main's job did."""
+    """The library evaluator for a built-in or a custom judge."""
     from amp_evaluation import builtin
     from amp_evaluation.evaluators.base import FunctionLLMJudge, LLMAsJudgeEvaluator
 

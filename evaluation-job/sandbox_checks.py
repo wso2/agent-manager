@@ -167,6 +167,8 @@ class FakeController:
         self.results: Dict[str, dict] = {}
         # A status other than 200 for a job's renewals, and for the next results, in order.
         self.renew_status: Dict[str, int] = {}
+        # What every renewal is answered with.
+        self.renew_body: Any = {}
         self.result_status: List[int] = []
         # Answers given as they are to the next job requests, with a Content-Length unless send_length is off.
         self.raw: List[Tuple[int, bytes]] = []
@@ -199,7 +201,7 @@ class FakeController:
                     self.reply(*fake.request(json.loads(body)))
                 elif len(parts) == 6 and self.path.startswith("/runner/v1/jobs/") and parts[5] == "renew":
                     fake.keep("renew", parts[4], None)
-                    self.reply(fake.renew_status.get(parts[4], 200), {})
+                    self.reply(fake.renew_status.get(parts[4], 200), fake.renew_body)
                 elif len(parts) == 6 and self.path.startswith("/runner/v1/jobs/") and parts[5] == "result":
                     self.reply(fake.result_of(parts[4], json.loads(body)), {})
                 else:
@@ -271,7 +273,7 @@ class FakeController:
 
 
 def code(body: str, level: str = "trace") -> str:
-    """Custom code as main's guide writes it: a typed function returning EvalResult."""
+    """Custom code as the guide writes it: a typed function returning EvalResult."""
     hint = {"trace": "Trace", "agent": "AgentTrace", "llm": "LLMSpan"}[level]
     return (
         f"from amp_evaluation import EvalResult\nfrom amp_evaluation.trace.models import {hint}\n\n"
@@ -842,7 +844,16 @@ class Checks:
                 os.setsid()
                 time.sleep(300)
                 os._exit(0)
-            return EvalResult(score=0.5, explanation="left a file and a process")
+            if os.fork() == 0:
+                # Ends the main thread alone: the process then looks like a zombie while its thread runs on.
+                try:
+                    import ctypes, platform, threading
+                    os.setsid()
+                    threading.Thread(target=time.sleep, args=(300,), daemon=True).start()
+                    ctypes.CDLL(None).syscall(93 if platform.machine() == "aarch64" else 60, 0)
+                finally:
+                    os._exit(0)
+            return EvalResult(score=0.5, explanation="left a file, a process and a thread")
         """
         peek = """
             import os
@@ -853,14 +864,17 @@ class Checks:
                     status = open(f"/proc/{pid}/status").read()
                 except OSError:
                     continue
-                if f"Uid:\\t{os.getuid()}" in status and "State:\\tZ" not in status:
+                gone = "State:\\tZ" in status and "Threads:\\t1\\n" in status
+                if f"Uid:\\t{os.getuid()}" in status and not gone:
                     seen.append(pid)
             return EvalResult(score=1.0 if seen else 0.0, explanation=str(seen))
         """
-        self.post([custom_code("Leave", leave)], [small_trace("t1")])
+        _, left = self.post([custom_code("Leave", leave)], [small_trace("t1")])
         status, out = self.post([custom_code("Peek", peek)], [small_trace("t1")])
         self.record(
-            "a file or process left by one call isn't visible to the next", scores_of(out, "Peek") == [0.0], out
+            "a file or process left by one call isn't visible to the next",
+            scores_of(left, "Leave") == [0.5] and scores_of(out, "Peek") == [0.0],
+            [left, out],
         )
 
     def cleaner_killer(self) -> None:
@@ -921,13 +935,14 @@ class Checks:
             os.chmod("/sandbox", 0)
             return EvalResult(score=0.6, explanation="left a mess")
         """
-        self.post([custom_code("Mess", mess)], [small_trace("t1")])
+        _, left = self.post([custom_code("Mess", mess)], [small_trace("t1")])
         status, out = self.post([CONTROL], [small_trace("t1")])
-        ok = status == 200 and scores_of(out, "Control") == [0.5] and os.path.exists("/usr/local/bin/python3")
+        ok = scores_of(left, "Mess") == [0.6] and status == 200 and scores_of(out, "Control") == [0.5]
+        ok = ok and os.path.exists("/usr/local/bin/python3")
         self.record(
             "symlinks, deep folders, 3000 files and a locked temp folder: cleaned, links not followed, next call works",
             ok and os.stat("/sandbox").st_mode & 0o777 == 0o755,
-            out,
+            [left, out],
         )
 
     def harness_imports(self) -> None:
@@ -965,12 +980,12 @@ class Checks:
                     "sid": os.getsid(0) == os.getpid(), "groups": os.getgroups(), "uid": os.getuid(), "gid": os.getgid(),
                     "umask": os.umask(0o077)}
             bad = [v for v in fds.values() if not (v.startswith("pipe:") or v == "/dev/null" or v.startswith("/proc/"))]
-            ok = not bad and info["cwd"] == "/sandbox" and not info["env"] and info["pgid"] and info["sid"] and not info["groups"]
+            ok = not bad and info["cwd"] == "/sandbox" and info["env"] == {"OPENBLAS_NUM_THREADS": "1"} and info["pgid"] and info["sid"] and not info["groups"]
             return EvalResult(score=0.0 if ok else 1.0, explanation=str(info))
         """
         status, out = self.post([custom_code("Inherit", look)], [small_trace("t1")])
         self.record(
-            "the child inherits only pipes, an empty environment, its own session and its temp folder",
+            "the child inherits only pipes, none of the runner's environment, its own session and its temp folder",
             scores_of(out, "Inherit") == [0.0],
             out,
         )
@@ -1118,7 +1133,9 @@ def sandbox_processes() -> List[str]:
         except OSError:
             continue
         uid = status.split("Uid:")[1].split()
-        if SANDBOX_UID in uid and "State:\tZ" not in status:
+        # A zombie is gone, unless only its main thread ended and other threads still run.
+        gone = "State:\tZ" in status and "Threads:\t1\n" in status
+        if SANDBOX_UID in uid and not gone:
             found.append(pid)
     return found
 

@@ -56,7 +56,7 @@ JOBS_PATH = "/runner/v1/jobs"
 PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
 JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 MAX_LEASE_SECONDS = 3600
-# The most the runner reads of the answer to a renewal or a result, and of a job besides its batch.
+# The most the runner reads of a job besides its batch.
 SMALL_ANSWER = 64 << 10
 # /healthz answers 503 once the work loop has shown no sign of life for this long.
 STALE_SECONDS = 180
@@ -170,8 +170,8 @@ class Jobs:
         self.waiting: Optional[http.client.HTTPConnection] = None
         self.closed = False
 
-    def post(self, path: str, body: bytes, timeout: float, limit: int, waiting: bool = False) -> Tuple[int, bytes]:
-        """One POST: the status and at most limit bytes of the answer. Raises CALL_ERRORS or TooLarge."""
+    def post(self, path: str, body: bytes, timeout: float, limit: int = 0, waiting: bool = False) -> Tuple[int, bytes]:
+        """One POST: the status, and at most limit bytes of a 200 answer. Raises CALL_ERRORS or TooLarge."""
         conn: http.client.HTTPConnection
         if self.tls:
             conn = http.client.HTTPSConnection(self.host, self.port, timeout=self.pace.connect, context=self.tls)
@@ -187,6 +187,8 @@ class Jobs:
                     self.waiting = conn
             conn.request("POST", self.base + path, body=body, headers=self.headers)
             res = conn.getresponse()
+            if res.status != 200 or not limit:
+                return res.status, b""
             return res.status, self._read(res, limit, time.monotonic() + timeout)
         finally:
             if waiting:
@@ -212,9 +214,11 @@ class Jobs:
         """Ends the job request that waits for the server, and lets no new one start."""
         with self.lock:
             self.closed = True
-            if self.waiting is not None and self.waiting.sock is not None:
+            # The request's own thread drops the socket once the answer's headers are in.
+            sock = self.waiting.sock if self.waiting is not None else None
+            if sock is not None:
                 try:
-                    self.waiting.sock.shutdown(socket.SHUT_RDWR)
+                    sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
 
@@ -397,6 +401,8 @@ class Loop:
         try:
             status, payload = self.runner.score(job.body, job.lost)
             job.body = b""
+            if self.runner.broken:
+                self.give_up_later()
             sent = self.send(job, status, payload)
         finally:
             job.done.set()
@@ -416,8 +422,8 @@ class Loop:
             if job.lost.is_set():
                 return
             try:
-                status, _ = self.jobs.post(f"/{job.id}/renew", b"", self.pace.call, SMALL_ANSWER)
-            except (*CALL_ERRORS, TooLarge):
+                status, _ = self.jobs.post(f"/{job.id}/renew", b"", self.pace.call)
+            except CALL_ERRORS:
                 status = 0
             if 200 <= status < 300:
                 lease_end, pause = time.monotonic() + job.lease_seconds, every
@@ -442,8 +448,8 @@ class Loop:
         wait = Wait(*self.pace.away)
         while not job.lost.is_set():
             try:
-                code, _ = self.jobs.post(f"/{job.id}/result", body, self.pace.call, SMALL_ANSWER)
-            except (*CALL_ERRORS, TooLarge):
+                code, _ = self.jobs.post(f"/{job.id}/result", body, self.pace.call)
+            except CALL_ERRORS:
                 code = 0
             if 200 <= code < 300:
                 self.logger.info("sent a result", extra={"fields": {"job": job.id, "scored": status == 200}})
@@ -466,13 +472,17 @@ class Loop:
         if job is not None:
             self.give_up(job, "the runner is stopping")
 
+    def give_up_later(self) -> None:
+        """Gives the current batch up once stop_seconds have passed."""
+        timer = threading.Timer(self.runner.cfg.stop_seconds, self.give_up_current)
+        timer.daemon = True
+        timer.start()
+
     def stop(self) -> None:
         """Stops asking for work. A batch being scored has stop_seconds to finish; then it is given up."""
         self.stopping.set()
         self.jobs.close()
-        timer = threading.Timer(self.runner.cfg.stop_seconds, self.give_up_current)
-        timer.daemon = True
-        timer.start()
+        self.give_up_later()
 
 
 class HealthServer(ThreadingHTTPServer):

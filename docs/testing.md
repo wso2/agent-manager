@@ -22,7 +22,7 @@ Which tests a change needs, where their files go, how to run them and which of t
 | CLI unit tests | Each `amctl` command's `runX` function, clients, config | `cli/pkg/**/*_test.go` | `make amctl-test`, or `go test ./...` in `cli` | PRs that touch `cli/**`, and OpenAPI changes (client drift check) |
 | Console unit tests | Hooks, API clients, components, utilities (Vitest, jsdom) | `*.test.ts(x)` next to the code under `console/workspaces` | `pnpm build` once, then `pnpm test` in `console`, or `pnpm run test` in one package | PRs that touch `console/**` |
 | Instrumentation library | `libs/amp-instrumentation` (pytest, ruff, mypy) | `libs/amp-instrumentation/tests/` | `pytest` in the library | PRs that touch the library |
-| Evaluation library | `libs/amp-evaluation` | `libs/amp-evaluation/tests/` | `pytest` | By hand only, while evaluation is out of AMP 2.x |
+| Evaluation library | `libs/amp-evaluation` | `libs/amp-evaluation/tests/` | `pytest` | PRs that touch `libs/amp-evaluation/**` or `evaluation-job/**`: the tests, on Python 3.13, in the evaluation runner's checks |
 | Evaluation runner | `evaluation-job`: the work loop against a fake server, the scorer, the sandbox; and the sandbox attacked in the built image | `evaluation-job/test_*.py` | On Python 3.13: `make test`, and `make docker-build sandbox-test` for the image, in `evaluation-job` | PRs that touch `evaluation-job/**` or `libs/amp-evaluation/**` |
 | Instrumentation matrix | Each provider, framework and Python version emits spans the observability module can parse | `test/instrumentation-matrix/` | `nox -s emission -- --cell-id=<id>` ([README](../test/instrumentation-matrix/README.md)) | PRs that touch instrumentation, the contract generator or the matrix; nightly on `main` |
 | Sample smoke tests | Each sample against a model stub, and as an external agent on a running stack | `test/sample-smoke/<sample>/` | [test/sample-smoke/README.md](../test/sample-smoke/README.md) | PRs that touch that sample; the manual-instrumentation sample also on `agent-manager-service/**` |
@@ -182,7 +182,7 @@ The e2e job also reports which API routes the e2e and live security suites calle
 
 ## What CI does not run on a pull request
 
-- The evaluation library's own checks (`libs/amp-evaluation`): they run by hand. A change to the library does run the evaluation runner's checks, which install it.
+- The evaluation library's lint, type check and tests on Python 3.10 to 3.12 (`libs/amp-evaluation`): they run by hand. A change to the library does run its tests on Python 3.13, in the evaluation runner's checks.
 - The heavy tier of the instrumentation matrix: it is off (repository variable `AMP_MATRIX_HEAVY_TIER`), because the released `amp-instrumentation` sends the agent key only as `x-amp-api-key`, and the observability collector takes it only as a bearer token.
 - Sample platform smokes run only when their sample changes, apart from the manual-instrumentation sample.
 - `compose-smoke` builds the image without the console, so a change to how the API serves the console needs `make up` and `make smoke` locally.

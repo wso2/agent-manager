@@ -80,7 +80,7 @@ one error for each evaluator that could not run at all:
 
 ## Custom judge prompts
 
-A prompt is text with `{field}` placeholders, as main's prompt guide names them:
+A prompt is text with `{field}` placeholders from a fixed list:
 `{trace.input}`, `{trace.output}`, `{trace.format_spans()}`, `{agent_trace.format_steps()}`,
 `{llm_span.model}`, `{len(trace.spans)}`, and so on, or a setting of the evaluator such as `{domain}`.
 Write `{{` and `}}` for braces. Nothing in a prompt is evaluated, and any other placeholder is
@@ -89,7 +89,7 @@ refused. Trace content goes into the prompt between `<untrusted>` tags.
 ## The sandbox
 
 Each custom code evaluator in a batch runs in one child process, as the user `sandbox` (ID 47110),
-with an empty environment, `/sandbox` as its folder, no new privileges, a seccomp filter that
+with none of the runner's environment, `/sandbox` as its folder, no new privileges, a seccomp filter that
 refuses sockets, tracing, namespaces, memfd files and running another program, and limits on
 memory, processes, CPU time, file size, open files and wall time. Its `oom_score_adj` is 1000 and
 it is not dumpable, so it can't lower that, and the kernel kills it first when the container runs
@@ -117,9 +117,9 @@ At start the runner checks that all of this holds. If it doesn't, custom code is
 | `EVALUATION_RUNNER_JUDGE_TIMEOUT_SECONDS` | `60` | Wait for one judge answer, and never past the batch's time |
 | `EVALUATION_RUNNER_SANDBOX_MEMORY_MB` | `512` | Address space of each sandbox process |
 | `EVALUATION_RUNNER_SANDBOX_PROCESSES` | `32` | Processes and threads of the sandbox user |
-| `EVALUATION_RUNNER_SANDBOX_CPU_SECONDS` | `20` | CPU time of each sandbox process |
+| `EVALUATION_RUNNER_SANDBOX_CPU_SECONDS` | `20` | CPU time of each sandbox process. One process runs one evaluator on every item of a batch |
 | `EVALUATION_RUNNER_SANDBOX_FILE_MB` | `16` | Size of a file the sandbox writes |
-| `EVALUATION_RUNNER_SANDBOX_WALL_SECONDS` | `30` | Time for one custom code call |
+| `EVALUATION_RUNNER_SANDBOX_WALL_SECONDS` | `30` | Time for one custom code evaluator to score every item of a batch |
 | `EVALUATION_RUNNER_SANDBOX_OPEN_FILES` | `64` | Open files of each sandbox process |
 | `LOG_LEVEL` | `INFO` | Log level |
 
@@ -152,6 +152,9 @@ docker run -d --name evaluation-runner \
 Put the runner on a network that reaches observability-query and the judge's address, and nothing
 else. Nothing needs to reach the runner but the health check. To score more batches at once, run
 more runners with the same settings.
+
+The `http` address above is for a runner beside the server on a private network. A runner on
+another machine needs an `https` address, or the token travels unencrypted.
 
 ## Make targets
 

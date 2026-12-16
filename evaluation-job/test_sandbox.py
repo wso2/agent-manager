@@ -17,6 +17,8 @@
 
 """Tests for the sandbox's protocol, run without a user switch; test_sandbox_image.py checks the lock-down itself."""
 
+import io
+import signal
 import subprocess
 import sys
 import time
@@ -77,7 +79,7 @@ def test_a_wrong_answer_is_refused_whole(out, error):
     assert outcome.results is None and error in outcome.error
 
 
-@pytest.mark.parametrize("score", [b"7.5", b"-0.1", b"NaN", b"Infinity", b"1e999"])
+@pytest.mark.parametrize("score", [b"7.5", b"-0.1", b"NaN", b"Infinity", b"1e999", b"1" + b"0" * 400])
 def test_a_score_outside_0_to_1_is_an_error_for_that_item(score):
     outcome = read_results(b'{"score": ' + score + b', "explanation": "x"}\n', 1)
     assert outcome.results == [{"error": "the score is not a number from 0 to 1"}]
@@ -168,6 +170,28 @@ def test_container_settings_that_would_let_the_sandbox_out(memory, pids, read_on
     assert why in found and bool(found) == bool(why)
 
 
+def test_a_signal_with_no_name_is_reported_by_its_number():
+    assert sandbox._stopped(-signal.SIGTERM) == "the code was stopped by signal SIGTERM"
+    assert sandbox._stopped(-63) == "the code was stopped by signal 63"
+
+
+@pytest.mark.parametrize(
+    "state, threads, live", [("S (sleeping)", 1, True), ("Z (zombie)", 1, False), ("Z (zombie)", 2, True)]
+)
+def test_a_zombie_is_gone_unless_some_of_its_threads_still_run(state, threads, live, monkeypatch):
+    box = LocalSandbox()
+    status = f"Name:\tpython\nState:\t{state}\nUid:\t{box.uid}\t{box.uid}\nThreads:\t{threads}\n"
+    monkeypatch.setattr(sandbox, "open", lambda *args, **kwargs: io.StringIO(status), raising=False)
+    assert box._owns(4242) == live
+
+
+def test_the_child_gets_one_numpy_thread_and_none_of_the_runners_environment(monkeypatch):
+    seen: dict = {}
+    monkeypatch.setattr(sandbox.subprocess, "Popen", lambda *args, **kwargs: seen.update(kwargs))
+    Sandbox(Limits())._start(["run"])
+    assert seen["env"] == {"OPENBLAS_NUM_THREADS": "1"}
+
+
 def test_a_failed_cleanup_stops_custom_code():
     box = LocalSandbox("import sys; sys.stdout.write('" + OK.decode().strip() + "\\n')")
     box.clean = lambda: "2 sandbox processes are still running"  # type: ignore[method-assign]
@@ -203,7 +227,7 @@ class Short(BaseEvaluator):
 """
 
 
-def test_mains_custom_code_loads_unchanged():
+def test_custom_code_from_the_guide_loads():
     function = sandbox_child.load_evaluator("short", FUNCTION, {"limit": 3})
     assert sandbox_child.score(function, "abc") == {"score": 1.0, "explanation": "limit 3"}
     decorated = sandbox_child.load_evaluator("short", DECORATED, {})
@@ -211,6 +235,26 @@ def test_mains_custom_code_loads_unchanged():
     cls = sandbox_child.load_evaluator("short", CLASS, {"limit": 4})
     sandbox_child._check_fit(cls, "agent")
     assert sandbox_child.score(cls, object()) == {"skipReason": "skipped at 4"}
+
+
+HELPER = """
+def helper(text):
+    return text.strip()
+"""
+
+
+@pytest.mark.parametrize("extra", ["from os.path import join\nfrom math import sqrt\n", HELPER])
+def test_an_imported_function_or_a_helper_is_not_taken_for_the_evaluator(extra):
+    cls = sandbox_child.load_evaluator("short", extra + CLASS + extra, {"limit": 4})
+    assert sandbox_child.score(cls, object()) == {"skipReason": "skipped at 4"}
+    function = sandbox_child.load_evaluator("short", extra + FUNCTION + extra, {"limit": 3})
+    assert sandbox_child.score(function, "abc") == {"score": 1.0, "explanation": "limit 3"}
+
+
+def test_a_function_that_takes_no_trace_says_what_is_missing():
+    function = sandbox_child.load_evaluator("short", "def short(trace):\n    return 1.0\n", {})
+    with pytest.raises(TypeError, match="must have a type hint"):
+        sandbox_child._check_fit(function, "trace")
 
 
 @pytest.mark.parametrize(
