@@ -116,15 +116,17 @@ services:
     networks: [observability-query, observability-keys]
     restart: unless-stopped
 
-  # Checks each agent key against observability-query's keys URL, over the
-  # observability-keys network, and writes spans as the writer login; its config and password are in its
-  # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default): put HTTPS in front of it. Its port 4319,
-  # for AI gateways' spans, is not published here.
+  # Checks each agent key and gateway key against observability-query's keys
+  # URL, over the observability-keys network, and writes spans as the writer
+  # login; its config and password are in its own folder. Agents send spans to
+  # its OTLP/HTTP port (AMP_OTLP_PORT, 4318 by default) and AI gateways to its
+  # OTLP/gRPC port (AMP_GATEWAY_OTLP_PORT, 4319 by default), both on 127.0.0.1
+  # only and without TLS: put TLS in front of both.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     ports:
       - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
+      - "127.0.0.1:${AMP_GATEWAY_OTLP_PORT:-4319}:4319"
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
     depends_on:
