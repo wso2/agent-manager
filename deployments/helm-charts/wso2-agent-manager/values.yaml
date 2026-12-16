@@ -304,6 +304,31 @@ agentManagerService:
       # The connections' client also ignores HTTPS_PROXY. Turn on only where a
       # platform is reached through a private gateway or an egress proxy.
       allowPrivateEndpoints: false
+      # How many source code scan publishes, results uploads and inventory
+      # uploads each agent-manager-service pod reads and saves at once
+      # (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS). Each holds its agents in
+      # memory until they are saved; one more is answered 503 with
+      # Retry-After, and the scan command tries again. Raise it only with
+      # the pod's memory limit.
+      maxConcurrentUploads: 2
+      # How many inventory file uploads an organization can make in an hour
+      # (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429
+      # and its file is discarded unread. An upload answered 503 as busy does
+      # not count. Each pod keeps its own count.
+      inventoryUploadsPerHour: 10
+      # How many source code scan results an organization can upload from
+      # the console or publish with a scan token in an hour, counted together
+      # (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR). Each part of results split
+      # into parts counts. One more is answered 429 and its body is
+      # discarded unread. An upload answered 503 as busy does not count.
+      # Each pod keeps its own count.
+      resultUploadsPerHour: 30
+      # How many discovered agents an organization can store, once for each
+      # source that found an agent, present or not
+      # (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads
+      # and scan results uploads and publishes are answered 409; platform
+      # scans are never refused.
+      maxStoredAgents: 50000
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

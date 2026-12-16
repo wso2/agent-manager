@@ -52,7 +52,7 @@ func TestScanRequests(t *testing.T) {
 		for _, r := range rs {
 			assert.Equal(t, "agents=v1", r.Header.Get("OpenAI-Beta"))
 			assert.Equal(t, "desc", r.URL.Query().Get("order"))
-			assert.Equal(t, "100", r.URL.Query().Get("limit"))
+			assert.Equal(t, "20", r.URL.Query().Get("limit"))
 			byKey[r.Header.Get("Authorization")]++
 		}
 		assert.Equal(t, map[string]int{"Bearer " + alphaKey: 1, "Bearer " + betaKey: 2}, byKey)
@@ -181,7 +181,7 @@ func TestAgentsPageLimit(t *testing.T) {
 	assert.Len(t, m.requestsTo("/v1/agents"), maxListPages)
 	r := callResult(t, res, callAgents+suffixPageLimit)
 	assert.Equal(t, models.ShadowCallFailed, r.Outcome, "a cut listing is incomplete, so the call fails")
-	assert.Contains(t, r.Message, "stopped after 100 pages")
+	assert.Contains(t, r.Message, fmt.Sprintf("stopped after %d pages", maxListPages))
 	assert.Equal(t, models.ShadowCallOK, callResult(t, res, callAgents).Outcome)
 	assert.Len(t, res.Findings, maxListPages, "what was read is kept")
 }

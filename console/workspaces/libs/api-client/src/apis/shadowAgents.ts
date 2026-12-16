@@ -23,9 +23,9 @@ import type {
   ShadowConnectionRequest,
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowConnectionTestRequest,
   ShadowFindingClearResponse,
   ShadowFindingDetail,
-  ShadowFindingHiddenRequest,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
   ShadowInventoryFormat,
@@ -139,6 +139,20 @@ export async function testShadowConnection(
     {},
     { token },
   );
+  return res.json();
+}
+
+/**
+ * Tests a connection form before it is saved: a new connection, or the unsaved
+ * changes to a saved one (body.connectionId). Nothing is stored.
+ */
+export async function testShadowConnectionDraft(
+  orgName: string | undefined,
+  body: ShadowConnectionTestRequest,
+  getToken?: () => Promise<string>,
+): Promise<ShadowConnectionTest> {
+  const token = await tokenOf(getToken);
+  const res = await httpPOST(`${shadowBase(orgName)}/connections/test`, body, { token });
   return res.json();
 }
 
@@ -297,21 +311,6 @@ export async function deleteShadowFindings(
 }
 
 /** Links the agent to the external agent registered for it (on every connection). */
-export async function setShadowFindingHidden(
-  orgName: string | undefined,
-  findingId: string,
-  body: ShadowFindingHiddenRequest,
-  getToken?: () => Promise<string>,
-): Promise<ShadowFindingDetail> {
-  const token = await tokenOf(getToken);
-  const res = await httpPUT(
-    `${shadowBase(orgName)}/findings/${encodeURIComponent(findingId)}/hidden`,
-    body,
-    { token },
-  );
-  return res.json();
-}
-
 export async function onboardShadowFinding(
   orgName: string | undefined,
   findingId: string,
@@ -391,8 +390,8 @@ export async function downloadShadowInventoryTemplate(
 
 /**
  * Uploads an inventory file (JSON, CSV or Excel) to a Bring your own inventory
- * connection. Its agents replace the connection's; agents not in the file are
- * marked gone.
+ * connection. Agents with a new id are added and agents with a stored id are
+ * updated; agents not in the file are kept.
  */
 export async function uploadShadowInventory(
   orgName: string | undefined,

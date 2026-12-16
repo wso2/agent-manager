@@ -117,22 +117,23 @@ func TestAzureClientStopsAReplyLargerThanMaxJSONBody(t *testing.T) {
 	assert.Equal(t, int32(1), requests.Load(), "a reply too large is not asked for again")
 }
 
-// objectCounter counts objects outside strings, the same whether the reply
-// arrives whole or a byte at a time.
-func TestObjectCounter(t *testing.T) {
+// valueCounter counts lists, objects and commas outside strings, the same
+// whether the reply arrives whole or a byte at a time.
+func TestValueCounter(t *testing.T) {
 	cases := map[string]int{
 		`{}`:                        1,
-		`[{},{"a":{}}]`:             3,
+		`[{},{"a":{}}]`:             5,
 		`{"a":"{ not an object }"}`: 1,
-		`{"a":"quote \" { "}`:       1,
+		`{"a":"quote \" { , ["}`:    1,
 		`{"a":"backslash \\"}{}`:    2,
-		`[1,"x",true]`:              0,
+		`[1,"x",true]`:              3,
+		`{"data":[0,0,0]}`:          4,
 	}
 	for in, want := range cases {
-		var whole objectCounter
+		var whole valueCounter
 		whole.add([]byte(in))
 		assert.Equal(t, want, whole.n, in)
-		var bytewise objectCounter
+		var bytewise valueCounter
 		for i := range len(in) {
 			bytewise.add([]byte{in[i]})
 		}
@@ -140,12 +141,14 @@ func TestObjectCounter(t *testing.T) {
 	}
 }
 
-// A reply of more than MaxReplyObjects objects is stopped by the shared
-// client before anything decodes it; one of exactly that many is read.
-func TestHTTPClientStopsAReplyOfTooManyObjects(t *testing.T) {
-	// reply returns {"data":[{},...]} with n objects in all.
+// A reply of more than MaxReplyValues values is stopped by the shared
+// client before anything decodes it; one of exactly that many is read. The
+// values are zeros: a reply need not hold a single object to cost memory.
+func TestHTTPClientStopsAReplyOfTooManyValues(t *testing.T) {
+	// reply returns {"data":[0,...]} with n values in all: the object, the
+	// list, and the n-2 commas between n-1 zeros.
 	reply := func(n int) string {
-		return `{"data":[` + strings.TrimSuffix(strings.Repeat("{},", n-1), ",") + `]}`
+		return `{"data":[` + strings.TrimSuffix(strings.Repeat("0,", n-1), ",") + `]}`
 	}
 	var body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -155,18 +158,18 @@ func TestHTTPClientStopsAReplyOfTooManyObjects(t *testing.T) {
 	api := &API{HTTP: NewHTTPClient(nil), Sleep: func(context.Context, time.Duration) error { return nil }}
 
 	var out struct {
-		Data []struct{} `json:"data"`
+		Data []int `json:"data"`
 	}
-	body = reply(MaxReplyObjects)
+	body = reply(MaxReplyValues)
 	require.NoError(t, api.GetJSON(context.Background(), srv.URL, nil, &out))
-	assert.Len(t, out.Data, MaxReplyObjects-1)
+	assert.Len(t, out.Data, MaxReplyValues-1)
 
-	body = reply(MaxReplyObjects + 1)
+	body = reply(MaxReplyValues + 1)
 	err := api.GetJSON(context.Background(), srv.URL, nil, &out)
 	var ce *CallError
 	require.ErrorAs(t, err, &ce)
 	assert.Equal(t, models.ShadowCallFailed, ce.Outcome)
-	assert.Equal(t, "the response holds more than 250000 items, so it was not read", ce.Message)
+	assert.Equal(t, "the response holds more than 100000 items, so it was not read", ce.Message)
 }
 
 // The sources of one scan share its agent limit; each knows whether it

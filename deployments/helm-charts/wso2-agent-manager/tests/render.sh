@@ -696,6 +696,83 @@ assert_cm "an install can let platform connections reach private addresses" \
   SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS "true" \
   --set agentManagerService.config.shadowAgents.allowPrivateEndpoints=true
 
+# --- shadow uploads at once ----------------------------------------------------
+# Publishes, results uploads and inventory uploads each pod saves at once.
+assert_cm "two shadow uploads are saved at once by default" \
+  SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS "2"
+assert_cm "an install can change how many shadow uploads are saved at once" \
+  SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS "4" \
+  --set agentManagerService.config.shadowAgents.maxConcurrentUploads=4
+
+# --- shadow uploads an hour ---------------------------------------------------
+# Inventory uploads, and scan results uploads and publishes, an organization
+# can make in an hour.
+assert_cm "an organization can upload 10 inventory files an hour by default" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "10"
+assert_cm "an install can change the inventory uploads an hour" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "20" \
+  --set agentManagerService.config.shadowAgents.inventoryUploadsPerHour=20
+assert_cm "an organization can upload 30 scan results an hour by default" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "30"
+assert_cm "an install can change the scan results uploads an hour" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "60" \
+  --set agentManagerService.config.shadowAgents.resultUploadsPerHour=60
+# A values file gives numbers as floats: a large one must still render as an
+# integer, which the service parses, not as 1e+06.
+SHADOW_LIMITS_VALUES="$(mktemp)"
+cat >"$SHADOW_LIMITS_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      inventoryUploadsPerHour: 1000000
+      resultUploadsPerHour: 2000000
+EOF
+assert_cm "a large inventory uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "1000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large scan results uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "2000000" -f "$SHADOW_LIMITS_VALUES"
+rm -f "$SHADOW_LIMITS_VALUES"
+
+# --- shadow stored agents ------------------------------------------------------
+assert_cm "an organization can store 50000 discovered agents by default" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "50000"
+assert_cm "an install can change how many discovered agents an organization stores" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "100000" \
+  --set agentManagerService.config.shadowAgents.maxStoredAgents=100000
+SHADOW_STORED_VALUES="$(mktemp)"
+cat >"$SHADOW_STORED_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      maxStoredAgents: 5000000
+EOF
+assert_cm "a large stored agents cap from a values file renders as an integer" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "5000000" -f "$SHADOW_STORED_VALUES"
+rm -f "$SHADOW_STORED_VALUES"
+
+# --- Go memory limit -----------------------------------------------------------
+# The API gets its container's memory limit, in bytes, to set the Go memory
+# limit from; without a limit the downward API would give the node's memory,
+# so nothing is set.
+assert_resource_ref() {
+  local label="$1" field="$2" expected="$3"
+  shift 3
+  local actual
+  actual="$(secret_ref "$API_TMPL" AMP_MEMORY_LIMIT_BYTES "$field" "$@")"
+  if [[ "$expected" == "$actual" ]]; then
+    printf 'ok   - %s\n' "$label"
+  else
+    printf 'FAIL - %s\n      expected resourceFieldRef.%s: %q\n      actual   resourceFieldRef.%s: %q\n' \
+      "$label" "$field" "$expected" "$field" "$actual"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+assert_resource_ref "the API gets its container's memory limit" resource "limits.memory"
+assert_resource_ref "the memory limit is in bytes" divisor "1"
+assert_resource_ref "the memory limit is the API container's" containerName "agent-manager-service"
+assert_resource_ref "no memory limit, no variable" resource "" \
+  --set agentManagerService.resources.limits.memory=null
+
 # --- Thunder sync Job ----------------------------------------------------------
 # The Thunder bootstrap runs only on a fresh install, so a hook Job adds what an
 # upgraded install lacks. It signs in as the system client with the API's own

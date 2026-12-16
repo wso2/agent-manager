@@ -20,8 +20,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,11 +39,19 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// Limits of one source code scan publish.
+// Limits of one source code scan publish. Saving cost follows the evidence
+// rows, so the most agents times the most evidence per agent stays 50,000.
 const (
-	maxShadowPublishAgents       = 1000
-	maxShadowPublishEvidence     = 50
+	maxShadowPublishAgents       = 5000
+	maxShadowPublishEvidence     = 10
 	maxShadowPublishRepositories = 5000
+	// maxShadowPublishDetailValues bounds the JSON values in all agents'
+	// attributes and evidence. They decode into maps, where each value costs
+	// memory however short it is: 8 MiB of {} grows the heap by about
+	// 180 MiB, and 1,000,000 of them by about 64 MiB. A scan command's
+	// results spend at least about 10 bytes a value, so 8 MiB of them hold
+	// under 1,000,000.
+	maxShadowPublishDetailValues = 1_000_000
 )
 
 // Who confirmed a code agent (the reviewedBy attribute).
@@ -109,9 +120,13 @@ func checkShadowScanToken(scan *models.ShadowScan, token string) error {
 // publishRunnerScan saves the results for the scan. A scan created at or
 // before tokenExpiredCreatedBy is refused (the zero time refuses none).
 // checkToken, when set, refuses a scan the caller's token was not issued for.
-// bodySHA256, set for a scan command's publish, is stored with the results;
-// a repeat with the same hash gets the saved outcome. actor names who sent
-// them in the audit record.
+// bodySHA256 is the SHA-256 of the request body. A scan command's publish
+// (with checkToken) of results in one body stores it with the results, and
+// a repeat with the same hash gets the saved outcome. A part of results
+// split into parts is stored with the hash of its decoded results instead
+// (shadowPartSHA256), on either route, and a repeat of a part received
+// before gets the scan's current state. actor names who sent them in the
+// audit record.
 func (s *shadowAgentService) publishRunnerScan(
 	ctx context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
 	tokenExpiredCreatedBy time.Time, checkToken func(*models.ShadowScan) error, bodySHA256 []byte,
@@ -122,6 +137,14 @@ func (s *shadowAgentService) publishRunnerScan(
 	}
 	if err := checkShadowPublishLimits(req); err != nil {
 		return nil, err
+	}
+	if err := checkShadowPublishPart(req); err != nil {
+		return nil, err
+	}
+	// Only a scan command's publish of results in one body keeps its hash.
+	publishSHA256 := bodySHA256
+	if checkToken == nil || req.Part != nil {
+		publishSHA256 = nil
 	}
 	scan, err := s.GetScan(ctx, ouID, scanID)
 	if err != nil {
@@ -139,11 +162,14 @@ func (s *shadowAgentService) publishRunnerScan(
 	if err != nil {
 		return nil, fmt.Errorf("%w: not a source code scan", utils.ErrShadowScanNotFound)
 	}
-	if checkToken != nil && shadowRepeatPublish(scan, bodySHA256) {
+	if checkToken != nil && shadowRepeatPublish(scan, publishSHA256) {
 		return shadowPublishedResponse(scan), nil
 	}
-	if err := repositories.ShadowScanNotPendingError(scan); err != nil {
-		return nil, err
+	// A part may repeat one received by a scan that has finished since.
+	if req.Part == nil || !repositories.ShadowScanPublished(scan) {
+		if err := repositories.ShadowScanNotPendingError(scan); err != nil {
+			return nil, err
+		}
 	}
 	c, err := s.loadConnection(ctx, ouID, connID)
 	if err != nil {
@@ -152,15 +178,25 @@ func (s *shadowAgentService) publishRunnerScan(
 	if spec, ok := sa.Provider(c.Provider); !ok || !spec.SourceHost {
 		return nil, fmt.Errorf("%w: not a source code scan", utils.ErrShadowScanNotFound)
 	}
-	out, err := shadowPublishFindings(c.Provider, scan.Options, req.Agents)
-	if err != nil {
-		return nil, err
-	}
 
 	org := c.Config.Organization
 	scanned := normaliseShadowRepos(c.Provider, org, req.ScannedRepositories)
 	failed := normaliseShadowFailedRepos(c.Provider, org, req.FailedRepositories)
 	complete, unfinished := shadowPublishCoverage(c, req.Complete, scanned, failed)
+	part, err := shadowPublishPart(req, scanned, failed)
+	if err != nil {
+		return nil, err
+	}
+	if repeat, err := s.checkShadowScanPart(ctx, scan, part); err != nil || repeat {
+		if err != nil {
+			return nil, err
+		}
+		return shadowPublishedResponse(scan), nil
+	}
+	out, err := shadowPublishFindings(c.Provider, org, scan.Options, req.Agents, scanned)
+	if err != nil {
+		return nil, err
+	}
 	now := s.now().UTC()
 	// A pending scan has no start time of its own: it started when the scan
 	// command was created. Its evidence is dated then too, so a later scan of
@@ -169,6 +205,10 @@ func (s *shadowAgentService) publishRunnerScan(
 	apply := toShadowApply(scan, c, out, scan.CreatedAt, scan.CreatedAt, complete, s.logger)
 	apply.UnfinishedScopes = unfinished
 	result, status := shadowPublishOutcome(c, scanned, failed, complete)
+	// New results only: a repeat answered above saves nothing.
+	if err := s.checkStoredAgents(ctx, ouID); err != nil {
+		return nil, err
+	}
 
 	// The results change the organization's agents, so they are recorded
 	// fail-closed: nothing is saved unrecorded.
@@ -182,6 +222,9 @@ func (s *shadowAgentService) publishRunnerScan(
 		audit.Detail("failedRepositories", len(failed)),
 		audit.Detail("complete", complete),
 	}, actor...)
+	if part != nil {
+		opts = append(opts, audit.Detail("part", part.Part), audit.Detail("parts", part.Parts))
+	}
 	attempt, err := audit.Begin(ctx, audit.ActionShadowScanPublish, opts...)
 	if err != nil {
 		return nil, err
@@ -192,12 +235,12 @@ func (s *shadowAgentService) publishRunnerScan(
 	saveCtx := context.WithoutCancel(ctx)
 	n, err := s.repo.PublishScanResults(saveCtx, repositories.ShadowScanPublish{
 		Apply: apply, Status: status, Result: result, FinishedAt: now,
-		TokenExpiredCreatedBy: tokenExpiredCreatedBy, BodySHA256: bodySHA256,
+		TokenExpiredCreatedBy: tokenExpiredCreatedBy, BodySHA256: publishSHA256, Part: part,
 	})
 	attempt.Complete(saveCtx, err)
 	if err != nil && checkToken != nil && errors.Is(err, utils.ErrShadowScanNotPending) {
 		// A repeat publish that waited for the first one to commit.
-		if done, getErr := s.GetScan(saveCtx, ouID, scanID); getErr == nil && shadowRepeatPublish(done, bodySHA256) {
+		if done, getErr := s.GetScan(saveCtx, ouID, scanID); getErr == nil && shadowRepeatPublish(done, publishSHA256) {
 			return shadowPublishedResponse(done), nil
 		}
 	}
@@ -206,18 +249,130 @@ func (s *shadowAgentService) publishRunnerScan(
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, utils.ErrShadowScanNotFound
 		case errors.Is(err, utils.ErrShadowScanNotPending), errors.Is(err, utils.ErrShadowScanSuperseded),
-			errors.Is(err, utils.ErrShadowScanTokenExpired):
+			errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanPartMismatch),
+			errors.Is(err, utils.ErrShadowScanPartConflict):
 			return nil, err
 		default:
 			return nil, fmt.Errorf("failed to save the scan results: %w", err)
 		}
+	}
+	resp := &models.PublishShadowScanResponse{ScanID: scan.ID.String(), Status: status, FindingsCount: n}
+	if part != nil {
+		// The answer is the scan as the part left it: still pending while
+		// parts are missing, finished once the last one is in.
+		done, err := s.GetScan(saveCtx, ouID, scanID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the scan after saving its results: %w", err)
+		}
+		if done.Status == models.ShadowScanPending {
+			return shadowPublishedResponse(done), nil
+		}
+		resp = shadowPublishedResponse(done)
 	}
 	// The results are saved; possible duplicates across connections are
 	// recomputed as after a cloud scan, and a failure there is only logged.
 	if err := correlateShadowOrg(saveCtx, s.repo, ouID, now); err != nil {
 		s.logger.Error("Failed to correlate agents across connections", "ouID", ouID, "scanId", scan.ID, "error", err)
 	}
-	return &models.PublishShadowScanResponse{ScanID: scan.ID.String(), Status: status, FindingsCount: n}, nil
+	return resp, nil
+}
+
+// checkShadowScanPart checks a publish to scan against the parts of
+// results the scan received before (repositories.ShadowScanPartCheck), for
+// a pending scan or, with part, one finished with its results. It reports a
+// repeat of a part received before. The save checks again under the scan's
+// lock; this check spares a repeat the audit record and the save.
+func (s *shadowAgentService) checkShadowScanPart(
+	ctx context.Context, scan *models.ShadowScan, part *repositories.ShadowScanPartPublish,
+) (bool, error) {
+	if part == nil {
+		if scan.Status != models.ShadowScanPending {
+			return false, nil
+		}
+		return repositories.ShadowScanPartCheck(scan, nil, nil)
+	}
+	prev, err := s.repo.GetScanPart(ctx, scan.OUID, scan.ID, part.Part)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		prev = nil
+	case err != nil:
+		return false, fmt.Errorf("failed to read the part: %w", err)
+	}
+	repeat, err := repositories.ShadowScanPartCheck(scan, prev, part)
+	if err != nil || repeat {
+		return repeat, err
+	}
+	// A new part to a finished scan.
+	return false, repositories.ShadowScanNotPendingError(scan)
+}
+
+// shadowResultsIDPattern is a valid resultsId of results split into parts.
+var shadowResultsIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// checkShadowPublishPart refuses results that set only some of part, parts
+// and resultsId, or set them out of range.
+func checkShadowPublishPart(req *models.PublishShadowScanRequest) error {
+	refuse := func(msg string) error { return utils.NewInvalidInputError(msg, msg) }
+	set := 0
+	for _, isSet := range []bool{req.Part != nil, req.Parts != nil, req.ResultsID != nil} {
+		if isSet {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case set < 3:
+		return refuse("These results set only some of part, parts and resultsId. Results in parts set all three.")
+	case *req.Parts < 1 || *req.Parts > models.MaxShadowScanParts:
+		return refuse(fmt.Sprintf("These results say they are in %d parts. Results come in 1 to %d parts.",
+			*req.Parts, models.MaxShadowScanParts))
+	case *req.Part < 1 || *req.Part > *req.Parts:
+		return refuse(fmt.Sprintf("These results say they are part %d of %d.", *req.Part, *req.Parts))
+	case !shadowResultsIDPattern.MatchString(*req.ResultsID):
+		return refuse("The resultsId of these results must be 1 to 64 letters, digits, _ or -.")
+	}
+	return nil
+}
+
+// shadowPublishPart is the part a publish of results split into parts
+// carries, or nil for results in one body. Its coverage hash covers the
+// normalised repository lists, in a set order, and complete: what every part
+// of one run repeats. Its body hash is that of the decoded results, not of
+// the bytes sent: the scan command and the console send the same part file
+// with other white space, and a part the command published must be a repeat
+// when uploaded again from the console. encoding/json encodes the decoded
+// results one way (map keys sorted), whatever key order, white space or
+// escapes they were sent with, and without the fields it does not know.
+func shadowPublishPart(
+	req *models.PublishShadowScanRequest, scanned []string, failed []models.ShadowScanFailedRepository,
+) (*repositories.ShadowScanPartPublish, error) {
+	if req.Part == nil {
+		return nil, nil //nolint:nilnil // results in one body have no part
+	}
+	sortedScanned := slices.Clone(scanned)
+	slices.Sort(sortedScanned)
+	sortedFailed := slices.Clone(failed)
+	slices.SortFunc(sortedFailed, func(a, b models.ShadowScanFailedRepository) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	coverage, err := json.Marshal(struct {
+		Complete bool                                `json:"complete"`
+		Scanned  []string                            `json:"scanned"`
+		Failed   []models.ShadowScanFailedRepository `json:"failed"`
+	}{Complete: req.Complete, Scanned: sortedScanned, Failed: sortedFailed})
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	sum, bodySum := sha256.Sum256(coverage), sha256.Sum256(decoded)
+	return &repositories.ShadowScanPartPublish{
+		Part: *req.Part, Parts: *req.Parts, ResultsID: *req.ResultsID,
+		CoverageSHA256: sum[:], BodySHA256: bodySum[:],
+	}, nil
 }
 
 // shadowRepeatPublish reports whether a scan command's publish whose body
@@ -231,26 +386,32 @@ func shadowRepeatPublish(scan *models.ShadowScan, bodySHA256 []byte) bool {
 // shadowPublishedResponse is the answer to a repeat publish to scan, which
 // already has its results.
 func shadowPublishedResponse(scan *models.ShadowScan) *models.PublishShadowScanResponse {
-	return &models.PublishShadowScanResponse{
+	resp := &models.PublishShadowScanResponse{
 		ScanID: scan.ID.String(), Status: scan.Status, FindingsCount: scan.FindingsCount,
 	}
+	if scan.PartsTotal != nil {
+		received, total := scan.PartsReceived, *scan.PartsTotal
+		resp.PartsReceived, resp.PartsTotal = &received, &total
+	}
+	return resp
 }
 
+// checkShadowPublishLimits refuses results over the publish limits. The
+// controller's DecodeShadowScanPublish refuses them while it reads the body;
+// this check keeps the limits for every other caller.
 func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {
 	switch {
 	case len(req.Agents) > maxShadowPublishAgents:
-		return fmt.Errorf("%w: at most %d agents can be published", utils.ErrInvalidInput, maxShadowPublishAgents)
+		return shadowPublishLimitError("agents", len(req.Agents), maxShadowPublishAgents)
 	case len(req.ScannedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d scanned repositories can be published", utils.ErrInvalidInput,
-			maxShadowPublishRepositories)
+		return shadowPublishLimitError("scanned repositories", len(req.ScannedRepositories), maxShadowPublishRepositories)
 	case len(req.FailedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d failed repositories can be published", utils.ErrInvalidInput,
+		return shadowPublishLimitError("repositories that could not be scanned", len(req.FailedRepositories),
 			maxShadowPublishRepositories)
 	}
 	for i := range req.Agents {
-		if len(req.Agents[i].Evidence) > maxShadowPublishEvidence {
-			return fmt.Errorf("%w: %s has more than %d pieces of evidence", utils.ErrInvalidInput,
-				shadowAgentLabel(i, req.Agents[i].ExternalID), maxShadowPublishEvidence)
+		if n := len(req.Agents[i].Evidence); n > maxShadowPublishEvidence {
+			return shadowPublishEvidenceError(shadowAgentLabel(i, req.Agents[i].ExternalID), n)
 		}
 	}
 	return nil
@@ -258,12 +419,20 @@ func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {
 
 // shadowPublishFindings checks every published agent and turns them into
 // findings for toShadowApply, which applies the same retention rules as a
-// cloud scan. An invalid agent fails the whole publish.
+// cloud scan. An invalid agent fails the whole publish. Each agent's
+// repository must be one of scanned, the results' normalised scanned
+// repositories: the scan command publishes agents only from the repositories
+// it scanned, and an agent filed under any other name would stay listed under
+// a repository the connection does not have.
 func shadowPublishFindings(
-	provider string, opts models.ShadowScanOptions, agents []models.PublishShadowScanAgent,
+	provider, org string, opts models.ShadowScanOptions, agents []models.PublishShadowScanAgent, scanned []string,
 ) (*sa.Result, error) {
 	out := &sa.Result{Findings: make([]*sa.Finding, 0, len(agents))}
 	seen := make(map[string]bool, len(agents))
+	isScanned := make(map[string]bool, len(scanned))
+	for _, r := range scanned {
+		isScanned[r] = true
+	}
 	for i := range agents {
 		a := &agents[i]
 		label := shadowAgentLabel(i, a.ExternalID)
@@ -278,6 +447,10 @@ func shadowPublishFindings(
 		seen[key] = true
 		if strings.TrimSpace(a.Repository) == "" {
 			return nil, fmt.Errorf("%w: %s has no repository", utils.ErrInvalidInput, label)
+		}
+		if !isScanned[sa.NormaliseScope(provider, org, a.Repository)] {
+			return nil, fmt.Errorf("%w: %s is in repository %q, which these results do not list as scanned",
+				utils.ErrInvalidInput, label, sa.Truncate(a.Repository, 100))
 		}
 		if len(a.Evidence) == 0 {
 			return nil, fmt.Errorf("%w: %s has no evidence", utils.ErrInvalidInput, label)

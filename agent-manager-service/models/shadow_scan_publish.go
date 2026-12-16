@@ -30,7 +30,17 @@ type PublishShadowScanRequest struct {
 	FailedRepositories []PublishShadowScanFailedRepository `json:"failedRepositories"`
 	// Agents are the confirmed code agents only.
 	Agents []PublishShadowScanAgent `json:"agents"`
+	// Part, Parts and ResultsID are set together, on results split into
+	// parts: this is part Part of Parts (at most MaxShadowScanParts) of the
+	// run ResultsID. Every part repeats the same Complete and repository
+	// lists; the agents differ. Results in one body set none of them.
+	Part      *int    `json:"part,omitempty"`
+	Parts     *int    `json:"parts,omitempty"`
+	ResultsID *string `json:"resultsId,omitempty"`
 }
+
+// MaxShadowScanParts is the most parts one scan's results are split into.
+const MaxShadowScanParts = 8
 
 // PublishShadowScanFailedRepository is a repository the command could not
 // scan and why.
@@ -66,4 +76,8 @@ type PublishShadowScanResponse struct {
 	ScanID        string `json:"scanId"`
 	Status        string `json:"status"`
 	FindingsCount int    `json:"findingsCount"`
+	// PartsReceived and PartsTotal are set only for a scan whose results
+	// come in parts.
+	PartsReceived *int `json:"partsReceived,omitempty"`
+	PartsTotal    *int `json:"partsTotal,omitempty"`
 }

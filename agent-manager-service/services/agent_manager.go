@@ -128,6 +128,8 @@ type agentManagerService struct {
 	// agent once the agent is deleted. Nil when the service has no database.
 	shadowAgentRepo repositories.ShadowAgentRepository
 	logger          *slog.Logger
+	// registryRequests limits the Agent Registry requests of each organization.
+	registryRequests registryRequestCount
 }
 
 func NewAgentManagerService(
@@ -1618,6 +1620,11 @@ func (s *agentManagerService) ListOrgAgents(ctx context.Context, ouID string) ([
 // ListOrgAgentRegistry returns every agent across all projects in the organization, like
 // ListOrgAgents, with each agent's registry record attached.
 func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID string) ([]*models.AgentSummary, error) {
+	// Limit how often the registry is read, before the Platform API and the
+	// identity provider are called.
+	if err := s.registryRequests.take(ouID, time.Now()); err != nil {
+		return nil, err
+	}
 	s.logger.Info("Listing the agent registry of organization", "ouID", ouID)
 
 	// Step 1: read everything at once. The org-wide reads and the creators do not depend on
@@ -1687,6 +1694,11 @@ func (s *agentManagerService) ListOrgAgentRegistry(ctx context.Context, ouID str
 }
 
 func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
+	// Limit how often the registry is read, before the Platform API and the
+	// identity provider are called.
+	if err := s.registryRequests.take(ouID, time.Now()); err != nil {
+		return nil, err
+	}
 	// Step 1: read everything at once: the organization and the agent's component (what it
 	// is), its deployments, and its governance in every environment. Not GetAgent: the
 	// registry does not show the agent page's configuration, and the creator is read with the

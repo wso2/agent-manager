@@ -21,6 +21,7 @@ import json
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 from amp_shadow_runner._version import __version__
 from amp_shadow_runner.config import (
@@ -37,9 +38,9 @@ from amp_shadow_runner.engine import ENGINE_VERSION, RULE_PACK_ID
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.keyboard import exit_on_signals
 from amp_shadow_runner.pipeline import YES_ENV, PublishInterrupted, UploadCancelled, assume_yes, run_scan
-from amp_shadow_runner.publish import Publisher, PublishError, body_exit_code, build_body, published_line
+from amp_shadow_runner.publish import Publisher, PublishError, body_exit_code, build_parts, is_part, published_line
 from amp_shadow_runner.report import DEFAULT_REPORT_PATH, Report, ReportError, read_json
-from amp_shadow_runner.results import CONSOLE_PLACE, is_results, parse_results
+from amp_shadow_runner.results import CONSOLE_PLACE, files_label, is_results, parse_results
 from amp_shadow_runner.scantoken import ScanTokenError
 
 PROG = "amp-shadow-runner"
@@ -96,35 +97,68 @@ def _cmd_scan(args: argparse.Namespace) -> int:
         return ExitCode.RUNTIME_ERROR
 
 
-def _saved_body(path: Path) -> tuple[str, str, dict[str, object]]:
-    """Read a results file or a report: ``(what it is, its scan ID, the body to send)``. Raises ReportError."""
+def _saved_bodies(path: Path) -> tuple[str, str, list[dict[str, object]]]:
+    """Read a results file or a report: ``(what it is, its scan ID, the bodies to send)``. A report gives the
+    bodies ``build_parts`` builds, a results file its one body (or part). Raises ReportError."""
     data = read_json(path)
     if is_results(data):
         saved = parse_results(data, path)
-        return "results file", saved.scan_id, saved.body
+        return ("part file" if is_part(saved.body) else "results file"), saved.scan_id, [saved.body]
     report = Report.from_json(data)
-    return "report", report.scan_id, build_body(report)
+    return "report", report.scan_id, list(build_parts(report))
 
 
-def _cmd_upload(args: argparse.Namespace) -> int:
-    path = Path(args.report)
-    try:
-        scan_id = check_scan_id(args.scan_id)
-        amp_url, token, expires_at = agent_manager_env(min_seconds=UPLOAD_MIN_SECONDS)
-        what, saved_id, body = _saved_body(path)
+def _read_upload(paths: list[Path], scan_id: str) -> tuple[list[Path], list[dict[str, object]]]:
+    """The files to upload for scan ``scan_id`` and their bodies, parts in part order. One report or one results
+    file goes alone; part files of one set may go together. Raises ConfigError or ReportError."""
+    read: list[tuple[Path, dict[str, object]]] = []
+    for path in paths:
+        what, saved_id, bodies = _saved_bodies(path)
         if saved_id.lower() != scan_id:
             raise ConfigError(
                 f"{path} is the {what} of scan {saved_id}, not of scan {scan_id}. "
                 f"Upload a {what} with the scan ID it was made for."
             )
-        result = Publisher(amp_url, token, expires_at=expires_at).publish_body(scan_id, body)
+        if len(paths) > 1 and what != "part file":
+            raise ConfigError(f"{path} is a {what}: upload it on its own, not with other files.")
+        read += [(path, body) for body in bodies]
+    if len(paths) > 1:
+        first = read[0][1]
+        for path, body in read:
+            if (body["resultsId"], body["parts"]) != (first["resultsId"], first["parts"]):
+                raise ConfigError(f"{path} is a part of other results than {read[0][0]}: upload one set of parts.")
+        numbers = [body["part"] for _, body in read]
+        if len(set(numbers)) != len(numbers):
+            raise ConfigError("Two of the files are the same part: give each part file once.")
+        read.sort(key=lambda item: cast(int, item[1]["part"]))
+    return [path for path, _ in read], [body for _, body in read]
+
+
+def _cmd_upload(args: argparse.Namespace) -> int:
+    paths = [Path(name) for name in args.files] or [DEFAULT_REPORT_PATH]
+    try:
+        scan_id = check_scan_id(args.scan_id)
+        amp_url, token, expires_at = agent_manager_env(min_seconds=UPLOAD_MIN_SECONDS)
+        files, bodies = _read_upload(paths, scan_id)
+        result = Publisher(amp_url, token, expires_at=expires_at).publish_parts(scan_id, bodies)
     except (ConfigError, ScanTokenError, ReportError, PublishError) as exc:  # Their messages never hold a token.
         print(f"{PROG}: {exc}", file=sys.stderr)
         if isinstance(exc, PublishError) and exc.console_can_upload:
-            print(f"{PROG}: Upload the results file in Agent Manager instead ({CONSOLE_PLACE}).", file=sys.stderr)
+            print(f"{PROG}: {_console_hint(files, bodies, exc.sent)}", file=sys.stderr)
         return exc.exit_code
     print(published_line(result), file=sys.stderr)
-    return body_exit_code(body)
+    return body_exit_code(bodies[0])
+
+
+def _console_hint(files: list[Path], bodies: list[dict[str, object]], sent: int) -> str:
+    """What to upload in the console instead: the part files given that were not uploaded, if any."""
+    if is_part(bodies[0]) and len(set(files)) == len(files):  # Part files, not parts built from a report.
+        rest = [str(path) for path in files[sent:]]
+        at_once = "; select them all at once" if len(rest) > 1 else ""
+        return f"Upload {files_label(rest, '...')} in Agent Manager instead ({CONSOLE_PLACE}{at_once})."
+    if is_part(bodies[0]):
+        return f"Upload the part files in Agent Manager instead ({CONSOLE_PLACE}; select them all at once)."
+    return f"Upload the results file in Agent Manager instead ({CONSOLE_PLACE})."
 
 
 def _add_upload_arguments(sub: argparse.ArgumentParser) -> None:
@@ -134,16 +168,20 @@ def _add_upload_arguments(sub: argparse.ArgumentParser) -> None:
     )
     sub.add_argument("--scan-id", required=True, help="The scan ID the file was made for.")
     sub.add_argument(
-        "report",
-        nargs="?",
-        default=str(DEFAULT_REPORT_PATH),
-        help=f"A saved results-<scan id>.json, or a scan report (default {DEFAULT_REPORT_PATH}).",
+        "files",
+        nargs="*",
+        metavar="FILE",
+        help=(
+            f"A saved results-<scan id>.json, the part files results-<scan id>-part-<n>-of-<N>.json (one or more, "
+            f"sent in part order), or a scan report (default {DEFAULT_REPORT_PATH})."
+        ),
     )
 
 
 def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
     sub.epilog = (
-        "The scan saves report.json and results-<scan id>.json in /out. When Agent Manager's command sets "
+        "The scan saves report.json and results-<scan id>.json in /out (results larger than one upload are "
+        "saved as part files, results-<scan id>-part-<n>-of-<N>.json). When Agent Manager's command sets "
         "AMP_URL, the scan uses the scan token the command passes in AMP_SCAN_TOKEN (it asks for it, with hidden "
         "input, only when that is empty), and then asks to upload the results. Without AMP_URL, "
         f"upload the results file in Agent Manager ({CONSOLE_PLACE}). Agent Manager builds the whole command; "
@@ -192,7 +230,7 @@ def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
 # (name, help, handler).
 _COMMANDS: tuple[tuple[str, str, Handler], ...] = (
     ("scan", "Scan repositories and save the confirmed agents for Agent Manager.", _cmd_scan),
-    ("upload", "Upload a saved results file or scan report to Agent Manager with a scan token.", _cmd_upload),
+    ("upload", "Upload saved results files or a scan report to Agent Manager with a scan token.", _cmd_upload),
     ("version", "Print the runner version, engine version and rule-pack id.", _cmd_version),
 )
 

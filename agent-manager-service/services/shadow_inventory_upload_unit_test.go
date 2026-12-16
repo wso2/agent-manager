@@ -56,7 +56,8 @@ func inventoryRepo(c *models.ShadowConnection) *repomocks.ShadowAgentRepositoryM
 			scan.Results[0].FindingsCount = len(in.Findings)
 			return len(in.Findings), nil
 		},
-		ListOrgFindingsFunc: func(context.Context, string) ([]models.ShadowFinding, error) { return nil, nil },
+		CountStoredFindingsFunc: func(context.Context, string) (int64, error) { return 0, nil },
+		ListOrgFindingsFunc:     func(context.Context, string) ([]models.ShadowFinding, error) { return nil, nil },
 		ApplyCorrelationFunc: func(context.Context, string, map[uuid.UUID][]models.ShadowFindingRelation,
 			map[uuid.UUID][]models.ShadowFindingSignal,
 		) error {
@@ -69,9 +70,10 @@ func inventoryConnection() *models.ShadowConnection {
 	return &models.ShadowConnection{ID: uuid.New(), OUID: shadowTestOU, Name: "Inventory", Provider: models.ShadowProviderCustom}
 }
 
-// An uploaded file is saved as a finished, complete scan of its connection:
-// the valid agents, one per id, with the upload as their evidence.
-func TestShadowUploadInventory_SavesACompleteScan(t *testing.T) {
+// An uploaded file is saved as a finished scan of its connection that adds
+// to the inventory: the valid agents, one per id, with the upload as their
+// evidence. It is never complete, so agents not in the file are kept.
+func TestShadowUploadInventory_SavesAnAdditiveScan(t *testing.T) {
 	c := inventoryConnection()
 	repo := inventoryRepo(c)
 	svc := newShadowSvc(repo)
@@ -107,7 +109,8 @@ func TestShadowUploadInventory_SavesACompleteScan(t *testing.T) {
 	assert.Contains(t, r.Calls[0].Message, "2 agents left out")
 	assert.NotContains(t, r.Calls[0].Message, "my-agents")
 
-	assert.True(t, in.Complete, "the file is the complete inventory: agents not in it are marked gone")
+	assert.False(t, in.Complete, "uploads add to the inventory: agents not in the file are kept")
+	assert.Empty(t, in.UnfinishedScopes)
 	assert.Equal(t, c.ID, in.ConnectionID)
 	assert.Equal(t, scan.ID, in.ScanID)
 	assert.Equal(t, now, in.ScanStartedAt)
@@ -148,12 +151,6 @@ func TestShadowUploadInventory_Refusals(t *testing.T) {
 	_, err = svc.UploadInventory(context.Background(), shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
 	assert.ErrorIs(t, err, audit.ErrRecorderUnavailable, "nothing is saved unrecorded")
 	assert.Empty(t, repo.SaveUploadedScanCalls())
-
-	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
-		return 0, utils.ErrShadowScanSuperseded
-	}
-	_, err = svc.UploadInventory(ctx, shadowTestOU, c.ID, "a.csv", []byte(inventoryCSV))
-	assert.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
 
 	repo.SaveUploadedScanFunc = func(context.Context, *models.ShadowScan, repositories.ShadowConnectionApply) (int, error) {
 		return 0, gorm.ErrRecordNotFound

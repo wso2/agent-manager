@@ -124,20 +124,25 @@ export function inventoryUploadErrorMessage(e: unknown): string {
   }
   const status = (e as { status?: number } | null)?.status;
   const message = (e as { message?: string } | null)?.message ?? "";
+  // Agent Manager's own message, when the answer carried one.
+  const said = message && !message.startsWith("HTTP error") ? message : "";
   switch (status) {
     case 400:
-      return message && !message.startsWith("HTTP error")
-        ? message
-        : "Agent Manager could not read the file. Check it against the template.";
-    case 409:
-      return message && !message.startsWith("HTTP error")
-        ? message
-        : "Another file was uploaded to this source at the same time. Try again.";
+      return said || "Agent Manager could not read the file. Check it against the template.";
     case 413:
       return "The file is larger than 5 MB, the most Agent Manager accepts.";
+    case 409:
+      return said || "This organization stores the most discovered agents it can. Delete " +
+        "agents it no longer needs, then upload again.";
+    case 429:
+      return said || "This organization uploaded the most inventory files it can in an hour. " +
+        "Try again later.";
     case 503:
-      return "Agent Manager couldn't record the upload in the audit log, so nothing was " +
-        "saved. Try again later.";
+      // Busy saving other uploads, or the audit log could not record the upload.
+      return /busy/i.test(said)
+        ? said
+        : "Agent Manager couldn't record the upload in the audit log, so nothing was " +
+          "saved. Try again later.";
     case 403:
       return "You don't have permission to upload agents.";
     case 404:
@@ -488,9 +493,9 @@ export function InventoryFilePanel({
       <Box sx={{ px: 2, pt: 2 }}>
         <Typography variant="subtitle2">Inventory file</Typography>
         <Typography variant="body2" color="text.secondary">
-          Each upload replaces the agents of the previous upload to the same source: agents not
-          in the newest file are marked as gone (no longer listed), the same as after a scan.
-          Columns not in the format are ignored and never stored.
+          Each upload adds the agents with a new id and updates the agents with the same id.
+          Agents not in the file are kept; to remove one, delete it from the Unmanaged agents
+          list. Columns not in the format are ignored and never stored.
         </Typography>
       </Box>
       <Tabs

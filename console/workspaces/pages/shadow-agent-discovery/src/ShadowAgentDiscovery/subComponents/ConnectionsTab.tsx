@@ -24,10 +24,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   Divider,
   IconButton,
   ListingTable,
@@ -52,10 +48,12 @@ import {
   X,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  isNotFoundError,
   isShadowScanActive,
   useDeleteShadowConnection,
   useShadowConnections,
   useShadowProviders,
+  useShadowScan,
   useShadowSummary,
   useStartShadowScan,
   useTestShadowConnection,
@@ -79,10 +77,10 @@ import {
   providerLabel,
   SOURCE_HOSTS,
   sourceScopeLabel,
-  unlockLabels,
 } from "../shadowUi";
 import { scopedKeyCount } from "../capabilities";
 import { ProviderLogo } from "../providerLogos";
+import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { GenerateCommandDialog } from "./GenerateCommandDialog";
 import { InventoryTab } from "./InventoryTab";
 import { RunScanButton } from "./RunScanButton";
@@ -335,11 +333,25 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   useEffect(() => {
     if (scanActive && latestScan) setWatchedScan((w) => (w?.id === latestScan.id ? w : latestScan));
   }, [scanActive, latestScan]);
+  // The summary has only the latest scan: once a newer one (a source code scan
+  // finished or cancelled meanwhile) replaces the watched scan, follow it by its ID.
+  const replaced =
+    !scanActive &&
+    !!watchedScan &&
+    latestScan?.id !== watchedScan.id &&
+    isShadowScanActive(watchedScan.status);
+  const followed = useShadowScan(orgName, replaced ? watchedScan.id : undefined);
+  // A followed scan that is gone was deleted, which only a finished scan can be: stop
+  // following it, so it no longer holds its connectors.
+  const followedGone = replaced && isNotFoundError(followed.error);
+  useEffect(() => {
+    if (followedGone) setWatchedScan(null);
+  }, [followedGone]);
   const showScan = scanActive
     ? latestScan
     : watchedScan && latestScan?.id === watchedScan.id
       ? latestScan
-      : (watchedScan ?? undefined);
+      : (followed.data ?? watchedScan ?? undefined);
   const scanRunning = !!showScan && isShadowScanActive(showScan.status);
   // The connectors of a scan this tab is starting, until the request returns.
   const [starting, setStarting] = useState<string[] | null>(null);
@@ -351,6 +363,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
       })
     : [];
   const scanning = new Set([...unfinished, ...(starting ?? [])]);
+  // A queued or running scan may hold a connector's credential until it ends, finished
+  // connectors included: the server refuses to delete one of its connectors meanwhile.
+  const inScan = new Set([...(scanRunning ? showScan.connectionIds : []), ...(starting ?? [])]);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -572,14 +587,21 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                         <Pencil size={18} />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton
-                        size="small"
-                        aria-label={`Delete ${c.name}`}
-                        onClick={() => handleDelete(c)}
-                      >
-                        <Trash2 size={18} />
-                      </IconButton>
+                    <Tooltip
+                      title={
+                        inScan.has(c.id) ? "Cancel the scan to delete this source" : "Delete"
+                      }
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Delete ${c.name}`}
+                          disabled={inScan.has(c.id)}
+                          onClick={() => handleDelete(c)}
+                        >
+                          <Trash2 size={18} />
+                        </IconButton>
+                      </span>
                     </Tooltip>
                   </Stack>
                 )}
@@ -814,49 +836,12 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
         onClose={() => setCommandFor(null)}
       />
 
-      <Dialog open={!!testResult} onClose={() => setTestResult(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>Test of {testResult?.name}</DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.5}>
-            <Typography variant="body2" color="text.secondary">
-              One read per agent listing. A failed check names the agents a scan will miss.
-            </Typography>
-            {testResult?.result.checks.map((ch) => (
-              <Box
-                key={ch.name}
-                sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}
-              >
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  alignItems="center"
-                  justifyContent="space-between"
-                >
-                  <Typography variant="body2" fontWeight={500}>
-                    {ch.name}
-                  </Typography>
-                  <OutcomeChip outcome={ch.outcome} />
-                </Stack>
-                {ch.message && (
-                  <Typography variant="caption" color="text.secondary" component="p">
-                    {ch.message}
-                  </Typography>
-                )}
-                {ch.unlocks && ch.unlocks.length > 0 && (
-                  <Typography variant="caption" color="text.secondary" component="p">
-                    Lists: {unlockLabels(ch.unlocks, signalNames).join(", ")}
-                  </Typography>
-                )}
-              </Box>
-            ))}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: "flex-start", px: 3, pb: 2 }}>
-          <Button variant="outlined" onClick={() => setTestResult(null)}>
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConnectionTestDialog
+        name={testResult?.name}
+        result={testResult?.result}
+        signalNames={signalNames}
+        onClose={() => setTestResult(null)}
+      />
     </>
   );
 }

@@ -78,32 +78,45 @@ func agentLimitOf(ctx context.Context) *AgentLimit {
 	return l
 }
 
-// MaxReplyObjects is the most JSON objects one reply may hold. A real page
-// holds far fewer: 100 agents with hundreds of tools each is under 100,000.
-// Decoding this many small objects takes tens of MB.
-const MaxReplyObjects = 250000
+// MaxReplyValues is the most JSON values one reply may hold. Decoding costs
+// memory per value, not per byte, whatever the value is: a list of 100,000
+// zeros decoded into a connector's agent type grows the heap by up to about
+// 47 MiB, and MaxJSONBody of zeros by gigabytes. The platforms whose agents
+// carry their tools' JSON schemas are listed 20 agents to a page, so a real
+// page stays under it.
+const MaxReplyValues = 100_000
 
-// ErrTooManyObjects is the error reading a reply returns once it holds more
-// than MaxReplyObjects objects.
-var ErrTooManyObjects error = tooManyObjects{}
+// ErrTooManyValues is the error reading a reply returns once it holds more
+// than MaxReplyValues values.
+var ErrTooManyValues error = tooManyValues{}
 
-// tooManyObjects is ErrTooManyObjects. The Azure SDK does not retry it
+// tooManyValues is ErrTooManyValues. The Azure SDK does not retry it
 // (NonRetriable), since the same reply would hold as many again.
-type tooManyObjects struct{}
+type tooManyValues struct{}
 
-func (tooManyObjects) Error() string {
-	return fmt.Sprintf("the response holds more than %d items, so it was not read", MaxReplyObjects)
+func (tooManyValues) Error() string {
+	return fmt.Sprintf("the response holds more than %d items, so it was not read", MaxReplyValues)
 }
-func (tooManyObjects) NonRetriable() {}
+func (tooManyValues) NonRetriable() {}
 
-// objectCounter counts the JSON objects of a reply read in chunks: each {
-// outside a string. It remembers whether a chunk ended inside a string.
-type objectCounter struct {
+// valueCounter counts the JSON values of a reply read in chunks: one at each
+// [ or { and one at each comma, outside strings. A list of n values counts at
+// least n, whatever the values are, so every element a decoder could make is
+// counted. It remembers whether a chunk ended inside a string.
+type valueCounter struct {
 	n                 int
 	inString, escaped bool
 }
 
-func (c *objectCounter) add(b []byte) {
+// CountJSONValues counts the JSON values in b the way a platform reply's
+// are counted.
+func CountJSONValues(b []byte) int {
+	var c valueCounter
+	c.add(b)
+	return c.n
+}
+
+func (c *valueCounter) add(b []byte) {
 	for _, ch := range b {
 		switch {
 		case c.escaped:
@@ -112,7 +125,7 @@ func (c *objectCounter) add(b []byte) {
 			c.escaped = true
 		case ch == '"':
 			c.inString = !c.inString
-		case !c.inString && ch == '{':
+		case !c.inString && (ch == '[' || ch == '{' || ch == ','):
 			c.n++
 		}
 	}

@@ -16,16 +16,20 @@
  * under the License.
  */
 
+import { keepPreviousData, useQueryClient } from "@tanstack/react-query";
 import type {
   AgentRegistryEntryDetail,
   AgentRegistryListResponse,
   GetAgentRegistryEntryPathParams,
   ListAgentRegistryPathParams,
+  UnmanagedAgentListQuery,
+  UnmanagedAgentListResponse,
 } from "@agent-management-platform/types";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import {
   getAgentRegistryEntry,
   listAgentRegistry,
+  listShadowProviders,
   listUnmanagedAgents,
 } from "../apis";
 import { useApiQuery } from "./react-query-notifications";
@@ -47,16 +51,35 @@ export function useListAgentRegistry(params: ListAgentRegistryPathParams) {
   });
 }
 
-/** Every unmanaged agent: the Shadow Agent Discovery findings not onboarded yet. */
-export function useListUnmanagedAgents(params: ListAgentRegistryPathParams) {
+/**
+ * One page of unmanaged agents: the Shadow Agent Discovery findings not onboarded yet, searched,
+ * filtered and paged by the server.
+ */
+export function useListUnmanagedAgents(
+  params: ListAgentRegistryPathParams,
+  query: UnmanagedAgentListQuery,
+  options: { enabled?: boolean } = {},
+) {
   const { getToken } = useAuthHooks();
-  return useApiQuery<AgentRegistryListResponse>({
+  const queryClient = useQueryClient();
+  const { orgName } = params;
+  return useApiQuery<UnmanagedAgentListResponse>({
     // Under the findings' prefix, so a Shadow Agent Discovery change (scan, onboard,
     // delete) refreshes it.
-    queryKey: ["shadow-agents", "findings", params.orgName, "agent-registry"],
-    queryFn: () => listUnmanagedAgents(params, getToken),
-    enabled: !!params.orgName,
+    queryKey: ["shadow-agents", "findings", orgName, "agent-registry", query],
+    queryFn: async () => {
+      // The platform catalog useShadowProviders reads, fetched once and then reused.
+      const providers = await queryClient.ensureQueryData({
+        queryKey: ["shadow-agents", "providers", orgName],
+        queryFn: () => listShadowProviders(orgName, getToken),
+      });
+      return listUnmanagedAgents(params, query, providers, getToken);
+    },
+    enabled: !!orgName && (options.enabled ?? true),
     staleTime: REGISTRY_LIST_STALE_MS,
+    // Another page or filter keeps the rows on screen until it arrives (not another org's).
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === orgName ? keepPreviousData(prev) : undefined,
   });
 }
 
@@ -68,5 +91,8 @@ export function useGetAgentRegistryEntry(params: GetAgentRegistryEntryPathParams
     queryKey: ["agent-registry", "entry", params],
     queryFn: () => getAgentRegistryEntry(params, getToken),
     enabled: !!params.orgName && !!params.projName && !!params.agentName,
+    // Reused as long as the list: each fetch counts toward the organization's registry
+    // requests a minute.
+    staleTime: REGISTRY_LIST_STALE_MS,
   });
 }

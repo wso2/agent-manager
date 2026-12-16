@@ -19,6 +19,7 @@
 import type { AgentThunderStatus } from './agents';
 import type { AgentPathParams, OrgPathParams } from './common';
 import type { MonitorStatus } from './monitors';
+import type { ShadowFindingListQuery } from './shadowAgents';
 
 // Org-level agent registry (product-management issue #78). The list reads
 // GET /orgs/{org}/agents?view=registry (managed agents) and the Shadow Agent Discovery
@@ -223,6 +224,17 @@ export interface AgentRegistryEntryDetail extends Omit<AgentRegistryEntry, 'envi
 
 export interface AgentRegistryListResponse {
   agents: AgentRegistryEntry[];
+}
+
+/** One page of unmanaged agents: the findings API's search, filters and paging. */
+export type UnmanagedAgentListQuery = Pick<
+  ShadowFindingListQuery,
+  'search' | 'provider' | 'connectionId'
+> & { limit: number; offset: number };
+
+/** One page of unmanaged agents, and how many match in all. */
+export interface UnmanagedAgentListResponse extends AgentRegistryListResponse {
+  total: number;
 }
 
 // The registry record in GET /orgs/{org}/agents?view=registry (each agent's) and in

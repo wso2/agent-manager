@@ -50,6 +50,8 @@ type inventoryService struct {
 	called bool
 }
 
+func (s *inventoryService) CountInventoryUpload(string) error { return nil }
+
 func (s *inventoryService) UploadInventory(
 	_ context.Context, ouID string, id uuid.UUID, fileName string, data []byte,
 ) (*services.ShadowInventoryUpload, error) {
@@ -183,11 +185,6 @@ func TestShadowUploadInventory_Errors(t *testing.T) {
 			http.StatusBadRequest, "The file has no id column.",
 		},
 		{utils.ErrShadowConnectionNotFound, http.StatusNotFound, "Connection not found"},
-		{
-			utils.ErrShadowScanSuperseded, http.StatusConflict,
-			"A newer file was uploaded to this source while this one was being saved. " +
-				"Upload it again if it is the one you want.",
-		},
 	} {
 		body, ct := multipartBody(t, map[string][]byte{"file": []byte("x")}, "a.csv")
 		w := postInventory(&inventoryService{err: tc.err}, body, ct)

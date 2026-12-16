@@ -341,6 +341,14 @@ func loadEnvs() {
 		validateShadowRunnerConfig(config, r)
 	}
 	config.ShadowAgentsAllowPrivateEndpoints = r.readOptionalBool("SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.ShadowAgentsMaxConcurrentUploads = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", 2))
+	config.ShadowAgentsInventoryUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", 10))
+	config.ShadowAgentsResultUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", 30))
+	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
+	if config.ShadowAgentsEnabled {
+		validateShadowAgentsMaxConcurrentUploads(config, r)
+		validateShadowAgentsUploadLimits(config, r)
+	}
 
 	config.TLSConfig = TLSConfig{
 		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
@@ -758,6 +766,32 @@ func validateShadowRunnerConfig(cfg *Config, r *configReader) {
 	if cfg.ShadowRunner.Enabled {
 		if conflicts := cfg.ShadowRunnerClientConflicts(); len(conflicts) > 0 {
 			slog.Warn("Source code scan commands stay off", "reason", strings.Join(conflicts, "; "))
+		}
+	}
+}
+
+// validateShadowAgentsMaxConcurrentUploads refuses a
+// SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS below 1, which would answer every
+// publish and upload with 503.
+func validateShadowAgentsMaxConcurrentUploads(cfg *Config, r *configReader) {
+	if n := cfg.ShadowAgentsMaxConcurrentUploads; n < 1 {
+		r.errors = append(r.errors, fmt.Errorf("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS must be at least 1, got %d", n))
+	}
+}
+
+// validateShadowAgentsUploadLimits refuses an organization upload limit below
+// 1, which would refuse every upload of its kind.
+func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
+	for _, l := range []struct {
+		name string
+		n    int
+	}{
+		{"SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", cfg.ShadowAgentsInventoryUploadsPerHour},
+		{"SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", cfg.ShadowAgentsResultUploadsPerHour},
+		{"SHADOW_AGENTS_MAX_STORED_AGENTS", cfg.ShadowAgentsMaxStoredAgents},
+	} {
+		if l.n < 1 {
+			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
 		}
 	}
 }

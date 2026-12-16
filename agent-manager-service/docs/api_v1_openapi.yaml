@@ -643,6 +643,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            Only with view=registry: too many Agent Registry requests in the
+            last minute, at most 60 per organization. Try again in a minute
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -692,6 +700,14 @@ paths:
                 $ref: "#/components/schemas/AgentResponse"
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            Only with view=registry: too many Agent Registry requests in the
+            last minute, at most 60 per organization. Try again in a minute
           content:
             application/json:
               schema:
@@ -14933,6 +14949,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -14987,6 +15009,8 @@ paths:
       summary: Update a platform connection
       description: |
         A secret left empty keeps the stored one. The platform cannot change.
+        While a queued or running scan includes the connection, a change of
+        its credential or endpoints is refused (409): cancel the scan first.
       operationId: updateShadowConnection
       requestBody:
         required: true
@@ -15014,7 +15038,15 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The name is taken
+          description: |
+            The name is taken, or a queued or running scan includes the
+            connection and the update changes its credential or endpoints
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15033,13 +15065,87 @@ paths:
         Deletes the connection and everything its scans found. Its scans are
         kept. A pending source code scan of the connection fails with the
         message "platform deleted: no results uploaded", and results
-        published or uploaded for it later are refused.
+        published or uploaded for it later are refused. While a queued or
+        running scan includes the connection, the delete is refused (409):
+        cancel the scan first.
       operationId: deleteShadowConnection
       responses:
         "204":
           description: Connection deleted
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A queued or running scan includes the connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/shadow-agents/connections/test:
+    parameters:
+      - name: orgName
+        in: path
+        required: true
+        description: Organization name
+        schema:
+          type: string
+    post:
+      tags:
+        - Shadow Agent Discovery
+      summary: Test a platform connection before it is saved
+      description: |
+        Tests the values of a connection form that is not saved yet, or the
+        unsaved changes to a saved connection (connectionId), with the same
+        checks as testing a saved connection: one read per agent listing,
+        saying which evidence each one provides. Nothing is stored: no
+        connection, credential or test result. Only an AI platform has a
+        credential to test. It shares the limit of testing a saved connection:
+        a test with connectionId counts for that source and the organization,
+        and one without counts for the organization only.
+      operationId: testShadowConnectionDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShadowConnectionTestRequest"
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShadowConnectionTest"
+        "400":
+          description: Invalid values, or a platform with no credential to test
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The saved connection (connectionId) was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many source tests in the last minute, at most 5 per source and 20 per organization. Try again in a minute
           content:
             application/json:
               schema:
@@ -15082,6 +15188,12 @@ paths:
                 $ref: "#/components/schemas/ShadowConnectionTest"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many source tests in the last minute, at most 5 per source and 20 per organization. Try again in a minute
           content:
             application/json:
               schema:
@@ -15174,9 +15286,10 @@ paths:
       description: |
         Saves the agents of a Bring your own inventory file (JSON, CSV or Excel
         .xlsx, at most 5 MB and 5,000 agents) for the connection, as a finished
-        scan of that connection. The file is the complete inventory: agents of the
-        connection that are not in it are marked as no longer present, as after a
-        complete scan. Rows without an id or a name, and rows that repeat an id,
+        scan of that connection. The file adds to the connection's inventory: an
+        agent whose id is already stored is updated, an agent with a new id is
+        added, and agents of the connection that are not in the file are kept as
+        they are. Rows without an id or a name, and rows that repeat an id,
         are left out and reported; columns that are not in the format are ignored
         and never stored. The format comes from the file name's extension, or
         from the content when the extension is not .json, .csv or .xlsx.
@@ -15215,7 +15328,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A newer upload for the connection was saved while this one was processed
+          description: >-
+            The organization stores as many discovered agents as it may (SHADOW_AGENTS_MAX_STORED_AGENTS,
+            50,000 by default) and nothing was saved. Delete agents it no longer needs, then upload again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The organization made as many inventory uploads in the last hour as it may
+            (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR, 10 by default); the file was discarded unread. An
+            upload answered 503 as busy does not count. The message says when to try again
+          headers:
+            Retry-After:
+              description: Whole seconds until the hour's count starts again
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15227,7 +15356,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: The audit trail is unavailable; nothing was saved
+          description: >-
+            The audit trail is unavailable and nothing was saved, or Agent Manager is busy saving other
+            uploads: try again after the Retry-After seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again, when Agent Manager is busy
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15282,13 +15418,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/ShadowRunnerScanResponse"
         "400":
-          description: Invalid request, or the connection is not a source code repository host
+          description: Invalid request, the connection is not a source code repository host, or it was saved with a self-hosted GitHub server, which is no longer supported (edit and save it to scan on github.com)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15393,6 +15535,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: A scan is already queued or running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -15522,7 +15670,11 @@ paths:
         (the file's results object) for the scan's pending scan, as the
         signed-in user, and finishes the scan. The checks and limits are those
         of the scan publisher endpoint: every agent must be valid or nothing is
-        saved, and the body is at most 8 MiB.
+        saved, and the body is at most 8 MiB. Results over one body's limits
+        come in up to 8 parts, one part per request (part, parts and
+        resultsId set): the scan stays pending until every part is in. A
+        repeat of a part already uploaded with the same body gets the scan's
+        current state.
       operationId: uploadShadowScanResults
       requestBody:
         required: true
@@ -15532,13 +15684,13 @@ paths:
               $ref: "#/components/schemas/ShadowScanResultsRequest"
       responses:
         "200":
-          description: Results saved and the scan finished
+          description: Results saved, and the scan finished unless parts of its results are still missing
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ShadowScanResultsResponse"
         "400":
-          description: Invalid results
+          description: Invalid results, or a part that does not match the parts of the scan received before
           content:
             application/json:
               schema:
@@ -15550,13 +15702,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The scan is not waiting for results, or a newer scan of the platform has published results
+          description: >-
+            The scan is not waiting for results, a newer scan of the platform has published results,
+            this part was already uploaded with different results, or the organization stores as many
+            discovered agents as it may (SHADOW_AGENTS_MAX_STORED_AGENTS, 50,000 by default) and
+            nothing was saved; a repeat of results already saved still gets the scan's state
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "413":
           description: The request body is larger than 8 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The organization made as many scan results uploads and publishes in the last hour as it may
+            (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR, 30 by default); the body was discarded unread. An
+            upload answered 503 as busy does not count. The message says when to try again
+          headers:
+            Retry-After:
+              description: Whole seconds until the hour's count starts again
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15568,7 +15738,14 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "503":
-          description: The audit trail is unavailable
+          description: >-
+            The audit trail is unavailable and nothing was saved, or Agent Manager is busy saving other
+            uploads: try again after the Retry-After seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again, when Agent Manager is busy
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -15685,7 +15862,7 @@ paths:
       - name: search
         in: query
         required: false
-        description: Match the name, platform ID or scope
+        description: Match the name, platform ID, scope, platform name or connection name
         schema:
           type: string
       - name: limit
@@ -15867,58 +16044,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
-  /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden:
-    parameters:
-      - name: orgName
-        in: path
-        required: true
-        description: Organization name
-        schema:
-          type: string
-      - name: findingId
-        in: path
-        required: true
-        description: Agent (finding) ID
-        schema:
-          type: string
-          format: uuid
-    put:
-      tags:
-        - Shadow Agent Discovery
-      summary: Remove an onboarded agent from the unmanaged agents list, or put it back
-      description: |
-        hidden true removes an onboarded agent from the unmanaged agents
-        list, on every connection that found it; later scans keep it out.
-        hidden false puts it back. Only an onboarded agent can be removed.
-      operationId: setShadowFindingHidden
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ShadowFindingHiddenRequest"
-      responses:
-        "200":
-          description: The agent, with its new listing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ShadowFindingDetail"
-        "400":
-          description: Invalid request, or the agent is not onboarded
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: The agent was not found
+        "413":
+          description: The request body is larger than 1 MiB
           content:
             application/json:
               schema:
@@ -25887,6 +26014,12 @@ components:
           type: string
         help:
           type: string
+        docsPath:
+          type: string
+          description: >-
+            The docs site path of the guide section that says where to find the value and the
+            permissions it needs, such as "/guides/shadow-agent-discovery/#openai"; append it to the
+            docs site URL. Set only on the fields that take a credential or an ID from the platform.
         defaultBool:
           type: boolean
         option:
@@ -25982,6 +26115,42 @@ components:
           description: >-
             On update, optional secret fields whose stored value is removed (for example the AWS session
             token). Required secrets cannot be removed.
+          items:
+            type: string
+
+    ShadowConnectionTestRequest:
+      type: object
+      required: [provider, settings]
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+          description: >-
+            Set when testing changes to a saved connection: an empty or missing secret uses the
+            connection's stored one, as an update would, unless an endpoint moves to another host.
+            Omit it to test a connection that is not saved yet.
+        name:
+          type: string
+          maxLength: 100
+          description: The connection's name, if any. It is not stored.
+        provider:
+          type: string
+          enum: [openai, anthropic, bedrock, google, foundry, custom, github]
+          x-enum-varnames: [ShadowConnectionTestRequestProviderOpenai, ShadowConnectionTestRequestProviderAnthropic, ShadowConnectionTestRequestProviderBedrock, ShadowConnectionTestRequestProviderGoogle, ShadowConnectionTestRequestProviderFoundry, ShadowConnectionTestRequestProviderCustom, ShadowConnectionTestRequestProviderGithub]
+        endpoints:
+          type: object
+          description: Base URL per endpoint key; missing keys use the official default, or the saved connection's.
+          additionalProperties:
+            type: string
+        settings:
+          type: object
+          description: Field values by the platform's field keys (see ShadowFieldSpec), as in ShadowConnectionRequest.
+          additionalProperties: true
+        removeSecrets:
+          type: array
+          description: >-
+            With connectionId, optional secret fields whose stored value is not used (for example the AWS
+            session token), as an update that removes them would.
           items:
             type: string
 
@@ -26112,6 +26281,12 @@ components:
         findingsCount:
           type: integer
           description: Agents found, counted per connection.
+        partsReceived:
+          type: integer
+          description: For a source code scan whose results come in parts, how many parts it has received.
+        partsTotal:
+          type: integer
+          description: For a source code scan whose results come in parts, how many parts there are.
         requestedBy:
           type: string
         startedAt:
@@ -26198,10 +26373,28 @@ components:
             $ref: "#/components/schemas/ShadowScanResultsFailedRepository"
         agents:
           type: array
-          maxItems: 1000
+          maxItems: 5000
           description: The confirmed code agents.
           items:
             $ref: "#/components/schemas/ShadowScanResultsAgent"
+        part:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: >-
+            For results split into parts, this part's number (1 to parts). part, parts and resultsId
+            are set together or not at all. Every part repeats the same complete and repository lists.
+        parts:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: For results split into parts, how many parts there are.
+        resultsId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: For results split into parts, the scan command's run the parts come from.
 
     ShadowScanResultsFailedRepository:
       type: object
@@ -26231,7 +26424,7 @@ components:
         evidence:
           type: array
           minItems: 1
-          maxItems: 50
+          maxItems: 10
           items:
             $ref: "#/components/schemas/ShadowScanResultsEvidence"
 
@@ -26258,11 +26451,18 @@ components:
           format: uuid
         status:
           type: string
-          enum: [succeeded, partial, failed]
-          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
+          description: The scan's status; pending while parts of its results are missing.
+          enum: [pending, succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusPending, ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
         findingsCount:
           type: integer
-          description: Agents saved.
+          description: Agents saved for the scan.
+        partsReceived:
+          type: integer
+          description: For results split into parts, how many parts the scan has received.
+        partsTotal:
+          type: integer
+          description: For results split into parts, how many parts there are.
 
     ShadowScanListResponse:
       type: object
@@ -26391,7 +26591,7 @@ components:
       description: >-
         One agent a platform lists. When several connections found the same agent, this is its finding in the
         connection that saw it last, and foundBy lists every connection.
-      required: [id, connectionId, connectionName, provider, kind, externalId, displayName, scope, state, ownerHint, firstSeenAt, lastSeenAt, present, foundBy, onboarded, hidden]
+      required: [id, connectionId, connectionName, provider, kind, externalId, displayName, scope, state, ownerHint, firstSeenAt, lastSeenAt, present, foundBy, onboarded]
       properties:
         id:
           type: string
@@ -26457,11 +26657,6 @@ components:
           description: >-
             For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's
             LLM). Absent for other kinds.
-        hidden:
-          type: boolean
-          description: >-
-            The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can
-            still be opened by its ID.
 
     ShadowFindingSource:
       type: object
@@ -26551,14 +26746,6 @@ components:
             onboardedBy:
               type: string
               description: Who onboarded the agent.
-
-    ShadowFindingHiddenRequest:
-      type: object
-      required: [hidden]
-      properties:
-        hidden:
-          type: boolean
-          description: true removes the onboarded agent from the unmanaged agents list; false puts it back.
 
     ShadowOnboardingRequest:
       type: object

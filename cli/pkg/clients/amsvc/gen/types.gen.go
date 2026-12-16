@@ -1741,6 +1741,39 @@ func (e ShadowConnectionRequestProvider) Valid() bool {
 	}
 }
 
+// Defines values for ShadowConnectionTestRequestProvider.
+const (
+	ShadowConnectionTestRequestProviderAnthropic ShadowConnectionTestRequestProvider = "anthropic"
+	ShadowConnectionTestRequestProviderBedrock   ShadowConnectionTestRequestProvider = "bedrock"
+	ShadowConnectionTestRequestProviderCustom    ShadowConnectionTestRequestProvider = "custom"
+	ShadowConnectionTestRequestProviderFoundry   ShadowConnectionTestRequestProvider = "foundry"
+	ShadowConnectionTestRequestProviderGithub    ShadowConnectionTestRequestProvider = "github"
+	ShadowConnectionTestRequestProviderGoogle    ShadowConnectionTestRequestProvider = "google"
+	ShadowConnectionTestRequestProviderOpenai    ShadowConnectionTestRequestProvider = "openai"
+)
+
+// Valid indicates whether the value is a known member of the ShadowConnectionTestRequestProvider enum.
+func (e ShadowConnectionTestRequestProvider) Valid() bool {
+	switch e {
+	case ShadowConnectionTestRequestProviderAnthropic:
+		return true
+	case ShadowConnectionTestRequestProviderBedrock:
+		return true
+	case ShadowConnectionTestRequestProviderCustom:
+		return true
+	case ShadowConnectionTestRequestProviderFoundry:
+		return true
+	case ShadowConnectionTestRequestProviderGithub:
+		return true
+	case ShadowConnectionTestRequestProviderGoogle:
+		return true
+	case ShadowConnectionTestRequestProviderOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ShadowFieldSpecKind.
 const (
 	Checkbox ShadowFieldSpecKind = "checkbox"
@@ -1916,6 +1949,7 @@ func (e ShadowScanResponseStatus) Valid() bool {
 const (
 	ShadowScanResultsResponseStatusFailed    ShadowScanResultsResponseStatus = "failed"
 	ShadowScanResultsResponseStatusPartial   ShadowScanResultsResponseStatus = "partial"
+	ShadowScanResultsResponseStatusPending   ShadowScanResultsResponseStatus = "pending"
 	ShadowScanResultsResponseStatusSucceeded ShadowScanResultsResponseStatus = "succeeded"
 )
 
@@ -1925,6 +1959,8 @@ func (e ShadowScanResultsResponseStatus) Valid() bool {
 	case ShadowScanResultsResponseStatusFailed:
 		return true
 	case ShadowScanResultsResponseStatusPartial:
+		return true
+	case ShadowScanResultsResponseStatusPending:
 		return true
 	case ShadowScanResultsResponseStatusSucceeded:
 		return true
@@ -7207,6 +7243,28 @@ type ShadowConnectionTest struct {
 	Ok     bool                    `json:"ok"`
 }
 
+// ShadowConnectionTestRequest defines model for ShadowConnectionTestRequest.
+type ShadowConnectionTestRequest struct {
+	// ConnectionId Set when testing changes to a saved connection: an empty or missing secret uses the connection's stored one, as an update would, unless an endpoint moves to another host. Omit it to test a connection that is not saved yet.
+	ConnectionId *openapi_types.UUID `json:"connectionId,omitempty"`
+
+	// Endpoints Base URL per endpoint key; missing keys use the official default, or the saved connection's.
+	Endpoints *map[string]string `json:"endpoints,omitempty"`
+
+	// Name The connection's name, if any. It is not stored.
+	Name     *string                             `json:"name,omitempty"`
+	Provider ShadowConnectionTestRequestProvider `json:"provider"`
+
+	// RemoveSecrets With connectionId, optional secret fields whose stored value is not used (for example the AWS session token), as an update that removes them would.
+	RemoveSecrets *[]string `json:"removeSecrets,omitempty"`
+
+	// Settings Field values by the platform's field keys (see ShadowFieldSpec), as in ShadowConnectionRequest.
+	Settings map[string]interface{} `json:"settings"`
+}
+
+// ShadowConnectionTestRequestProvider defines model for ShadowConnectionTestRequest.Provider.
+type ShadowConnectionTestRequestProvider string
+
 // ShadowCredentialChoice At least one of these fields must hold a credential (a value, or a stored secret).
 type ShadowCredentialChoice struct {
 	Fields  []string `json:"fields"`
@@ -7243,12 +7301,15 @@ type ShadowEndpointSpec struct {
 // ShadowFieldSpec defines model for ShadowFieldSpec.
 type ShadowFieldSpec struct {
 	// Advanced An optional setting the console keeps behind an "Advanced configuration" button.
-	Advanced    *bool               `json:"advanced,omitempty"`
-	DefaultBool *bool               `json:"defaultBool,omitempty"`
-	Help        *string             `json:"help,omitempty"`
-	Key         string              `json:"key"`
-	Kind        ShadowFieldSpecKind `json:"kind"`
-	Label       string              `json:"label"`
+	Advanced    *bool `json:"advanced,omitempty"`
+	DefaultBool *bool `json:"defaultBool,omitempty"`
+
+	// DocsPath The docs site path of the guide section that says where to find the value and the permissions it needs, such as "/guides/shadow-agent-discovery/#openai"; append it to the docs site URL. Set only on the fields that take a credential or an ID from the platform.
+	DocsPath *string             `json:"docsPath,omitempty"`
+	Help     *string             `json:"help,omitempty"`
+	Key      string              `json:"key"`
+	Kind     ShadowFieldSpecKind `json:"kind"`
+	Label    string              `json:"label"`
 
 	// Option The checkbox that shows this field, if any; "!key" shows it while the checkbox is not ticked. A required field is required only while it is shown.
 	Option      *string `json:"option,omitempty"`
@@ -7285,10 +7346,7 @@ type ShadowFindingDetail struct {
 
 	// FoundBy Every connection that found this agent.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
-
-	// Hidden The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool               `json:"hidden"`
-	Id     openapi_types.UUID `json:"id"`
+	Id      openapi_types.UUID    `json:"id"`
 
 	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 	Kind       ShadowFindingDetailKind `json:"kind"`
@@ -7333,12 +7391,6 @@ type ShadowFindingDetail struct {
 
 // ShadowFindingDetailKind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 type ShadowFindingDetailKind string
-
-// ShadowFindingHiddenRequest defines model for ShadowFindingHiddenRequest.
-type ShadowFindingHiddenRequest struct {
-	// Hidden true removes the onboarded agent from the unmanaged agents list; false puts it back.
-	Hidden bool `json:"hidden"`
-}
 
 // ShadowFindingListResponse defines model for ShadowFindingListResponse.
 type ShadowFindingListResponse struct {
@@ -7387,10 +7439,7 @@ type ShadowFindingSummary struct {
 
 	// FoundBy Every connection that found this agent.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
-
-	// Hidden The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool               `json:"hidden"`
-	Id     openapi_types.UUID `json:"id"`
+	Id      openapi_types.UUID    `json:"id"`
 
 	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 	Kind       ShadowFindingSummaryKind `json:"kind"`
@@ -7668,7 +7717,13 @@ type ShadowScanResponse struct {
 	InventoryUpload bool `json:"inventoryUpload"`
 
 	// Options The choices made in Generate command for a source code scan. Cloud scans have none.
-	Options     *ShadowScanOptions           `json:"options,omitempty"`
+	Options *ShadowScanOptions `json:"options,omitempty"`
+
+	// PartsReceived For a source code scan whose results come in parts, how many parts it has received.
+	PartsReceived *int `json:"partsReceived,omitempty"`
+
+	// PartsTotal For a source code scan whose results come in parts, how many parts there are.
+	PartsTotal  *int                         `json:"partsTotal,omitempty"`
 	RequestedBy string                       `json:"requestedBy"`
 	Results     []ShadowScanConnectionResult `json:"results"`
 	StartedAt   *time.Time                   `json:"startedAt,omitempty"`
@@ -7722,19 +7777,36 @@ type ShadowScanResultsRequest struct {
 	// FailedRepositories The repositories the command could not scan.
 	FailedRepositories []ShadowScanResultsFailedRepository `json:"failedRepositories"`
 
+	// Part For results split into parts, this part's number (1 to parts). part, parts and resultsId are set together or not at all. Every part repeats the same complete and repository lists.
+	Part *int `json:"part,omitempty"`
+
+	// Parts For results split into parts, how many parts there are.
+	Parts *int `json:"parts,omitempty"`
+
+	// ResultsId For results split into parts, the scan command's run the parts come from.
+	ResultsId *string `json:"resultsId,omitempty"`
+
 	// ScannedRepositories The repositories scanned to the end.
 	ScannedRepositories []string `json:"scannedRepositories"`
 }
 
 // ShadowScanResultsResponse defines model for ShadowScanResultsResponse.
 type ShadowScanResultsResponse struct {
-	// FindingsCount Agents saved.
-	FindingsCount int                             `json:"findingsCount"`
-	ScanId        openapi_types.UUID              `json:"scanId"`
-	Status        ShadowScanResultsResponseStatus `json:"status"`
+	// FindingsCount Agents saved for the scan.
+	FindingsCount int `json:"findingsCount"`
+
+	// PartsReceived For results split into parts, how many parts the scan has received.
+	PartsReceived *int `json:"partsReceived,omitempty"`
+
+	// PartsTotal For results split into parts, how many parts there are.
+	PartsTotal *int               `json:"partsTotal,omitempty"`
+	ScanId     openapi_types.UUID `json:"scanId"`
+
+	// Status The scan's status; pending while parts of its results are missing.
+	Status ShadowScanResultsResponseStatus `json:"status"`
 }
 
-// ShadowScanResultsResponseStatus defines model for ShadowScanResultsResponse.Status.
+// ShadowScanResultsResponseStatus The scan's status; pending while parts of its results are missing.
 type ShadowScanResultsResponseStatus string
 
 // ShadowSignalDefinition One kind of evidence that a platform lists an agent.
@@ -9117,7 +9189,7 @@ type ListShadowFindingsParams struct {
 	// ScanId Keep the agents this scan found
 	ScanId *openapi_types.UUID `form:"scanId,omitempty" json:"scanId,omitempty"`
 
-	// Search Match the name, platform ID or scope
+	// Search Match the name, platform ID, scope, platform name or connection name
 	Search *string `form:"search,omitempty" json:"search,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
@@ -9444,6 +9516,9 @@ type UpdateSelfHostedGatewayJSONRequestBody = SelfHostedGatewayUpdateRequest
 // CreateShadowConnectionJSONRequestBody defines body for CreateShadowConnection for application/json ContentType.
 type CreateShadowConnectionJSONRequestBody = ShadowConnectionRequest
 
+// TestShadowConnectionDraftJSONRequestBody defines body for TestShadowConnectionDraft for application/json ContentType.
+type TestShadowConnectionDraftJSONRequestBody = ShadowConnectionTestRequest
+
 // UpdateShadowConnectionJSONRequestBody defines body for UpdateShadowConnection for application/json ContentType.
 type UpdateShadowConnectionJSONRequestBody = ShadowConnectionRequest
 
@@ -9452,9 +9527,6 @@ type UploadShadowInventoryMultipartRequestBody UploadShadowInventoryMultipartBod
 
 // CreateShadowRunnerScanJSONRequestBody defines body for CreateShadowRunnerScan for application/json ContentType.
 type CreateShadowRunnerScanJSONRequestBody = ShadowRunnerScanRequest
-
-// SetShadowFindingHiddenJSONRequestBody defines body for SetShadowFindingHidden for application/json ContentType.
-type SetShadowFindingHiddenJSONRequestBody = ShadowFindingHiddenRequest
 
 // OnboardShadowFindingJSONRequestBody defines body for OnboardShadowFinding for application/json ContentType.
 type OnboardShadowFindingJSONRequestBody = ShadowOnboardingRequest

@@ -276,6 +276,10 @@ func handleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 		utils.WriteErrorResponseWithReason(w, http.StatusForbidden,
 			"Forbidden", utils.PublicReason(err), utils.ErrCodeForbidden)
 
+	case errors.Is(err, utils.ErrAgentRegistryRequestLimit):
+		utils.WriteErrorResponse(w, http.StatusTooManyRequests,
+			"Too many Agent Registry requests in the last minute, at most 60 per organization. Try again in a minute")
+
 	// Service unavailable
 	case errors.Is(err, utils.ErrServiceUnavailable):
 		utils.WriteErrorResponseWithReason(w, http.StatusServiceUnavailable,

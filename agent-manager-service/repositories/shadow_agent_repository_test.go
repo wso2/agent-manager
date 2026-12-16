@@ -492,7 +492,7 @@ func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
 	ok, err := repo.FinishScan(ctx, s1)
 	require.NoError(t, err)
 	assert.True(t, ok, "a running scan is finished")
-	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{"c"}}
+	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}}
 	require.NoError(t, repo.CreateScan(ctx, s2), "a new scan can be queued once the last one finished")
 	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
@@ -987,6 +987,55 @@ func TestShadowSearchAndConnectionCascade(t *testing.T) {
 	assert.Zero(t, total, "agents are deleted with their connection")
 }
 
+func TestShadowSearchMatchesConnectionAndPlatformNames(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	sales := newShadowConnection(t, repo, ou, "Sales team")
+	ops := newShadowConnection(t, repo, ou, "Ops")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: sales.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_billing", "Billing", t0), agentInput("agent_shared", "Shared", t0)},
+	})
+	require.NoError(t, err)
+	// Ops saw the shared agent last, so its row is Ops' finding.
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: ops.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0.Add(time.Minute), Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_router", "Router", t0), agentInput("agent_shared", "Shared", t0)},
+	})
+	require.NoError(t, err)
+
+	names := func(rows []ShadowFindingRow) []string {
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.DisplayName)
+		}
+		return out
+	}
+	// A connection's name finds every agent it found, also one another connection saw last.
+	rows, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Search: "SALES", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.ElementsMatch(t, []string{"Billing", "Shared"}, names(rows))
+
+	// A platform's name matches through the platforms the service maps it to.
+	rows, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{
+		Search: "openai", SearchProviders: []string{models.ShadowProviderOpenAI}, Limit: 10,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.ElementsMatch(t, []string{"Billing", "Router", "Shared"}, names(rows))
+	_, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{Search: "openai", Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total, "nothing else has the platform's name")
+	_, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{
+		Search: "anthropic", SearchProviders: []string{models.ShadowProviderAnthropic}, Limit: 10,
+	})
+	require.NoError(t, err)
+	assert.Zero(t, total, "another platform's agents do not match")
+}
+
 func TestShadowCorrelationReplacesItsRelations(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1424,6 +1473,144 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 }
 
+func TestShadowCreateScanRefusesAConnectionThatNoLongerExists(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "OpenAI")
+	gone := newShadowConnection(t, repo, ou, "Anthropic")
+	deleted, err := repo.DeleteConnection(ctx, ou, gone.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+
+	s := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String(), gone.ID.String()},
+	}
+	err = repo.CreateScan(ctx, s)
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	var n int64
+	require.NoError(t, db.GetDB().Model(&models.ShadowScan{}).Where("ou_id = ?", ou).Count(&n).Error)
+	assert.Zero(t, n, "no scan is saved")
+
+	// Another org's connection counts as missing too.
+	other := &models.ShadowScan{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	require.ErrorIs(t, repo.CreateScan(ctx, other), utils.ErrInvalidInput)
+}
+
+// newCloudScan records a scan of the connections with status, removed when
+// the test ends, before the connections are.
+func newCloudScan(t *testing.T, repo ShadowAgentRepository, ouID, status string, connIDs ...uuid.UUID) uuid.UUID {
+	t.Helper()
+	ids := make([]string, 0, len(connIDs))
+	for _, id := range connIDs {
+		ids = append(ids, id.String())
+	}
+	s := &models.ShadowScan{ID: uuid.New(), OUID: ouID, Status: status, ConnectionIDs: ids}
+	require.NoError(t, repo.CreateScan(context.Background(), s))
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", s.ID) })
+	return s.ID
+}
+
+// A queued or running scan may hold a connection's credential, so the
+// connection cannot be deleted, nor its credential or endpoints changed,
+// until the scan ends. A finished scan, a scan of other connections and a
+// pending source code scan do not stop either.
+func TestShadowConnectionLockedWhileScanned(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+
+	for _, status := range []string{models.ShadowScanQueued, models.ShadowScanRunning} {
+		t.Run(status+" scan blocks", func(t *testing.T) {
+			ou := "ou-" + uuid.NewString()
+			c := newShadowConnection(t, repo, ou, "OpenAI")
+			other := newShadowConnection(t, repo, ou, "Anthropic")
+			newCloudScan(t, repo, ou, status, other.ID, c.ID)
+
+			deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionScanActive)
+			assert.False(t, deleted)
+			_, err = repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err, "the connection is kept")
+
+			changed := *c
+			changed.SecretEncrypted = []byte("new ciphertext")
+			err = repo.UpdateConnection(ctx, &changed, true)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionCredentialScanActive)
+			got, err := repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []byte("ciphertext"), got.SecretEncrypted, "the credential is kept")
+
+			renamed := *c
+			renamed.Name = "OpenAI renamed"
+			require.NoError(t, repo.UpdateConnection(ctx, &renamed, false), "a rename is not refused")
+			got, err = repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "OpenAI renamed", got.Name)
+		})
+	}
+
+	t.Run("a finished scan or another connection's scan does not block", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		c := newShadowConnection(t, repo, ou, "OpenAI")
+		other := newShadowConnection(t, repo, ou, "Anthropic")
+		newCloudScan(t, repo, ou, models.ShadowScanSucceeded, c.ID)
+		newCloudScan(t, repo, ou, models.ShadowScanFailed, c.ID)
+		newCloudScan(t, repo, ou, models.ShadowScanRunning, other.ID)
+		// Another org's running scan naming the same connection ID, written
+		// directly: CreateScan refuses a connection of another org.
+		foreign := &models.ShadowScan{
+			ID: uuid.New(), OUID: "ou-" + uuid.NewString(),
+			Status: models.ShadowScanRunning, ConnectionIDs: []string{c.ID.String()},
+			Results: []models.ShadowScanConnectionResult{},
+		}
+		require.NoError(t, db.GetDB().Create(foreign).Error)
+		t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", foreign.ID) })
+
+		changed := *c
+		changed.SecretEncrypted = []byte("new ciphertext")
+		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+		got, err := repo.GetConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []byte("new ciphertext"), got.SecretEncrypted)
+
+		deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+	})
+
+	t.Run("a pending source code scan does not block, and is failed by the delete", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		c := newSourceConnection(t, repo, ou, "repos")
+		pending := newPendingScan(t, repo, ou, c.ID)
+
+		changed := *c
+		changed.Config.Endpoints = map[string]string{"api": "https://api.github.com/v2"}
+		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+
+		deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+		got, err := repo.GetScan(ctx, ou, pending.ID)
+		require.NoError(t, err)
+		assert.Equal(t, models.ShadowScanFailed, got.Status)
+		require.Len(t, got.Results, 1)
+		assert.Equal(t, models.ShadowScanPlatformDeletedMessage, got.Results[0].Message)
+	})
+
+	t.Run("a credential change of a missing connection is not found", func(t *testing.T) {
+		missing := models.ShadowConnection{
+			ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Name: "gone",
+			Config: models.ShadowConnectionConfig{Endpoints: map[string]string{}}, SecretHints: map[string]string{},
+		}
+		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, true)))
+		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, false)))
+	})
+}
+
 // A pending scan older than the life of its token takes no publish with a
 // scan token, and stays pending for a console upload.
 func TestShadowPublishScanResultsRefusesAScanPastItsTokenLife(t *testing.T) {
@@ -1480,78 +1667,6 @@ func TestShadowPublishedEvidenceIsDatedByItsScan(t *testing.T) {
 	assert.Equal(t, "github.d2_agent_import", signals[0].Code)
 }
 
-// An onboarded agent removed from the list stays out of it: on every
-// connection, after a later scan, and when another connection finds it.
-// Putting it back lists it again; an agent that is not onboarded cannot be
-// removed.
-func TestShadowOnboardedAgentRemovedFromTheList(t *testing.T) {
-	ctx := context.Background()
-	repo := NewShadowAgentRepository(db.GetDB())
-	ou := "ou-" + uuid.NewString()
-	a := newShadowConnection(t, repo, ou, "Alpha")
-	b := newShadowConnection(t, repo, ou, "Beta")
-	t0 := time.Now().UTC().Truncate(time.Microsecond)
-	apply := func(c *models.ShadowConnection, at time.Time, ids ...string) {
-		t.Helper()
-		in := ShadowConnectionApply{OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: at, Complete: true}
-		for _, id := range ids {
-			in.Findings = append(in.Findings, agentInput(id, "Agent "+id, at))
-		}
-		_, err := repo.ApplyConnectionResult(ctx, in)
-		require.NoError(t, err)
-	}
-	listed := func() []string {
-		t.Helper()
-		rows, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
-		require.NoError(t, err)
-		out := []string{}
-		for _, r := range rows {
-			out = append(out, r.ExternalID)
-		}
-		assert.Equal(t, len(out), total)
-		return out
-	}
-	apply(a, t0, "agent_kept", "agent_removed")
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Search: "agent_removed", Limit: 10})
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	removed := rows[0]
-
-	err = repo.SetFindingHidden(ctx, ou, removed.ID, true, "user-1", t0)
-	assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded, "only an onboarded agent can be removed")
-	assert.True(t, IsShadowNotFound(repo.SetFindingHidden(ctx, ou, uuid.New(), true, "user-1", t0)))
-	assert.True(t, IsShadowNotFound(repo.SetFindingHidden(ctx, "ou-"+uuid.NewString(), removed.ID, true, "user-1", t0)),
-		"another org cannot change it")
-
-	require.NoError(t, repo.OnboardFinding(ctx, ou, removed.ID, "default", "removed-agent", "user-1", t0))
-	require.NoError(t, repo.SetFindingHidden(ctx, ou, removed.ID, true, "user-1", t0))
-	assert.ElementsMatch(t, []string{"agent_kept"}, listed())
-	got, err := repo.GetFinding(ctx, ou, removed.ID)
-	require.NoError(t, err)
-	require.NotNil(t, got.HiddenAt, "it can still be opened")
-	assert.Equal(t, "user-1", got.HiddenBy)
-	sum, err := repo.Summary(ctx, ou)
-	require.NoError(t, err)
-	assert.Equal(t, 2, sum.Total, "the summary still counts it")
-	assert.Equal(t, 1, sum.Onboarded)
-
-	// A later scan, and another connection that finds it, keep it out.
-	apply(a, t0.Add(time.Minute), "agent_kept", "agent_removed")
-	apply(b, t0.Add(2*time.Minute), "agent_removed")
-	assert.ElementsMatch(t, []string{"agent_kept"}, listed())
-	var visible int64
-	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ? AND external_id = 'agent_removed' AND hidden_at IS NULL`, ou).Scan(&visible).Error)
-	assert.Zero(t, visible, "every connection's row carries it")
-
-	// Put back: listed again, on every connection.
-	require.NoError(t, repo.SetFindingHidden(ctx, ou, removed.ID, false, "user-2", t0))
-	assert.ElementsMatch(t, []string{"agent_kept", "agent_removed"}, listed())
-	got, err = repo.GetFinding(ctx, ou, removed.ID)
-	require.NoError(t, err)
-	assert.Nil(t, got.HiddenAt)
-	assert.Empty(t, got.HiddenBy)
-}
-
 // Deleting the agent a finding was onboarded as unlinks it on every
 // connection, so it is unmanaged and listed again (issue #2720).
 func TestShadowUnlinkAgent(t *testing.T) {
@@ -1582,7 +1697,6 @@ func TestShadowUnlinkAgent(t *testing.T) {
 	apply(ou, b, t0.Add(time.Minute), "agent_deleted")
 	apply(otherOU, other, t0, "agent_deleted")
 	require.NoError(t, repo.OnboardFinding(ctx, ou, findingID(ou, "agent_deleted"), "default", "my-agent", "user-1", t0))
-	require.NoError(t, repo.SetFindingHidden(ctx, ou, findingID(ou, "agent_deleted"), true, "user-1", t0))
 	require.NoError(t, repo.OnboardFinding(ctx, ou, findingID(ou, "agent_kept"), "default", "kept-agent", "user-1", t0))
 	require.NoError(t, repo.OnboardFinding(ctx, otherOU, findingID(otherOU, "agent_deleted"), "default", "my-agent", "user-1", t0))
 	sum, err := repo.Summary(ctx, ou)
@@ -1598,8 +1712,7 @@ func TestShadowUnlinkAgent(t *testing.T) {
 	assert.Equal(t, int64(2), n, "the agent's row on each connection")
 	var stale int64
 	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ? AND external_id = 'agent_deleted'
-		AND (linked_project <> '' OR linked_agent <> '' OR onboarded_at IS NOT NULL OR onboarded_by <> ''
-			OR hidden_at IS NOT NULL OR hidden_by <> '')`, ou).Scan(&stale).Error)
+		AND (linked_project <> '' OR linked_agent <> '' OR onboarded_at IS NOT NULL OR onboarded_by <> '')`, ou).Scan(&stale).Error)
 	assert.Zero(t, stale, "every connection's row is unlinked and listed again")
 
 	off := false
@@ -1630,60 +1743,6 @@ func TestShadowUnlinkAgent(t *testing.T) {
 	assert.Zero(t, n, "unlinking again changes nothing")
 }
 
-// Hiding checks the link again in its update, so an unlink that commits after
-// SetFindingHidden read the finding leaves the agent listed.
-func TestShadowHideAfterUnlinkChangesNothing(t *testing.T) {
-	ctx := context.Background()
-	repo := NewShadowAgentRepository(db.GetDB())
-	ou := "ou-" + uuid.NewString()
-	t0 := time.Now().UTC().Truncate(time.Microsecond)
-	for i, name := range []string{"Alpha", "Beta"} {
-		c := newShadowConnection(t, repo, ou, name)
-		at := t0.Add(time.Duration(i) * time.Minute)
-		_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-			OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: at, Complete: true,
-			Findings: []ShadowFindingInput{agentInput("agent_deleted", "Agent agent_deleted", at)},
-		})
-		require.NoError(t, err)
-	}
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	id := rows[0].ID
-	require.NoError(t, repo.OnboardFinding(ctx, ou, id, "default", "my-agent", "user-1", t0))
-
-	// The unlink holds the rows, uncommitted, while the hide reads the
-	// finding (still linked) and waits on its update.
-	unlink := db.GetDB().Begin()
-	require.NoError(t, unlink.Error)
-	t.Cleanup(func() { unlink.Rollback() })
-	var pid int
-	require.NoError(t, unlink.Raw("SELECT pg_backend_pid()").Scan(&pid).Error)
-	n, err := NewShadowAgentRepository(unlink).UnlinkAgent(ctx, ou, "default", "my-agent")
-	require.NoError(t, err)
-	require.Equal(t, int64(2), n)
-	hidden := make(chan error, 1)
-	go func() { hidden <- repo.SetFindingHidden(ctx, ou, id, true, "user-1", t0) }()
-	require.Eventually(t, func() bool {
-		var waiting bool
-		queryErr := db.GetDB().Raw(
-			"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting).Error
-		return queryErr == nil && waiting
-	}, 3*time.Second, 10*time.Millisecond, "the hide waits for the unlink")
-	require.NoError(t, unlink.Commit().Error)
-
-	select {
-	case err = <-hidden:
-		assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded)
-	case <-time.After(5 * time.Second):
-		t.Fatal("the hide did not finish")
-	}
-	var stale int64
-	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ?
-		AND (hidden_at IS NOT NULL OR hidden_by <> '' OR linked_agent <> '')`, ou).Scan(&stale).Error)
-	assert.Zero(t, stale, "the unlinked agent stays in the unmanaged list")
-}
-
 // uploadedScan is a finished scan of one connection made from an inventory
 // file, as the service builds it.
 func uploadedScan(ou string, c *models.ShadowConnection, at time.Time) *models.ShadowScan {
@@ -1698,8 +1757,31 @@ func uploadedScan(ou string, c *models.ShadowConnection, at time.Time) *models.S
 	}
 }
 
-// An uploaded inventory is saved as a finished scan in one go, and is the
-// complete inventory: the connection's agents not in it are gone.
+// shadowAgentsByID returns the org's present agents by external ID.
+func shadowAgentsByID(t *testing.T, repo ShadowAgentRepository, ou string) map[string]models.ShadowFinding {
+	t.Helper()
+	rows, _, err := repo.ListFindings(context.Background(), ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	out := make(map[string]models.ShadowFinding, len(rows))
+	for _, r := range rows {
+		out[r.ExternalID] = r.ShadowFinding
+	}
+	return out
+}
+
+// shadowSignalCount counts the evidence of the finding id.
+func shadowSignalCount(t *testing.T, ou string, id uuid.UUID) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
+		Where("ou_id = ? AND finding_id = ?", ou, id).Count(&n).Error)
+	return n
+}
+
+// An uploaded inventory is saved as a finished scan in one go, and adds to
+// the inventory, as the service saves it (never complete): an agent with a
+// stored id is updated, a new id is added, and the connection's agents not in
+// the file are kept with their evidence.
 func TestShadowSaveUploadedScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1708,8 +1790,8 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, t0)
 	n, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: t0, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", t0), agentInput("gone", "Gone", t0)},
+		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: t0, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", t0), agentInput("other", "Other", t0)},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
@@ -1718,19 +1800,19 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	second := uploadedScan(ou, c, now)
 	n, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: now, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now)},
+		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: now, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept renamed", now), agentInput("new", "New", now)},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
-	assert.Equal(t, 1, second.FindingsCount)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 2, second.FindingsCount)
 
 	got, err := repo.GetScan(ctx, ou, second.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
-	assert.Equal(t, 1, got.FindingsCount)
+	assert.Equal(t, 2, got.FindingsCount)
 	require.Len(t, got.Results, 1)
-	assert.Equal(t, 1, got.Results[0].FindingsCount)
+	assert.Equal(t, 2, got.Results[0].FindingsCount)
 	assert.Equal(t, "Uploaded CSV file", got.Results[0].Calls[0].Call)
 	require.NotNil(t, got.FinishedAt)
 	assert.True(t, got.Options.InventoryUpload)
@@ -1753,55 +1835,62 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, running.ID, latest.ID, "the running scan, though the upload is newer")
 
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 3, "the agent not in the newest file is kept")
+	assert.Equal(t, "Kept renamed", agents["kept"].DisplayName, "the same id is updated in place")
+	assert.True(t, agents["kept"].LastSeenAt.Equal(now))
+	assert.Equal(t, "New", agents["new"].DisplayName, "a new id is added")
+	assert.Equal(t, "Other", agents["other"].DisplayName)
+	assert.True(t, agents["other"].LastSeenAt.Equal(t0), "the agent not in the file is left as it was")
+	assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents["other"].ID), "and keeps its evidence")
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &second.ID, Limit: 10})
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "the agent not in the newest file is gone")
-	assert.Equal(t, "kept", rows[0].ExternalID)
-	rows, _, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &second.ID, Limit: 10})
-	require.NoError(t, err)
-	assert.Len(t, rows, 1, "the scan lists its agents")
+	assert.Len(t, rows, 2, "the scan lists its agents")
 
-	// An upload that started before the newest one finished is refused.
+	// An upload that started before the newest one finished, but locked the
+	// connection after it, is saved too: it is moved after the newest one,
+	// and both files' agents are present.
 	stale := uploadedScan(ou, c, now.Add(-time.Minute))
 	_, err = repo.SaveUploadedScan(ctx, stale, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: stale.ID, ScanStartedAt: now.Add(-time.Minute), Complete: true,
+		OUID: ou, ConnectionID: c.ID, ScanID: stale.ID, ScanStartedAt: now.Add(-time.Minute), Complete: false,
+		Findings: []ShadowFindingInput{agentInput("late", "Late", now.Add(-time.Minute))},
 	})
-	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+	require.NoError(t, err)
+	assert.True(t, stale.CreatedAt.After(now), "moved after the newest upload")
 	_, err = repo.GetScan(ctx, ou, stale.ID)
-	assert.True(t, IsShadowNotFound(err), "nothing of a refused upload is kept")
+	require.NoError(t, err)
+	agents = shadowAgentsByID(t, repo, ou)
+	assert.Len(t, agents, 4, "the agents of both files, and the one only the first listed")
+	for _, id := range []string{"kept", "new", "late"} {
+		assert.Contains(t, agents, id)
+	}
 	conn, err = repo.GetConnection(ctx, ou, c.ID)
 	require.NoError(t, err)
-	assert.True(t, second.FinishedAt.Equal(*conn.LastUploadAt), "a refused upload leaves the time")
+	assert.True(t, stale.FinishedAt.Equal(*conn.LastUploadAt), "the upload saved last sets the time")
 
-	// A newer scan of the connection that was cancelled or expired saved
-	// nothing, so it does not refuse an older upload.
-	cancelledAt := now.Add(time.Minute)
-	for _, msg := range []string{models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage} {
-		require.NoError(t, db.GetDB().Create(&models.ShadowScan{
-			ID: uuid.New(), OUID: ou, Status: models.ShadowScanFailed, ConnectionIDs: []string{c.ID.String()},
-			Results: []models.ShadowScanConnectionResult{{
-				ConnectionID: c.ID.String(), Outcome: models.ShadowScanFailed, Message: msg,
-				Calls: []models.ShadowScanCallResult{},
-			}},
-			FinishedAt: &cancelledAt, CreatedAt: cancelledAt, UpdatedAt: cancelledAt,
-		}).Error)
-	}
+	// An agent an earlier upload (before uploads added to the inventory)
+	// marked as gone is listed again when a file has its id.
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_findings SET present = FALSE
+		WHERE ou_id = ? AND external_id = 'other'`, ou).Error)
+	require.NotContains(t, shadowAgentsByID(t, repo, ou), "other")
 	older := uploadedScan(ou, c, now.Add(30*time.Second))
 	_, err = repo.SaveUploadedScan(ctx, older, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: older.ID, ScanStartedAt: now.Add(30 * time.Second), Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now.Add(30*time.Second))},
+		OUID: ou, ConnectionID: c.ID, ScanID: older.ID, ScanStartedAt: now.Add(30 * time.Second), Complete: false,
+		Findings: []ShadowFindingInput{agentInput("other", "Other", now.Add(30*time.Second))},
 	})
 	require.NoError(t, err)
+	assert.Len(t, shadowAgentsByID(t, repo, ou), 4, "the gone agent is back, and none is marked as gone")
 
 	otherOrg := uploadedScan("ou-"+uuid.NewString(), c, time.Now().UTC())
 	_, err = repo.SaveUploadedScan(ctx, otherOrg, ShadowConnectionApply{
-		OUID: otherOrg.OUID, ConnectionID: c.ID, ScanID: otherOrg.ID, ScanStartedAt: time.Now().UTC(), Complete: true,
+		OUID: otherOrg.OUID, ConnectionID: c.ID, ScanID: otherOrg.ID, ScanStartedAt: time.Now().UTC(), Complete: false,
 	})
 	assert.True(t, IsShadowNotFound(err), "another org's connection")
 }
 
-// Two uploads saved in the same microsecond: the second still marks as gone
-// the agent it does not list, and keeps the evidence of the one it does.
+// Two uploads saved in the same microsecond: the second is moved after the
+// first, updates the agent it lists, and keeps the one it does not, each
+// with its evidence.
 func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1811,27 +1900,84 @@ func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, at)
 	_, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("gone", "Gone", at)},
+		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("other", "Other", at)},
 	})
 	require.NoError(t, err)
 
 	second := uploadedScan(ou, c, at)
 	_, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at)},
+		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept renamed", at)},
 	})
 	require.NoError(t, err)
 	assert.True(t, second.CreatedAt.After(at), "moved after the first upload")
 
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2, "the agent not in the second file is kept")
+	assert.Equal(t, "Kept renamed", agents["kept"].DisplayName)
+	assert.True(t, agents["kept"].LastSeenAt.After(at), "seen after the first upload")
+	for id, a := range agents {
+		assert.Equal(t, int64(1), shadowSignalCount(t, ou, a.ID), "%s keeps its evidence", id)
+	}
+}
+
+// inventoryInput is an agent of an uploaded file in the format named by
+// source, e.g. "Uploaded CSV file".
+func inventoryInput(externalID, name, source string, at time.Time, attrs map[string]any) ShadowFindingInput {
+	in := agentInput(externalID, name, at)
+	in.Finding.Attributes = attrs
+	in.Signals = []models.ShadowFindingSignal{{Code: "custom.agent", Source: source, DetectedAt: at}}
+	return in
+}
+
+// An agent a CSV file listed and a JSON file lists again keeps only the JSON
+// file's evidence (and its correlation evidence); an agent only the first
+// file listed keeps its own.
+func TestShadowSaveUploadedScanReplacesListedAgentsEvidence(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "inventory")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	csvScan := uploadedScan(ou, c, t0)
+	_, err := repo.SaveUploadedScan(ctx, csvScan, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: csvScan.ID, ScanStartedAt: t0, Complete: false,
+		Findings: []ShadowFindingInput{
+			inventoryInput("a", "A", "Uploaded CSV file", t0, map[string]any{"description": "Answers questions."}),
+			inventoryInput("b", "B", "Uploaded CSV file", t0, nil),
+		},
+	})
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "the agent not in the second file is gone")
-	assert.Equal(t, "kept", rows[0].ExternalID)
-	var signals int64
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2)
+	require.NoError(t, db.GetDB().Exec(`INSERT INTO shadow_finding_signals
+		(ou_id, finding_id, code, source, detected_at) VALUES (?, ?, 'foundry.external_possible_duplicate', ?, ?)`,
+		ou, agents["a"].ID, ShadowCorrelationSource, t0).Error)
+	assert.Equal(t, "Answers questions.", agents["a"].Attributes["description"])
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	jsonScan := uploadedScan(ou, c, now)
+	_, err = repo.SaveUploadedScan(ctx, jsonScan, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: jsonScan.ID, ScanStartedAt: now, Complete: false,
+		Findings: []ShadowFindingInput{inventoryInput("a", "A", "Uploaded JSON file", now, nil)},
+	})
+	require.NoError(t, err)
+
+	var sources []string
 	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
-		Where("ou_id = ? AND finding_id = ?", ou, rows[0].ID).Count(&signals).Error)
-	assert.Equal(t, int64(1), signals, "the kept agent keeps its evidence")
+		Where("ou_id = ? AND finding_id = ? AND source <> ?", ou, agents["a"].ID, ShadowCorrelationSource).
+		Pluck("source", &sources).Error)
+	assert.Equal(t, []string{"Uploaded JSON file"}, sources, "only the newest file's evidence")
+	assert.Equal(t, int64(2), shadowSignalCount(t, ou, agents["a"].ID), "the correlation evidence is kept")
+	assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents["b"].ID), "an agent not in the file keeps its evidence")
+
+	// A file that lists the agent without a description clears it: the
+	// stored fields are the newest file's.
+	agents = shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2)
+	assert.NotContains(t, agents["a"].Attributes, "description")
 }
 
 // A pending scan is created only while its connection exists. One created
@@ -2013,4 +2159,242 @@ func TestShadowApplyConnectionResultDuplicates(t *testing.T) {
 	}
 	assert.Equal(t, map[string]any{"openai.agent_object": "third", "openai.extra": nil}, observed,
 		"both listings' evidence, the later of the same code and source winning")
+}
+
+// partPublish is part n of parts of the run "run-1" of a scan command's
+// results for s: findings in repository a, the same coverage in every part,
+// and body naming the request body.
+func partPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []ShadowFindingInput,
+	n, parts int, body string,
+) ShadowScanPublish {
+	in := scanPublish(s, c, findings, []string{"a"}, nil)
+	bodySum, coverage := sha256.Sum256([]byte(body)), sha256.Sum256([]byte("coverage"))
+	in.Part = &ShadowScanPartPublish{
+		Part: n, Parts: parts, ResultsID: "run-1", CoverageSHA256: coverage[:], BodySHA256: bodySum[:],
+	}
+	return in
+}
+
+// shadowScanPartCount counts the parts the scan id has received.
+func shadowScanPartCount(t *testing.T, id uuid.UUID) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.GetDB().Table("shadow_scan_parts").Where("scan_id = ?", id).Count(&n).Error)
+	return n
+}
+
+// Results in parts are saved part by part, in any order, and the scan
+// finishes with its last part: only then are agents marked as gone. The
+// agents earlier parts saved are kept, and an agent no part listed is gone.
+func TestShadowPublishScanResultsInParts(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{codeAgentInput("a:old", "a", t0), codeAgentInput("a:1", "a", t0)},
+	})
+	require.NoError(t, err)
+
+	// The scan as stored: its creation time is when its agents were seen,
+	// as the service dates them.
+	pending, err := repo.GetScan(ctx, ou, newPendingScan(t, repo, ou, c.ID).ID)
+	require.NoError(t, err)
+	at := pending.CreatedAt
+	part := func(n int, ids ...string) ShadowScanPublish {
+		var findings []ShadowFindingInput
+		for _, id := range ids {
+			findings = append(findings, codeAgentInput(id, "a", at))
+		}
+		return partPublish(pending, c, findings, n, 3, fmt.Sprintf("body-%d", n))
+	}
+
+	n, err := repo.PublishScanResults(ctx, part(2, "a:2", "a:2b"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	got, err := repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status, "the scan waits for its other parts")
+	assert.Equal(t, 1, got.PartsReceived)
+	require.NotNil(t, got.PartsTotal)
+	assert.Equal(t, 3, *got.PartsTotal)
+	require.NotNil(t, got.ResultsID)
+	assert.Equal(t, "run-1", *got.ResultsID)
+	assert.Equal(t, 2, got.FindingsCount)
+	assert.Nil(t, got.FinishedAt)
+	assert.Contains(t, shadowAgentsByID(t, repo, ou), "a:old", "no agent is marked gone while parts are missing")
+
+	// A repeat writes nothing; another body for the part, or a part of
+	// another run, is refused.
+	n, err = repo.PublishScanResults(ctx, part(2, "a:2", "a:2b"))
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	changed := part(2, "a:2")
+	changed.Part.BodySHA256 = []byte("another body hash, 32 bytes long")
+	_, err = repo.PublishScanResults(ctx, changed)
+	require.ErrorIs(t, err, utils.ErrShadowScanPartConflict)
+	otherRun := part(1, "a:1")
+	otherRun.Part.ResultsID = "run-2"
+	_, err = repo.PublishScanResults(ctx, otherRun)
+	require.ErrorIs(t, err, utils.ErrShadowScanPartMismatch)
+	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanPartMismatch, "results in one body do not mix with parts")
+
+	_, err = repo.PublishScanResults(ctx, part(1, "a:1"))
+	require.NoError(t, err)
+	got, err = repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status)
+	assert.Equal(t, 2, got.PartsReceived)
+	assert.Equal(t, 3, got.FindingsCount)
+
+	_, err = repo.PublishScanResults(ctx, part(3, "a:3"))
+	require.NoError(t, err)
+	got, err = repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status, "the last part finishes the scan")
+	assert.Equal(t, 3, got.PartsReceived)
+	assert.Equal(t, 4, got.FindingsCount)
+	require.NotNil(t, got.FinishedAt)
+	require.Len(t, got.Results, 1)
+	assert.Equal(t, 4, got.Results[0].FindingsCount)
+	assert.Nil(t, got.PublishBodySHA256)
+
+	agents := shadowAgentsByID(t, repo, ou)
+	assert.NotContains(t, agents, "a:old", "an agent no part listed is gone")
+	for _, id := range []string{"a:1", "a:2", "a:2b", "a:3"} {
+		require.Contains(t, agents, id, "the agents of every part are kept")
+		assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents[id].ID), "and so is their evidence")
+	}
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &pending.ID, Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, rows, 4, "the scan lists every part's agents")
+
+	// A repeat of a part after the scan finished writes nothing.
+	n, err = repo.PublishScanResults(ctx, part(1, "a:1"))
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+
+	list, _, err := repo.ListScans(ctx, ou, 10, 0)
+	require.NoError(t, err)
+	for _, s := range list {
+		if s.ID == pending.ID {
+			assert.Equal(t, 3, s.PartsReceived, "the scan list counts the parts")
+		}
+	}
+	part3, err := repo.GetScanPart(ctx, ou, pending.ID, 3)
+	require.NoError(t, err)
+	assert.Equal(t, 1, part3.FindingsCount)
+	_, err = repo.GetScanPart(ctx, ou, pending.ID, 4)
+	assert.True(t, IsShadowNotFound(err))
+
+	require.NoError(t, repo.DeleteScan(ctx, ou, pending.ID))
+	assert.Zero(t, shadowScanPartCount(t, pending.ID), "parts go with their scan")
+}
+
+// A scan missing a part marks nothing as gone, and cancelling it keeps every
+// agent. Deleting its connection deletes its parts.
+func TestShadowPublishScanResultsMissingPartMarksNothing(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{codeAgentInput("a:old", "a", t0)},
+	})
+	require.NoError(t, err)
+	pending, err := repo.GetScan(ctx, ou, newPendingScan(t, repo, ou, c.ID).ID)
+	require.NoError(t, err)
+
+	_, err = repo.PublishScanResults(ctx,
+		partPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:1", "a", pending.CreatedAt)}, 1, 2, "body-1"))
+	require.NoError(t, err)
+	cancelled, err := repo.CancelPendingScan(ctx, ou, pending.ID, time.Now().UTC())
+	require.NoError(t, err)
+	require.True(t, cancelled)
+	agents := shadowAgentsByID(t, repo, ou)
+	assert.Contains(t, agents, "a:old", "a scan missing a part marks nothing as gone")
+	assert.Contains(t, agents, "a:1")
+	_, err = repo.PublishScanResults(ctx,
+		partPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:2", "a", pending.CreatedAt)}, 2, 2, "body-2"))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a cancelled scan takes no more parts")
+
+	assert.EqualValues(t, 1, shadowScanPartCount(t, pending.ID))
+	deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	assert.Zero(t, shadowScanPartCount(t, pending.ID), "the parts go with the connection")
+}
+
+// The stored agents count every finding row of the organization: one per
+// connection that found an agent, present or not, and none of another
+// organization's.
+func TestShadowCountStoredFindings(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou, other := "ou-"+uuid.NewString(), "ou-"+uuid.NewString()
+
+	n, err := repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.Zero(t, n, "an organization with no agents")
+
+	a := newShadowConnection(t, repo, ou, "a")
+	b := newShadowConnection(t, repo, ou, "b")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0), agentInput("agent_2", "Helper", t0)},
+	})
+	require.NoError(t, err)
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0)},
+	})
+	require.NoError(t, err)
+	c := newShadowConnection(t, repo, other, "c")
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: other, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, other), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_9", "Other", t0)},
+	})
+	require.NoError(t, err)
+
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, n, "agent_1 is stored once for each connection that found it")
+
+	// A complete listing without agent_2 marks it gone; it is still stored.
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0.Add(time.Hour),
+		Complete: true, Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0.Add(time.Hour))},
+	})
+	require.NoError(t, err)
+	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total, "agent_2 is no longer listed")
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, n, "a gone agent still counts")
+
+	n, err = repo.CountStoredFindings(ctx, other)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+
+	// Deleting the agents frees the room.
+	_, err = repo.DeleteFindings(ctx, ou)
+	require.NoError(t, err)
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	// The count runs on an index that starts with ou_id.
+	var onOrg int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM pg_indexes
+		WHERE tablename = 'shadow_findings' AND indexdef LIKE '%(ou_id, %'`).Scan(&onOrg).Error)
+	assert.Positive(t, onOrg)
 }

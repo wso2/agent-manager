@@ -350,3 +350,107 @@ func TestLoadEnvs_ShadowRunnerOrgTokenEndpointEnabled(t *testing.T) {
 			"want false with AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED=false")
 	}
 }
+
+func TestLoadEnvs_ShadowAgentsMaxConcurrentUploads(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", "")
+	loadEnvs()
+	if config.ShadowAgentsMaxConcurrentUploads != 2 {
+		t.Errorf("ShadowAgentsMaxConcurrentUploads = %d, want 2 by default", config.ShadowAgentsMaxConcurrentUploads)
+	}
+
+	t.Setenv("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", "5")
+	loadEnvs()
+	if config.ShadowAgentsMaxConcurrentUploads != 5 {
+		t.Errorf("ShadowAgentsMaxConcurrentUploads = %d, want 5", config.ShadowAgentsMaxConcurrentUploads)
+	}
+}
+
+func TestValidateShadowAgentsMaxConcurrentUploads(t *testing.T) {
+	for n, wantErr := range map[int]bool{-1: true, 0: true, 1: false, 2: false} {
+		r := &configReader{}
+		validateShadowAgentsMaxConcurrentUploads(&Config{ShadowAgentsMaxConcurrentUploads: n}, r)
+		if gotErr := len(r.errors) > 0; gotErr != wantErr {
+			t.Errorf("%d: errors = %v, want an error: %t", n, r.errors, wantErr)
+		}
+	}
+}
+
+func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "")
+	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "")
+	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "")
+	loadEnvs()
+	if config.ShadowAgentsMaxStoredAgents != 50000 {
+		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 50000 by default", config.ShadowAgentsMaxStoredAgents)
+	}
+	if config.ShadowAgentsInventoryUploadsPerHour != 10 {
+		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 10 by default", config.ShadowAgentsInventoryUploadsPerHour)
+	}
+	if config.ShadowAgentsResultUploadsPerHour != 30 {
+		t.Errorf("ShadowAgentsResultUploadsPerHour = %d, want 30 by default", config.ShadowAgentsResultUploadsPerHour)
+	}
+
+	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "4")
+	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "50")
+	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "1000")
+	loadEnvs()
+	if config.ShadowAgentsMaxStoredAgents != 1000 {
+		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 1000", config.ShadowAgentsMaxStoredAgents)
+	}
+	if config.ShadowAgentsInventoryUploadsPerHour != 4 {
+		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 4", config.ShadowAgentsInventoryUploadsPerHour)
+	}
+	if config.ShadowAgentsResultUploadsPerHour != 50 {
+		t.Errorf("ShadowAgentsResultUploadsPerHour = %d, want 50", config.ShadowAgentsResultUploadsPerHour)
+	}
+}
+
+func TestValidateShadowAgentsUploadLimits(t *testing.T) {
+	for _, tc := range []struct {
+		inventory, results, stored int
+		wantErrs                   int
+	}{
+		{10, 30, 50000, 0},
+		{1, 1, 1, 0},
+		{0, 30, 50000, 1},
+		{10, 0, 50000, 1},
+		{10, 30, 0, 1},
+		{-1, -1, -1, 3},
+	} {
+		r := &configReader{}
+		validateShadowAgentsUploadLimits(&Config{
+			ShadowAgentsInventoryUploadsPerHour: tc.inventory, ShadowAgentsResultUploadsPerHour: tc.results,
+			ShadowAgentsMaxStoredAgents: tc.stored,
+		}, r)
+		if len(r.errors) != tc.wantErrs {
+			t.Errorf("inventory %d, results %d, stored %d: errors = %v, want %d",
+				tc.inventory, tc.results, tc.stored, r.errors, tc.wantErrs)
+		}
+	}
+}

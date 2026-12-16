@@ -19,6 +19,7 @@ package utils
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ValidationError represents a validation error with both user-friendly message and technical details.
@@ -105,6 +106,37 @@ func (e *EntitlementDeniedError) Unwrap() error {
 	return ErrEntitlementDenied
 }
 
+// ShadowScanPartError is a refused part of a scan's results, with a plain
+// message for the user. It matches ErrShadowScanPartMismatch or
+// ErrShadowScanPartConflict under errors.Is.
+type ShadowScanPartError struct {
+	Sentinel error
+	Message  string
+}
+
+// Error returns the message for the user.
+func (e *ShadowScanPartError) Error() string { return e.Message }
+
+// Unwrap exposes the sentinel to errors.Is.
+func (e *ShadowScanPartError) Unwrap() error { return e.Sentinel }
+
+// ShadowLimitError is a Shadow Agent Discovery request refused by a limit of
+// its organization, with a plain message for the user that names the limit.
+// It matches its sentinel under errors.Is.
+type ShadowLimitError struct {
+	Sentinel error
+	Message  string
+	// RetryAfter is how long until the limit lets the request through, for a
+	// limit that waiting lifts; zero otherwise.
+	RetryAfter time.Duration
+}
+
+// Error returns the message for the user.
+func (e *ShadowLimitError) Error() string { return e.Message }
+
+// Unwrap exposes the sentinel to errors.Is.
+func (e *ShadowLimitError) Unwrap() error { return e.Sentinel }
+
 var (
 	// Resource not found errors
 	ErrProjectNotFound               = errors.New("project not found")
@@ -182,8 +214,21 @@ var (
 	// ErrShadowScanCommandLimit is a scan command refused because its source,
 	// or its organization, generated as many as it may this minute.
 	ErrShadowScanCommandLimit = errors.New("too many scan commands")
+	// ErrShadowSourceTestLimit is a connection test refused because its
+	// source, or its organization, ran as many as it may this minute.
+	ErrShadowSourceTestLimit  = errors.New("too many source tests")
 	ErrShadowAlreadyOnboarded = errors.New("the agent is already onboarded")
-	ErrShadowNotOnboarded     = errors.New("only an onboarded agent can be removed from the list")
+	// ErrShadowInventoryUploadLimit is an inventory upload refused because its
+	// organization uploaded as many as it may this hour. Maps to 429.
+	ErrShadowInventoryUploadLimit = errors.New("too many inventory uploads")
+	// ErrShadowResultUploadLimit is a scan results upload, or a publish,
+	// refused because its organization made as many as it may this hour.
+	// Maps to 429.
+	ErrShadowResultUploadLimit = errors.New("too many scan result uploads")
+	// ErrShadowStoredAgentsLimit is an inventory upload, or a scan results
+	// upload or publish, refused because its organization stores as many
+	// discovered agents as it may. Waiting does not help, so it maps to 409.
+	ErrShadowStoredAgentsLimit = errors.New("too many stored discovered agents")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).
@@ -194,6 +239,17 @@ var (
 	// ErrShadowScanActive is a delete of a scan that is pending, queued or
 	// running: it must be cancelled first.
 	ErrShadowScanActive = errors.New("the scan is still pending, queued or running; cancel it before deleting it")
+	// ErrShadowConnectionScanActive is a delete of a connection that a queued
+	// or running scan includes: the worker may hold its credential, so the
+	// scan must be cancelled first. Maps to 409.
+	ErrShadowConnectionScanActive = errors.New(
+		"a scan that includes this source is queued or running; cancel the scan before deleting the source")
+	// ErrShadowConnectionCredentialScanActive is an update of the credential
+	// or endpoints of a connection that a queued or running scan includes: the
+	// worker may hold the old ones, so the scan must be cancelled first. Maps
+	// to 409.
+	ErrShadowConnectionCredentialScanActive = errors.New(
+		"a scan that includes this source is queued or running; cancel the scan before changing its credentials or endpoints")
 	// ErrShadowScanNotRunning is a cloud scan's connection result saved after
 	// the scan stopped running: the user cancelled it, or another worker took
 	// it over.
@@ -209,6 +265,13 @@ var (
 	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
 	// not issued for the scan it publishes to. Maps to 403.
 	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
+	// ErrShadowScanPartMismatch is a part of a scan's results that does not
+	// match the parts received before: from another run, with another number
+	// of parts, or listing other repositories. Maps to 400.
+	ErrShadowScanPartMismatch = errors.New("the results do not match the parts of this scan received before")
+	// ErrShadowScanPartConflict is a part of a scan's results received before
+	// with a different body. Maps to 409.
+	ErrShadowScanPartConflict = errors.New("this part of the scan was already uploaded with different results")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
 		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",
@@ -435,3 +498,7 @@ var (
 	ErrMCPProxyBindingsChanged = errors.New("the MCP proxy has a binding this request does not cover; read it again and retry")
 	ErrMCPProxyURLChanged      = errors.New("the MCP proxy's URL moved to another host while this binding was saved; read it again and retry")
 )
+
+// ErrAgentRegistryRequestLimit is an Agent Registry request refused because its
+// organization made as many as it may this minute.
+var ErrAgentRegistryRequestLimit = errors.New("too many agent registry requests")

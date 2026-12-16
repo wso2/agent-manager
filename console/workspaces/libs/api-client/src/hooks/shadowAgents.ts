@@ -38,8 +38,8 @@ import {
   listShadowProviders,
   listShadowScans,
   onboardShadowFinding,
-  setShadowFindingHidden,
   testShadowConnection,
+  testShadowConnectionDraft,
   updateShadowConnection,
   uploadShadowInventory,
   uploadShadowScanResults,
@@ -50,6 +50,7 @@ import type {
   ShadowConnectionRequest,
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowConnectionTestRequest,
   ShadowFindingDetail,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
@@ -279,6 +280,19 @@ export function useTestShadowConnection(orgName: string | undefined) {
   });
 }
 
+/**
+ * Tests a connection form before it is saved. Nothing is stored, so no query is
+ * refreshed. A failure is shown by the form, not by a notice.
+ */
+export function useTestShadowConnectionDraft(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  return useApiMutation<ShadowConnectionTest, unknown, ShadowConnectionTestRequest>({
+    showSuccess: false,
+    showError: false,
+    mutationFn: (body) => testShadowConnectionDraft(orgName, body, getToken),
+  });
+}
+
 export function useStartShadowScan(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();
@@ -315,8 +329,9 @@ export function useCreateShadowRunnerScan(orgName: string | undefined) {
 }
 
 /**
- * Uploads a results file's results to the scan waiting for them. The dialog
- * shows errors itself; the success notice names the agents found.
+ * Uploads a results file's results (or one part of them) to the scan waiting
+ * for them. The dialog shows errors itself; the success notice names the part,
+ * or the agents found once the scan has all its results.
  */
 export function useUploadShadowScanResults(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
@@ -327,8 +342,14 @@ export function useUploadShadowScanResults(orgName: string | undefined) {
     { scanId: string; results: ShadowScanResults }
   >({
     showError: false,
-    successMessage: (r) =>
-      `Results uploaded: ${r.findingsCount} ${r.findingsCount === 1 ? "agent" : "agents"} found`,
+    // A part while others are still missing names the part; the last one, the agents.
+    successMessage: (r, { results }) => {
+      if (r.status === "pending" && r.partsTotal) {
+        return `Part ${results.part ?? r.partsReceived} of ${r.partsTotal} uploaded`;
+      }
+      const agents = r.findingsCount === 1 ? "agent" : "agents";
+      return `Results uploaded: ${r.findingsCount} ${agents} found`;
+    },
     // The variables hold the whole results file: drop them from the cache at once.
     gcTime: 0,
     mutationFn: ({ scanId, results }) =>
@@ -458,24 +479,6 @@ export function useOnboardShadowFinding(
     showError: !silent,
     successMessage: () => "Agent onboarded",
     mutationFn: (body) => onboardShadowFinding(orgName, findingId ?? "", body, getToken),
-    onSuccess: () => invalidate(),
-  });
-}
-
-/**
- * Removes an onboarded agent from the Unregistered Agents list (true), or
- * puts it back (false). Later scans keep the choice.
- */
-export function useSetShadowFindingHidden(
-  orgName: string | undefined,
-  findingId: string | undefined,
-) {
-  const { getToken } = useAuthHooks();
-  const invalidate = useInvalidateShadow();
-  return useApiMutation<ShadowFindingDetail, unknown, boolean>({
-    successMessage: (_data, hidden) =>
-      hidden ? "Removed from Unregistered Agents" : "Shown in Unregistered Agents again",
-    mutationFn: (hidden) => setShadowFindingHidden(orgName, findingId ?? "", { hidden }, getToken),
     onSuccess: () => invalidate(),
   });
 }

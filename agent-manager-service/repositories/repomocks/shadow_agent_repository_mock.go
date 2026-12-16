@@ -34,6 +34,9 @@ import (
 //			ClaimDueScansFunc: func(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error) {
 //				panic("mock out the ClaimDueScans method")
 //			},
+//			CountStoredFindingsFunc: func(ctx context.Context, ouID string) (int64, error) {
+//				panic("mock out the CountStoredFindings method")
+//			},
 //			CreateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
 //				panic("mock out the CreateConnection method")
 //			},
@@ -69,6 +72,9 @@ import (
 //			},
 //			GetScanFunc: func(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
 //				panic("mock out the GetScan method")
+//			},
+//			GetScanPartFunc: func(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error) {
+//				panic("mock out the GetScanPart method")
 //			},
 //			LatestScanFunc: func(ctx context.Context, ouID string) (*models.ShadowScan, error) {
 //				panic("mock out the LatestScan method")
@@ -106,16 +112,13 @@ import (
 //			ScanRunningFunc: func(ctx context.Context, id uuid.UUID, attempt int) (bool, error) {
 //				panic("mock out the ScanRunning method")
 //			},
-//			SetFindingHiddenFunc: func(ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time) error {
-//				panic("mock out the SetFindingHidden method")
-//			},
 //			SummaryFunc: func(ctx context.Context, ouID string) (repositories.ShadowSummary, error) {
 //				panic("mock out the Summary method")
 //			},
 //			UnlinkAgentFunc: func(ctx context.Context, ouID string, project string, agent string) (int64, error) {
 //				panic("mock out the UnlinkAgent method")
 //			},
-//			UpdateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
+//			UpdateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error {
 //				panic("mock out the UpdateConnection method")
 //			},
 //			UpdateScanProgressFunc: func(ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult) (bool, error) {
@@ -142,6 +145,9 @@ type ShadowAgentRepositoryMock struct {
 
 	// ClaimDueScansFunc mocks the ClaimDueScans method.
 	ClaimDueScansFunc func(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error)
+
+	// CountStoredFindingsFunc mocks the CountStoredFindings method.
+	CountStoredFindingsFunc func(ctx context.Context, ouID string) (int64, error)
 
 	// CreateConnectionFunc mocks the CreateConnection method.
 	CreateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
@@ -179,6 +185,9 @@ type ShadowAgentRepositoryMock struct {
 	// GetScanFunc mocks the GetScan method.
 	GetScanFunc func(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 
+	// GetScanPartFunc mocks the GetScanPart method.
+	GetScanPartFunc func(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error)
+
 	// LatestScanFunc mocks the LatestScan method.
 	LatestScanFunc func(ctx context.Context, ouID string) (*models.ShadowScan, error)
 
@@ -215,9 +224,6 @@ type ShadowAgentRepositoryMock struct {
 	// ScanRunningFunc mocks the ScanRunning method.
 	ScanRunningFunc func(ctx context.Context, id uuid.UUID, attempt int) (bool, error)
 
-	// SetFindingHiddenFunc mocks the SetFindingHidden method.
-	SetFindingHiddenFunc func(ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time) error
-
 	// SummaryFunc mocks the Summary method.
 	SummaryFunc func(ctx context.Context, ouID string) (repositories.ShadowSummary, error)
 
@@ -225,7 +231,7 @@ type ShadowAgentRepositoryMock struct {
 	UnlinkAgentFunc func(ctx context.Context, ouID string, project string, agent string) (int64, error)
 
 	// UpdateConnectionFunc mocks the UpdateConnection method.
-	UpdateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
+	UpdateConnectionFunc func(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error
 
 	// UpdateScanProgressFunc mocks the UpdateScanProgress method.
 	UpdateScanProgressFunc func(ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult) (bool, error)
@@ -282,6 +288,13 @@ type ShadowAgentRepositoryMock struct {
 			Lease time.Duration
 			// Limit is the limit argument value.
 			Limit int
+		}
+		// CountStoredFindings holds details about calls to the CountStoredFindings method.
+		CountStoredFindings []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
 		}
 		// CreateConnection holds details about calls to the CreateConnection method.
 		CreateConnection []struct {
@@ -378,6 +391,17 @@ type ShadowAgentRepositoryMock struct {
 			OuID string
 			// ID is the id argument value.
 			ID uuid.UUID
+		}
+		// GetScanPart holds details about calls to the GetScanPart method.
+		GetScanPart []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ScanID is the scanID argument value.
+			ScanID uuid.UUID
+			// Part is the part argument value.
+			Part int
 		}
 		// LatestScan holds details about calls to the LatestScan method.
 		LatestScan []struct {
@@ -495,21 +519,6 @@ type ShadowAgentRepositoryMock struct {
 			// Attempt is the attempt argument value.
 			Attempt int
 		}
-		// SetFindingHidden holds details about calls to the SetFindingHidden method.
-		SetFindingHidden []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OuID is the ouID argument value.
-			OuID string
-			// ID is the id argument value.
-			ID uuid.UUID
-			// Hidden is the hidden argument value.
-			Hidden bool
-			// By is the by argument value.
-			By string
-			// At is the at argument value.
-			At time.Time
-		}
 		// Summary holds details about calls to the Summary method.
 		Summary []struct {
 			// Ctx is the ctx argument value.
@@ -534,6 +543,8 @@ type ShadowAgentRepositoryMock struct {
 			Ctx context.Context
 			// C is the c argument value.
 			C *models.ShadowConnection
+			// CredentialChanged is the credentialChanged argument value.
+			CredentialChanged bool
 		}
 		// UpdateScanProgress holds details about calls to the UpdateScanProgress method.
 		UpdateScanProgress []struct {
@@ -552,6 +563,7 @@ type ShadowAgentRepositoryMock struct {
 	lockCancelActiveScan      sync.RWMutex
 	lockCancelPendingScan     sync.RWMutex
 	lockClaimDueScans         sync.RWMutex
+	lockCountStoredFindings   sync.RWMutex
 	lockCreateConnection      sync.RWMutex
 	lockCreatePendingScan     sync.RWMutex
 	lockCreateScan            sync.RWMutex
@@ -564,6 +576,7 @@ type ShadowAgentRepositoryMock struct {
 	lockGetConnection         sync.RWMutex
 	lockGetFinding            sync.RWMutex
 	lockGetScan               sync.RWMutex
+	lockGetScanPart           sync.RWMutex
 	lockLatestScan            sync.RWMutex
 	lockListConnections       sync.RWMutex
 	lockListFindings          sync.RWMutex
@@ -576,7 +589,6 @@ type ShadowAgentRepositoryMock struct {
 	lockSaveConnectionTest    sync.RWMutex
 	lockSaveUploadedScan      sync.RWMutex
 	lockScanRunning           sync.RWMutex
-	lockSetFindingHidden      sync.RWMutex
 	lockSummary               sync.RWMutex
 	lockUnlinkAgent           sync.RWMutex
 	lockUpdateConnection      sync.RWMutex
@@ -792,6 +804,42 @@ func (mock *ShadowAgentRepositoryMock) ClaimDueScansCalls() []struct {
 	mock.lockClaimDueScans.RLock()
 	calls = mock.calls.ClaimDueScans
 	mock.lockClaimDueScans.RUnlock()
+	return calls
+}
+
+// CountStoredFindings calls CountStoredFindingsFunc.
+func (mock *ShadowAgentRepositoryMock) CountStoredFindings(ctx context.Context, ouID string) (int64, error) {
+	if mock.CountStoredFindingsFunc == nil {
+		panic("ShadowAgentRepositoryMock.CountStoredFindingsFunc: method is nil but ShadowAgentRepository.CountStoredFindings was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+	}
+	mock.lockCountStoredFindings.Lock()
+	mock.calls.CountStoredFindings = append(mock.calls.CountStoredFindings, callInfo)
+	mock.lockCountStoredFindings.Unlock()
+	return mock.CountStoredFindingsFunc(ctx, ouID)
+}
+
+// CountStoredFindingsCalls gets all the calls that were made to CountStoredFindings.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.CountStoredFindingsCalls())
+func (mock *ShadowAgentRepositoryMock) CountStoredFindingsCalls() []struct {
+	Ctx  context.Context
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+	}
+	mock.lockCountStoredFindings.RLock()
+	calls = mock.calls.CountStoredFindings
+	mock.lockCountStoredFindings.RUnlock()
 	return calls
 }
 
@@ -1248,6 +1296,50 @@ func (mock *ShadowAgentRepositoryMock) GetScanCalls() []struct {
 	mock.lockGetScan.RLock()
 	calls = mock.calls.GetScan
 	mock.lockGetScan.RUnlock()
+	return calls
+}
+
+// GetScanPart calls GetScanPartFunc.
+func (mock *ShadowAgentRepositoryMock) GetScanPart(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error) {
+	if mock.GetScanPartFunc == nil {
+		panic("ShadowAgentRepositoryMock.GetScanPartFunc: method is nil but ShadowAgentRepository.GetScanPart was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		OuID   string
+		ScanID uuid.UUID
+		Part   int
+	}{
+		Ctx:    ctx,
+		OuID:   ouID,
+		ScanID: scanID,
+		Part:   part,
+	}
+	mock.lockGetScanPart.Lock()
+	mock.calls.GetScanPart = append(mock.calls.GetScanPart, callInfo)
+	mock.lockGetScanPart.Unlock()
+	return mock.GetScanPartFunc(ctx, ouID, scanID, part)
+}
+
+// GetScanPartCalls gets all the calls that were made to GetScanPart.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.GetScanPartCalls())
+func (mock *ShadowAgentRepositoryMock) GetScanPartCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	ScanID uuid.UUID
+	Part   int
+} {
+	var calls []struct {
+		Ctx    context.Context
+		OuID   string
+		ScanID uuid.UUID
+		Part   int
+	}
+	mock.lockGetScanPart.RLock()
+	calls = mock.calls.GetScanPart
+	mock.lockGetScanPart.RUnlock()
 	return calls
 }
 
@@ -1747,58 +1839,6 @@ func (mock *ShadowAgentRepositoryMock) ScanRunningCalls() []struct {
 	return calls
 }
 
-// SetFindingHidden calls SetFindingHiddenFunc.
-func (mock *ShadowAgentRepositoryMock) SetFindingHidden(ctx context.Context, ouID string, id uuid.UUID, hidden bool, by string, at time.Time) error {
-	if mock.SetFindingHiddenFunc == nil {
-		panic("ShadowAgentRepositoryMock.SetFindingHiddenFunc: method is nil but ShadowAgentRepository.SetFindingHidden was just called")
-	}
-	callInfo := struct {
-		Ctx    context.Context
-		OuID   string
-		ID     uuid.UUID
-		Hidden bool
-		By     string
-		At     time.Time
-	}{
-		Ctx:    ctx,
-		OuID:   ouID,
-		ID:     id,
-		Hidden: hidden,
-		By:     by,
-		At:     at,
-	}
-	mock.lockSetFindingHidden.Lock()
-	mock.calls.SetFindingHidden = append(mock.calls.SetFindingHidden, callInfo)
-	mock.lockSetFindingHidden.Unlock()
-	return mock.SetFindingHiddenFunc(ctx, ouID, id, hidden, by, at)
-}
-
-// SetFindingHiddenCalls gets all the calls that were made to SetFindingHidden.
-// Check the length with:
-//
-//	len(mockedShadowAgentRepository.SetFindingHiddenCalls())
-func (mock *ShadowAgentRepositoryMock) SetFindingHiddenCalls() []struct {
-	Ctx    context.Context
-	OuID   string
-	ID     uuid.UUID
-	Hidden bool
-	By     string
-	At     time.Time
-} {
-	var calls []struct {
-		Ctx    context.Context
-		OuID   string
-		ID     uuid.UUID
-		Hidden bool
-		By     string
-		At     time.Time
-	}
-	mock.lockSetFindingHidden.RLock()
-	calls = mock.calls.SetFindingHidden
-	mock.lockSetFindingHidden.RUnlock()
-	return calls
-}
-
 // Summary calls SummaryFunc.
 func (mock *ShadowAgentRepositoryMock) Summary(ctx context.Context, ouID string) (repositories.ShadowSummary, error) {
 	if mock.SummaryFunc == nil {
@@ -1880,21 +1920,23 @@ func (mock *ShadowAgentRepositoryMock) UnlinkAgentCalls() []struct {
 }
 
 // UpdateConnection calls UpdateConnectionFunc.
-func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *models.ShadowConnection) error {
+func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error {
 	if mock.UpdateConnectionFunc == nil {
 		panic("ShadowAgentRepositoryMock.UpdateConnectionFunc: method is nil but ShadowAgentRepository.UpdateConnection was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
-		C   *models.ShadowConnection
+		Ctx               context.Context
+		C                 *models.ShadowConnection
+		CredentialChanged bool
 	}{
-		Ctx: ctx,
-		C:   c,
+		Ctx:               ctx,
+		C:                 c,
+		CredentialChanged: credentialChanged,
 	}
 	mock.lockUpdateConnection.Lock()
 	mock.calls.UpdateConnection = append(mock.calls.UpdateConnection, callInfo)
 	mock.lockUpdateConnection.Unlock()
-	return mock.UpdateConnectionFunc(ctx, c)
+	return mock.UpdateConnectionFunc(ctx, c, credentialChanged)
 }
 
 // UpdateConnectionCalls gets all the calls that were made to UpdateConnection.
@@ -1902,12 +1944,14 @@ func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *
 //
 //	len(mockedShadowAgentRepository.UpdateConnectionCalls())
 func (mock *ShadowAgentRepositoryMock) UpdateConnectionCalls() []struct {
-	Ctx context.Context
-	C   *models.ShadowConnection
+	Ctx               context.Context
+	C                 *models.ShadowConnection
+	CredentialChanged bool
 } {
 	var calls []struct {
-		Ctx context.Context
-		C   *models.ShadowConnection
+		Ctx               context.Context
+		C                 *models.ShadowConnection
+		CredentialChanged bool
 	}
 	mock.lockUpdateConnection.RLock()
 	calls = mock.calls.UpdateConnection

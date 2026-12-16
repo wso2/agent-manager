@@ -22,6 +22,8 @@ import type {
   AgentRegistryEnvironment,
   AgentRegistryInterface,
   AgentRegistryManagement,
+  ShadowConnectionResponse,
+  ShadowProviderSpec,
 } from "@agent-management-platform/types";
 
 /** Value of a filter that is not narrowing anything. */
@@ -144,16 +146,6 @@ const INTERFACE_LABELS: Record<AgentRegistryInterface, string> = {
   "a2a-agent": "A2A",
 };
 
-/**
- * Whether the registry lists the agent at all. Every managed agent is listed. A shadow
- * agent is not once its platform stops listing it (gone), or once it is onboarded: it is
- * then a registered external agent and would otherwise appear twice.
- */
-export function isListed(agent: AgentRegistryEntry): boolean {
-  if (agent.management === "managed") return true;
-  return !!agent.discovery && agent.discovery.present && !agent.discovery.onboarded;
-}
-
 /** True when a filter is at its default and so narrows nothing. */
 function isDefault(key: keyof AgentRegistryFilters, value: string): boolean {
   return key === "search" ? value.trim() === "" : value === EMPTY_FILTERS[key];
@@ -246,26 +238,31 @@ function fixedOptions(labels: Record<string, string>): FilterOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
 }
 
-export function buildFilterOptions(agents: AgentRegistryEntry[]): AgentRegistryFilterOptions {
+/** What the Unmanaged panel's options come from: the platforms and the connections. */
+export interface ShadowFilterSources {
+  providers: ShadowProviderSpec[];
+  connections: ShadowConnectionResponse[];
+}
+
+/**
+ * The panel's options. Managed ones come from the managed agents; unmanaged ones from the
+ * Shadow Agent Discovery connections (and the platforms they are on), as only one page of
+ * unmanaged agents is ever loaded.
+ */
+export function buildFilterOptions(
+  agents: AgentRegistryEntry[],
+  shadow: ShadowFilterSources,
+): AgentRegistryFilterOptions {
   const projects = new Map<string, string>();
   const owners = new Map<string, string>();
   const tags = new Map<string, string>();
   const environments = new Map<string, string>();
   const llmProviders = new Map<string, string>();
   const mcpServers = new Map<string, string>();
-  const platforms = new Map<string, string>();
-  const connections = new Map<string, string>();
   let hasUnknownOwner = false;
 
   for (const agent of agents) {
-    if (!isListed(agent)) continue;
-    if (agent.management === "unmanaged") {
-      if (agent.discovery) {
-        platforms.set(agent.discovery.provider, agent.discovery.providerDisplayName);
-        agent.discovery.foundBy.forEach((s) => connections.set(s.connectionId, s.connectionName));
-      }
-      continue;
-    }
+    if (agent.management !== "managed") continue;
     projects.set(agent.projectName, agent.projectDisplayName);
     if (agent.createdBy) {
       owners.set(agent.createdBy.id, agent.createdBy.displayName);
@@ -286,6 +283,17 @@ export function buildFilterOptions(agents: AgentRegistryEntry[]): AgentRegistryF
   const ownerOptions = sortedOptions(owners);
   if (hasUnknownOwner) {
     ownerOptions.unshift({ value: NONE, label: "Unknown" });
+  }
+
+  // The platforms that have a connection, so every option can find agents.
+  const providerNames = new Map(
+    shadow.providers.map((p) => [p.provider as string, p.displayName]),
+  );
+  const platforms = new Map<string, string>();
+  const connections = new Map<string, string>();
+  for (const { id, name, provider } of shadow.connections) {
+    platforms.set(provider, providerNames.get(provider) ?? provider);
+    connections.set(id, name);
   }
 
   return {
@@ -408,51 +416,33 @@ function matchesManaged(agent: AgentRegistryEntry, filters: AgentRegistryFilters
   );
 }
 
-// ---- Matching: unmanaged agents --------------------------------------
-
-function matchesUnmanaged(agent: AgentRegistryEntry, filters: AgentRegistryFilters): boolean {
-  const term = filters.search.trim().toLowerCase();
-  const searchable = [
-    agent.displayName,
-    agent.name,
-    agent.discovery?.providerDisplayName ?? "",
-    agent.discovery?.scope ?? "",
-    ...(agent.discovery?.foundBy.map((s) => s.connectionName) ?? []),
-  ];
-  return (
-    (!term || searchable.some((text) => text.toLowerCase().includes(term))) &&
-    (filters.foundOn === ALL || agent.discovery?.provider === filters.foundOn) &&
-    (filters.connection === ALL ||
-      !!agent.discovery?.foundBy.some((s) => s.connectionId === filters.connection))
-  );
-}
-
-/** Keeps the agents of the chosen view that match every filter. */
-export function filterAgents(
+/**
+ * Keeps the managed agents that match every filter. Unmanaged agents are searched and
+ * filtered by the findings API instead.
+ */
+export function filterManagedAgents(
   agents: AgentRegistryEntry[],
   filters: AgentRegistryFilters,
 ): AgentRegistryEntry[] {
-  return agents.filter((agent) => {
-    if (!isListed(agent) || agent.management !== filters.management) return false;
-    return agent.management === "managed"
-      ? matchesManaged(agent, filters)
-      : matchesUnmanaged(agent, filters);
-  });
+  return agents.filter(
+    (agent) => agent.management === "managed" && matchesManaged(agent, filters),
+  );
 }
 
-/** How many agents each view has, for the toggle's labels. */
-export function countByManagement(
-  agents: AgentRegistryEntry[],
-): Record<AgentRegistryManagement, number> {
-  const counts = { managed: 0, unmanaged: 0 };
-  for (const agent of agents) {
-    if (isListed(agent)) counts[agent.management] += 1;
-  }
-  return counts;
+/** What Last deployed shows for an external agent, which Agent Manager never deploys. */
+export const NOT_APPLICABLE = "N/A";
+
+/** Whether Agent Manager deploys the agent: an external agent runs elsewhere. */
+export function isDeployedByAgentManager(agent: Pick<AgentRegistryEntry, "hosting">): boolean {
+  return agent.hosting !== "external";
 }
 
-/** The latest deployment across the agent's environments; null when never deployed. */
+/**
+ * The latest deployment across the agent's environments; null when never deployed, and
+ * always for an external agent, which Agent Manager does not deploy.
+ */
 export function lastDeployedAt(agent: AgentRegistryEntry): string | null {
+  if (!isDeployedByAgentManager(agent)) return null;
   const times = agent.environments
     .map((env) => env.lastDeployedAt)
     .filter((t): t is string => t !== null);

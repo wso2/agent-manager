@@ -108,7 +108,10 @@ func TestCatalogIsConsistent(t *testing.T) {
 			assert.NotEmpty(t, p.InventoryFields, p.Provider)
 			assert.False(t, p.CloudScanned(), p.Provider)
 		} else {
-			assert.NotEmpty(t, p.Endpoints, p.Provider)
+			// A source host (GitHub) scans github.com only: it has no endpoint to change.
+			if !p.SourceHost {
+				assert.NotEmpty(t, p.Endpoints, p.Provider)
+			}
 			assert.NotEmpty(t, p.Permissions, p.Provider)
 		}
 		fields := map[string]FieldSpec{}
@@ -400,6 +403,23 @@ func TestOriginAndRepositoryURL(t *testing.T) {
 	assert.Equal(t, "", Origin("not a url"))
 	assert.Equal(t, "https://github.com/acme/agent", RepositoryURL("https://token@github.com/acme/agent/?ref=main"))
 	assert.Equal(t, "", RepositoryURL("git@github.com:acme/agent.git"))
+}
+
+func TestSanitizeNameReplacesControlAndBidiCharacters(t *testing.T) {
+	cases := map[string]string{
+		"support-bot":                    "support-bot",
+		"  support-bot  ":                "support-bot",
+		"support\nbot":                   "support bot",
+		"bot\x1b[31mred\x1b[0m":          "bot [31mred [0m",
+		"bot\u202Egnp.exe":               "bot gnp.exe",
+		"a\u2066b\u2069c\u200Fd":         "a b c d",
+		"\x00\x07\t":                     "",
+		"Kundenservice-Agent \U0001F916": "Kundenservice-Agent \U0001F916",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, SanitizeName(in), "SanitizeName(%q)", in)
+	}
+	assert.Equal(t, maxNameChars, len([]rune(SanitizeName(strings.Repeat("\u00e9", 500)))))
 }
 
 func TestScrubTextRemovesCredentials(t *testing.T) {

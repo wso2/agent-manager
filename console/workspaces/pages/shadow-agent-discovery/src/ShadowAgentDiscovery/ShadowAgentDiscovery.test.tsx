@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type {
   ShadowAgentSummary,
@@ -47,7 +47,6 @@ const finding = (over: Partial<ShadowFindingSummary> = {}): ShadowFindingSummary
   present: true,
   foundBy: [{ findingId: "f1", connectionId: "c1", connectionName: "OpenAI prod", present: true }],
   onboarded: false,
-  hidden: false,
   ...over,
 });
 
@@ -208,7 +207,6 @@ const hoisted = vi.hoisted(() => ({
   scanError: null as unknown,
   createAgent: vi.fn(),
   onboard: vi.fn(),
-  setHidden: vi.fn(),
   start: vi.fn(),
   clear: vi.fn(),
   cancel: vi.fn(),
@@ -218,6 +216,9 @@ const hoisted = vi.hoisted(() => ({
   deleteAgent: vi.fn(),
   deleteAll: vi.fn(),
   test: vi.fn(),
+  testDraft: vi.fn(),
+  resetTestDraft: vi.fn(),
+  testDraftPending: false,
   generate: vi.fn(),
   resetGenerate: vi.fn(),
   addConfirmation: vi.fn(),
@@ -235,6 +236,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
+  isNotFoundError: (error: unknown) => (error as { status?: number } | null)?.status === 404,
   useShadowFindings: (_org: string | undefined, query: ShadowFindingListQuery) => {
     hoisted.queries.push(query);
     return {
@@ -250,7 +252,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useShadowFinding: () => ({ data: hoisted.detail, isLoading: false, error: null }),
   useOnboardShadowFinding: () => ({ mutate: hoisted.onboard, isPending: false }),
-  useSetShadowFindingHidden: () => ({ mutate: hoisted.setHidden, isPending: false }),
   useCreateAgent: () => ({ mutate: hoisted.createAgent, isPending: false }),
   useListProjects: () => ({
     data: hoisted.projectsError
@@ -331,6 +332,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useStartShadowScan: () => ({ mutate: hoisted.start, isPending: false }),
   useDeleteShadowConnection: () => ({ mutate: vi.fn(), isPending: false }),
   useTestShadowConnection: () => ({ mutate: hoisted.test, isPending: false }),
+  useTestShadowConnectionDraft: () => ({
+    mutate: hoisted.testDraft,
+    reset: hoisted.resetTestDraft,
+    isPending: hoisted.testDraftPending,
+  }),
   useCreateShadowRunnerScan: () => ({
     mutate: hoisted.generate,
     reset: hoisted.resetGenerate,
@@ -425,7 +431,12 @@ import { latestCloudScan, ScanStatusChip } from "./shadowUi";
 import { SourceScanGuide } from "./subComponents/SourceScanGuide";
 import { DocLinks } from "./subComponents/PermissionsPanel";
 import { GenerateCommandDialog } from "./subComponents/GenerateCommandDialog";
-import { ConnectionEditor } from "./subComponents/ConnectionEditor";
+import { ConnectionEditor, isSelfHostedGitHub } from "./subComponents/ConnectionEditor";
+import {
+  checkUnlocksLine,
+  ConnectionTestDialog,
+  testSummary,
+} from "./subComponents/ConnectionTestDialog";
 import {
   csvValue,
   exampleCsv,
@@ -494,6 +505,7 @@ beforeEach(() => {
   hoisted.scanLoading = false;
   hoisted.scanError = null;
   hoisted.providers = [];
+  hoisted.testDraftPending = false;
   hoisted.guardDirty = false;
 });
 
@@ -1289,6 +1301,93 @@ describe("ConnectionsTab (Platforms)", () => {
     expect(screen.getByRole("button", { name: "Scan OpenAI prod" })).toBeDisabled();
   });
 
+  it("disables Delete for a connector in a queued or running scan, finished or not", () => {
+    hoisted.connections = [
+      connection(),
+      connection({ id: "c2", name: "AWS prod", provider: "bedrock" }),
+    ];
+    for (const status of ["queued", "running"] as const) {
+      hoisted.summary = {
+        totalFindings: 0,
+        byProvider: {},
+        onboarded: 0,
+        connections: 2,
+        // c1 has finished, and still counts: the scan is running.
+        latestScan: scan({ status }),
+      };
+      const { unmount } = renderTab();
+      expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Delete AWS prod" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Edit OpenAI prod" })).toBeEnabled();
+      unmount();
+    }
+    hoisted.summary = {
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 2,
+      latestScan: scan({ status: "succeeded" }),
+    };
+    renderTab();
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
+  it("follows the running scan by its ID when a newer scan replaces it in the summary", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // A newer source code scan, cancelled meanwhile, is now the latest scan.
+    const newer = scan({ id: "s2", status: "failed", connectionIds: ["c9"], results: [] });
+    hoisted.summary = withLatest(newer);
+    hoisted.scanDetail = scan({ status: "running" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    hoisted.scanDetail = scan({ status: "succeeded" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
+  it("stops following a replaced scan once it is deleted", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // The scan finished and was deleted in another browser: the summary shows an older
+    // scan, and reading the watched scan by its ID gives 404.
+    hoisted.summary = withLatest(
+      scan({ id: "s0", status: "succeeded", connectionIds: ["c9"], results: [] }),
+    );
+    hoisted.scanError = Object.assign(new Error("Scan not found"), { status: 404 });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+    expect(screen.queryByText(/^Scanning OpenAI prod/)).not.toBeInTheDocument();
+  });
+
   it("says which connector a running scan covers, marks its row and links to the scan", () => {
     hoisted.connections = [connection(), connection({ id: "c2", name: "AWS prod", provider: "bedrock" })];
     hoisted.summary = {
@@ -1824,7 +1923,9 @@ describe("ScanProgressCard", () => {
     });
     render(<ScanProgressCard scan={finished} connections={[]} />);
     expect(screen.getByText("Progress")).toBeInTheDocument();
-    expect(screen.getByText(/3 min 12 s taken$/)).toBeInTheDocument();
+    // Only how long it took: when it started is the page heading.
+    expect(screen.getByText("3 min 12 s taken")).toBeInTheDocument();
+    expect(screen.queryByText(/Started|Queued|Created/)).not.toBeInTheDocument();
     expect(screen.getByText("1 connector scanned · 3 agents found.")).toBeInTheDocument();
     expect(screen.getByText("OpenAI · Done · 3 agents found")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show 1 step" }));
@@ -1871,6 +1972,14 @@ describe("ScanProgressCard", () => {
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(screen.queryByText(/Done · 0 agents found/)).not.toBeInTheDocument();
     expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
+  });
+
+  it("says how many parts a waiting scan has", () => {
+    const waiting = { ...sourceScan(), status: "pending" as const, partsReceived: 2, partsTotal: 3 };
+    render(<ScanProgressCard scan={waiting} connections={[]} />);
+    expect(
+      screen.getByText("2 of 3 parts uploaded. Waiting for the remaining part files."),
+    ).toBeInTheDocument();
   });
 
   it("shows no repositories for an AI platform", () => {
@@ -2323,16 +2432,7 @@ describe("GenerateCommandDialog", () => {
 describe("ConnectionEditor (source code repositories)", () => {
   const githubSpec = (): ShadowProviderSpec =>
     sourceHostSpec({
-      endpoints: [
-        {
-          key: "api",
-          label: "GitHub API URL",
-          default: "https://api.github.com",
-          placeholders: [],
-          advanced: true,
-          help: "Change only for GitHub Enterprise Server.",
-        },
-      ],
+      // github.com only: no API URL to change.
       fields: [
         { key: "organization", label: "Organization or user account", kind: "text", required: true },
         { key: "allRepositories", label: "Scan every repository", kind: "checkbox", required: false },
@@ -2609,6 +2709,71 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(commandText()).toContain("--ai-review");
     fireEvent.click(ai);
     expect(commandText()).not.toContain("--ai-review");
+  });
+
+  it("scans github.com only: no server URL to set and no connection test", () => {
+    openNew();
+    expect(
+      screen.queryByText(/GitHub API URL|Self-hosted|Enterprise Server/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Advanced configuration/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+    expect(commandText()).not.toContain("--github-api-url");
+  });
+
+  it("never passes a stored self-hosted server URL to the scan command", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      endpoints: { api: "https://ghes.example.com/api/v3" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(
+      screen.getByText(/saved with a self-hosted GitHub server, which is no longer supported/),
+    ).toBeInTheDocument();
+    expect(commandText()).toContain("--github-org acme --all-repos");
+    expect(commandText()).not.toMatch(/github-api-url|ghes\.example\.com/);
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Saved even unchanged, without the stored URL: saving drops it.
+    expect(hoisted.updateConnection).toHaveBeenCalledTimes(1);
+    expect(hoisted.updateConnection.mock.calls[0][0].endpoints).toEqual({});
+  });
+
+  it("treats a source saved with the github.com API URL as an ordinary one", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      // Earlier versions stored the default.
+      endpoints: { api: "https://api.github.com" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(screen.queryByText(/self-hosted GitHub server/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Unchanged: nothing to save, the command is issued.
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    expect(hoisted.generate).toHaveBeenCalledTimes(1);
   });
 
   it("shows the scan command next to the form, following the organization field", () => {
@@ -3291,17 +3456,37 @@ describe("ConnectionEditor (Bring your own inventory links)", () => {
 });
 
 describe("inventory file helpers", () => {
-  it("explains a superseded upload and an audit outage", () => {
-    const superseded =
-      "A newer file was uploaded to this source while this one was being saved. " +
-      "Upload it again if it is the one you want.";
-    expect(
-      inventoryUploadErrorMessage(Object.assign(new Error(superseded), { status: 409 })),
-    ).toBe(superseded);
+  it("explains an audit outage", () => {
     expect(inventoryUploadErrorMessage(Object.assign(new Error("x"), { status: 503 }))).toBe(
       "Agent Manager couldn't record the upload in the audit log, so nothing was saved. " +
         "Try again later.",
     );
+  });
+
+  it("shows Agent Manager's own message for the hourly limit and a busy server", () => {
+    const err = (status: number, message: string) =>
+      Object.assign(new Error(message), { status });
+    const limit = "This organization uploaded 10 inventory files in the last hour, the most it " +
+      "can. Try again after 14:05 UTC.";
+    expect(inventoryUploadErrorMessage(err(429, limit))).toBe(limit);
+    expect(inventoryUploadErrorMessage(err(429, "HTTP error! status: 429"))).toMatch(
+      /the most inventory files it can in an hour/,
+    );
+    const busy = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
+    expect(inventoryUploadErrorMessage(err(503, busy))).toBe(busy);
+    expect(inventoryUploadErrorMessage(err(503, "audit unavailable"))).toMatch(/audit log/);
+  });
+
+  it("shows Agent Manager's own message when the organization stores the most agents", () => {
+    const cap = "This organization stores 50,000 discovered agents, the most it can. Delete the agents " +
+      "it no longer needs in Unmanaged agents, or delete a source and its agents in Sources, " +
+      "then upload again.";
+    expect(inventoryUploadErrorMessage(Object.assign(new Error(cap), { status: 409 }))).toBe(cap);
+    expect(
+      inventoryUploadErrorMessage(Object.assign(new Error("HTTP error! status: 409"), {
+        status: 409,
+      })),
+    ).toMatch(/stores the most discovered agents it can/);
   });
 
   it("never takes an upload for the latest cloud scan", () => {
@@ -3333,5 +3518,354 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("ConnectionEditor (AI platforms)", () => {
+  const openaiSpec = (): ShadowProviderSpec => ({
+    provider: "openai",
+    displayName: "OpenAI",
+    description: "Assistants in your OpenAI organization.",
+    endpoints: [
+      {
+        key: "api",
+        label: "API URL",
+        default: "https://api.openai.com/v1",
+        placeholders: [],
+        advanced: true,
+      },
+    ],
+    fields: [
+      {
+        key: "adminKey",
+        label: "Admin API key",
+        kind: "secret",
+        required: true,
+        docsPath: "/guides/shadow-agent-discovery/#openai",
+      },
+      { key: "note", label: "Note", kind: "text", required: false },
+    ],
+    permissions: [],
+    docs: [],
+    capabilities: [],
+  });
+  const passed = { ok: true, checks: [{ name: "List assistants", outcome: "ok" }] };
+  const openNew = () => {
+    hoisted.providers = [openaiSpec()];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/new",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI" }));
+  };
+  const openEdit = () => {
+    hoisted.providers = [openaiSpec()];
+    hoisted.connection = connection({
+      id: "c1",
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      secretHints: { adminKey: "…abcd" },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/c1/edit",
+    );
+  };
+  const setName = (v: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: v } });
+
+  it("links each field with a guide to its docs section, in a new tab", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    // The docs site of this version; a trailing slash is not doubled.
+    config.docsUrl = "https://wso2.com/agent-platform/docs/v2026.11.0/";
+    try {
+      openNew();
+      const link = screen.getByRole("link", {
+        name: "Where do I find this? Admin API key (opens in a new tab)",
+      });
+      expect(link).toHaveAttribute(
+        "href",
+        "https://wso2.com/agent-platform/docs/v2026.11.0/guides/shadow-agent-discovery/#openai",
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link).toHaveTextContent("Where do I find this?");
+      // A field without a guide has no link.
+      expect(screen.getAllByRole("link", { name: /^Where do I find/ })).toHaveLength(1);
+    } finally {
+      config.docsUrl = saved;
+    }
+  });
+
+  it("has no guide links when no docs site is configured", async () => {
+    const { globalConfig } = await import("@agent-management-platform/types");
+    const config = globalConfig as unknown as Record<string, unknown>;
+    const saved = config.docsUrl;
+    config.docsUrl = "";
+    try {
+      openNew();
+      expect(screen.getByLabelText(/^Admin API key/, { selector: "input" })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /^Where do I find/ })).not.toBeInTheDocument();
+    } finally {
+      config.docsUrl = saved;
+    }
+  });
+
+  it("adding: tests the form's values without saving them", async () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body, opts] = hoisted.testDraft.mock.calls[0];
+    expect(body).toMatchObject({
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { adminKey: "sk-admin" },
+    });
+    expect(body).not.toHaveProperty("connectionId");
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    act(() => opts.onSuccess(passed));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("The tested agent listings were readable."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    // What was tested is what Add source saves.
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    expect(hoisted.createConnection.mock.calls[0][0]).toEqual(body);
+  });
+
+  it("does not test a form with missing values", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).not.toHaveBeenCalled();
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+  });
+
+  it("shows why a test could not run", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    act(() => hoisted.testDraft.mock.calls[0][1].onError(new Error("unknown endpoint \"x\"")));
+    expect(screen.getByText('unknown endpoint "x"')).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("drops a test's error once the values change or the test is tried again", () => {
+    openNew();
+    setName("OpenAI prod");
+    const key = () => screen.getByLabelText(/^Admin API key/, { selector: "input" });
+    const error = 'unknown endpoint "x"';
+    const fail = (n: number) =>
+      act(() => hoisted.testDraft.mock.calls[n][1].onError(new Error(error)));
+    fireEvent.change(key(), { target: { value: "sk-admin" } });
+    // An edit: the error was about other values.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fail(0);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.change(key(), { target: { value: "sk-admin-2" } });
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+    // A retry the form stops before it reaches the service: the error arrives after the
+    // key was cleared, then Test connection is clicked again.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.change(key(), { target: { value: "" } });
+    fail(1);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+  });
+
+  it("editing: tests the unsaved values against the saved source", () => {
+    openEdit();
+    setName("OpenAI renamed");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body] = hoisted.testDraft.mock.calls[0];
+    // An empty secret keeps the stored one: the service fills it in.
+    expect(body).toEqual({
+      connectionId: "c1",
+      name: "OpenAI renamed",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { note: "" },
+    });
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect({ connectionId: "c1", ...hoisted.updateConnection.mock.calls[0][0] }).toEqual(body);
+  });
+
+  it("disables saving, testing and the form while a test runs", () => {
+    hoisted.testDraftPending = true;
+    openNew();
+    expect(screen.getByRole("button", { name: "Testing…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add source" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  });
+
+  it("says what the test does, also to screen readers", () => {
+    openNew();
+    expect(screen.getByRole("button", { name: "Test connection" })).toHaveAccessibleDescription(
+      "Check the credential and endpoints before you add the source. Nothing is saved.",
+    );
+  });
+
+  it("drops a test still running for an earlier form", () => {
+    openNew();
+    expect(hoisted.resetTestDraft).toHaveBeenCalled();
+  });
+});
+
+describe("ConnectionTestDialog", () => {
+  const names = new Map([
+    ["assistant", "Assistants"],
+    ["vector_store", "Vector stores"],
+  ]);
+
+  it("says what each check means for a scan", () => {
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: ["assistant"] }, names)).toBe(
+      "A scan finds: Assistants",
+    );
+    expect(
+      checkUnlocksLine(
+        { name: "a", outcome: "permission_denied", unlocks: ["assistant", "vector_store"] },
+        names,
+      ),
+    ).toBe("A scan misses: Assistants, Vector stores");
+    expect(checkUnlocksLine({ name: "a", outcome: "skipped", unlocks: ["other"] }, names)).toBe(
+      "Not scanned: other",
+    );
+    expect(checkUnlocksLine({ name: "a", outcome: "ok" }, names)).toBeUndefined();
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: [] }, names)).toBeUndefined();
+  });
+
+  it("explains a failed test in plain words", () => {
+    const onClose = vi.fn();
+    render(
+      <ConnectionTestDialog
+        name="OpenAI prod"
+        result={{
+          ok: false,
+          checks: [
+            { name: "List assistants", outcome: "ok", unlocks: ["assistant"] },
+            {
+              name: "List vector stores",
+              outcome: "permission_denied",
+              message: "403 forbidden",
+              unlocks: ["vector_store"],
+            },
+          ],
+        }}
+        signalNames={names}
+        onClose={onClose}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Some checks did not pass. See what each check says, fix it, then test again.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "Agent Manager made one read-only call to each agent listing this connector reads.",
+    );
+    expect(within(dialog).getByText("A scan finds: Assistants")).toBeInTheDocument();
+    expect(within(dialog).getByText("A scan misses: Vector stores")).toBeInTheDocument();
+    expect(within(dialog).getByText("403 forbidden")).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/Unlocks|calls the API/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("follows the checks, not only whether the test passed", () => {
+    // It speaks only for the listings tested.
+    expect(testSummary({ ok: true, checks: [{ name: "a", outcome: "ok" }] })).toEqual({
+      severity: "success",
+      text: "The tested agent listings were readable.",
+    });
+    // A service not selected is not a failure, and is not claimed as readable.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "skipped" },
+        ],
+      }),
+    ).toEqual({
+      severity: "success",
+      text: "The tested agent listings were readable. Skipped listings were not tested.",
+    });
+    // A pass with every listing skipped (Foundry without an AI Services account) says so.
+    for (const checks of [[], [{ name: "a", outcome: "skipped" as const }]]) {
+      expect(testSummary({ ok: true, checks })).toEqual({
+        severity: "info",
+        text: "The connection works, but no agent listing was tested, so this does not show what a scan can read.",
+      });
+    }
+    // A connector can pass with an optional listing it could not read.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "permission_denied" },
+        ],
+      }),
+    ).toEqual({
+      severity: "warning",
+      text: "The connection works, but some agent listings could not be read. A scan misses the agents in them.",
+    });
+    expect(testSummary({ ok: false, checks: [{ name: "a", outcome: "rate_limited" }] })).toEqual({
+      severity: "warning",
+      text: "Some checks did not pass. See what each check says, fix it, then test again.",
+    });
+  });
+
+  it("is closed without a result", () => {
+    render(
+      <ConnectionTestDialog name="x" result={null} signalNames={names} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("isSelfHostedGitHub", () => {
+  it("is true only for a GitHub source saved with another server", () => {
+    const gh = (api?: string) =>
+      connection({ provider: "github", endpoints: api === undefined ? {} : { api } });
+    expect(isSelfHostedGitHub(gh("https://ghes.example.com/api/v3"))).toBe(true);
+    expect(isSelfHostedGitHub(gh("https://api.github.com"))).toBe(false);
+    expect(isSelfHostedGitHub(gh(" https://API.github.com/ "))).toBe(false);
+    expect(isSelfHostedGitHub(gh())).toBe(false);
+    expect(isSelfHostedGitHub(gh(""))).toBe(false);
+    expect(isSelfHostedGitHub(connection({ endpoints: { api: "https://proxy.example.com" } })))
+      .toBe(false);
+    expect(isSelfHostedGitHub(undefined)).toBe(false);
   });
 });

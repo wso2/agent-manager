@@ -21,6 +21,7 @@ package tests
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -300,4 +301,91 @@ func TestShadowScanUploadByAUserThroughTheRouteStack(t *testing.T) {
 	app.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Contains(t, rr.Body.String(), `"findingsCount":1`)
+}
+
+// TestShadowScanResultPartsThroughTheRouteStack publishes results in parts
+// through the real route stack: the parts route takes a scan token only, as
+// the results route does, and requires the part fields; the scan waits for
+// its missing part and finishes with the last one.
+func TestShadowScanResultPartsThroughTheRouteStack(t *testing.T) {
+	enableShadowAgents(t)
+	ctx := context.Background()
+	cfg := config.GetConfig()
+	origClient, origScanClient, origEnabled := cfg.IDP.ClientID, cfg.ShadowRunner.ClientID, cfg.ShadowRunner.Enabled
+	cfg.IDP.ClientID, cfg.ShadowRunner.ClientID, cfg.ShadowRunner.Enabled = shadowServiceClient, shadowScanTokenClient, true
+	t.Cleanup(func() {
+		cfg.IDP.ClientID, cfg.ShadowRunner.ClientID, cfg.ShadowRunner.Enabled = origClient, origScanClient, origEnabled
+	})
+
+	ouID := "ou-" + uuid.NewString()
+	repo := repositories.NewShadowAgentRepository(db.GetDB())
+	conn := &models.ShadowConnection{
+		ID: uuid.New(), OUID: ouID, Name: "repos", Provider: models.ShadowProviderGitHub,
+		Config: models.ShadowConnectionConfig{
+			Endpoints: map[string]string{"api": "https://api.github.com"}, Organization: "acme", AllRepositories: true,
+		},
+		SecretHints: map[string]string{},
+	}
+	require.NoError(t, repo.CreateConnection(ctx, conn))
+	t.Cleanup(func() { _, _ = repo.DeleteConnection(context.Background(), ouID, conn.ID) })
+	const scanToken = "scan-token-parts"
+	scan := pendingScanWithToken(t, repo, ouID, conn.ID, scanToken)
+
+	var current *jwtassertion.TokenClaims
+	raw := scanToken
+	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{OpenChoreoClient: apitestutils.CreateMockOpenChoreoClient()},
+		claimsMiddleware(&current, &raw))
+	exp := jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}
+	send := func(method, path, body string, claims *jwtassertion.TokenClaims) (int, string) {
+		current = claims
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+		return rr.Code, rr.Body.String()
+	}
+	partBody := func(n int) string {
+		return fmt.Sprintf(`{"part":%d,"parts":2,"resultsId":"run-1","complete":true,"scannedRepositories":["agent"],
+			"failedRepositories":[],"agents":[{"externalId":"acme/agent:agent%d.py","name":"agent","repository":"agent",
+			"attributes":{"reviewedBy":"rules"},
+			"evidence":[{"code":"github.d2_agent_import","source":"agent.py","observed":{}}]}]}`, n, n)
+	}
+	partsPath := "/api/v1/shadow-agent-publisher/scans/" + scan.ID.String() + "/result-parts"
+	scanTokenClaims := &jwtassertion.TokenClaims{
+		OuId: ouID, ClientID: shadowScanTokenClient, Scope: rbac.ShadowAgentPublish.Scope(), RegisteredClaims: exp,
+	}
+	adminClaims := &jwtassertion.TokenClaims{
+		Sub: "admin-user", OuId: ouID, OuHandle: "acme-org", ClientID: "amp-console", Scope: adminScopes(),
+		RegisteredClaims: exp,
+	}
+
+	code, resp := send(http.MethodPost, partsPath, partBody(2), adminClaims)
+	assert.Equal(t, http.StatusForbidden, code, "a user token: %s", resp)
+	code, resp = send(http.MethodPost, partsPath, `{"complete":true,"scannedRepositories":["agent"]}`, scanTokenClaims)
+	assert.Equal(t, http.StatusBadRequest, code, "results without the part fields: %s", resp)
+
+	code, resp = send(http.MethodPost, partsPath, partBody(2), scanTokenClaims)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Contains(t, resp, `"status":"pending"`)
+	assert.Contains(t, resp, `"partsReceived":1`)
+	assert.Contains(t, resp, `"partsTotal":2`)
+	code, resp = send(http.MethodGet, "/api/v1/orgs/acme-org/shadow-agents/scans/"+scan.ID.String(), "", adminClaims)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Contains(t, resp, `"partsReceived":1`, "the scan says how many parts it has")
+
+	code, resp = send(http.MethodPost, partsPath, partBody(2), scanTokenClaims)
+	require.Equal(t, http.StatusOK, code, "a repeat: %s", resp)
+	assert.Contains(t, resp, `"status":"pending"`)
+
+	code, resp = send(http.MethodPost, partsPath, partBody(1), scanTokenClaims)
+	require.Equal(t, http.StatusOK, code, resp)
+	assert.Contains(t, resp, `"status":"succeeded"`)
+	assert.Contains(t, resp, `"findingsCount":2`)
+	assert.Contains(t, resp, `"partsReceived":2`)
+	got, err := repo.GetScan(ctx, ouID, scan.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
+	rows, _, err := repo.ListFindings(ctx, ouID, repositories.ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, rows, 2, "both parts' agents are kept")
 }

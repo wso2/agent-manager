@@ -29,11 +29,15 @@ type ShadowScanResponse struct {
 	Options       *ShadowScanOptions           `json:"options,omitempty"`
 	Results       []ShadowScanConnectionResult `json:"results"`
 	// Agents found, counted per connection.
-	FindingsCount int32      `json:"findingsCount"`
-	RequestedBy   string     `json:"requestedBy"`
-	StartedAt     *time.Time `json:"startedAt,omitempty"`
-	FinishedAt    *time.Time `json:"finishedAt,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
+	FindingsCount int32 `json:"findingsCount"`
+	// For a source code scan whose results come in parts, how many parts it has received.
+	PartsReceived *int32 `json:"partsReceived,omitempty"`
+	// For a source code scan whose results come in parts, how many parts there are.
+	PartsTotal  *int32     `json:"partsTotal,omitempty"`
+	RequestedBy string     `json:"requestedBy"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // NewShadowScanResponse instantiates a new ShadowScanResponse object
@@ -237,6 +241,70 @@ func (o *ShadowScanResponse) SetFindingsCount(v int32) {
 	o.FindingsCount = v
 }
 
+// GetPartsReceived returns the PartsReceived field value if set, zero value otherwise.
+func (o *ShadowScanResponse) GetPartsReceived() int32 {
+	if o == nil || IsNil(o.PartsReceived) {
+		var ret int32
+		return ret
+	}
+	return *o.PartsReceived
+}
+
+// GetPartsReceivedOk returns a tuple with the PartsReceived field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowScanResponse) GetPartsReceivedOk() (*int32, bool) {
+	if o == nil || IsNil(o.PartsReceived) {
+		return nil, false
+	}
+	return o.PartsReceived, true
+}
+
+// HasPartsReceived returns a boolean if a field has been set.
+func (o *ShadowScanResponse) HasPartsReceived() bool {
+	if o != nil && !IsNil(o.PartsReceived) {
+		return true
+	}
+
+	return false
+}
+
+// SetPartsReceived gets a reference to the given int32 and assigns it to the PartsReceived field.
+func (o *ShadowScanResponse) SetPartsReceived(v int32) {
+	o.PartsReceived = &v
+}
+
+// GetPartsTotal returns the PartsTotal field value if set, zero value otherwise.
+func (o *ShadowScanResponse) GetPartsTotal() int32 {
+	if o == nil || IsNil(o.PartsTotal) {
+		var ret int32
+		return ret
+	}
+	return *o.PartsTotal
+}
+
+// GetPartsTotalOk returns a tuple with the PartsTotal field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowScanResponse) GetPartsTotalOk() (*int32, bool) {
+	if o == nil || IsNil(o.PartsTotal) {
+		return nil, false
+	}
+	return o.PartsTotal, true
+}
+
+// HasPartsTotal returns a boolean if a field has been set.
+func (o *ShadowScanResponse) HasPartsTotal() bool {
+	if o != nil && !IsNil(o.PartsTotal) {
+		return true
+	}
+
+	return false
+}
+
+// SetPartsTotal gets a reference to the given int32 and assigns it to the PartsTotal field.
+func (o *ShadowScanResponse) SetPartsTotal(v int32) {
+	o.PartsTotal = &v
+}
+
 // GetRequestedBy returns the RequestedBy field value
 func (o *ShadowScanResponse) GetRequestedBy() string {
 	if o == nil {
@@ -368,6 +436,12 @@ func (o ShadowScanResponse) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["results"] = o.Results
 	toSerialize["findingsCount"] = o.FindingsCount
+	if !IsNil(o.PartsReceived) {
+		toSerialize["partsReceived"] = o.PartsReceived
+	}
+	if !IsNil(o.PartsTotal) {
+		toSerialize["partsTotal"] = o.PartsTotal
+	}
 	toSerialize["requestedBy"] = o.RequestedBy
 	if !IsNil(o.StartedAt) {
 		toSerialize["startedAt"] = o.StartedAt

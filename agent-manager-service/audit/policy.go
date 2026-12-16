@@ -238,6 +238,7 @@ var actionOverrides = map[string]Action{
 	"PUT /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                        "shadow-connection:update",
 	"DELETE /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                     "shadow-connection:delete",
 	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/test":                                  "shadow-connection:test",
+	"POST /orgs/{orgName}/shadow-agents/connections/test":                                                 "shadow-connection:test",
 	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans":                          "shadow-scan-token:issue",
 	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory":                             "shadow-inventory:upload",
 	"POST /orgs/{orgName}/shadow-agents/scans":                                                            "shadow-scan:create",
@@ -246,7 +247,6 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                                           "shadow-scan:publish",
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                                            "shadow-scan:cancel",
 	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":                                  "shadow-finding:onboard",
-	"PUT /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden":                                       "shadow-finding:hide",
 	"DELETE /orgs/{orgName}/shadow-agents/findings/{findingId}":                                           "shadow-finding:delete",
 	"DELETE /orgs/{orgName}/shadow-agents/findings":                                                       "shadow-finding:clear",
 	"POST /orgs/{orgName}/events/destinations":                                                            "event-destination:create",
@@ -401,7 +401,8 @@ var actionOverrides = map[string]Action{
 	"POST /build-publisher/builds/{buildName}/workload": "build-workload:publish",
 	// The scan publisher route is gated by the publish permission, which a
 	// scan token alone carries; the action names what it does to the scan.
-	"POST /shadow-agent-publisher/scans/{scanId}/results": "shadow-scan:publish",
+	"POST /shadow-agent-publisher/scans/{scanId}/results":      "shadow-scan:publish",
+	"POST /shadow-agent-publisher/scans/{scanId}/result-parts": "shadow-scan:publish",
 
 	"POST /orgs/{orgName}/repositories/branches":         "repository:list-branches",
 	"POST /orgs/{orgName}/repositories/commits":          "repository:list-commits",

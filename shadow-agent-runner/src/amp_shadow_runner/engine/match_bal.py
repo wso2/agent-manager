@@ -21,7 +21,10 @@ then only these clear patterns with that module's prefix (``ai``, ``agent`` for 
 
 - a typed declaration: ``final ai:Agent support = check new (...)``, which gives the name ``support``;
 - a constructor: ``new ai:Agent(...)``, named after the variable it is assigned to (``support = new ...``,
-  ``var support = check new ...``), else ``ballerina-agent``.
+  ``var support = check new ...``), else ``ballerina-agent``;
+- a field: ``private final ai:Agent support;``, declared with no value, then ``self.support = check new (...)``
+  further down (a class's or service's ``init``), named after the field. Which class the field belongs to is
+  not read, so the assignment counts for a field of that name declared anywhere above it.
 
 Lines that start with ``//`` are comments and are skipped. The name is the whole qualified name: the
 match is at module level for its external ID, since finding the enclosing function by text is unreliable.
@@ -45,6 +48,8 @@ DEFAULT_NAME = "ballerina-agent"
 _IMPORT = re.compile(r"^[ \t]*import\s+([A-Za-z_]\w*)/([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?\s*;", re.MULTILINE)
 _IDENTIFIER = r"[A-Za-z_]\w*"
 _PREFIX = re.compile(rf"\b({_IDENTIFIER}):")
+_FIELD_ASSIGNMENT = re.compile(rf"\bself\.({_IDENTIFIER})\s*=\s*(?:check\s+)?new\s*\(")
+"""``self.x = check new (...)``; with ``new ai:Agent(`` instead, the constructor pattern finds it."""
 
 
 class _Lines:
@@ -82,7 +87,7 @@ def match_ballerina_file(path: str, text: str, rules: RuleSet = BALLERINA) -> tu
     used = set(_PREFIX.findall(code))
     searched: set[tuple[str, str]] = set()
     for imp in imports.imports:
-        # Both patterns need ``prefix:``; the same module and prefix again would find the same matches.
+        # Every pattern needs ``prefix:``; the same module and prefix again would find the same matches.
         if imp.local is None or imp.local not in used or (imp.module, imp.local) in searched:
             continue
         searched.add((imp.module, imp.local))
@@ -102,4 +107,16 @@ def match_ballerina_file(path: str, text: str, rules: RuleSet = BALLERINA) -> tu
             name = match.group("variable") or match.group("target") or DEFAULT_NAME
             line = lines.at(match.start())
             found.setdefault(match.start(), Match(signatures[cls], path, line, name, name))
+        # Fields declared with no value (``ai:Agent support;``), by name: their class, and where they end.
+        fields: dict[str, tuple[str, int]] = {}
+        for match in re.finditer(rf"\b{prefix}:({classes})\s+({_IDENTIFIER})\s*;", code):
+            fields.setdefault(match.group(2), (match.group(1), match.end()))
+        if not fields:
+            continue
+        lines = _Lines(code)
+        for match in _FIELD_ASSIGNMENT.finditer(code):
+            name = match.group(1)
+            if name in fields and match.start() >= fields[name][1]:
+                line = lines.at(match.start())
+                found.setdefault(match.start(), Match(signatures[fields[name][0]], path, line, name, name))
     return tuple(found[k] for k in sorted(found)), imports

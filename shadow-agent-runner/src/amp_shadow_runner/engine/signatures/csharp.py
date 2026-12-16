@@ -22,19 +22,54 @@ file's ``using`` directives, the ``global using`` directives of every ``.cs`` fi
 none of these is Not sure: a lookalike class of the codebase's own. The .NET SDK's implicit usings never
 include these namespaces, so they are not added.
 
-Extension methods cannot be resolved by type, so ``CreateAIAgent`` and ``AsAIAgent`` (Agent Framework,
-on a chat client) count only with a ``using`` of ``Microsoft.Agents.AI`` (or a namespace under it) in
-scope, and are no match without one.
+Extension methods cannot be resolved by type, so one counts only with a ``using`` of its signature's
+namespace (or a namespace under it) in scope, and is no match without one. The Agent Framework's
+``CreateAIAgent`` and ``AsAIAgent`` (on a chat client), ``AsHarnessAgent`` and the hosting
+``AddAIAgent(name, instructions)`` count with a ``using`` of ``Microsoft.Agents.AI``. ``AddAIAgent`` counts
+only when its second argument is a string literal (``INSTRUCTION_OVERLOADS``): its other overloads take a
+delegate or a service key, and an agent built in a delegate is found on its own. The framework declares
+most of its client extensions in the client libraries' own namespaces (``Microsoft.Extensions.AI``,
+``OpenAI`` and the namespaces under it, ``Anthropic``, ``GitHub.Copilot`` and the namespaces under them), so
+code may call them with only such a ``using``; under those namespaces ``CreateAIAgent``, ``AsAIAgent`` and
+``AsHarnessAgent`` are ``Condition.DEPENDENCY`` signatures: proven only when the nearest project file
+declares a ``Microsoft.Agents.AI`` package, else Not sure. With both kinds of ``using`` in scope, the
+``Microsoft.Agents.AI`` signature, listed first, applies. The Azure AI client namespaces
+(``Azure.AI.Projects``, ``Azure.AI.Agents.Persistent``) are not among them: there ``AsAIAgent`` mostly wraps
+an agent already hosted in Foundry, which the platform scan lists.
+
+An extension called on a variable the file assigns an agent it found to (Semantic Kernel's
+``skAgent.AsAIAgent()`` bridge) wraps that agent, so it is not counted again. ``AsAIAgent`` on another
+client of an agent hosted elsewhere (an A2A client, or a Foundry agent record under ``using
+Microsoft.Agents.AI``) still counts: the receiver's type cannot be told.
 
 Left out on purpose: orchestration (Semantic Kernel ``AgentGroupChat`` and the orchestration classes, Agent
 Framework workflows), whose agents are found on their own; and classes deriving from an agent class.
+
+Every signature is from rule pack 1 (``Signature.since``) except those pack 5 added: ``HarnessAgent``,
+``AsHarnessAgent``, ``AddAIAgent``, and the Agent Framework extensions under the client namespaces.
 """
 
 from amp_shadow_runner.engine.imports import Symbol
-from amp_shadow_runner.engine.signatures import Condition, Framework, RuleSet, Shape, Signature, conditional_calls
+from amp_shadow_runner.engine.signatures import (
+    Condition,
+    Framework,
+    RuleSet,
+    Shape,
+    Signature,
+    added_in,
+    conditional_calls,
+)
 
 _SK_OPENAI = "Microsoft.SemanticKernel.Agents.OpenAI"
 _MAF = "Microsoft.Agents.AI"
+_MAF_CLIENT_NAMESPACES = ("Microsoft.Extensions.AI", "OpenAI", "Anthropic", "GitHub.Copilot")
+"""The namespaces of the client libraries whose Agent Framework extensions build an agent from a client. Each
+also covers the namespaces under it (``OpenAI.Chat``, ``OpenAI.Responses``, ``Anthropic.Services``,
+``GitHub.Copilot.SDK``), as an extension signature's namespace does."""
+
+INSTRUCTION_OVERLOADS = frozenset({"AddAIAgent"})
+"""Extension methods that count only when their second argument is a string literal: the hosting
+``AddAIAgent(name, instructions)``, not ``AddAIAgent(name, (sp, key) => agent)``."""
 
 CSHARP = RuleSet(
     frameworks=(
@@ -64,6 +99,30 @@ CSHARP = RuleSet(
         *conditional_calls("microsoft-agent-framework", _MAF, "ChatClientAgent", condition=Condition.NAMESPACE),
         Signature("microsoft-agent-framework", Symbol(_MAF, "CreateAIAgent"), Shape.EXTENSION),
         Signature("microsoft-agent-framework", Symbol(_MAF, "AsAIAgent"), Shape.EXTENSION),
+        *added_in(
+            5,
+            # The harness agent (Microsoft.Agents.AI.Harness), and the hosting registration of an agent.
+            *conditional_calls("microsoft-agent-framework", _MAF, "HarnessAgent", condition=Condition.NAMESPACE),
+            Signature("microsoft-agent-framework", Symbol(_MAF, "AsHarnessAgent"), Shape.EXTENSION),
+            Signature("microsoft-agent-framework", Symbol(_MAF, "AddAIAgent"), Shape.EXTENSION),
+            # The same extensions under the namespaces they are declared in, with an Agent Framework package.
+            *(
+                Signature(
+                    "microsoft-agent-framework",
+                    Symbol(namespace, method),
+                    Shape.EXTENSION,
+                    condition=Condition.DEPENDENCY,
+                )
+                for namespace in _MAF_CLIENT_NAMESPACES
+                for method in ("AsAIAgent", "CreateAIAgent")
+            ),
+            Signature(
+                "microsoft-agent-framework",
+                Symbol("Microsoft.Extensions.AI", "AsHarnessAgent"),
+                Shape.EXTENSION,
+                condition=Condition.DEPENDENCY,
+            ),
+        ),
     ),
 )
 """The C# signatures."""

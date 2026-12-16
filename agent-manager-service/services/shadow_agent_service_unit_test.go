@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -229,7 +230,7 @@ func TestShadowUpdateConnection_EmptySecretKeepsStoredOne(t *testing.T) {
 			c := *existing
 			return &c, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 			updated = c
 			return nil
 		},
@@ -297,7 +298,7 @@ func storedShadowConnection(t *testing.T, c models.ShadowConnection, secret mode
 			cp := *stored
 			return &cp, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, u *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, u *models.ShadowConnection, _ bool) error {
 			*stored = *u
 			return nil
 		},
@@ -407,7 +408,7 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		assert.Equal(t, storedSecret, secret.SecretAccessKey)
 	})
 
-	t.Run("a source host has no credential, so its server can change", func(t *testing.T) {
+	t.Run("a GitHub source has no server URL to change", func(t *testing.T) {
 		repo, stored := storedShadowConnection(t, models.ShadowConnection{
 			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
 			Config: models.ShadowConnectionConfig{
@@ -417,12 +418,69 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		stored.SecretEncrypted = nil
 		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
 			Name: "GitHub", Provider: models.ShadowProviderGitHub,
-			// A self-hosted server over plain http is supported.
-			Endpoints: map[string]string{sa.EPGitHubAPI: "http://ghes.example.com/api/v3"},
+			// Self-hosted servers are no longer supported.
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported")
+	})
+
+	t.Run("the github.com API URL, the old default, is accepted and not stored", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: sa.GitHubAPIURL},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		// A client that sends back what it read.
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://API.github.com/"},
 			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "http://ghes.example.com/api/v3", stored.Config.Endpoints[sa.EPGitHubAPI])
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+	})
+
+	t.Run("a blank API URL is taken as not given", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderGitHub), Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		for _, blank := range []string{"", "   "} {
+			_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+				Name: "GitHub", Provider: models.ShadowProviderGitHub,
+				Endpoints: map[string]string{sa.EPGitHubAPI: blank},
+				Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+			})
+			require.NoError(t, err, "api %q", blank)
+			assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		}
+	})
+
+	t.Run("saving a source stored with a self-hosted server drops its URL", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		require.True(t, sa.SelfHostedGitHub(stored.Config))
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Settings: map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		assert.False(t, sa.SelfHostedGitHub(stored.Config))
 	})
 }
 
@@ -557,7 +615,7 @@ func TestShadowUpdateConnection_RemoveSecrets(t *testing.T) {
 				c := *existing
 				return &c, nil
 			},
-			UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+			UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 				updated = c
 				return nil
 			},
@@ -632,6 +690,54 @@ func TestShadowUpdateConnection_RemoveSecrets(t *testing.T) {
 // DisabledServices and read back as unticked; a connection saved before the
 // options existed has every service on; a Bedrock connection needs at least
 // one service; the removed services are not options any more.
+// TestShadowConnection_ExternalIDRemoved: the Amazon Bedrock form no longer
+// has an external ID, so one is refused, and a stored one is not kept.
+func TestShadowConnection_ExternalIDRemoved(t *testing.T) {
+	spec, ok := sa.Provider(models.ShadowProviderBedrock)
+	require.True(t, ok)
+	_, has := spec.Field("externalId")
+	assert.False(t, has, "the Bedrock form has no External ID field")
+
+	settings := map[string]any{
+		"regions": []any{"us-east-1"}, "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+		"secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		"roleArn":         "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+	}
+	t.Run("an external ID is refused", func(t *testing.T) {
+		withExternalID := maps.Clone(settings)
+		withExternalID["externalId"] = "ext-123"
+		repo := &repomocks.ShadowAgentRepositoryMock{
+			ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+				return []models.ShadowConnection{}, nil
+			},
+		}
+		_, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
+			Name: "AWS", Provider: models.ShadowProviderBedrock, Settings: withExternalID,
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), `unknown setting "externalId"`)
+	})
+
+	t.Run("the settings shown have no external ID", func(t *testing.T) {
+		got := shadowSettingsOf(models.ShadowProviderBedrock, models.ShadowConnectionConfig{
+			RoleARN: "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+		})
+		assert.NotContains(t, got, "externalId")
+		assert.Equal(t, "arn:aws:iam::123456789012:role/AmpShadowDiscovery", got["roleArn"])
+	})
+
+	t.Run("a stored external ID still loads and is not written back", func(t *testing.T) {
+		var cfg models.ShadowConnectionConfig
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"roleArn":"arn:aws:iam::123456789012:role/AmpShadowDiscovery","externalId":"ext-123"}`), &cfg))
+		assert.Equal(t, "arn:aws:iam::123456789012:role/AmpShadowDiscovery", cfg.RoleARN)
+		saved, err := json.Marshal(cfg)
+		require.NoError(t, err)
+		assert.NotContains(t, string(saved), "externalId")
+		assert.NotContains(t, string(saved), "ext-123")
+	})
+}
+
 func TestShadowServiceOptions(t *testing.T) {
 	var stored *models.ShadowConnection
 	repo := &repomocks.ShadowAgentRepositoryMock{
@@ -657,7 +763,7 @@ func TestShadowServiceOptions(t *testing.T) {
 	assert.Equal(t, false, v.Settings[sa.OptBedrockRegistry])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockAgentCore])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockClassicAgents])
-	assert.Len(t, v.Settings, 7, "regions, access key ID, role, external ID and the three services; secrets are never settings")
+	assert.Len(t, v.Settings, 6, "regions, access key ID, role and the three services; secrets are never settings")
 
 	// Defaults: every service on.
 	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, bedrock("b2", nil))
@@ -890,7 +996,7 @@ func TestShadowSourceHostConnection_UpdateWithoutStoredSecret(t *testing.T) {
 			c := *existing
 			return &c, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 			updated = c
 			return nil
 		},
@@ -1558,53 +1664,6 @@ func TestShadowGoogleProjectIDs(t *testing.T) {
 	}
 }
 
-// An onboarded agent can be removed from the unmanaged agents list and put
-// back; an agent that is not onboarded cannot be removed.
-func TestShadowSetFindingHidden(t *testing.T) {
-	id := uuid.New()
-	row := &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
-		ID: id, OUID: shadowTestOU, Provider: models.ShadowProviderCustom, Kind: models.ShadowKindPlatformAgent, ExternalID: "inv-1",
-	}}
-	repo := &repomocks.ShadowAgentRepositoryMock{
-		GetFindingFunc: func(_ context.Context, ou string, got uuid.UUID) (*repositories.ShadowFindingRow, error) {
-			if ou != shadowTestOU || got != id {
-				return nil, gorm.ErrRecordNotFound
-			}
-			r := *row
-			return &r, nil
-		},
-		ListSignalsFunc: func(context.Context, string, uuid.UUID) ([]models.ShadowFindingSignal, error) { return nil, nil },
-		SetFindingHiddenFunc: func(_ context.Context, ou string, got uuid.UUID, hidden bool, _ string, at time.Time) error {
-			if ou != shadowTestOU || got != id {
-				return gorm.ErrRecordNotFound
-			}
-			if hidden && row.LinkedAgent == "" {
-				return utils.ErrShadowNotOnboarded
-			}
-			row.HiddenAt = nil
-			if hidden {
-				row.HiddenAt = &at
-			}
-			return nil
-		},
-	}
-	svc := newShadowSvc(repo)
-	ctx := auditableCtx(t)
-
-	_, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded, "only an onboarded agent can be removed from the list")
-	_, err = svc.SetFindingHidden(ctx, shadowTestOU, uuid.New(), true)
-	assert.ErrorIs(t, err, utils.ErrShadowFindingNotFound)
-
-	row.LinkedProject, row.LinkedAgent = "default", "support-agent"
-	v, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	require.NoError(t, err)
-	assert.NotNil(t, v.Row.HiddenAt, "removed from the list")
-	v, err = svc.SetFindingHidden(ctx, shadowTestOU, id, false)
-	require.NoError(t, err)
-	assert.Nil(t, v.Row.HiddenAt, "back in the list")
-}
-
 // Bring your own inventory is saved with no setting and no secret: its
 // agents come from uploaded files. An Agents URL or API key is refused.
 func TestShadowCustomInventoryStoresNoSecret(t *testing.T) {
@@ -1635,4 +1694,150 @@ func TestShadowCustomInventoryStoresNoSecret(t *testing.T) {
 	assert.Nil(t, saved.SecretEncrypted, "no secret is stored")
 	assert.Empty(t, saved.SecretHints)
 	assert.Empty(t, v.Settings)
+}
+
+// ---- a source in a queued or running scan ----
+
+// A source that a queued or running scan includes cannot be deleted: the
+// repository refuses it, the service passes the refusal on as it is, and the
+// audit trail records a failed delete.
+func TestShadowDeleteConnection_RefusedWhileScanned(t *testing.T) {
+	conn := models.ShadowConnection{
+		ID: uuid.New(), OUID: shadowTestOU, Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+		Config: models.ShadowConnectionConfig{Endpoints: sa.DefaultEndpoints(models.ShadowProviderOpenAI)},
+	}
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetConnectionFunc: func(context.Context, string, uuid.UUID) (*models.ShadowConnection, error) {
+			c := conn
+			return &c, nil
+		},
+		DeleteConnectionFunc: func(context.Context, string, uuid.UUID) (bool, error) {
+			return false, utils.ErrShadowConnectionScanActive
+		},
+	}
+	rec := newCaptureRecorder()
+	err := newShadowSvc(repo).DeleteConnection(audit.WithRecorder(context.Background(), rec), shadowTestOU, conn.ID)
+	require.ErrorIs(t, err, utils.ErrShadowConnectionScanActive)
+	assert.NotErrorIs(t, err, utils.ErrShadowConnectionNotFound)
+	require.Len(t, rec.events, 2, "the intent record and its completion")
+	assert.Equal(t, audit.OutcomeFailure, rec.events[1].Outcome)
+}
+
+// While a queued or running scan includes a source, an update that changes
+// its credential or any endpoint is refused; a rename is not.
+func TestShadowUpdateConnection_CredentialChangeRefusedWhileScanned(t *testing.T) {
+	const storedKey = "sk-proj-AAAAAAAAAAAAAAAA"
+	// newConn holds one OpenAI connection that a running scan includes: the
+	// mock refuses what the repository refuses, a credential change.
+	newConn := func() (*repomocks.ShadowAgentRepositoryMock, *models.ShadowConnection, *[]bool) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderOpenAI), ScopedKeyIDs: []string{"proj_a"},
+			},
+		}, models.ShadowConnectionSecret{ScopedKeys: map[string]string{"proj_a": storedKey}})
+		var asked []bool
+		save := repo.UpdateConnectionFunc
+		repo.UpdateConnectionFunc = func(ctx context.Context, u *models.ShadowConnection, credentialChanged bool) error {
+			asked = append(asked, credentialChanged)
+			if credentialChanged {
+				return utils.ErrShadowConnectionCredentialScanActive
+			}
+			return save(ctx, u, credentialChanged)
+		}
+		return repo, stored, &asked
+	}
+
+	refused := map[string]ShadowConnectionInput{
+		"a new key": {
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Settings: map[string]any{"scopedKeys": map[string]any{"proj_a": "sk-proj-BBBBBBBBBBBBBBBB"}},
+		},
+		"an endpoint path on the same host": {
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Endpoints: map[string]string{sa.EPOpenAIAPI: "https://api.openai.com/v2"},
+		},
+	}
+	for name, in := range refused {
+		t.Run(name+" is refused", func(t *testing.T) {
+			repo, stored, asked := newConn()
+			rec := newCaptureRecorder()
+			_, err := newShadowSvc(repo).UpdateConnection(
+				audit.WithRecorder(context.Background(), rec), shadowTestOU, stored.ID, in)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionCredentialScanActive)
+			assert.Equal(t, []bool{true}, *asked)
+			assert.Equal(t, "https://api.openai.com/v1", stored.Config.Endpoints[sa.EPOpenAIAPI], "nothing is saved")
+			require.Len(t, rec.events, 2, "the intent record and its completion")
+			assert.Equal(t, audit.OutcomeFailure, rec.events[1].Outcome)
+		})
+	}
+
+	t.Run("a rename is saved", func(t *testing.T) {
+		repo, stored, asked := newConn()
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "OpenAI renamed", Provider: models.ShadowProviderOpenAI,
+			Settings: map[string]any{"scopedKeys": map[string]any{"proj_a": ""}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []bool{false}, *asked)
+		assert.Equal(t, "OpenAI renamed", stored.Name)
+		secret, err := decryptShadowSecret(stored.SecretEncrypted, shadowTestKey)
+		require.NoError(t, err)
+		assert.Equal(t, storedKey, secret.ScopedKeys["proj_a"])
+	})
+}
+
+// The settings that name the identity a secret belongs to count as part of
+// the credential, and so does any endpoint change; scope settings do not.
+func TestShadowCredentialConfigChanged(t *testing.T) {
+	base := func() models.ShadowConnectionConfig {
+		return models.ShadowConnectionConfig{
+			Endpoints: map[string]string{"api": "https://example.com/v1"},
+			TenantID:  "t", ClientID: "c", AccessKeyID: "AKIA", RoleARN: "arn:r",
+			Regions: []string{"us-east-1"}, SubscriptionIDs: []string{"s"},
+		}
+	}
+	changed := map[string]func(*models.ShadowConnectionConfig){
+		"endpoint path":  func(c *models.ShadowConnectionConfig) { c.Endpoints["api"] = "https://example.com/v2" },
+		"endpoint added": func(c *models.ShadowConnectionConfig) { c.Endpoints["other"] = "https://example.com" },
+		"tenant":         func(c *models.ShadowConnectionConfig) { c.TenantID = "t2" },
+		"client":         func(c *models.ShadowConnectionConfig) { c.ClientID = "c2" },
+		"access key ID":  func(c *models.ShadowConnectionConfig) { c.AccessKeyID = "AKIB" },
+		"role":           func(c *models.ShadowConnectionConfig) { c.RoleARN = "arn:r2" },
+	}
+	for name, edit := range changed {
+		after := base()
+		edit(&after)
+		assert.True(t, shadowCredentialConfigChanged(base(), after), name)
+	}
+	same := map[string]func(*models.ShadowConnectionConfig){
+		"nothing":       func(*models.ShadowConnectionConfig) {},
+		"regions":       func(c *models.ShadowConnectionConfig) { c.Regions = []string{"eu-west-1"} },
+		"subscriptions": func(c *models.ShadowConnectionConfig) { c.SubscriptionIDs = nil },
+	}
+	for name, edit := range same {
+		after := base()
+		edit(&after)
+		assert.False(t, shadowCredentialConfigChanged(base(), after), name)
+	}
+}
+
+func TestShadowListFindings_SearchAlsoMatchesPlatformNames(t *testing.T) {
+	var got []repositories.ShadowFindingFilter
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		ListFindingsFunc: func(_ context.Context, _ string, f repositories.ShadowFindingFilter) ([]repositories.ShadowFindingRow, int, error) {
+			got = append(got, f)
+			return []repositories.ShadowFindingRow{}, 0, nil
+		},
+	}
+	svc := newShadowSvc(repo)
+	for _, search := range []string{" anthropic ", "inventory", "no such platform", ""} {
+		_, _, err := svc.ListFindings(context.Background(), shadowTestOU, repositories.ShadowFindingFilter{Search: search})
+		require.NoError(t, err)
+	}
+	require.Len(t, got, 4)
+	assert.Equal(t, []string{models.ShadowProviderAnthropic}, got[0].SearchProviders, "case and spaces are ignored")
+	assert.Equal(t, []string{models.ShadowProviderCustom}, got[1].SearchProviders, "part of the name matches")
+	assert.Empty(t, got[2].SearchProviders)
+	assert.Empty(t, got[3].SearchProviders, "no search, no platform")
 }

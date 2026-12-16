@@ -161,6 +161,34 @@ type Config struct {
 	// where a platform is reached through a private gateway or proxy, or for
 	// local development.
 	ShadowAgentsAllowPrivateEndpoints bool
+	// ShadowAgentsMaxConcurrentUploads is how many source code scan
+	// publishes, results uploads and inventory uploads one server process
+	// reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS, default
+	// 2). Each holds its decoded agents in memory until they are saved; one
+	// more is answered 503 with Retry-After.
+	ShadowAgentsMaxConcurrentUploads int
+	// ShadowAgentsInventoryUploadsPerHour is how many inventory file uploads
+	// an organization may make in an hour, in one server process
+	// (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR, default 10). One more is
+	// answered 429; its body is read past, up to the route's limit, and
+	// discarded. An upload answered 503 as busy does not count.
+	ShadowAgentsInventoryUploadsPerHour int
+	// ShadowAgentsResultUploadsPerHour is how many source code scan results
+	// an organization may upload from the console or publish with a scan
+	// token in an hour, counted together, in one server process
+	// (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR, default 30: a scan can publish
+	// in up to 8 parts). One more is answered 429; its body is read past, up
+	// to the route's limit, and discarded. An upload answered 503 as busy
+	// does not count.
+	ShadowAgentsResultUploadsPerHour int
+	// ShadowAgentsMaxStoredAgents is how many discovered agents (finding
+	// rows, one for each source that found an agent, present or not) an
+	// organization may store before an inventory upload or a scan results
+	// upload or publish is refused with 409
+	// (SHADOW_AGENTS_MAX_STORED_AGENTS, default 50000). An upload, or several
+	// running at once, may take the organization past it; platform scans are
+	// never refused.
+	ShadowAgentsMaxStoredAgents int
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
