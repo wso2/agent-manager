@@ -29,9 +29,11 @@ func NewCardCmd(f *cmdutil.Factory) *cobra.Command {
 		Use:   "card",
 		Short: "Manage an A2A agent's card",
 	}
-	cmd.AddCommand(NewSetCmd(f))
+	cmd.AddCommand(NewUpdateCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewUpdateCmd(f), "set", "amctl agent card update"))
 	cmd.AddCommand(NewRefreshCmd(f))
-	cmd.AddCommand(NewGetCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewShowCmd(f), "get", "amctl agent card show"))
 	return cmd
 }
 

@@ -469,6 +469,24 @@ func llmProviderCredential(ctx context.Context, db *gorm.DB, secrets *SecretStor
 	return stored, value, err
 }
 
+// llmProviderSecretID is the id of the secret holding the provider's endpoint credential, nil when it has none. A
+// provider the organization does not have is modkit.ErrNotFound.
+func llmProviderSecretID(ctx context.Context, db *gorm.DB, orgID, id uuid.UUID, endpoint string) (*uuid.UUID, error) {
+	var p models.LLMProvider
+	err := db.WithContext(ctx).Where("org_id = ? AND id = ?", orgID, id).First(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, modkit.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	stored, err := llmProviderResponse(&p)
+	if err != nil {
+		return nil, err
+	}
+	return secretIDOf(endpointOf(&stored.Upstream, endpoint)), nil
+}
+
 // providerChanges names the locked fields in changes against the stored provider.
 func providerChanges(p *models.LLMProvider, stored *models.LLMProviderResponse, in LLMProviderInput) []string {
 	var fields []string

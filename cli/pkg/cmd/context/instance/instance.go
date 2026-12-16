@@ -29,6 +29,7 @@ func NewInstanceCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.AddCommand(NewListCmd(f))
 	cmd.AddCommand(NewUseCmd(f))
-	cmd.AddCommand(NewRemoveCmd(f))
+	cmd.AddCommand(NewDeleteCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewDeleteCmd(f), "remove", "amctl context instance delete"))
 	return cmd
 }

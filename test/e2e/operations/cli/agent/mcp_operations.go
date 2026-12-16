@@ -16,7 +16,7 @@
 
 // amctl agent mcp commands as thin, assertion-backed operations over the amctl
 // harness, in the cliagent package beside llm_operations.go, reusing its
-// DeleteResult. `agent mcp unset` needs --yes for a whole-config delete (the llm
+// DeleteResult. `agent mcp delete` needs --yes for a whole-config delete (the llm
 // equivalent does not).
 package cliagent
 
@@ -27,7 +27,7 @@ import (
 	"github.com/wso2/agent-manager/test/e2e/framework/amctl"
 )
 
-// AgentMCPConfig is the configuration document `agent mcp set`/`get --json` prints.
+// AgentMCPConfig is the configuration document `agent mcp create`/`show --json` prints.
 type AgentMCPConfig = framework.AgentConfigDocument
 
 // AgentMCPConfigList is the list response `agent mcp list --json` prints.
@@ -45,8 +45,8 @@ func (l AgentMCPConfigList) Names() []string {
 	return names
 }
 
-// SetAgentMCPParams are the inputs to `agent mcp set`.
-type SetAgentMCPParams struct {
+// CreateAgentMCPParams are the inputs to `agent mcp create`.
+type CreateAgentMCPParams struct {
 	Name        string
 	Env         string
 	Proxy       string
@@ -55,14 +55,14 @@ type SetAgentMCPParams struct {
 	Description string
 }
 
-// SetAgentMCP runs `agent mcp set <agent>` (create or update) and returns the config.
-func SetAgentMCP(g Gomega, h *amctl.Harness, org, project, agent string, p SetAgentMCPParams) AgentMCPConfig {
-	args := []string{"agent", "mcp", "set", agent, "--name", p.Name, "--proxy", p.Proxy}
+// CreateAgentMCP runs `agent mcp create <agent>` and returns the config.
+func CreateAgentMCP(g Gomega, h *amctl.Harness, org, project, agent string, p CreateAgentMCPParams) AgentMCPConfig {
+	args := []string{"agent", "mcp", "create", agent, "--name", p.Name, "--proxy", p.Proxy}
 	if p.URLEnv != "" {
 		args = append(args, "--url-env", p.URLEnv)
 	}
 	if p.APIKeyEnv != "" {
-		args = append(args, "--apikey-env", p.APIKeyEnv)
+		args = append(args, "--api-key-env", p.APIKeyEnv)
 	}
 	if p.Description != "" {
 		args = append(args, "--description", p.Description)
@@ -71,17 +71,17 @@ func SetAgentMCP(g Gomega, h *amctl.Harness, org, project, agent string, p SetAg
 	return amctl.DecodeData[AgentMCPConfig](g, h.Run(args...))
 }
 
-// GetAgentMCP runs `agent mcp get <agent> --name` and returns the config.
+// GetAgentMCP runs `agent mcp show <agent> --name` and returns the config.
 func GetAgentMCP(g Gomega, h *amctl.Harness, org, project, agent, name string) AgentMCPConfig {
 	return amctl.DecodeData[AgentMCPConfig](g, h.Run(
-		"agent", "mcp", "get", agent, "--name", name,
+		"agent", "mcp", "show", agent, "--name", name,
 		"--org", org, "--project", project, "--json"))
 }
 
-// GetAgentMCPExpectError runs `agent mcp get` expecting a non-zero exit (e.g. the
+// GetAgentMCPExpectError runs `agent mcp show` expecting a non-zero exit (e.g. the
 // config no longer exists) and returns the error envelope — the deletion check.
 func GetAgentMCPExpectError(g Gomega, h *amctl.Harness, org, project, agent, name string) amctl.EnvelopeError {
-	return h.Run("agent", "mcp", "get", agent, "--name", name,
+	return h.Run("agent", "mcp", "show", agent, "--name", name,
 		"--org", org, "--project", project, "--json").ExpectError(g)
 }
 
@@ -92,11 +92,11 @@ func ListAgentMCP(g Gomega, h *amctl.Harness, org, project, agent string) AgentM
 		"--org", org, "--project", project, "--json"))
 }
 
-// UnsetAgentMCP runs `agent mcp unset <agent> --name --yes` (whole-config delete)
+// DeleteAgentMCP runs `agent mcp delete <agent> --name --yes` (whole-config delete)
 // and returns the delete result. --yes is required because the harness runs with
 // a non-terminal stdin and the command refuses an unconfirmed whole-config delete.
-func UnsetAgentMCP(g Gomega, h *amctl.Harness, org, project, agent, name string) DeleteResult {
+func DeleteAgentMCP(g Gomega, h *amctl.Harness, org, project, agent, name string) DeleteResult {
 	return amctl.DecodeData[DeleteResult](g, h.Run(
-		"agent", "mcp", "unset", agent, "--name", name, "--yes",
+		"agent", "mcp", "delete", agent, "--name", name, "--yes",
 		"--org", org, "--project", project, "--json"))
 }

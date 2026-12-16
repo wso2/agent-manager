@@ -691,6 +691,14 @@ type CoreAPI interface {
 	Managed() ManagedResources
 }
 
+// CredentialVersioner is implemented by a CoreAPI that can say which version of a credential is stored without
+// reading its value. CredentialVersion returns a tag that changes whenever the credential is written, and
+// ErrNotFound for a ref ReadCredential would refuse. It reads SQL only: it neither opens the vault nor records a
+// credential read.
+type CredentialVersioner interface {
+	CredentialVersion(ctx context.Context, ref CredentialRef) (string, error)
+}
+
 // OrgID is the organization of the request ctx belongs to, set on every module
 // route; empty outside a request.
 func OrgID(ctx context.Context) string {
