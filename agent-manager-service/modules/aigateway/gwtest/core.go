@@ -18,6 +18,7 @@ package gwtest
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,8 +45,10 @@ type Core struct {
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
 	mu          sync.Mutex
-	providers   map[string][]modkit.LLMProvider // by organization
-	servers     map[string][]modkit.MCPServer   // by organization
+	providers   map[string][]modkit.LLMProvider   // by organization
+	servers     map[string][]modkit.MCPServer     // by organization
+	models      map[string][]modkit.Model         // by organization
+	endpoints   map[string][]modkit.ModelEndpoint // by organization
 	credentials map[modkit.CredentialRef]string
 }
 
@@ -120,6 +123,114 @@ func (c *Core) findLLMProvider(orgID string, match func(modkit.LLMProvider) bool
 		}
 	}
 	return modkit.LLMProvider{}, modkit.ErrNotFound
+}
+
+// AddModel gives the core the organization's Model m, replacing one with its id.
+func (c *Core) AddModel(orgID string, m modkit.Model) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.models == nil {
+		c.models = map[string][]modkit.Model{}
+	}
+	c.models[orgID] = upsert(c.models[orgID], m, func(x modkit.Model) bool { return x.ID == m.ID })
+}
+
+// RemoveModel takes the organization's Model with the id away.
+func (c *Core) RemoveModel(orgID, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.models[orgID] = slices.DeleteFunc(c.models[orgID], func(x modkit.Model) bool { return x.ID == id })
+}
+
+// AddModelEndpoint gives the core the organization's model endpoint e, replacing one with its id. The built-in
+// endpoint is always there.
+func (c *Core) AddModelEndpoint(orgID string, e modkit.ModelEndpoint) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.endpoints == nil {
+		c.endpoints = map[string][]modkit.ModelEndpoint{}
+	}
+	c.endpoints[orgID] = upsert(c.endpoints[orgID], e, func(x modkit.ModelEndpoint) bool { return x.ID == e.ID })
+}
+
+func upsert[T any](list []T, v T, same func(T) bool) []T {
+	for i := range list {
+		if same(list[i]) {
+			list[i] = v
+			return list
+		}
+	}
+	return append(list, v)
+}
+
+// BuiltInModelEndpoint is the endpoint every organization has: openai, at /openai/v1.
+var BuiltInModelEndpoint = modkit.ModelEndpoint{
+	Handle: "openai", DisplayName: "OpenAI", Version: "v1.0", Context: "/openai/v1", InboundFormat: "openai", BuiltIn: true,
+}
+
+func find[T any](c *Core, list func() []T, match func(T) bool) (T, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, v := range list() {
+		if match(v) {
+			return v, nil
+		}
+	}
+	var zero T
+	return zero, modkit.ErrNotFound
+}
+
+// GetModel answers from the Models AddModel gave the core.
+func (c *Core) GetModel(_ context.Context, orgID, handle string) (modkit.Model, error) {
+	return find(c, func() []modkit.Model { return c.models[orgID] }, func(m modkit.Model) bool { return m.Handle == handle })
+}
+
+// GetModelByID answers from the Models AddModel gave the core.
+func (c *Core) GetModelByID(_ context.Context, orgID, id string) (modkit.Model, error) {
+	return find(c, func() []modkit.Model { return c.models[orgID] }, func(m modkit.Model) bool { return m.ID == id })
+}
+
+// ListModels lists the Models AddModel gave the core.
+func (c *Core) ListModels(_ context.Context, orgID string) ([]modkit.Model, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.models[orgID]), nil
+}
+
+// ListModelsTargeting lists the Models AddModel gave the core with a target on the provider.
+func (c *Core) ListModelsTargeting(_ context.Context, orgID, providerID string) ([]modkit.Model, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := []modkit.Model{}
+	for _, m := range c.models[orgID] {
+		if slices.ContainsFunc(m.Targets, func(t modkit.ModelTarget) bool { return t.ProviderID == providerID }) {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (c *Core) allEndpoints(orgID string) []modkit.ModelEndpoint {
+	return append([]modkit.ModelEndpoint{BuiltInModelEndpoint}, c.endpoints[orgID]...)
+}
+
+// GetModelEndpoint answers from the built-in endpoint and those AddModelEndpoint gave the core.
+func (c *Core) GetModelEndpoint(_ context.Context, orgID, handle string) (modkit.ModelEndpoint, error) {
+	return find(c, func() []modkit.ModelEndpoint { return c.allEndpoints(orgID) },
+		func(e modkit.ModelEndpoint) bool { return e.Handle == handle })
+}
+
+// GetModelEndpointByID answers from the endpoints AddModelEndpoint gave the core.
+func (c *Core) GetModelEndpointByID(_ context.Context, orgID, id string) (modkit.ModelEndpoint, error) {
+	return find(c, func() []modkit.ModelEndpoint { return c.endpoints[orgID] },
+		func(e modkit.ModelEndpoint) bool { return e.ID == id })
+}
+
+// ListModelEndpoints lists the built-in endpoint and those AddModelEndpoint gave the core.
+func (c *Core) ListModelEndpoints(_ context.Context, orgID string) ([]modkit.ModelEndpoint, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.allEndpoints(orgID), nil
 }
 
 var _ modkit.CoreAPI = (*Core)(nil)

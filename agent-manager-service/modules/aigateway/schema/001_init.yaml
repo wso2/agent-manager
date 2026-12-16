@@ -164,7 +164,7 @@ tables:
     unique: [[org_id, kind, handle], [org_id, kind, name, version], [org_id, id]]
     indexes: [[agent_id]]
     checks:
-      - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping')"
+      - "kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint')"
 
   - name: mod_ai_gateway_artifact_deployments
     columns:
@@ -237,6 +237,8 @@ tables:
       - {name: rate_limiting, type: json, nullable: true}
       - {name: policies, type: json, nullable: true}
       - {name: security, type: json, nullable: true}
+      # none: the provider has no route of its own and only Models call it; NULL is route.
+      - {name: exposure, type: text, size: 10, nullable: true}
       - {name: created_by, type: text, size: 255, nullable: true}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
@@ -256,6 +258,54 @@ tables:
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [provider_id]
+
+  # The gateway config of a core Model, keyed by the Model's id, which its artifact shares. The targets, routing and
+  # endpoints stay in the core: a deployment renders them as they are.
+  - name: mod_ai_gateway_models
+    columns:
+      - {name: model_id, type: id}
+      - {name: org_id, type: id}
+      - {name: policies, type: json, nullable: true}
+      - {name: fault_policies, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [model_id]
+    unique: [[org_id, model_id]]
+    foreign_keys:
+      - {columns: [org_id, model_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
+
+  # The gateway config of a core model endpoint, keyed by the endpoint's id, which its artifact shares. The built-in
+  # endpoint has none: each gateway provisions it.
+  - name: mod_ai_gateway_model_endpoints
+    columns:
+      - {name: endpoint_id, type: id}
+      - {name: org_id, type: id}
+      - {name: security, type: json}
+      - {name: transformers, type: json, nullable: true}
+      - {name: policies, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [endpoint_id]
+    unique: [[org_id, endpoint_id]]
+    foreign_keys:
+      - {columns: [org_id, endpoint_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
+
+  # Deleted Models and model endpoints whose gateways still hold them: the gateways each is dropped from, until the
+  # delete events are sent.
+  - name: mod_ai_gateway_model_teardowns
+    columns:
+      - {name: artifact_id, type: id}
+      - {name: org_id, type: id}
+      - {name: kind, type: text, size: 20}
+      - {name: gateways, type: json}
+      - {name: last_error, type: text, size: 2000, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [artifact_id]
+    checks:
+      - "kind IN ('Model', 'ModelEndpoint')"
 
   - name: mod_ai_gateway_llm_proxies
     columns:
@@ -381,6 +431,8 @@ tables:
     unique: [[agent_id, name], [org_id, id]]
     checks:
       - "type IN ('llm', 'mcp', 'agent')"
+      # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+      # - "type IN ('llm', 'mcp', 'agent', 'model')"
 
   - name: mod_ai_gateway_agent_model_config_llm
     columns:
@@ -395,6 +447,24 @@ tables:
       - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
       - {columns: [org_id, llm_proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id]}
     indexes: [[llm_proxy_id]]
+
+  # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+  # # A type `model` configuration in one environment: the Model the agent calls (the core's id, no foreign key), on
+  # # which endpoint and gateway, and the name of the endpoint key it was issued.
+  # - name: mod_ai_gateway_agent_model_config_model
+  #   columns:
+  #     - {name: config_id, type: id}
+  #     - {name: environment_id, type: id}
+  #     - {name: org_id, type: id}
+  #     - {name: model_id, type: id}
+  #     - {name: endpoint_handle, type: text, size: 255}
+  #     - {name: gateway_id, type: id}
+  #     - {name: key_name, type: text, size: 255}
+  #     - {name: created_at, type: time}
+  #   primary_key: [config_id, environment_id]
+  #   foreign_keys:
+  #     - {columns: [org_id, config_id], references: mod_ai_gateway_agent_model_configs, ref_columns: [org_id, id], on_delete: cascade}
+  #   indexes: [[org_id, model_id]]
 
   - name: mod_ai_gateway_agent_model_config_mcp
     columns:

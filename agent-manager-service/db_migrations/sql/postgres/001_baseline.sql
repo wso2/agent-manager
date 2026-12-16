@@ -160,6 +160,54 @@ CREATE TABLE mcp_servers (
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
 );
 
+CREATE TABLE models (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(63) NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description VARCHAR(1000),
+    version VARCHAR(30) NOT NULL,
+    model_name VARCHAR(256) NOT NULL,
+    endpoints JSONB NOT NULL,
+    routing JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_models PRIMARY KEY (id),
+    CONSTRAINT uq_models_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_models_org_id_model_name UNIQUE (org_id, model_name),
+    CONSTRAINT uq_models_org_id_id UNIQUE (org_id, id)
+);
+
+CREATE TABLE model_targets (
+    model_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    org_id UUID NOT NULL,
+    provider_id UUID NOT NULL,
+    upstream_name VARCHAR(256) NOT NULL,
+    alias VARCHAR(100),
+    CONSTRAINT pk_model_targets PRIMARY KEY (model_id, position),
+    CONSTRAINT fk_model_targets_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
+
+CREATE TABLE model_endpoints (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(63) NOT NULL,
+    display_name VARCHAR(100) NOT NULL,
+    description VARCHAR(1000),
+    version VARCHAR(30) NOT NULL,
+    context VARCHAR(200) NOT NULL,
+    inbound_format VARCHAR(20) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
+    CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT ck_model_endpoints_1 CHECK (inbound_format IN ('openai', 'anthropic', 'gemini'))
+);
+
 CREATE TABLE subscription_plans (
     id UUID NOT NULL,
     org_id UUID NOT NULL,

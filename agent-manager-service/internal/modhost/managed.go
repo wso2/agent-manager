@@ -322,6 +322,8 @@ var managedAudit = map[string]struct {
 	models.ManagedKindLLMProviderTemplate: {audit.ResourceLLMProviderTemplate, audit.ActionLLMProviderTemplateCreate, audit.ActionLLMProviderTemplateUpdate},
 	models.ManagedKindLLMProvider:         {audit.ResourceLLMProvider, audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate},
 	models.ManagedKindMCPServer:           {audit.ResourceMCPServer, audit.ActionMCPServerCreate, audit.ActionMCPServerUpdate},
+	models.ManagedKindModelEndpoint:       {audit.ResourceModelEndpoint, audit.ActionModelEndpointCreate, audit.ActionModelEndpointUpdate},
+	models.ManagedKindModel:               {audit.ResourceModel, audit.ActionModelCreate, audit.ActionModelUpdate},
 }
 
 func writeAction(kind string, outcome modkit.ApplyOutcome) audit.Action {

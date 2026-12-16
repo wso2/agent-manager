@@ -22,7 +22,7 @@ type AgentModelConfigSpec struct {
 	// Description of the configuration.
 	Description *string `json:"description,omitempty"`
 	// Handle of the LLM provider this configuration binds to.
-	ProviderName  string                    `json:"providerName"`
+	Provider      string                    `json:"provider"`
 	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
 	// Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
@@ -32,9 +32,9 @@ type AgentModelConfigSpec struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentModelConfigSpec(providerName string) *AgentModelConfigSpec {
+func NewAgentModelConfigSpec(provider string) *AgentModelConfigSpec {
 	this := AgentModelConfigSpec{}
-	this.ProviderName = providerName
+	this.Provider = provider
 	return &this
 }
 
@@ -78,28 +78,28 @@ func (o *AgentModelConfigSpec) SetDescription(v string) {
 	o.Description = &v
 }
 
-// GetProviderName returns the ProviderName field value
-func (o *AgentModelConfigSpec) GetProviderName() string {
+// GetProvider returns the Provider field value
+func (o *AgentModelConfigSpec) GetProvider() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.ProviderName
+	return o.Provider
 }
 
-// GetProviderNameOk returns a tuple with the ProviderName field value
+// GetProviderOk returns a tuple with the Provider field value
 // and a boolean to check if the value has been set.
-func (o *AgentModelConfigSpec) GetProviderNameOk() (*string, bool) {
+func (o *AgentModelConfigSpec) GetProviderOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.ProviderName, true
+	return &o.Provider, true
 }
 
-// SetProviderName sets field value
-func (o *AgentModelConfigSpec) SetProviderName(v string) {
-	o.ProviderName = v
+// SetProvider sets field value
+func (o *AgentModelConfigSpec) SetProvider(v string) {
+	o.Provider = v
 }
 
 // GetConfiguration returns the Configuration field value if set, zero value otherwise.
@@ -179,7 +179,7 @@ func (o AgentModelConfigSpec) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description
 	}
-	toSerialize["providerName"] = o.ProviderName
+	toSerialize["provider"] = o.Provider
 	if !IsNil(o.Configuration) {
 		toSerialize["configuration"] = o.Configuration
 	}

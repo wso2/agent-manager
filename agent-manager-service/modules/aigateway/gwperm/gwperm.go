@@ -64,6 +64,13 @@ const (
 	LLMProviderGatewayConfigureGuardrail = "ai_gateway:llm_provider_gateway:configure_guardrail"
 	LLMProviderGatewayConnect            = "ai_gateway:llm_provider_gateway:connect"
 
+	// The gateway's parts of the core's Models and model endpoints: their gateway settings, deployments and API
+	// keys. The core owns the model and model_endpoint resources themselves.
+	ModelGatewayRead         = "ai_gateway:model_gateway:read"
+	ModelGatewayUpdate       = "ai_gateway:model_gateway:update"
+	ModelGatewayDeploy       = "ai_gateway:model_gateway:deploy"
+	ModelGatewayAPIKeyManage = "ai_gateway:model_gateway:api_key_manage"
+
 	LLMProxyCreate       = "ai_gateway:llm_proxy:create"
 	LLMProxyRead         = "ai_gateway:llm_proxy:read"
 	LLMProxyUpdate       = "ai_gateway:llm_proxy:update"
@@ -126,6 +133,10 @@ var Actions = []Action{
 	{"llm_provider_gateway:api_key_manage", "Manage LLM Provider API Keys", "Create, update, and delete the gateway API keys of LLM providers"},
 	{"llm_provider_gateway:configure_guardrail", "Configure LLM Provider Guardrails", "Configure the guardrails, rate limits, and budgets LLM providers have on gateways"},
 	{"llm_provider_gateway:connect", "Connect LLM Providers", "Connect an agent to an LLM provider through a gateway"},
+	{"model_gateway:read", "Read Model Gateway Settings", "View the gateway settings, deployments and API keys of Models and model endpoints"},
+	{"model_gateway:update", "Update Model Gateway Settings", "Change the gateway policies of Models and the security, transformers and policies of model endpoints"},
+	{"model_gateway:deploy", "Deploy Models", "Deploy Models and model endpoints to gateways, or take them off"},
+	{"model_gateway:api_key_manage", "Manage Model Endpoint API Keys", "Create, rotate, and delete the API keys clients call model endpoints with"},
 	{"llm_proxy:create", "Create LLM Proxies", "Create an LLM proxy"},
 	{"llm_proxy:read", "Read LLM Proxies", "View LLM proxies and deployments"},
 	{"llm_proxy:update", "Update LLM Proxies", "Update an LLM proxy"},
@@ -162,7 +173,8 @@ var (
 		"llm_provider_gateway:read", "llm_provider_gateway:update", "llm_provider_gateway:deploy",
 		"llm_provider_gateway:api_key_manage", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
 	}
-	mcpAll = []string{
+	modelGatewayAll = []string{"model_gateway:read", "model_gateway:update", "model_gateway:deploy", "model_gateway:api_key_manage"}
+	mcpAll          = []string{
 		"mcp_proxy:create", "mcp_proxy:read", "mcp_proxy:update", "mcp_proxy:delete",
 		"mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 	}
@@ -184,17 +196,18 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll, costAll,
+	RoleAdmin: join(gatewayAll, providerGatewayAll, modelGatewayAll, proxyAll, mcpAll, scopeAll, identityAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 	// A Developer reads the organization's costs and budgets (cost:read) but cannot change them.
 	RoleDeveloper: join([]string{
 		"gateway:read",
 		"llm_provider_gateway:read", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
+		"model_gateway:read",
 		"mcp_proxy:read", "mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 		"scope:read",
 	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "cost:read"}),
-	RoleAILead: join(providerGatewayAll, mcpAll, scopeAll, costAll,
+	RoleAILead: join(providerGatewayAll, modelGatewayAll, mcpAll, scopeAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production"}),
-	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, mcpAll, scopeAll, identityAll, costAll,
+	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, modelGatewayAll, mcpAll, scopeAll, identityAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 }

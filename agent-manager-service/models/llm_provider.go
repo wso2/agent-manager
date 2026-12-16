@@ -51,9 +51,11 @@ type LLMProviderUpstream struct {
 
 // LLMProviderEndpoint is one endpoint of a provider.
 type LLMProviderEndpoint struct {
-	URL  string                   `json:"url,omitempty"`
-	Ref  string                   `json:"ref,omitempty"`
-	Auth *LLMProviderEndpointAuth `json:"auth,omitempty"`
+	URL string `json:"url,omitempty"`
+	Ref string `json:"ref,omitempty"`
+	// APIVersion is the provider API version a request sends, such as Azure OpenAI's api-version.
+	APIVersion string                   `json:"apiVersion,omitempty"`
+	Auth       *LLMProviderEndpointAuth `json:"auth,omitempty"`
 }
 
 // LLMProviderEndpointAuth is how a provider authenticates to an endpoint. The

@@ -87,6 +87,12 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	if providerModel == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
+	if err := refuseModelsOnly(providerModel); err != nil {
+		return nil, err
+	}
+	if c := proxy.Configuration.Context; c != nil && IsReservedModelContext(*c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
+	}
 
 	// Check if proxy already exists
 	exists, err := s.proxyRepo.Exists(handle, ouID)
@@ -204,6 +210,9 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 		}
 		if providerModel == nil {
 			return nil, gwerr.ErrLLMProviderNotFound
+		}
+		if err := refuseModelsOnly(providerModel); err != nil {
+			return nil, err
 		}
 		updates.ProviderUUID = providerModel.UUID
 	}

@@ -457,3 +457,47 @@ func TestCoreDefaultOrgID(t *testing.T) {
 	api := NewCoreReadAPI(db.GetDB(), nil, nil)
 	assert.Equal(t, "01900000-0000-7000-8000-0000000000aa", api.DefaultOrgID(context.Background()))
 }
+
+// ListModelsTargeting lists the Models with a target on the provider, by its id, and only the organization's.
+func TestCoreReadAPIListModelsTargeting(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	api := NewCoreReadAPI(db.GetDB(), secrets, nil)
+	providers := NewLLMProviderRepo(db.GetDB(), secrets)
+	modelRepo := NewModelRepo(db.GetDB())
+	ou := newOrg(t)
+	provider := func(handle string) string {
+		p, err := providers.Create(ctx, ou, LLMProviderInput{
+			Handle: handle, DisplayName: handle, Template: "openai",
+			Upstream: models.LLMProviderUpstream{Main: &models.LLMProviderEndpoint{URL: "https://api.openai.com/v1"}},
+		})
+		require.NoError(t, err)
+		return p.UUID
+	}
+	used, unused := provider("used"), provider("unused")
+	for _, m := range []struct{ handle, name, target string }{{"a", "gpt-a", "used"}, {"b", "gpt-b", "used"}, {"c", "gpt-c", "unused"}} {
+		_, err := modelRepo.Create(ctx, ou, ModelInput{
+			Handle: m.handle, DisplayName: m.handle, Version: "v1.0", ModelName: m.name,
+			Targets: []ModelTargetInput{{Provider: m.target, Name: "gpt-4o"}},
+		})
+		require.NoError(t, err)
+	}
+
+	got, err := api.ListModelsTargeting(ctx, ou, used)
+	require.NoError(t, err)
+	var handles []string
+	for _, m := range got {
+		handles = append(handles, m.Handle)
+	}
+	assert.Equal(t, []string{"a", "b"}, handles)
+
+	got, err = api.ListModelsTargeting(ctx, newOrg(t), used)
+	require.NoError(t, err)
+	assert.Empty(t, got, "another organization's Models are not listed")
+	_, err = api.ListModelsTargeting(ctx, ou, "not-an-id")
+	assert.ErrorIs(t, err, modkit.ErrNotFound)
+	got, err = api.ListModelsTargeting(ctx, ou, unused)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "c", got[0].Handle)
+}

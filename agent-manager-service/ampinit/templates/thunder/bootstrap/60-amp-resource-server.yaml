@@ -133,6 +133,24 @@ resources:
       - { name: Read, handle: read, description: "View MCP servers" }
       - { name: Update, handle: update, description: "Update an MCP server and its upstream credential" }
       - { name: Delete, handle: delete, description: "Delete an MCP server" }
+  - name: Model
+    handle: model
+    parent: amp
+    description: Models clients call by name, each served by LLM providers
+    actions:
+      - { name: Create, handle: create, description: "Create a Model" }
+      - { name: Read, handle: read, description: "View Models" }
+      - { name: Update, handle: update, description: "Change a Model's targets, routing and endpoints" }
+      - { name: Delete, handle: delete, description: "Delete a Model" }
+  - name: Model Endpoint
+    handle: model_endpoint
+    parent: amp
+    description: Model endpoints, the paths and formats clients call Models through
+    actions:
+      - { name: Create, handle: create, description: "Create a model endpoint" }
+      - { name: Read, handle: read, description: "View model endpoints" }
+      - { name: Update, handle: update, description: "Change a model endpoint" }
+      - { name: Delete, handle: delete, description: "Delete a model endpoint" }
   - name: Subscription Plan
     handle: subscription_plan
     parent: amp

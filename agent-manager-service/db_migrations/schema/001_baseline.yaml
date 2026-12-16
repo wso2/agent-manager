@@ -191,6 +191,61 @@ tables:
     primary_key: [id]
     unique: [[org_id, handle]]
 
+  # --- Models and model endpoints ----------------------------------------------------------
+
+  # A Model: the name clients send in `model` (model_name, unique in the organization), the handles of the model
+  # endpoints that serve it, and its routing. Its targets are rows (model_targets), so the Models that use a
+  # provider are one indexed query. The built-in `openai` endpoint is not stored.
+  - name: models
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 63}
+      - {name: display_name, type: text, size: 100}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: version, type: text, size: 30}
+      - {name: model_name, type: text, size: 256}
+      - {name: endpoints, type: json}
+      - {name: routing, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, model_name], [org_id, id]]
+
+  # One LLM provider of a Model, in the Model's target order. A provider a Model targets cannot be deleted.
+  - name: model_targets
+    columns:
+      - {name: model_id, type: id}
+      - {name: position, type: int}
+      - {name: org_id, type: id}
+      - {name: provider_id, type: id}
+      - {name: upstream_name, type: text, size: 256}
+      - {name: alias, type: text, size: 100, nullable: true}
+    primary_key: [model_id, position]
+    foreign_keys:
+      - {columns: [org_id, model_id], references: models, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, provider_id]]
+
+  # A model endpoint: the API clients call to reach Models, at a context, in an inbound format.
+  - name: model_endpoints
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 63}
+      - {name: display_name, type: text, size: 100}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: version, type: text, size: 30}
+      - {name: context, type: text, size: 200}
+      - {name: inbound_format, type: text, size: 20}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+    checks:
+      - "inbound_format IN ('openai', 'anthropic', 'gemini')"
+
   # --- Subscription plans ------------------------------------------------------------------
 
   # Subscription plans, one row per plan of an organization: the conditions MCP proxies offer and subscriptions are

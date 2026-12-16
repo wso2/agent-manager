@@ -10,7 +10,7 @@ CREATE TABLE mod_ai_gateway_imported_artifacts (
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
     CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server', 'model_endpoint', 'model'))
 );
 CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
 
@@ -23,7 +23,7 @@ CREATE TABLE mod_ai_gateway_import_claims (
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
     CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (released IN (0, 1)),
-    CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+    CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server', 'model_endpoint', 'model'))
 );
 CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
 

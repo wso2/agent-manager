@@ -304,6 +304,12 @@ func (s *LLMProviderService) Get(ctx context.Context, providerID, ouID string) (
 	return provider, nil
 }
 
+// ListModelsOnlyProviderHandles lists the handles of the organization's Models-only LLM providers, in handle
+// order. Every other provider has its own route.
+func (s *LLMProviderService) ListModelsOnlyProviderHandles(ctx context.Context, ouID string) ([]string, error) {
+	return gwrepo.ModelsOnlyProviderHandles(ctx, s.db, ouID)
+}
+
 // SaveGatewayConfig saves the gateway config of updates (the core's provider, named by id or handle, with the
 // gateway settings to keep) without touching its placement. Turning API key security off revokes the provider's
 // user-managed keys.
@@ -325,6 +331,12 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
 		return nil, fmt.Errorf("failed to read provider before update: %w", err)
+	}
+	if err := validateProviderExposure(updates.Configuration); err != nil {
+		return nil, err
+	}
+	if err := s.checkExposureChange(ctx, existing, updates.Configuration); err != nil {
+		return nil, err
 	}
 	apiKeyAuthWasEnabled := existing.HasGatewayConfig() && isAPIKeyAuthEnabled(existing.Configuration.Security)
 	providerID = existing.UUID.String()
@@ -353,6 +365,7 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 	saved.Configuration.RateLimiting = updates.Configuration.RateLimiting
 	saved.Configuration.Policies = updates.Configuration.Policies
 	saved.Configuration.Security = updates.Configuration.Security
+	saved.Configuration.Exposure = updates.Configuration.Exposure
 	applyDefaultProxyAPIKeyHeader(&saved)
 
 	if err := s.providerRepo.SaveGatewayConfig(ctx, &saved); err != nil {

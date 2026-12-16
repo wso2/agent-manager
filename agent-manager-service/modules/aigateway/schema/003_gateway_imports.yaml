@@ -14,7 +14,7 @@ tables:
     indexes: [[org_id, core_kind, core_id]]
     foreign_keys:
       - {columns: [org_id, artifact_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
-    checks: ["core_kind IN ('llm_provider', 'mcp_server')"]
+    checks: ["core_kind IN ('llm_provider', 'mcp_server', 'model_endpoint', 'model')"]
   # A core row the module applied. released keeps later pushes answering "released".
   - name: mod_ai_gateway_import_claims
     columns:
@@ -26,7 +26,7 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [org_id, kind, handle]
     indexes: [[org_id, kind, core_id]]
-    checks: ["kind IN ('llm_provider_template', 'llm_provider', 'mcp_server')"]
+    checks: ["kind IN ('llm_provider_template', 'llm_provider', 'mcp_server', 'model_endpoint', 'model')"]
   # A template a gateway pushed that a user's template of the same handle refused.
   - name: mod_ai_gateway_import_refused_templates
     columns:

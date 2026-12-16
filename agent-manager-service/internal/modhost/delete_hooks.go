@@ -33,7 +33,7 @@ import (
 var hookResources = []string{
 	modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject, modkit.ResourceLLMProviderTemplate,
 	modkit.ResourceLLMProvider, modkit.ResourceMCPServer, modkit.ResourceEventDestination,
-	modkit.ResourceSubscriptionPlan,
+	modkit.ResourceSubscriptionPlan, modkit.ResourceModel, modkit.ResourceModelEndpoint,
 }
 
 // deleteHooks collects one module's delete hooks for modkit.Module.DeleteHooks.

@@ -46,11 +46,14 @@ const (
 
 // importKindOrder imports templates first, then providers, LLM proxies and MCP, so what an item refers to is
 // imported before it.
-var importKindOrder = map[string]int{kindLLMProviderTemplate: 0, kindLLMProvider: 1, kindLLMProxy: 2, kindMCPProxy: 3}
+var importKindOrder = map[string]int{
+	kindLLMProviderTemplate: 0, kindLLMProvider: 1, kindModelEndpoint: 2, kindModel: 3, kindLLMProxy: 2, kindMCPProxy: 3,
+}
 
 // snapshotCoreKinds are the core kinds the pre-read lists, without the version suffix.
 var snapshotCoreKinds = []string{
 	string(managedv1.LLMProviderTemplate), string(managedv1.LLMProvider), string(managedv1.MCPServer),
+	string(managedv1.ModelEndpoint), string(managedv1.Model),
 }
 
 // pushedCoreKind is the core kind whose snapshot row stands for a pushed kind; "" when the kind has no core row.
@@ -58,6 +61,8 @@ var pushedCoreKind = map[string]string{
 	kindLLMProviderTemplate: coreKindName(string(managedv1.LLMProviderTemplate)),
 	kindLLMProvider:         coreKindName(string(managedv1.LLMProvider)),
 	kindMCPProxy:            coreKindName(string(managedv1.MCPServer)),
+	kindModelEndpoint:       coreKindName(string(managedv1.ModelEndpoint)),
+	kindModel:               coreKindName(string(managedv1.Model)),
 }
 
 // coreKindName is a managed kind without its "/v<n>" suffix.
@@ -146,6 +151,8 @@ func NewArtifactImportService(
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
+	s.register(newModelEndpointImporter(s))
+	s.register(newModelImporter(s))
 	return s
 }
 

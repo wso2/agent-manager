@@ -119,6 +119,12 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewCostService,
 	wire.Bind(new(gwsvc.CostRecorder), new(gwsvc.CostService)),
 	gwsvc.NewPricingService,
+	gwrepo.NewModelRepo,
+	gwsvc.NewModelDeploymentService,
+	ProvideModelGatewayService,
+	gwsvc.NewModelEndpointAPIKeyService,
+	gwsvc.NewModelChecker,
+	ProvideModelTargetKeys,
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -143,6 +149,7 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewCostController,
 	gwctl.NewPricingController,
 	gwctl.NewGatewaySpanKeyController,
+	gwctl.NewModelController,
 	ProvideSpanKeys,
 	wire.Bind(new(gwctl.GatewaySpanKeyService), new(*gwspankey.Service)),
 )
@@ -185,6 +192,8 @@ var reconcileProviderSet = wire.NewSet(
 	gwsvc.NewMCPProxyKind,
 	gwsvc.NewPlatformAgentExposures,
 	gwsvc.NewA2AAgentKind,
+	gwsvc.NewModelKind,
+	gwsvc.NewModelEndpointKind,
 	ProvideDefaultGatewaySeeder,
 	ProvideReconcileKinds,
 	ProvideReconcileCore,
@@ -263,9 +272,9 @@ func ProvideBudgetRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.BudgetRepo
 // ProvideReconcileKinds lists the gateway artifact kinds the reconcile core deploys.
 func ProvideReconcileKinds(
 	llmProvider *gwsvc.LLMProviderKind, llmProxy *gwsvc.LLMProxyKind, mcp *gwsvc.MCPProxyKind,
-	agent *gwsvc.A2AAgentKind,
+	agent *gwsvc.A2AAgentKind, model *gwsvc.ModelKind, endpoint *gwsvc.ModelEndpointKind,
 ) reconcile.Kinds {
-	return reconcile.Kinds{llmProvider, llmProxy, mcp, agent}
+	return reconcile.Kinds{llmProvider, llmProxy, mcp, agent, model, endpoint}
 }
 
 // ProvideReconcileCore builds the reconcile core with the worker's intervals, lease and attempt budget from cfg, and
@@ -376,6 +385,19 @@ func ProvideA2AProxyHooks(svc gwsvc.A2AProxyService) gwsvc.A2AProxyHooks {
 }
 
 // ProvideTxRunner opens database transactions for the services that hold no *gorm.DB.
+// ProvideModelTargetKeys builds the keys Models present to the providers they target, and hands them to the Model
+// kind and services, which the reconcile core needs before the provider key service exists.
+func ProvideModelTargetKeys(
+	db *gorm.DB, core modkit.CoreAPI, providerKeys *gwsvc.LLMProviderAPIKeyService, secrets modkit.Secrets,
+	kind *gwsvc.ModelKind, deployments *gwsvc.ModelDeploymentService, models *gwsvc.ModelGatewayService,
+) *gwsvc.ModelTargetKeys {
+	keys := gwsvc.NewModelTargetKeys(db, core, providerKeys, secrets)
+	kind.SetTargetCredentials(keys.Credentials)
+	deployments.SetTargetKeys(keys)
+	models.SetTargetKeys(keys)
+	return keys
+}
+
 func ProvideTxRunner(db *gorm.DB) gwsvc.TxRunner {
 	return gwsvc.NewTxRunner(db)
 }
@@ -398,4 +420,12 @@ func ProvideCatalogRepository(db *gorm.DB) gwrepo.CatalogRepository {
 
 func ProvideAIApplicationRepository(db *gorm.DB) gwrepo.AIApplicationRepository {
 	return gwrepo.NewAIApplicationRepository(db)
+}
+
+// ProvideModelGatewayService builds the Model gateway config service behind the import guard.
+func ProvideModelGatewayService(
+	repo *gwrepo.ModelRepo, deployments *gwsvc.ModelDeploymentService, gatewayRepo gwrepo.GatewayRepository,
+	statusRepo gwrepo.DeploymentRepository, core *reconcile.Core, tx gwsvc.TxRunner, guard *gwsvc.ImportGuard,
+) *gwsvc.ModelGatewayService {
+	return gwsvc.NewModelGatewayService(repo, deployments, gatewayRepo, statusRepo, core, tx).WithImportGuard(guard)
 }

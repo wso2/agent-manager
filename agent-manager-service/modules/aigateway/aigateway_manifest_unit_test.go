@@ -24,6 +24,6 @@ import (
 
 func TestManifestManagesTheGatewayKinds(t *testing.T) {
 	assert.Equal(t,
-		[]string{"llm_provider_template/v1", "llm_provider/v1", "mcp_server/v1"},
+		[]string{"llm_provider_template/v1", "llm_provider/v1", "mcp_server/v1", "model_endpoint/v1", "model/v1"},
 		module{}.Manifest().Manages)
 }

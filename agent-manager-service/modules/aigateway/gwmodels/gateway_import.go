@@ -23,9 +23,11 @@ import (
 
 // Core kinds an import can mirror. A template is only ever claimed, never marked.
 const (
-	CoreKindTemplate  = "llm_provider_template"
-	CoreKindProvider  = "llm_provider"
-	CoreKindMCPServer = "mcp_server"
+	CoreKindTemplate      = "llm_provider_template"
+	CoreKindProvider      = "llm_provider"
+	CoreKindMCPServer     = "mcp_server"
+	CoreKindModelEndpoint = "model_endpoint"
+	CoreKindModel         = "model"
 )
 
 // ImportedArtifact marks a module artifact that a gateway push created. CoreKind and CoreID name the core row it

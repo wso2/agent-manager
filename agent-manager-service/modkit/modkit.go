@@ -289,6 +289,12 @@ const (
 	// ResourceMCPServer is an MCP server; its ID is the server's id and
 	// Object carries its handle.
 	ResourceMCPServer = "mcp_server"
+	// ResourceModel is a Model; its ID is the Model's id and Object is the
+	// Model as CoreAPI returns it.
+	ResourceModel = "model"
+	// ResourceModelEndpoint is a model endpoint; its ID is the endpoint's id
+	// and Object is the endpoint as CoreAPI returns it.
+	ResourceModelEndpoint = "model_endpoint"
 	// ResourceEventDestination is a notification channel; its ID is the
 	// channel's id and Object carries its "name". A module that names channels
 	// may refuse its delete in Validate.
@@ -369,6 +375,14 @@ const (
 	EventMCPServerCreated   = "mcp_server.created"
 	EventMCPServerUpdated   = "mcp_server.updated"
 	EventMCPServerDeleted   = "mcp_server.deleted"
+	// The Model and model endpoint events carry the resource as CoreAPI
+	// returns it. They are raised in the transaction of the change.
+	EventModelCreated         = "model.created"
+	EventModelUpdated         = "model.updated"
+	EventModelDeleted         = "model.deleted"
+	EventModelEndpointCreated = "model_endpoint.created"
+	EventModelEndpointUpdated = "model_endpoint.updated"
+	EventModelEndpointDeleted = "model_endpoint.deleted"
 	// The subscription plan events carry the plan as CoreAPI returns it.
 	// They are raised in the transaction of the change; a deprecation is
 	// an update (a plan is never deleted).
@@ -532,8 +546,67 @@ type Upstream struct {
 	Ref        string `json:"ref,omitempty"`
 	AuthType   string `json:"authType,omitempty"`
 	AuthHeader string `json:"authHeader,omitempty"`
+	// APIVersion is the provider API version a request sends, such as Azure
+	// OpenAI's api-version; empty when the provider takes none.
+	APIVersion string `json:"apiVersion,omitempty"`
 	// Credential is the zero CredentialRef when the endpoint has none.
 	Credential CredentialRef `json:"credential"`
+}
+
+// Model is the name clients send in a request's `model`, served by one or
+// more LLM provider targets through the model endpoints it names.
+type Model struct {
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
+	// ModelName is what clients send in `model`; unique in the organization.
+	ModelName string `json:"modelName"`
+	// Endpoints are the handles of the model endpoints that serve the Model.
+	Endpoints []string      `json:"endpoints"`
+	Targets   []ModelTarget `json:"targets"`
+	// Routing picks a target per request; nil with a single target.
+	Routing   *ModelRouting `json:"routing,omitempty"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+}
+
+// ModelTarget is one LLM provider of a Model, with the model name it knows.
+type ModelTarget struct {
+	// ProviderID and Provider are the LLM provider's id and handle.
+	ProviderID string `json:"providerId"`
+	Provider   string `json:"provider"`
+	Name       string `json:"name"`
+	Alias      string `json:"alias,omitempty"`
+}
+
+// RoutingName is how routing parameters name the target: its alias, or its name.
+func (t ModelTarget) RoutingName() string {
+	if t.Alias != "" {
+		return t.Alias
+	}
+	return t.Name
+}
+
+// ModelRouting names a routing policy and its parameters.
+type ModelRouting struct {
+	Policy  string         `json:"policy"`
+	Version string         `json:"version"`
+	Params  map[string]any `json:"params,omitempty"`
+}
+
+// ModelEndpoint is an API clients call to reach Models. BuiltIn marks
+// `openai`, which every gateway that serves Models provisions itself.
+type ModelEndpoint struct {
+	ID            string    `json:"id"`
+	Handle        string    `json:"handle"`
+	DisplayName   string    `json:"displayName"`
+	Description   string    `json:"description,omitempty"`
+	Version       string    `json:"version"`
+	Context       string    `json:"context"`
+	InboundFormat string    `json:"inboundFormat"`
+	BuiltIn       bool      `json:"builtIn,omitempty"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 // CredentialRef names a credential the core keeps for one endpoint of a
@@ -653,6 +726,19 @@ type CoreAPI interface {
 	GetMCPServer(ctx context.Context, orgID, handle string) (MCPServer, error)
 	GetMCPServerByID(ctx context.Context, orgID, id string) (MCPServer, error)
 	ListMCPServers(ctx context.Context, orgID string) ([]MCPServer, error)
+	// GetModel and GetModelByID are the Model with the handle or the id;
+	// ListModels lists the organization's, oldest first.
+	GetModel(ctx context.Context, orgID, handle string) (Model, error)
+	GetModelByID(ctx context.Context, orgID, id string) (Model, error)
+	ListModels(ctx context.Context, orgID string) ([]Model, error)
+	// ListModelsTargeting lists the organization's Models with a target on the LLM provider with the id, oldest
+	// first.
+	ListModelsTargeting(ctx context.Context, orgID, providerID string) ([]Model, error)
+	// GetModelEndpoint is the endpoint with the handle, the built-in `openai`
+	// included; ListModelEndpoints lists them, the built-in one first.
+	GetModelEndpoint(ctx context.Context, orgID, handle string) (ModelEndpoint, error)
+	GetModelEndpointByID(ctx context.Context, orgID, id string) (ModelEndpoint, error)
+	ListModelEndpoints(ctx context.Context, orgID string) ([]ModelEndpoint, error)
 	// GetSubscriptionPlan and GetSubscriptionPlanByID are the plan with the
 	// handle or the id; ListSubscriptionPlans lists the organization's,
 	// deprecated ones included.

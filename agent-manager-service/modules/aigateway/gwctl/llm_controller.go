@@ -55,6 +55,7 @@ type LLMController interface {
 
 	// The gateway policies a provider can use
 	ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request)
+	ListModelsOnlyLLMProviders(w http.ResponseWriter, r *http.Request)
 
 	// Proxy handlers
 	CreateLLMProxy(w http.ResponseWriter, r *http.Request)
@@ -237,6 +238,9 @@ func writeGatewayConfigError(w http.ResponseWriter, ctx context.Context, op, ouI
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, gwerr.ErrContextInUse):
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, gwerr.ErrLLMProviderExposureInUse):
+		// LLM proxies use the provider's route, so it can't become Models only yet.
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_IN_USE")
 	case errors.Is(err, gwerr.ErrLLMProviderExists):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "Another gateway artifact of an LLM provider already uses this handle")
 	default:
@@ -412,6 +416,19 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 
 	log.Info("ListAvailableLLMPolicies: completed", "ouID", ouID, "count", resp.Count)
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// ListModelsOnlyLLMProviders handles GET /llm-providers/models-only: the handles of the providers with no route of
+// their own, so a list can mark them without reading each provider's gateway config.
+func (c *llmController) ListModelsOnlyLLMProviders(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	handles, err := c.providerService.ListModelsOnlyProviderHandles(ctx, modkit.OrgID(ctx))
+	if err != nil {
+		logger.GetLogger(ctx).Error("ListModelsOnlyLLMProviders: failed", "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list the Models-only LLM providers")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.LLMProviderModelsOnlyResponse{Handles: handles})
 }
 
 const (

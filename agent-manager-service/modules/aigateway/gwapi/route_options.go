@@ -46,6 +46,13 @@ var routeOptions = map[string][]modkit.RouteOption{
 	// A template's gateway settings are a part of a core resource the gateway keeps.
 	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_gateway:update_template")},
 	"PUT /llm-providers/{providerId}/gateway-config":          {modkit.Audit("llm_provider_gateway:update")},
+	"PUT /models/{modelId}/gateway-config":                    {modkit.Audit("model_gateway:update")},
+	"PUT /model-endpoints/{endpointId}/gateway-config":        {modkit.Audit("model_gateway:update_endpoint")},
+
+	"GET /model-endpoints/{endpointId}/api-keys":              {modkit.Audit("api_key:list")},
+	"POST /model-endpoints/{endpointId}/api-keys":             {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"PUT /model-endpoints/{endpointId}/api-keys/{keyName}":    {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"DELETE /model-endpoints/{endpointId}/api-keys/{keyName}": {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
 
 	"POST /mcp-proxies":                                  {modkit.Audit("mcp_proxy:create")},
 	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_proxy:update")},
@@ -120,6 +127,7 @@ const syncWindow = 5 * time.Minute
 // below /api/internal/v1. Reads not listed are not recorded.
 var internalRouteOptions = map[string][]modkit.RouteOption{
 	"GET /llm-providers/api-keys":              {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /model-endpoints/api-keys":            {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /llm-proxies/api-keys":                {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"GET /apis/api-keys":                       {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
 	"POST /deployments/fetch-batch":            {modkit.Audit("deployment:sync")},

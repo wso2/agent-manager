@@ -33,6 +33,11 @@ const (
 	LLMProviderTemplate Kind[Template] = "llm_provider_template/v1"
 	LLMProvider         Kind[Provider] = "llm_provider/v1"
 	MCPServer           Kind[Server]   = "mcp_server/v1"
+	// ModelEndpoint is a model endpoint. The built-in `openai` may be applied: the managed row then stands for the
+	// endpoint every gateway provisions, and stays read-only to users.
+	ModelEndpoint Kind[ModelEndpointSpec] = "model_endpoint/v1"
+	// Model is a Model. Its targets name providers, and its endpoints endpoints, by handle.
+	Model Kind[ModelSpec] = "model/v1"
 )
 
 // Item is one resource as the outside system has it.
@@ -77,6 +82,26 @@ type Server struct {
 	Upstream                         Endpoint
 	SpecVersions                     []string
 	Tools, Prompts, Resources        json.RawMessage
+}
+
+// ModelEndpointSpec is a model endpoint: the path a gateway serves Models on and the format clients call it in.
+type ModelEndpointSpec struct {
+	Handle, DisplayName, Description, Version string
+	Context, InboundFormat                    string
+}
+
+// ModelSpec is a Model: the name clients send in `model`, the endpoints that serve it and the provider targets
+// behind it. Routing is the routing policy as JSON, or empty.
+type ModelSpec struct {
+	Handle, DisplayName, Description, Version, ModelName string
+	Endpoints                                            []string
+	Targets                                              []ModelTarget
+	Routing                                              json.RawMessage
+}
+
+// ModelTarget is a provider a Model routes to, by the provider's handle, and the upstream model name it calls.
+type ModelTarget struct {
+	Provider, Name, Alias string
 }
 
 // Do runs fn in one unit of work of the calling module (see modkit.ManagedResources.Do).

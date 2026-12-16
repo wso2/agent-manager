@@ -38,9 +38,11 @@ type ManagedLister interface {
 
 // listedKinds are the managed kinds, with their version, that a mark's core kind names.
 var listedKinds = map[string]string{
-	gwmodels.CoreKindTemplate:  string(managedv1.LLMProviderTemplate),
-	gwmodels.CoreKindProvider:  string(managedv1.LLMProvider),
-	gwmodels.CoreKindMCPServer: string(managedv1.MCPServer),
+	gwmodels.CoreKindTemplate:      string(managedv1.LLMProviderTemplate),
+	gwmodels.CoreKindProvider:      string(managedv1.LLMProvider),
+	gwmodels.CoreKindMCPServer:     string(managedv1.MCPServer),
+	gwmodels.CoreKindModelEndpoint: string(managedv1.ModelEndpoint),
+	gwmodels.CoreKindModel:         string(managedv1.Model),
 }
 
 // ImportGuard keeps the module's own pages from changing what a gateway manages. An artifact is imported while it

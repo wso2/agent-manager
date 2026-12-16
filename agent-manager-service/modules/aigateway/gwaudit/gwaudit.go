@@ -46,6 +46,8 @@ const (
 	APIKeyOwnerLLMProxy    = "llm-proxy"
 	APIKeyOwnerModelConfig = "model-config"
 	APIKeyOwnerMCPConfig   = "mcp-config"
+	// APIKeyOwnerModelEndpoint is a key clients call a model endpoint with.
+	APIKeyOwnerModelEndpoint = "model-endpoint"
 )
 
 // Actions are the module's audit actions, by their manifest names.
@@ -100,6 +102,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
 	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
 	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
+	{Name: "model_gateway:update", Class: "config", Severity: "info", Description: "Update the gateway settings of a Model"},
+	{Name: "model_gateway:update_endpoint", Class: "config", Severity: "info", Description: "Update the gateway settings of a model endpoint"},
 	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},

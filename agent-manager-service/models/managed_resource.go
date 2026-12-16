@@ -27,6 +27,8 @@ const (
 	ManagedKindLLMProviderTemplate = "llm_provider_template/v1"
 	ManagedKindLLMProvider         = "llm_provider/v1"
 	ManagedKindMCPServer           = "mcp_server/v1"
+	ManagedKindModelEndpoint       = "model_endpoint/v1"
+	ManagedKindModel               = "model/v1"
 )
 
 // ManagedResource records that a module manages a core row.

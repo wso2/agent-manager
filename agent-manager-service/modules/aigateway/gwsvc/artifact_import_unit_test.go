@@ -163,7 +163,7 @@ func TestImportPassesTheGatewayAndSnapshot(t *testing.T) {
 	assert.Equal(t, "p1", in.Handle)
 	assert.Equal(t, gwmodels.DeploymentStatusPending, in.Status)
 	assert.Equal(t, "core-1", in.Snapshot.Managed["llm_provider"]["p1"].ID)
-	assert.ElementsMatch(t, []string{"llm_provider_template/v1", "llm_provider/v1", "mcp_server/v1"}, f.managed.listed)
+	assert.ElementsMatch(t, []string{"llm_provider_template/v1", "llm_provider/v1", "mcp_server/v1", "model_endpoint/v1", "model/v1"}, f.managed.listed)
 }
 
 func TestImportUndeployedRemoves(t *testing.T) {

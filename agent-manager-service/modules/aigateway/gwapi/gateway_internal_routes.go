@@ -30,6 +30,7 @@ import (
 func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternalController) {
 	// API key bulk-sync endpoints (must be registered before {id} catch-all routes)
 	rr.HandleFuncWithValidation("GET /llm-providers/api-keys", ctrl.GetLLMProviderAPIKeys)
+	rr.HandleFuncWithValidation("GET /model-endpoints/api-keys", ctrl.GetModelEndpointAPIKeys)
 	rr.HandleFuncWithValidation("GET /llm-proxies/api-keys", ctrl.GetLLMProxyAPIKeys)
 	rr.HandleFuncWithValidation("GET /apis/api-keys", ctrl.GetAPIKeys)
 

@@ -295,3 +295,138 @@ func (a serverAdapter) update(ctx context.Context, tx *gorm.DB, orgID uuid.UUID,
 func (serverAdapter) exists(err error) bool { return errors.Is(err, utils.ErrMCPServerExists) }
 
 func (serverAdapter) lockParent(context.Context, *gorm.DB, uuid.UUID, any) error { return nil }
+
+type modelEndpointAdapter struct {
+	svc  services.ModelService
+	repo repositories.ModelEndpointRepository
+}
+
+func (modelEndpointAdapter) table() string { return models.ModelEndpoint{}.TableName() }
+
+func (modelEndpointAdapter) handle(spec any) (string, error) {
+	e, ok := spec.(managedv1.ModelEndpointSpec)
+	if !ok {
+		return "", wrongSpec(models.ManagedKindModelEndpoint, spec)
+	}
+	return e.Handle, nil
+}
+
+// builtin is false for the built-in `openai`: a gateway pushes the one it provisions, and its row then stands for it.
+func (modelEndpointAdapter) builtin(string) bool { return false }
+
+func (a modelEndpointAdapter) lock(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (uuid.UUID, string, error) {
+	e, err := a.repo.LockTx(ctx, tx, orgID, handle)
+	if err != nil {
+		return uuid.Nil, "", lockErr(err, utils.ErrModelEndpointNotFound)
+	}
+	return e.ID, description(e.Description), nil
+}
+
+func modelEndpointInput(spec any, desc, createdBy string) repositories.ModelEndpointInput {
+	e := spec.(managedv1.ModelEndpointSpec)
+	return repositories.ModelEndpointInput{
+		Handle: e.Handle, DisplayName: e.DisplayName, Description: desc, Version: e.Version, Context: e.Context,
+		InboundFormat: e.InboundFormat, CreatedBy: createdBy,
+	}
+}
+
+func (a modelEndpointAdapter) create(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, createdBy string) (uuid.UUID, error) {
+	in := modelEndpointInput(spec, spec.(managedv1.ModelEndpointSpec).Description, createdBy)
+	e, err := a.svc.CreateModelEndpointTx(ctx, tx, orgID, in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return uuid.Parse(e.UUID)
+}
+
+func (a modelEndpointAdapter) update(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, desc string) error {
+	_, err := a.svc.UpdateModelEndpointTx(ctx, tx, orgID, modelEndpointInput(spec, desc, ""))
+	return err
+}
+
+func (modelEndpointAdapter) exists(err error) bool {
+	return errors.Is(err, utils.ErrModelEndpointExists)
+}
+
+func (modelEndpointAdapter) lockParent(context.Context, *gorm.DB, uuid.UUID, any) error { return nil }
+
+type modelAdapter struct {
+	svc  services.ModelService
+	repo repositories.ModelRepository
+}
+
+func (modelAdapter) table() string { return models.Model{}.TableName() }
+
+func (modelAdapter) handle(spec any) (string, error) {
+	m, ok := spec.(managedv1.ModelSpec)
+	if !ok {
+		return "", wrongSpec(models.ManagedKindModel, spec)
+	}
+	return m.Handle, nil
+}
+
+func (modelAdapter) builtin(string) bool { return false }
+
+func (a modelAdapter) lock(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (uuid.UUID, string, error) {
+	m, err := a.repo.LockTx(ctx, tx, orgID, handle)
+	if err != nil {
+		return uuid.Nil, "", lockErr(err, utils.ErrModelNotFound)
+	}
+	return m.ID, description(m.Description), nil
+}
+
+func modelInput(spec any, desc, createdBy string) (repositories.ModelInput, error) {
+	m := spec.(managedv1.ModelSpec)
+	in := repositories.ModelInput{
+		Handle: m.Handle, DisplayName: m.DisplayName, Description: desc, Version: m.Version, ModelName: m.ModelName,
+		Endpoints: m.Endpoints, CreatedBy: createdBy,
+	}
+	for _, t := range m.Targets {
+		in.Targets = append(in.Targets, repositories.ModelTargetInput{Provider: t.Provider, Name: t.Name, Alias: t.Alias})
+	}
+	if len(m.Routing) > 0 && string(m.Routing) != "null" {
+		var r models.ModelRouting
+		if err := json.Unmarshal(m.Routing, &r); err != nil {
+			return repositories.ModelInput{}, httpx.NewValidationError("Invalid routing", "spec.routing: "+err.Error())
+		}
+		in.Routing = &r
+	}
+	return in, nil
+}
+
+func (a modelAdapter) create(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, createdBy string) (uuid.UUID, error) {
+	in, err := modelInput(spec, spec.(managedv1.ModelSpec).Description, createdBy)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	m, err := a.svc.CreateModelTx(ctx, tx, orgID, in)
+	if err != nil {
+		return uuid.Nil, modelNameRefusal(err, in.ModelName)
+	}
+	return uuid.Parse(m.UUID)
+}
+
+func (a modelAdapter) update(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, desc string) error {
+	in, err := modelInput(spec, desc, "")
+	if err != nil {
+		return err
+	}
+	_, err = a.svc.UpdateModelTx(ctx, tx, orgID, in)
+	return modelNameRefusal(err, in.ModelName)
+}
+
+// modelNameRefusal tells the module why its Model was refused when another Model holds the modelName, which no
+// retry or newer revision changes.
+func modelNameRefusal(err error, modelName string) error {
+	if errors.Is(err, utils.ErrModelNameInUse) {
+		return httpx.NewInvalidInputError("Model name in use",
+			fmt.Sprintf("another Model of the organization already serves the model name %q", modelName))
+	}
+	return err
+}
+
+// exists is a create that lost to a Model created under the handle meanwhile. Another Model holding the modelName is
+// a refusal, not a race.
+func (modelAdapter) exists(err error) bool { return errors.Is(err, utils.ErrModelExists) }
+
+func (modelAdapter) lockParent(context.Context, *gorm.DB, uuid.UUID, any) error { return nil }

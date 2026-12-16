@@ -60,4 +60,14 @@ const (
 	// ErrCodeMCPServerNotFound and ErrCodeMCPServerAlreadyExists: no MCP server with the handle, or one already.
 	ErrCodeMCPServerNotFound      = "MCP_SERVER_NOT_FOUND"
 	ErrCodeMCPServerAlreadyExists = "MCP_SERVER_ALREADY_EXISTS"
+	// ErrCodeLLMProviderUsedByModels: a provider a Model targets cannot be deleted.
+	ErrCodeLLMProviderUsedByModels = "LLM_PROVIDER_USED_BY_MODELS"
+	// Models and model endpoints.
+	ErrCodeModelNotFound              = "MODEL_NOT_FOUND"
+	ErrCodeModelAlreadyExists         = "MODEL_EXISTS"
+	ErrCodeModelNameInUse             = "MODEL_NAME_IN_USE"
+	ErrCodeModelEndpointNotFound      = "MODEL_ENDPOINT_NOT_FOUND"
+	ErrCodeModelEndpointAlreadyExists = "MODEL_ENDPOINT_EXISTS"
+	ErrCodeModelEndpointBuiltIn       = "MODEL_ENDPOINT_BUILT_IN"
+	ErrCodeModelEndpointInUse         = "MODEL_ENDPOINT_IN_USE"
 )

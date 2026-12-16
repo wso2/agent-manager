@@ -162,7 +162,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_name_version UNIQUE (org_id, kind, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (in_catalog IN (0, 1)),
-    CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
+    CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint'))
 );
 CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 
@@ -234,6 +234,7 @@ CREATE TABLE mod_ai_gateway_llm_providers (
     rate_limiting TEXT,
     policies TEXT,
     security TEXT,
+    exposure TEXT,
     created_by TEXT,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
@@ -256,6 +257,51 @@ CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id),
     CONSTRAINT ck_mod_ai_gateway_llm_provider_teardowns_1 CHECK (json_valid(gateways))
+);
+
+CREATE TABLE mod_ai_gateway_models (
+    model_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    policies TEXT,
+    fault_policies TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_models PRIMARY KEY (model_id),
+    CONSTRAINT uq_mod_ai_gateway_models_org_id_model_id UNIQUE (org_id, model_id),
+    CONSTRAINT fk_mod_ai_gateway_models_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_models_1 CHECK (policies IS NULL OR json_valid(policies)),
+    CONSTRAINT ck_mod_ai_gateway_models_2 CHECK (fault_policies IS NULL OR json_valid(fault_policies))
+);
+
+CREATE TABLE mod_ai_gateway_model_endpoints (
+    endpoint_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    security TEXT NOT NULL,
+    transformers TEXT,
+    policies TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_endpoints PRIMARY KEY (endpoint_id),
+    CONSTRAINT uq_mod_ai_gateway_model_endpoints_org_id_endpoint_id UNIQUE (org_id, endpoint_id),
+    CONSTRAINT fk_mod_ai_gateway_model_endpoints_org_id_endpoint_id FOREIGN KEY (org_id, endpoint_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_1 CHECK (json_valid(security)),
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_2 CHECK (transformers IS NULL OR json_valid(transformers)),
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_3 CHECK (policies IS NULL OR json_valid(policies))
+);
+
+CREATE TABLE mod_ai_gateway_model_teardowns (
+    artifact_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    gateways TEXT NOT NULL,
+    last_error TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_teardowns PRIMARY KEY (artifact_id),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_1 CHECK (json_valid(gateways)),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_2 CHECK (kind IN ('Model', 'ModelEndpoint'))
 );
 
 CREATE TABLE mod_ai_gateway_llm_proxies (

@@ -27,6 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -62,6 +63,13 @@ func writeProviderError(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrLLMProviderExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"LLM provider already exists", err.Error(), utils.ErrCodeProviderAlreadyExists)
+	case errors.Is(err, utils.ErrLLMProviderUsedByModels):
+		var used *repositories.LLMProviderUsedByModelsError
+		var data any
+		if errors.As(err, &used) {
+			data = map[string]any{"models": used.Models}
+		}
+		httpx.WriteErrorResponseWithData(w, http.StatusConflict, err.Error(), "", utils.ErrCodeLLMProviderUsedByModels, data)
 	default:
 		HandleCommonErrors(w, err, fallbackMsg)
 	}

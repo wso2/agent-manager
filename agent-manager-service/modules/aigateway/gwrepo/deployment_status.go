@@ -413,6 +413,34 @@ func (r *DeploymentRepo) DeleteEventGateways(ctx context.Context, ouID string, a
 	return out, nil
 }
 
+// GatewaysPlacingAny returns, in gateway order, the gateways on which the control plane placed at least one of the
+// artifacts. An import is left out: that gateway owns it.
+func GatewaysPlacingAny(ctx context.Context, db *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) ([]string, error) {
+	out := []string{}
+	if len(artifactUUIDs) == 0 {
+		return out, nil
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, chunk := range dbx.Chunks(artifactUUIDs) {
+		var ids []uuid.UUID
+		err := db.WithContext(ctx).Table("mod_ai_gateway_artifact_gateway_status s").
+			Where("s.org_id = ? AND s.artifact_id IN ? AND s.status_desired = ?", ouID, chunk, gwmodels.DeploymentStatusDeployed).
+			Where("NOT "+ImportDeploymentSQL("s")).
+			Distinct("s.gateway_id").Pluck("s.gateway_id", &ids).Error
+		if err != nil {
+			return nil, fmt.Errorf("failed to list gateways: %w", err)
+		}
+		for _, id := range ids {
+			seen[id] = true
+		}
+	}
+	for id := range seen {
+		out = append(out, id.String())
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 func (r *DeploymentRepo) gatewaysWhere(ctx context.Context, ouID string, artifactUUID uuid.UUID, condition string, args ...any) ([]string, error) {
 	var gatewayIDs []uuid.UUID
 	err := r.db.WithContext(ctx).Model(&gwmodels.DeploymentStatusRecord{}).

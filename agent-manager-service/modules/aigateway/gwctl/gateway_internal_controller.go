@@ -46,6 +46,7 @@ type GatewayInternalController interface {
 	GetAgent(w http.ResponseWriter, r *http.Request)
 	GetAPI(w http.ResponseWriter, r *http.Request)
 	GetLLMProviderAPIKeys(w http.ResponseWriter, r *http.Request)
+	GetModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetLLMProxyAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetAPIKeys(w http.ResponseWriter, r *http.Request)
 	GetSubscriptionPlans(w http.ResponseWriter, r *http.Request)
@@ -380,6 +381,12 @@ func (c *gatewayInternalController) GetAPI(w http.ResponseWriter, r *http.Reques
 // GetLLMProviderAPIKeys handles GET /api/internal/v1/llm-providers/api-keys
 func (c *gatewayInternalController) GetLLMProviderAPIKeys(w http.ResponseWriter, r *http.Request) {
 	c.getAPIKeysByKinds(w, r, gwmodels.KindLLMProvider)
+}
+
+// GetModelEndpointAPIKeys handles GET /api/internal/v1/model-endpoints/api-keys: every model endpoint key of the
+// gateway's organization, the built-in endpoint's included once a gateway has pushed it.
+func (c *gatewayInternalController) GetModelEndpointAPIKeys(w http.ResponseWriter, r *http.Request) {
+	c.getAPIKeysByKinds(w, r, gwmodels.KindModelEndpoint)
 }
 
 // GetLLMProxyAPIKeys handles GET /api/internal/v1/llm-proxies/api-keys

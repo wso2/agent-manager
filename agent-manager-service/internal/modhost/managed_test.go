@@ -66,8 +66,11 @@ func newUnitFixtureWithSecrets(t *testing.T, secrets *repositories.SecretStore, 
 	provRepo := repositories.NewLLMProviderRepo(gdb, secrets)
 	srvRepo := repositories.NewMCPServerRepo(gdb, secrets)
 	templates := services.NewLLMProviderTemplateService(tmplRepo)
+	endpointRepo := repositories.NewModelEndpointRepo(gdb)
 	writer := managed.NewService(gdb, templates, services.NewLLMProviderService(provRepo, templates),
-		services.NewMCPServerService(srvRepo, nil), tmplRepo, provRepo, srvRepo)
+		services.NewMCPServerService(srvRepo, nil), tmplRepo, provRepo, srvRepo,
+		services.NewModelService(repositories.NewModelRepo(gdb), endpointRepo), endpointRepo,
+		repositories.NewModelRepo(gdb))
 	if len(manages) == 0 {
 		manages = writer.Kinds()
 	}

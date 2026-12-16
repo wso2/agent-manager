@@ -175,7 +175,7 @@ CREATE TABLE mod_ai_gateway_artifacts (
     CONSTRAINT ck_mod_ai_gateway_artifacts_2 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_ai_gateway_artifacts_3 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_ai_gateway_artifacts_4 CHECK (LEN(CONCAT(CAST(version AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
-    CONSTRAINT ck_mod_ai_gateway_artifacts_5 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
+    CONSTRAINT ck_mod_ai_gateway_artifacts_5 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping', 'Model', 'ModelEndpoint'))
 );
 CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 
@@ -252,6 +252,7 @@ CREATE TABLE mod_ai_gateway_llm_providers (
     rate_limiting NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     policies NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     security NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
+    exposure NVARCHAR(20) COLLATE Latin1_General_100_BIN2 NULL,
     created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
@@ -265,7 +266,8 @@ CREATE TABLE mod_ai_gateway_llm_providers (
     CONSTRAINT ck_mod_ai_gateway_llm_providers_5 CHECK (rate_limiting IS NULL OR ISJSON(rate_limiting, VALUE) = 1),
     CONSTRAINT ck_mod_ai_gateway_llm_providers_6 CHECK (policies IS NULL OR ISJSON(policies, VALUE) = 1),
     CONSTRAINT ck_mod_ai_gateway_llm_providers_7 CHECK (security IS NULL OR ISJSON(security, VALUE) = 1),
-    CONSTRAINT ck_mod_ai_gateway_llm_providers_8 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_mod_ai_gateway_llm_providers_8 CHECK (exposure IS NULL OR LEN(CONCAT(CAST(exposure AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 10),
+    CONSTRAINT ck_mod_ai_gateway_llm_providers_9 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
 CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
@@ -278,6 +280,55 @@ CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
     CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id),
     CONSTRAINT ck_mod_ai_gateway_llm_provider_teardowns_1 CHECK (ISJSON(gateways, VALUE) = 1),
     CONSTRAINT ck_mod_ai_gateway_llm_provider_teardowns_2 CHECK (last_error IS NULL OR LEN(CONCAT(CAST(last_error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2000)
+);
+
+CREATE TABLE mod_ai_gateway_models (
+    model_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    policies NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
+    fault_policies NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
+    created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_models PRIMARY KEY (model_id),
+    CONSTRAINT uq_mod_ai_gateway_models_org_id_model_id UNIQUE (org_id, model_id),
+    CONSTRAINT fk_mod_ai_gateway_models_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_models_1 CHECK (policies IS NULL OR ISJSON(policies, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_models_2 CHECK (fault_policies IS NULL OR ISJSON(fault_policies, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_models_3 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+
+CREATE TABLE mod_ai_gateway_model_endpoints (
+    endpoint_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    security NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    transformers NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
+    policies NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
+    created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_endpoints PRIMARY KEY (endpoint_id),
+    CONSTRAINT uq_mod_ai_gateway_model_endpoints_org_id_endpoint_id UNIQUE (org_id, endpoint_id),
+    CONSTRAINT fk_mod_ai_gateway_model_endpoints_org_id_endpoint_id FOREIGN KEY (org_id, endpoint_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_1 CHECK (ISJSON(security, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_2 CHECK (transformers IS NULL OR ISJSON(transformers, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_3 CHECK (policies IS NULL OR ISJSON(policies, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_model_endpoints_4 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+
+CREATE TABLE mod_ai_gateway_model_teardowns (
+    artifact_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    kind NVARCHAR(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateways NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    last_error NVARCHAR(4000) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_teardowns PRIMARY KEY (artifact_id),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 20),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_2 CHECK (ISJSON(gateways, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_3 CHECK (last_error IS NULL OR LEN(CONCAT(CAST(last_error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2000),
+    CONSTRAINT ck_mod_ai_gateway_model_teardowns_4 CHECK (kind IN ('Model', 'ModelEndpoint'))
 );
 
 CREATE TABLE mod_ai_gateway_llm_proxies (

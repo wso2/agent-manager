@@ -39,6 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/modelv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
@@ -78,10 +79,12 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventModelUpdated, modkit.EventModelDeleted, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
 		},
 		AuditActions: gwaudit.Actions,
 		Manages: []string{
 			string(managedv1.LLMProviderTemplate), string(managedv1.LLMProvider), string(managedv1.MCPServer),
+			string(managedv1.ModelEndpoint), string(managedv1.Model),
 		},
 		Workloads: workloads,
 		Settings:  settings,
@@ -158,7 +161,12 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
-	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService, gw.ModelGatewayService)
+	subscribeModels(rt, gw.ModelGatewayService)
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// connectModelBindings(rt, gw)
+	// The core asks this module before it saves a Model or model endpoint change the gateways could not serve.
+	modkit.Provide(rt, modelv1.Check, modelv1.Checker(gw.ModelChecker))
 	subscribeMCPServers(rt, gw.MCPProxyService)
 	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
 	// from this module, and is told when one is deleted, in the delete's transaction.
@@ -258,3 +266,19 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 	current.CompareAndSwap(gw, nil)
 	return nil
 }
+
+// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+// // connectModelBindings gives agents Models: the agent configurations that bind a Model, and the lookups the Model
+// // services use to list, guard and name those bindings.
+// func connectModelBindings(rt modkit.Runtime, gw *gwwire.Gateway) {
+// 	if gw.ModelGatewayService == nil {
+// 		return // a gateway built without its Model services (tests)
+// 	}
+// 	uses := gwsvc.ModelBindingUses(rt.DB(), rt.Core())
+// 	gw.ModelGatewayService.SetBindingLookup(uses)
+// 	gw.ModelEndpointAPIKeyService.SetBindingLookup(uses)
+// 	gw.ModelDeploymentService.SetBindingCheck(gwsvc.ModelBindingsOnGateway(rt.DB(), rt.Core()))
+// 	if binder, ok := gw.AgentConfigurationService.(gwsvc.ModelBinder); ok {
+// 		binder.SetModelBinding(gw.ModelRepo, gw.ModelEndpointAPIKeyService, gw.ModelDeploymentService)
+// 	}
+// }

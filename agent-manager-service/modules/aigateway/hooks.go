@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 
+	// "github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -81,6 +82,39 @@ func (module) DeleteHooks(h modkit.Hooks) {
 			return gwsvc.RecordImportedLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
 		}
 		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
+	})
+	// A Model's or model endpoint's gateway config and artifact go with it; the deleted handlers drop it from the
+	// gateways recorded here.
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// // Neither goes while agent model configurations bind it: checked again in the delete's transaction.
+	// h.OnDelete(modkit.ResourceModel, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+	// 	return refuseModelBound(ctx, h.DB(), req)
+	// })
+	h.OnDelete(modkit.ResourceModel, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+		// if err := refuseModelBound(ctx, req.Tx, req); err != nil {
+		// 	return err
+		// }
+		if err := imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindModel, req.ID); err != nil {
+			return fmt.Errorf("forget the imports of Model %s: %w", req.ID, err)
+		}
+		return gwsvc.RecordModelTeardown(ctx, req.Tx, req.OrgID, req.ID, gwmodels.KindModel)
+	})
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// h.OnDelete(modkit.ResourceModelEndpoint, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
+	// 	return refuseEndpointBound(ctx, h.DB(), req)
+	// })
+	h.OnDelete(modkit.ResourceModelEndpoint, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+		// if err := refuseEndpointBound(ctx, req.Tx, req); err != nil {
+		// 	return err
+		// }
+		// A deleted import's handle goes back to the gateways, which may push it again. Its gateways are left out of
+		// the teardown, as each runs its own.
+		if err := imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindModelEndpoint, req.ID); err != nil {
+			return fmt.Errorf("forget the imports of model endpoint %s: %w", req.ID, err)
+		}
+		return gwsvc.RecordModelTeardown(ctx, req.Tx, req.OrgID, req.ID, gwmodels.KindModelEndpoint)
 	})
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		return refuseServerInUse(h.DB().WithContext(ctx), req)
@@ -212,7 +246,7 @@ func subscribeMCPServers(rt modkit.Runtime, proxies proxyRedeployer) {
 // provider wherever it is placed, so the gateways pull its new upstream, and
 // the llm_provider.deleted handler drop a deleted provider from the gateways
 // its finalize hook recorded.
-func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
+func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer, models *gwsvc.ModelGatewayService) {
 	providerID := func(e modkit.Event) (string, error) {
 		var d struct {
 			ID string `json:"id"`
@@ -223,12 +257,18 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 		return d.ID, nil
 	}
 	rt.Subscribe(modkit.EventLLMProviderUpdated, func(ctx context.Context, e modkit.Event) error {
-		if fromThisModule(e) {
-			return nil
-		}
 		id, err := providerID(e)
 		if err != nil {
 			return err
+		}
+		// The Models that target the provider render its upstream too, including a provider a gateway created.
+		if models != nil {
+			if err := models.RedeployModelsOf(ctx, e.OrgID, id); err != nil {
+				return err
+			}
+		}
+		if fromThisModule(e) {
+			return nil
 		}
 		return deployments.RedeployLLMProvider(ctx, e.OrgID, id)
 	})
@@ -238,6 +278,95 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 			return err
 		}
 		return deployments.TeardownLLMProvider(ctx, id)
+	})
+}
+
+// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+// // refuseModelBound refuses, with 409, to delete a Model that agent model configurations bind, naming them.
+// func refuseModelBound(ctx context.Context, db *gorm.DB, req modkit.HookRequest) error {
+// 	id, err := uuid.Parse(req.ID)
+// 	if err != nil {
+// 		return fmt.Errorf("invalid Model id %q: %w", req.ID, err)
+// 	}
+// 	names, err := gwsvc.ModelUsers(db)(ctx, req.OrgID, id)
+// 	if err != nil || len(names) == 0 {
+// 		return err
+// 	}
+// 	handle, _ := req.Object["handle"].(string)
+// 	return &modkit.Error{
+// 		Status:  http.StatusConflict,
+// 		Message: fmt.Sprintf("Model %q is used by agent model configuration(s) %s; delete them first", handle, strings.Join(names, ", ")),
+// 	}
+// }
+//
+// // refuseEndpointBound refuses, with 409, to delete a model endpoint that agent model configurations call.
+// func refuseEndpointBound(ctx context.Context, db *gorm.DB, req modkit.HookRequest) error {
+// 	handle, _ := req.Object["handle"].(string)
+// 	names, err := gwsvc.EndpointUsers(db)(ctx, req.OrgID, handle)
+// 	if err != nil || len(names) == 0 {
+// 		return err
+// 	}
+// 	return &modkit.Error{
+// 		Status:  http.StatusConflict,
+// 		Message: fmt.Sprintf("model endpoint %q is used by agent model configuration(s) %s; delete them first", handle, strings.Join(names, ", ")),
+// 	}
+// }
+
+// subscribeModels has the model.updated and model_endpoint.updated handlers redeploy the artifact wherever it is
+// placed, and the deleted handlers drop it from the gateways its finalize hook recorded; a deleted Model's provider
+// keys are revoked too.
+func subscribeModels(rt modkit.Runtime, models *gwsvc.ModelGatewayService) {
+	id := func(e modkit.Event) (string, error) {
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return "", err
+		}
+		return d.ID, nil
+	}
+	rt.Subscribe(modkit.EventModelUpdated, func(ctx context.Context, e modkit.Event) error {
+		// A Model a gateway pushed is that gateway's to serve.
+		if fromThisModule(e) {
+			return nil
+		}
+		modelID, err := id(e)
+		if err != nil {
+			return err
+		}
+		return models.RedeployModel(ctx, e.OrgID, modelID)
+	})
+	rt.Subscribe(modkit.EventModelDeleted, func(ctx context.Context, e modkit.Event) error {
+		var m modkit.Model
+		if err := json.Unmarshal(e.Data, &m); err != nil {
+			return err
+		}
+		if err := models.Teardown(ctx, m.ID); err != nil {
+			return err
+		}
+		if err := models.SettleModelsOnlyProvidersOf(ctx, e.OrgID, m); err != nil {
+			return err
+		}
+		models.RevokeModelKeys(ctx, e.OrgID, m)
+		return nil
+	})
+	rt.Subscribe(modkit.EventModelEndpointUpdated, func(ctx context.Context, e modkit.Event) error {
+		// An endpoint a gateway pushed is that gateway's to serve: the module wrote it, and sends it nowhere.
+		if fromThisModule(e) {
+			return nil
+		}
+		endpointID, err := id(e)
+		if err != nil {
+			return err
+		}
+		return models.RedeployModelEndpoint(ctx, e.OrgID, endpointID)
+	})
+	rt.Subscribe(modkit.EventModelEndpointDeleted, func(ctx context.Context, e modkit.Event) error {
+		endpointID, err := id(e)
+		if err != nil {
+			return err
+		}
+		return models.Teardown(ctx, endpointID)
 	})
 }
 
@@ -304,6 +433,8 @@ var environmentTables = []string{
 	"mod_ai_gateway_gateway_environments",
 	"mod_ai_gateway_mcp_proxy_endpoint_environments",
 	"mod_ai_gateway_agent_model_config_llm",
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// "mod_ai_gateway_agent_model_config_model",
 	"mod_ai_gateway_agent_model_config_mcp_envs",
 	"mod_ai_gateway_agent_model_config_vars",
 	"mod_ai_gateway_agent_gateway_settings",

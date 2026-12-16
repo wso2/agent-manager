@@ -66,7 +66,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 40)
+	require.Len(t, tables, 43)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -315,7 +315,7 @@ func deliver(t *testing.T, eventType string, h modkit.EventHandler, data string)
 func TestProviderUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	rec := &redeployRecorder{}
 	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
-	subscribeLLMProviders(rt, rec)
+	subscribeLLMProviders(rt, rec, nil)
 	h := rt.handlers[modkit.EventLLMProviderUpdated]
 	require.NotNil(t, h)
 
@@ -327,7 +327,7 @@ func TestProviderUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 func TestProviderUpdatedEventFromUserRedeploys(t *testing.T) {
 	rec := &redeployRecorder{}
 	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
-	subscribeLLMProviders(rt, rec)
+	subscribeLLMProviders(rt, rec, nil)
 	h := rt.handlers[modkit.EventLLMProviderUpdated]
 
 	deliver(t, modkit.EventLLMProviderUpdated, h, userData)

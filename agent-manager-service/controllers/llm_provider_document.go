@@ -40,7 +40,7 @@ func llmProviderEndpointDocument(e *models.LLMProviderEndpoint) *apiv1.UpstreamE
 	if e == nil {
 		return nil
 	}
-	out := &apiv1.UpstreamEndpoint{Url: optionalString(e.URL), Ref: optionalString(e.Ref)}
+	out := &apiv1.UpstreamEndpoint{Url: optionalString(e.URL), Ref: optionalString(e.Ref), ApiVersion: optionalString(e.APIVersion)}
 	if a := e.Auth; a != nil {
 		out.Auth = &apiv1.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
 		if a.SecretID != nil {
@@ -105,7 +105,7 @@ func llmProviderEndpointFromDocument(e *apiv1.UpstreamEndpoint) *models.LLMProvi
 	if e == nil {
 		return nil
 	}
-	out := &models.LLMProviderEndpoint{URL: e.GetUrl(), Ref: e.GetRef()}
+	out := &models.LLMProviderEndpoint{URL: e.GetUrl(), Ref: e.GetRef(), APIVersion: e.GetApiVersion()}
 	if a := e.Auth; a != nil {
 		out.Auth = &models.LLMProviderEndpointAuth{Type: a.Type, Header: a.GetHeader()}
 		if a.Value != nil && *a.Value != redactedCredential {

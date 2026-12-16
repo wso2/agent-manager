@@ -217,6 +217,10 @@ func specHandle(spec any) (string, error) {
 		return s.Handle, nil
 	case managedv1.Server:
 		return s.Handle, nil
+	case managedv1.ModelEndpointSpec:
+		return s.Handle, nil
+	case managedv1.ModelSpec:
+		return s.Handle, nil
 	}
 	return "", fmt.Errorf("gwtest.FakeManaged: unsupported spec %T", spec)
 }
