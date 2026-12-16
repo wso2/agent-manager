@@ -130,6 +130,9 @@ type agentManagerService struct {
 	logger          *slog.Logger
 	// registryRequests limits the Agent Registry requests of each organization.
 	registryRequests registryRequestCount
+	// userDisplays keeps the names of agent creators for a few minutes, so the
+	// Agent Registry does not look up the same user in Thunder on every request.
+	userDisplays userDisplayCache
 }
 
 func NewAgentManagerService(
@@ -1542,7 +1545,7 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 		s.logger.Warn("Failed to fetch agent identity views for createdBy", "agentName", agentName, "ouID", ouID, "error", err)
 		return
 	}
-	agent.CreatedBy = s.agentCreator(ctx, views)
+	agent.CreatedBy = s.agentCreator(ctx, ouID, views)
 }
 
 // agentCreator returns who created the agent, from its identity records: the requester of the
@@ -1551,7 +1554,9 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 // repairs its identity, carries that person instead, who must not be shown as the creator; this
 // is the same rule the identity provisioning uses for the agent's owner. Nil when the oldest
 // record has no requester (for example, an agent created by a system).
-func (s *agentManagerService) agentCreator(ctx context.Context, views []models.AgentIdentityEnvironmentView) *models.AgentCreatedBy {
+func (s *agentManagerService) agentCreator(
+	ctx context.Context, ouID string, views []models.AgentIdentityEnvironmentView,
+) *models.AgentCreatedBy {
 	if len(views) == 0 {
 		return nil
 	}
@@ -1564,7 +1569,7 @@ func (s *agentManagerService) agentCreator(ctx context.Context, views []models.A
 	if oldest.RequestedBy == "" {
 		return nil
 	}
-	return &models.AgentCreatedBy{ID: oldest.RequestedBy, Display: s.resolveUserDisplay(ctx, oldest.RequestedBy)}
+	return &models.AgentCreatedBy{ID: oldest.RequestedBy, Display: s.resolveUserDisplay(ctx, ouID, oldest.RequestedBy)}
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -1786,7 +1791,7 @@ func (s *agentManagerService) GetAgentWithRegistry(ctx context.Context, ouID, pr
 			}
 			// Who created the agent, from the same records. Best-effort, like GetAgent's createdBy.
 			if s.identityClient != nil {
-				creator = s.agentCreator(gctx, identities)
+				creator = s.agentCreator(gctx, ouID, identities)
 			}
 			return nil
 		})
@@ -2149,7 +2154,7 @@ func (s *agentManagerService) readRegistryCreators(ctx context.Context, ouID str
 		g.SetLimit(8)
 		for i, userID := range userIDs {
 			g.Go(func() error {
-				displays[i] = s.resolveUserDisplay(gctx, userID)
+				displays[i] = s.resolveUserDisplay(gctx, ouID, userID)
 				return nil
 			})
 		}
@@ -2168,22 +2173,31 @@ func (s *agentManagerService) readRegistryCreators(ctx context.Context, ouID str
 }
 
 // resolveUserDisplay returns the user's username, else their display name, else "" when the
-// user cannot be looked up (for example, deleted).
-func (s *agentManagerService) resolveUserDisplay(ctx context.Context, userID string) string {
+// user cannot be looked up (for example, deleted). A name found is kept for
+// userDisplayCacheTTL per organization and user; a failed lookup is not kept.
+func (s *agentManagerService) resolveUserDisplay(ctx context.Context, ouID, userID string) string {
 	if s.identityClient == nil {
 		return ""
 	}
-	user, err := s.identityClient.GetUser(ctx, userID)
-	if err != nil || user == nil {
-		if err != nil && !thundersvc.IsNotFound(err) {
-			s.logger.Warn("Failed to resolve agent creator", "requestedBy", userID, "error", err)
+	return s.userDisplays.get(ouID, userID, func() (string, bool) {
+		// Every caller waiting for this user shares the lookup, so it must
+		// not end with the request of the caller that started it.
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), userDisplayLookupTimeout)
+		defer cancel()
+		user, err := s.identityClient.GetUser(lookupCtx, userID)
+		if err != nil || user == nil {
+			// A caller whose request has ended is not a lookup failure.
+			callerGone := ctx.Err() != nil && errors.Is(err, ctx.Err())
+			if err != nil && !thundersvc.IsNotFound(err) && !callerGone {
+				s.logger.Warn("Failed to resolve agent creator", "requestedBy", userID, "error", err)
+			}
+			return "", false
 		}
-		return ""
-	}
-	if username, ok := user.Attributes["username"].(string); ok && username != "" {
-		return username
-	}
-	return user.Display
+		if username, ok := user.Attributes["username"].(string); ok && username != "" {
+			return username, true
+		}
+		return user.Display, true
+	})
 }
 
 // agentEnvironmentKey identifies one agent in one environment; agent names are unique only
