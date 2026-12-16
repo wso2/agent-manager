@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { generatePath, useParams, useSearchParams } from "react-router-dom";
 import { Box, Card, Divider, Tab, Tabs } from "@wso2/oxygen-ui";
 import { isExternalAgent, PageLayout, servesA2A } from "@agent-management-platform/views";
@@ -35,9 +35,11 @@ import {
   type AgentConfigTableLabels,
 } from "./Configure/subComponents/AgentConfigTableSection";
 import { AddMCPToolConfigPanel } from "./Configure/subComponents/AddMCPToolConfigPanel";
+import { AddLLMConfigPanel } from "./Configure/subComponents/AddLLMConfigPanel";
 import { A2AConfigureTab } from "./Configure/subComponents/A2AConfigureTab";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  CONFIGURE_ADD_PARAM,
   CONFIGURE_TAB_KEYS,
   CONFIGURE_TAB_PARAM,
   type ConfigureTabKey,
@@ -117,7 +119,18 @@ export const ConfigureComponent: React.FC = () => {
     );
   };
 
-  const [isAddingMcp, setIsAddingMcp] = useState(false);
+  // The open add drawer lives in the URL, so a link can open it.
+  const addingKey = searchParams.get(CONFIGURE_ADD_PARAM);
+  const setAdding = (key: "llm" | "tools" | null) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (key) next.set(CONFIGURE_ADD_PARAM, key);
+        else next.delete(CONFIGURE_ADD_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
   const { canWrite } = useResourceAccess("agent");
   const { orgId, projectId, agentId } = useParams<{
     orgId: string;
@@ -170,13 +183,6 @@ export const ConfigureComponent: React.FC = () => {
     agentName: agentId,
   };
 
-  const llmAddPath = hasParams
-    ? generatePath(configureRoutes.llmProviders.children.add.path, {
-        orgId,
-        projectId,
-        agentId,
-      })
-    : "#";
   const getLlmViewPath = (configId: string) =>
     hasParams
       ? generatePath(configureRoutes.llmProviders.children.view.path, {
@@ -217,7 +223,7 @@ export const ConfigureComponent: React.FC = () => {
             isLoading={isLoadingLLM}
             error={llmError}
             labels={llmLabels}
-            addPath={llmAddPath}
+            onAdd={() => setAdding("llm")}
             getViewPath={getLlmViewPath}
             isRemoving={isRemovingLLM}
             showTitle={false}
@@ -228,6 +234,15 @@ export const ConfigureComponent: React.FC = () => {
               })
             }
           />
+          {canWrite && (
+            <AddLLMConfigPanel
+              open={addingKey === "llm"}
+              orgId={orgId}
+              projectId={projectId}
+              agentId={agentId}
+              onClose={() => setAdding(null)}
+            />
+          )}
         </TabPanel>
 
         <TabPanel value={tabKey} index="tools">
@@ -236,7 +251,7 @@ export const ConfigureComponent: React.FC = () => {
             isLoading={isLoadingMCP}
             error={mcpError}
             labels={mcpLabels}
-            onAdd={() => setIsAddingMcp(true)}
+            onAdd={() => setAdding("tools")}
             getViewPath={getMcpViewPath}
             isRemoving={isRemovingMCP}
             showTitle={false}
@@ -250,11 +265,11 @@ export const ConfigureComponent: React.FC = () => {
           {/* Single right-side drawer overlay; does not shrink the table. */}
           {canWrite && (
             <AddMCPToolConfigPanel
-              open={isAddingMcp}
+              open={addingKey === "tools"}
               orgId={orgId}
               projectId={projectId}
               agentId={agentId}
-              onClose={() => setIsAddingMcp(false)}
+              onClose={() => setAdding(null)}
             />
           )}
         </TabPanel>

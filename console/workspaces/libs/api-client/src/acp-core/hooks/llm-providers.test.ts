@@ -37,7 +37,7 @@ vi.mock("../apis/llm-providers", async (importOriginal) => ({
   createLLMProvider: vi.fn(),
   deleteLLMProvider: vi.fn(),
   getLLMProvider: vi.fn(),
-  releaseLLMProvider: vi.fn(),
+  detachLLMProvider: vi.fn(),
   listLLMProviders: vi.fn(),
   updateLLMProvider: vi.fn(),
 }));
@@ -46,7 +46,7 @@ vi.mock("../apis/llm-provider-templates", async (importOriginal) => ({
   createLLMProviderTemplate: vi.fn(),
   deleteLLMProviderTemplate: vi.fn(),
   getLLMProviderTemplate: vi.fn(),
-  releaseLLMProviderTemplate: vi.fn(),
+  detachLLMProviderTemplate: vi.fn(),
   listLLMProviderTemplates: vi.fn(),
   updateLLMProviderTemplate: vi.fn(),
 }));
@@ -60,7 +60,7 @@ import {
   useDeleteLLMProvider,
   useGetLLMProvider,
   useListLLMProviders,
-  useReleaseLLMProvider,
+  useDetachLLMProvider,
   useUpdateLLMProvider,
 } from "./llm-providers";
 import {
@@ -68,7 +68,7 @@ import {
   useDeleteLLMProviderTemplate,
   useGetLLMProviderTemplate,
   useListLLMProviderTemplates,
-  useReleaseLLMProviderTemplate,
+  useDetachLLMProviderTemplate,
   useUpdateLLMProviderTemplate,
 } from "./llm-provider-templates";
 
@@ -173,12 +173,12 @@ describeMutationHooks("LLM provider mutations (core)", SEEDED, [
     variables: prov, args: [prov], invalidates: ["providers"],
   },
   {
-    name: "useReleaseLLMProvider", use: useReleaseLLMProvider, api: m.releaseLLMProvider,
+    name: "useDetachLLMProvider", use: useDetachLLMProvider, api: m.detachLLMProvider,
     variables: prov, args: [prov], response: flat, expected: flat,
     invalidates: ["providers", "provider"],
   },
   {
-    name: "useReleaseLLMProviderTemplate", use: useReleaseLLMProviderTemplate, api: t.releaseLLMProviderTemplate,
+    name: "useDetachLLMProviderTemplate", use: useDetachLLMProviderTemplate, api: t.detachLLMProviderTemplate,
     variables: tpl, args: [tpl], response: tflat, expected: tflat, invalidates: ["templates", "template"],
   },
 ]);

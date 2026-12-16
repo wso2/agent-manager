@@ -22,10 +22,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
-// ManagedReleaser ends a module's management of a row, for an administrator (internal/managed.Service).
-type ManagedReleaser interface {
-	// AdminRelease is utils.ErrNotManaged when no module manages the row.
-	AdminRelease(ctx context.Context, ouID, kind, handle string) error
+// ManagedDetacher ends a module's management of a row, for an administrator (internal/managed.Service).
+type ManagedDetacher interface {
+	// AdminDetach is utils.ErrNotManaged when no module manages the row.
+	AdminDetach(ctx context.Context, ouID, kind, handle string) error
 }
 
 // ManagedLookup reports which rows modules manage (internal/managed.Lookup).

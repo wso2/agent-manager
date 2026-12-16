@@ -1,0 +1,229 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package observability
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+)
+
+// Evaluation's permissions, by short name.
+const (
+	PermEvaluatorRead   = "evaluator:read"
+	PermEvaluatorCreate = "evaluator:create"
+	PermEvaluatorUpdate = "evaluator:update"
+	PermEvaluatorDelete = "evaluator:delete"
+	// PermEvaluatorWriteCode is needed, besides create, update or delete, to write or delete a custom code evaluator.
+	PermEvaluatorWriteCode = "evaluator:write_code"
+	PermMonitorRead        = "monitor:read"
+	PermMonitorCreate      = "monitor:create"
+	PermMonitorUpdate      = "monitor:update"
+	PermMonitorDelete      = "monitor:delete"
+	// PermMonitorExecute starts and stops a monitor.
+	PermMonitorExecute = "monitor:execute"
+)
+
+// Evaluation's permissions by their full names, as the host names them.
+const (
+	EvaluatorRead      = "observability:evaluator:read"
+	EvaluatorCreate    = "observability:evaluator:create"
+	EvaluatorUpdate    = "observability:evaluator:update"
+	EvaluatorDelete    = "observability:evaluator:delete"
+	EvaluatorWriteCode = "observability:evaluator:write_code"
+	MonitorRead        = "observability:monitor:read"
+	MonitorCreate      = "observability:monitor:create"
+	MonitorUpdate      = "observability:monitor:update"
+	MonitorDelete      = "observability:monitor:delete"
+	MonitorExecute     = "observability:monitor:execute"
+)
+
+// Starting and stopping share monitor:execute, so each is recorded as its own action.
+const (
+	ActionMonitorStart = "monitor:start"
+	ActionMonitorStop  = "monitor:stop"
+)
+
+// evaluationPermissions are evaluation's permissions in the manifest.
+var evaluationPermissions = []modkit.Permission{
+	{Name: PermEvaluatorRead, DisplayName: "Read Evaluators", Description: "List and read the built-in and custom evaluators"},
+	{Name: PermEvaluatorCreate, DisplayName: "Create Evaluators", Description: "Create custom evaluators"},
+	{Name: PermEvaluatorUpdate, DisplayName: "Update Evaluators", Description: "Change custom evaluators"},
+	{Name: PermEvaluatorDelete, DisplayName: "Delete Evaluators", Description: "Delete custom evaluators"},
+	{Name: PermEvaluatorWriteCode, DisplayName: "Write Evaluator Code", Description: "Create, change and delete custom evaluators that run Python code"},
+	{Name: PermMonitorRead, DisplayName: "Read Monitors", Description: "List and read monitors"},
+	{Name: PermMonitorCreate, DisplayName: "Create Monitors", Description: "Create monitors"},
+	{Name: PermMonitorUpdate, DisplayName: "Update Monitors", Description: "Change monitors"},
+	{Name: PermMonitorDelete, DisplayName: "Delete Monitors", Description: "Delete monitors"},
+	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors"},
+	{Name: PermJudgeManage, DisplayName: "Manage Judge Connection", Description: "Set and read the address, model and key LLM judges call; the key is never shown"},
+}
+
+// monitorPermissions are the monitor permissions every role has.
+var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+
+// evaluationGrants are the roles' evaluation permissions; only the admin writes code and manages the judge connection.
+var evaluationGrants = map[string][]string{
+	"Agent Manager Admin": append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage}, monitorPermissions...),
+	"Developer":           append([]string{PermEvaluatorRead}, monitorPermissions...),
+	"AI Lead":             append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete}, monitorPermissions...),
+	"Platform Engineer":   append([]string{PermEvaluatorRead}, monitorPermissions...),
+}
+
+// evaluatorAuditDetails are what an evaluator change records: its kind and a hash of its source, never the source.
+var evaluatorAuditDetails = map[string]string{"evaluatorType": "enum", "level": "enum", "sourceSha256": "identifier", "sourceBytes": "count"}
+
+// monitorAuditDetails are what a monitor change records.
+var monitorAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list"}
+
+// evaluationAuditActions classify evaluation's changes and declare their details.
+var evaluationAuditActions = []modkit.AuditAction{
+	{Name: PermEvaluatorCreate, Severity: "notice", Description: "Create a custom evaluator", Details: evaluatorAuditDetails},
+	{Name: PermEvaluatorUpdate, Severity: "notice", Description: "Change a custom evaluator", Details: evaluatorAuditDetails},
+	{Name: PermEvaluatorDelete, Severity: "notice", Description: "Delete a custom evaluator", Details: evaluatorAuditDetails},
+	{Name: PermMonitorCreate, Description: "Create a monitor", Details: monitorAuditDetails},
+	{Name: PermMonitorUpdate, Description: "Change a monitor", Details: monitorAuditDetails},
+	{Name: PermMonitorDelete, Description: "Delete a monitor", Details: monitorAuditDetails},
+	{Name: ActionMonitorStart, Description: "Start a monitor", Details: monitorAuditDetails},
+	{Name: ActionMonitorStop, Description: "Stop a monitor", Details: monitorAuditDetails},
+	{Name: ActionJudgeSet, Class: "credential", Description: "Set the judge connection LLM judges call", Details: judgeAuditDetails},
+}
+
+// evaluation serves the evaluator, monitor and judge connection routes, always within the token's organization.
+type evaluation struct {
+	db      func() *gorm.DB
+	core    func() modkit.CoreAPI
+	can     func(ctx context.Context, perm string) bool
+	secrets func() modkit.Secrets
+	log     *slog.Logger
+}
+
+// evaluationRoutes mounts the evaluator, monitor and judge connection routes.
+func evaluationRoutes(rt modkit.Runtime) {
+	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger()}
+	const evaluators = "/observability/evaluators"
+	const monitors = "/observability/agents/{agentName}/monitors"
+	const monitor = monitors + "/{monitorName}"
+	// A custom evaluator change is refused when it can't be recorded.
+	failClosed := []modkit.RouteOption{modkit.AuditFailClosed()}
+	for _, r := range []struct {
+		method, path, perm string
+		h                  http.HandlerFunc
+		opts               []modkit.RouteOption
+	}{
+		{http.MethodGet, evaluators, PermEvaluatorRead, e.listEvaluators, nil},
+		{http.MethodPost, evaluators, PermEvaluatorCreate, e.createEvaluator, failClosed},
+		{http.MethodGet, evaluators + "/{identifier}", PermEvaluatorRead, e.getEvaluator, nil},
+		{http.MethodPut, evaluators + "/{identifier}", PermEvaluatorUpdate, e.updateEvaluator, failClosed},
+		{http.MethodDelete, evaluators + "/{identifier}", PermEvaluatorDelete, e.deleteEvaluator, failClosed},
+		{http.MethodGet, monitors, PermMonitorRead, e.listMonitors, nil},
+		{http.MethodPost, monitors, PermMonitorCreate, e.createMonitor, nil},
+		{http.MethodGet, monitor, PermMonitorRead, e.getMonitor, nil},
+		{http.MethodPatch, monitor, PermMonitorUpdate, e.updateMonitor, nil},
+		{http.MethodDelete, monitor, PermMonitorDelete, e.deleteMonitor, nil},
+		{http.MethodPost, monitor + "/start", PermMonitorExecute, e.startMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStart)}},
+		{http.MethodPost, monitor + "/stop", PermMonitorExecute, e.stopMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStop)}},
+		{http.MethodGet, "/observability/judge-connection", PermJudgeManage, e.getJudge, nil},
+		{http.MethodPut, "/observability/judge-connection", PermJudgeManage, e.putJudge, []modkit.RouteOption{modkit.Audit(ActionJudgeSet), modkit.AuditFailClosed()}},
+	} {
+		rt.Handle(r.method, r.path, r.perm, r.h, r.opts...)
+	}
+}
+
+// maxEvaluationBody caps a request body on the evaluation routes.
+const maxEvaluationBody = 256 << 10
+
+// decodeBody reads a JSON body into v; false means it answered 400.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxEvaluationBody)).Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "the request body is too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "the request body must be a JSON object")
+		return false
+	}
+	return true
+}
+
+// page reads limit and offset: limit 20 unless given, at most 100.
+func page(r *http.Request) (limit, offset int, ok bool) {
+	limit, offset = 20, 0
+	q := r.URL.Query()
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 {
+			return 0, 0, false
+		}
+		limit = min(n, 100)
+	}
+	if s := q.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return 0, 0, false
+		}
+		offset = n
+	}
+	return limit, offset, true
+}
+
+// fail answers a failure the caller can't fix with 500, logging it.
+func (e evaluation) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	e.log.ErrorContext(r.Context(), "observability: "+what+" failed", "error", err)
+	writeError(w, http.StatusInternalServerError, what+" failed")
+}
+
+// badRequest is a request the caller must fix, answered with 400 and its message.
+type badRequest string
+
+func (b badRequest) Error() string { return string(b) }
+
+// lengthOK reports whether s has from lo to hi characters.
+func lengthOK(s string, lo, hi int) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= lo && n <= hi
+}
+
+// createdBy is the caller, cut to the column's size.
+func createdBy(ctx context.Context) string {
+	user := modkit.PrincipalFrom(ctx).User
+	if utf8.RuneCountInString(user) > 255 {
+		user = string([]rune(user)[:255])
+	}
+	return user
+}
+
+// splitList splits a comma-separated query value, dropping empty items.
+func splitList(s string) []string {
+	var out []string
+	for _, item := range strings.Split(s, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}

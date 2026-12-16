@@ -64,6 +64,11 @@ var ErrInvalidCredentials = errors.New("invalid username or password")
 // identity provider instead. A 404 without the API's error body is a wrong URL.
 var ErrFileLoginDisabled = errors.New("this instance does not have file-based login enabled; it signs in through an identity provider, so run 'amctl login' without --username")
 
+// ErrNoIdentityProvider is returned by the browser and client-credentials logins
+// when the instance has no identity provider to send them to: it signs users in
+// from a file, so a username and password are the only way in.
+var ErrNoIdentityProvider = errors.New("this instance has no identity provider to sign in through; it signs users in from a file (auth.mode: file), so run 'amctl login --username <name>'")
+
 type LoginOptions struct {
 	URL          string
 	ClientID     string
@@ -95,11 +100,21 @@ func Login(ctx context.Context, opts LoginOptions) (*config.Instance, error) {
 	return loginPKCE(ctx, opts)
 }
 
+// discover finds the instance's authorization server, and says to log in with
+// --username when the instance has none.
+func discover(ctx context.Context, baseURL string) (*clients.Discovery, error) {
+	disc, err := clients.Discover(ctx, baseURL)
+	if errors.Is(err, clients.ErrNoAuthorizationServer) {
+		return nil, fmt.Errorf("%w (%w)", ErrNoIdentityProvider, err)
+	}
+	return disc, err
+}
+
 func loginClientCredentials(ctx context.Context, opts LoginOptions) (*config.Instance, error) {
 	var tokenEndpoint string
 	var scopes []string
 	if opts.AuthServer == "" {
-		disc, err := clients.Discover(ctx, opts.URL)
+		disc, err := discover(ctx, opts.URL)
 		if err != nil {
 			return nil, err
 		}
@@ -146,7 +161,7 @@ func loginPKCE(ctx context.Context, opts LoginOptions) (*config.Instance, error)
 	var authEndpoint, tokenEndpoint string
 	var scopes []string
 	if opts.AuthServer == "" {
-		disc, err := clients.Discover(ctx, opts.URL)
+		disc, err := discover(ctx, opts.URL)
 		if err != nil {
 			return nil, err
 		}

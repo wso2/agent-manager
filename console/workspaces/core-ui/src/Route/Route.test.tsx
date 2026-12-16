@@ -155,9 +155,6 @@ const externalModules: ExternalModule[] = [
   },
 ];
 
-const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: Record<string, unknown> })
-  .__RUNTIME_CONFIG__;
-
 function renderAt(path: string) {
   window.history.pushState({}, "", path);
   return render(
@@ -194,7 +191,6 @@ beforeEach(() => {
   mocks.projects = { data: { list: [{ metadata: { name: "default" } }] }, isLoading: false };
   mocks.project = { data: {}, isLoading: false, isError: false };
   mocks.agent = { data: {}, isLoading: false, isError: false };
-  delete runtimeConfig.uiModules;
 });
 
 describe("RootRouter", () => {
@@ -331,12 +327,8 @@ describe("RootRouter", () => {
     expect(await screen.findByText("Page Not Found")).toBeInTheDocument();
   });
 
-  it("serves the AI module manager only when the runtime config turns it on", async () => {
+  it("has no AI module manager page", async () => {
     renderAt("/org/acme/ui-modules");
     expect(await screen.findByText("Page Not Found")).toBeInTheDocument();
-
-    runtimeConfig.uiModules = { marketplace: true };
-    renderAt("/org/acme/ui-modules");
-    expect(await screen.findByText("AI module manager")).toBeInTheDocument();
   });
 });

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -36,6 +36,9 @@ const state = vi.hoisted(() => ({
   mcpList: { data: undefined as unknown, isError: false },
   fullListsPending: false,
   mapProps: undefined as undefined | Record<string, unknown>,
+  // Whether an active module contributes an overview action.
+  hasActions: true,
+  actionProps: undefined as undefined | Record<string, unknown>,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -68,6 +71,12 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
   AgentMap: (props: Record<string, unknown> & { actions?: ReactNode }) => {
     state.mapProps = props;
     return <div data-testid="agent-map">{props.actions}</div>;
+  },
+  // Contributed actions are tested in shared-component and their modules; here, what
+  // the panel asks for and where it puts them.
+  useAgentOverviewActions: (props: Record<string, unknown>) => {
+    state.actionProps = props;
+    return state.hasActions ? <button type="button">Module action</button> : null;
   },
 }));
 
@@ -129,6 +138,8 @@ const map = () => state.mapProps as Record<string, never> & {
 
 beforeEach(() => {
   state.canWrite = true;
+  state.hasActions = true;
+  state.actionProps = undefined;
   state.agent = EXTERNAL;
   state.card = {
     data: {
@@ -303,16 +314,20 @@ describe("EnvAgentMap", () => {
     expect(map().onAddInterface).toBeUndefined();
   });
 
-  it("puts View API key in the map's header for an external agent", () => {
+  it("puts the modules' overview actions in the map's header, outlined", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "View API key" }));
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?setup=true`);
+    expect(
+      within(screen.getByTestId("agent-map")).getByRole("button", { name: "Module action" }),
+    ).toBeInTheDocument();
+    expect(state.actionProps).toEqual({
+      orgId: "o", projectId: "p", agentId: "a", envId: "dev", external: true, variant: "outlined",
+    });
   });
 
-  it("has no View API key for a platform-hosted agent", () => {
-    state.agent = PLATFORM_CHAT;
-    renderPanel(false);
-    expect(screen.queryByRole("button", { name: "View API key" })).not.toBeInTheDocument();
+  it("leaves the map's header actions out when no module contributes one", () => {
+    state.hasActions = false;
+    renderPanel();
+    expect(map().actions).toBeUndefined();
   });
 
   it("leaves the page to the setup checklist while nothing is configured", () => {

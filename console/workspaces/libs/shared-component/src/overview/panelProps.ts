@@ -31,6 +31,12 @@ export interface AgentOverviewPanelProps {
   external?: boolean;
 }
 
+/** Props for buttons at PLUGIN_MOUNT_POINTS.agentOverviewActions. */
+export interface AgentOverviewActionProps extends AgentOverviewPanelProps {
+  /** Outlined in the agent map's header, text in the checklist's. */
+  variant: "text" | "outlined";
+}
+
 /** Props for panels at PLUGIN_MOUNT_POINTS.projectOverviewSide. */
 export interface ProjectOverviewPanelProps {
   orgId: string;

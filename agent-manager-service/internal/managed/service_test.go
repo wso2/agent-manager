@@ -84,9 +84,9 @@ func (f *fixture) apply(module, kind string, spec any, revision int64) (modkit.A
 	return res, err
 }
 
-func (f *fixture) release(module, kind, handle string) error {
+func (f *fixture) detach(module, kind, handle string) error {
 	return db.GetDB().Transaction(func(tx *gorm.DB) error {
-		return f.svc.Release(context.Background(), tx, f.org, module, kind, handle)
+		return f.svc.Detach(context.Background(), tx, f.org, module, kind, handle)
 	})
 }
 
@@ -291,11 +291,11 @@ func TestConcurrentFirstAppliesCreateOnce(t *testing.T) {
 	assert.Zero(t, orphans)
 }
 
-func TestReleaseMakesAUserRow(t *testing.T) {
+func TestDetachMakesAUserRow(t *testing.T) {
 	f := newFixture(t)
 	res, err := f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("kept", "sk"), 1)
 	require.NoError(t, err)
-	require.NoError(t, f.release("ai-gateway", models.ManagedKindLLMProvider, "kept"))
+	require.NoError(t, f.detach("ai-gateway", models.ManagedKindLLMProvider, "kept"))
 	rec, err := f.svc.Lookup(context.Background(), db.GetDB(), models.ManagedKindLLMProvider, uuid.MustParse(res.ID))
 	require.NoError(t, err)
 	assert.Nil(t, rec, "no longer managed")
@@ -304,19 +304,19 @@ func TestReleaseMakesAUserRow(t *testing.T) {
 
 	_, err = f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("kept", "sk"), 2)
 	var clash *modkit.ClashError
-	require.ErrorAs(t, err, &clash, "a released row is a user's row")
+	require.ErrorAs(t, err, &clash, "a detached row is a user's row")
 	assert.Equal(t, "user", clash.Owner)
 }
 
-func TestReleaseOfAnotherModulesRowIsRefused(t *testing.T) {
+func TestDetachOfAnotherModulesRowIsRefused(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.apply("other", models.ManagedKindMCPServer, server("theirs"), 1)
 	require.NoError(t, err)
-	err = f.release("ai-gateway", models.ManagedKindMCPServer, "theirs")
+	err = f.detach("ai-gateway", models.ManagedKindMCPServer, "theirs")
 	var clash *modkit.ClashError
 	require.ErrorAs(t, err, &clash)
 	assert.Equal(t, "module:other", clash.Owner)
-	require.ErrorIs(t, f.release("ai-gateway", models.ManagedKindMCPServer, "nothing"), modkit.ErrNotFound)
+	require.ErrorIs(t, f.detach("ai-gateway", models.ManagedKindMCPServer, "nothing"), modkit.ErrNotFound)
 }
 
 func TestListNamesTheModulesRows(t *testing.T) {
@@ -383,7 +383,7 @@ func TestApplyRefusesALongSourceLabel(t *testing.T) {
 	require.Error(t, err, "nothing written")
 }
 
-func TestAdminRelease(t *testing.T) {
+func TestAdminDetach(t *testing.T) {
 	f := newFixture(t)
 	ctx := audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
 	_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, server("held"), 1)
@@ -393,17 +393,17 @@ func TestAdminRelease(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	assert.ErrorIs(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "missing"), utils.ErrMCPServerNotFound)
-	assert.ErrorIs(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "users"), utils.ErrNotManaged)
-	assert.Error(t, f.svc.AdminRelease(ctx, f.ou, "unknown/v1", "held"))
+	assert.ErrorIs(t, f.svc.AdminDetach(ctx, f.ou, models.ManagedKindMCPServer, "missing"), utils.ErrMCPServerNotFound)
+	assert.ErrorIs(t, f.svc.AdminDetach(ctx, f.ou, models.ManagedKindMCPServer, "users"), utils.ErrNotManaged)
+	assert.Error(t, f.svc.AdminDetach(ctx, f.ou, "unknown/v1", "held"))
 
-	err = f.svc.AdminRelease(context.Background(), f.ou, models.ManagedKindMCPServer, "held")
-	require.ErrorIs(t, err, audit.ErrRecorderUnavailable, "a release that cannot be recorded is refused")
+	err = f.svc.AdminDetach(context.Background(), f.ou, models.ManagedKindMCPServer, "held")
+	require.ErrorIs(t, err, audit.ErrRecorderUnavailable, "a detach that cannot be recorded is refused")
 	recs, err := f.svc.List(context.Background(), f.org, "ai-gateway", models.ManagedKindMCPServer)
 	require.NoError(t, err)
-	assert.Len(t, recs, 1, "the refused release left the server managed")
+	assert.Len(t, recs, 1, "the refused detach left the server managed")
 
-	require.NoError(t, f.svc.AdminRelease(ctx, f.ou, models.ManagedKindMCPServer, "held"))
+	require.NoError(t, f.svc.AdminDetach(ctx, f.ou, models.ManagedKindMCPServer, "held"))
 	recs, err = f.svc.List(context.Background(), f.org, "ai-gateway", models.ManagedKindMCPServer)
 	require.NoError(t, err)
 	assert.Empty(t, recs)

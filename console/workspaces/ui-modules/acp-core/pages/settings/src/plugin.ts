@@ -22,8 +22,8 @@
 import type { ComponentType } from "react";
 import { RadioTower, Settings } from "@wso2/oxygen-ui-icons-react";
 import {
+  useCanReadOrgEvents,
   useEventsEnabled,
-  useTokenScopes,
 } from "@agent-management-platform/api-client";
 import { hasIdentityProvider } from "@agent-management-platform/auth";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
@@ -59,11 +59,8 @@ const useEventsNav = () => useEventsEnabled();
  */
 const useOrgEventsNav = () => {
   const eventsEnabled = useEventsEnabled();
-  const { enforced, scopes } = useTokenScopes();
-  return (
-    eventsEnabled &&
-    (!enforced || scopes.has("amp:events:read") || scopes.has("amp:events:manage"))
-  );
+  const canReadOrgEvents = useCanReadOrgEvents();
+  return eventsEnabled && canReadOrgEvents;
 };
 
 export const settingsPlugin: PluginManifest = {

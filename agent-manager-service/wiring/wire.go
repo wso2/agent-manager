@@ -99,7 +99,7 @@ var serviceProviderSet = wire.NewSet(
 	managed.NewService,
 	managed.NewLookup,
 	wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)),
-	wire.Bind(new(services.ManagedReleaser), new(*managed.Service)),
+	wire.Bind(new(services.ManagedDetacher), new(*managed.Service)),
 )
 
 var controllerProviderSet = wire.NewSet(
