@@ -27,6 +27,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -186,6 +187,9 @@ type shadowAgentService struct {
 	resultUploads    *shadowUploadCount
 	// scans limits the platform scans each organization starts in an hour.
 	scans *shadowScanCount
+	// prunes counts the deletes of old scans still running in the
+	// background (see pruneScansLater).
+	prunes sync.WaitGroup
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code

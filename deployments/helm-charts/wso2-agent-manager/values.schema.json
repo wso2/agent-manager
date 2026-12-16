@@ -904,6 +904,14 @@
                   "title": "scansPerHour",
                   "type": "integer"
                 },
+                "scansKeptPerSource": {
+                  "default": 50,
+                  "description": "How many finished scans of each source are kept (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE). When a scan of a source finishes, its older finished scans past this many are deleted, except the newest complete one and those an agent was last seen in.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansKeptPerSource",
+                  "type": "integer"
+                },
                 "maxStoredAgents": {
                   "default": 50000,
                   "description": "How many discovered agents an organization can store, once for each source that found an agent, present or not (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads and scan results uploads and publishes are answered 409; platform scans are never refused.",

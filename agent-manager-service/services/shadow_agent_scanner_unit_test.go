@@ -332,6 +332,7 @@ func cancelFixture(status string) (*repomocks.ShadowAgentRepositoryMock, *models
 			s := *scan
 			return &s, nil
 		},
+		PruneScansFunc: func(context.Context, string, []uuid.UUID, int) (int64, error) { return 0, nil },
 	}
 	return repo, scan
 }
@@ -350,11 +351,15 @@ func TestShadowCancelQueuedAndRunningScans(t *testing.T) {
 				return true, nil
 			}
 			// CancelPendingScan is nil: reaching it panics.
-			got, err := newShadowSvc(repo).CancelRunnerScan(context.Background(), shadowTestOU, scan.ID)
+			svc := newShadowSvc(repo)
+			got, err := svc.CancelRunnerScan(context.Background(), shadowTestOU, scan.ID)
 			require.NoError(t, err)
+			waitForPrunes(svc)
 			assert.Equal(t, models.ShadowScanFailed, got.Status)
 			assert.Equal(t, models.ShadowConnectionCancelledMessage, got.Results[0].Message)
 			require.Len(t, repo.CancelActiveScanCalls(), 1)
+			require.Len(t, repo.PruneScansCalls(), 1, "a cancelled scan has finished: its source's old scans may go")
+			assert.Equal(t, []uuid.UUID{uuid.MustParse(scan.ConnectionIDs[0])}, repo.PruneScansCalls()[0].ConnectionIDs)
 		})
 	}
 }

@@ -99,7 +99,16 @@ func (f *publishFixture) publish(ctx context.Context, req *models.PublishShadowS
 func (f *publishFixture) publishWithToken(
 	ctx context.Context, req *models.PublishShadowScanRequest,
 ) (*models.PublishShadowScanResponse, error) {
-	return newPublishSvc(f.repo).PublishRunnerScan(ctx, shadowTestOU, f.scan.ID, req, publishBodySum(req))
+	svc := newPublishSvc(f.repo)
+	res, err := svc.PublishRunnerScan(ctx, shadowTestOU, f.scan.ID, req, publishBodySum(req))
+	waitForPrunes(svc)
+	return res, err
+}
+
+// waitForPrunes waits for the deletes of old scans svc started in the
+// background.
+func waitForPrunes(svc ShadowAgentService) {
+	svc.(*shadowAgentService).prunes.Wait()
 }
 
 // publishBodySum is the SHA-256 of req sent as a request body.
@@ -113,7 +122,10 @@ func publishBodySum(req *models.PublishShadowScanRequest) []byte {
 }
 
 func (f *publishFixture) upload(ctx context.Context, req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error) {
-	return newPublishSvc(f.repo).UploadRunnerScanResults(ctx, shadowTestOU, f.scan.ID, req)
+	svc := newPublishSvc(f.repo)
+	res, err := svc.UploadRunnerScanResults(ctx, shadowTestOU, f.scan.ID, req)
+	waitForPrunes(svc)
+	return res, err
 }
 
 // newPublishSvc is a service with source code scans turned on. Publishing

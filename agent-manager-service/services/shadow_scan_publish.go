@@ -274,6 +274,8 @@ func (s *shadowAgentService) publishRunnerScan(
 	if err := correlateShadowOrg(saveCtx, s.repo, ouID, now); err != nil {
 		s.logger.Error("Failed to correlate agents across connections", "ouID", ouID, "scanId", scan.ID, "error", err)
 	}
+	// The scan has finished: the source's oldest finished scans may go.
+	s.pruneScansLater(saveCtx, ouID, scan.ConnectionIDs)
 	return resp, nil
 }
 

@@ -2398,3 +2398,155 @@ func TestShadowCountStoredFindings(t *testing.T) {
 		WHERE tablename = 'shadow_findings' AND indexdef LIKE '%(ou_id, %'`).Scan(&onOrg).Error)
 	assert.Positive(t, onOrg)
 }
+
+// finishedScan records a scan of the connections with status, finished at
+// done, whose result for each connection has outcome.
+func finishedScan(t *testing.T, ou, status, outcome string, done time.Time, connIDs ...uuid.UUID) uuid.UUID {
+	t.Helper()
+	s := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: status, Options: models.ShadowScanOptions{},
+		CreatedAt: done.Add(-time.Minute), UpdatedAt: done, FinishedAt: &done,
+	}
+	for _, id := range connIDs {
+		s.ConnectionIDs = append(s.ConnectionIDs, id.String())
+		s.Results = append(s.Results, models.ShadowScanConnectionResult{
+			ConnectionID: id.String(), Outcome: outcome, Calls: []models.ShadowScanCallResult{},
+		})
+	}
+	if status == models.ShadowScanPending || status == models.ShadowScanRunning {
+		s.FinishedAt = nil
+	}
+	require.NoError(t, db.GetDB().Create(s).Error)
+	return s.ID
+}
+
+func shadowScanIDs(t *testing.T, ou string) []uuid.UUID {
+	t.Helper()
+	var ids []uuid.UUID
+	require.NoError(t, db.GetDB().Raw(`SELECT id FROM shadow_scans WHERE ou_id = ?`, ou).Scan(&ids).Error)
+	return ids
+}
+
+// PruneScans keeps the newest finished scans of each connection, the
+// connection's newest complete scan, any scan an agent was last seen in, a
+// scan still among the newest of another connection it lists, and every
+// scan that has not finished. What it deletes goes with its per-scan agent
+// list and parts; agents and their evidence stay as they are.
+func TestShadowPruneScans(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	a := newShadowConnection(t, repo, ou, "a")
+	b := newShadowConnection(t, repo, ou, "b")
+	c := newShadowConnection(t, repo, ou, "c")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	t0 := time.Now().UTC().Truncate(time.Microsecond).Add(-24 * time.Hour)
+	at := func(h int) time.Time { return t0.Add(time.Duration(h) * time.Hour) }
+	const ok, failed = models.ShadowCallOK, models.ShadowScanFailed
+
+	completeOld := finishedScan(t, ou, models.ShadowScanSucceeded, ok, at(1), a.ID)
+	lastSeen := finishedScan(t, ou, models.ShadowScanFailed, failed, at(2), a.ID)
+	oldest := finishedScan(t, ou, models.ShadowScanFailed, failed, at(3), a.ID)
+	shared := finishedScan(t, ou, models.ShadowScanPartial, failed, at(4), a.ID, b.ID)
+	newer := finishedScan(t, ou, models.ShadowScanFailed, failed, at(5), a.ID)
+	newest := finishedScan(t, ou, models.ShadowScanFailed, failed, at(6), a.ID)
+	pending := finishedScan(t, ou, models.ShadowScanPending, "", at(0), a.ID)
+	running := finishedScan(t, ou, models.ShadowScanRunning, "", at(0), a.ID)
+	var otherSource []uuid.UUID
+	for h := 1; h <= 4; h++ {
+		otherSource = append(otherSource, finishedScan(t, ou, models.ShadowScanFailed, failed, at(h), c.ID))
+	}
+	otherOrg := "ou-" + uuid.NewString()
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", otherOrg) })
+	otherOrgScans := []uuid.UUID{
+		finishedScan(t, otherOrg, models.ShadowScanFailed, failed, at(1), a.ID),
+		finishedScan(t, otherOrg, models.ShadowScanFailed, failed, at(2), a.ID),
+		finishedScan(t, otherOrg, models.ShadowScanFailed, failed, at(3), a.ID),
+	}
+
+	// agent_1 was seen by oldest, then by newer; agent_2 last by lastSeen.
+	apply := func(scanID uuid.UUID, h int, id string) {
+		t.Helper()
+		_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+			OUID: ou, ConnectionID: a.ID, ScanID: scanID, ScanStartedAt: at(h),
+			Findings: []ShadowFindingInput{agentInput(id, id, at(h))},
+		})
+		require.NoError(t, err)
+	}
+	apply(lastSeen, 2, "agent_2")
+	apply(oldest, 3, "agent_1")
+	apply(newer, 5, "agent_1")
+	require.NoError(t, db.GetDB().Create(&models.ShadowScanPart{
+		OUID: ou, ScanID: oldest, Part: 1, BodySHA256: []byte("sum"), ReceivedAt: at(3),
+	}).Error)
+	before, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+
+	n, err := repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 2)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	assert.ElementsMatch(t, append([]uuid.UUID{
+		completeOld, lastSeen, shared, newer, newest, pending, running,
+	}, otherSource...), shadowScanIDs(t, ou), "only the oldest scan that says nothing about an agent went")
+	assert.ElementsMatch(t, otherOrgScans, shadowScanIDs(t, otherOrg), "another org's scans stay")
+
+	var links, parts int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_findings WHERE scan_id = ?`, oldest).
+		Scan(&links).Error)
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_parts WHERE scan_id = ?`, oldest).
+		Scan(&parts).Error)
+	assert.Zero(t, links, "the per-scan agent list went with the scan")
+	assert.Zero(t, parts, "the parts went with the scan")
+	after, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "the agents are as they were")
+
+	n, err = repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 2)
+	require.NoError(t, err)
+	assert.Zero(t, n, "nothing more to delete")
+
+	// Once b has newer scans, the shared scan is past b's newest too. Once
+	// agent_2 is seen again, lastSeen says nothing more about it.
+	finishedScan(t, ou, models.ShadowScanFailed, failed, at(7), b.ID)
+	finishedScan(t, ou, models.ShadowScanFailed, failed, at(8), b.ID)
+	apply(newest, 6, "agent_2")
+	n, err = repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 2)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	assert.NotContains(t, shadowScanIDs(t, ou), shared)
+	assert.NotContains(t, shadowScanIDs(t, ou), lastSeen)
+	assert.Contains(t, shadowScanIDs(t, ou), completeOld, "the newest complete scan of a stays")
+
+	// A newer complete scan of a lets the old one go.
+	finishedScan(t, ou, models.ShadowScanSucceeded, ok, at(9), a.ID)
+	n, err = repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 2)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	assert.NotContains(t, shadowScanIDs(t, ou), completeOld)
+	assert.Contains(t, shadowScanIDs(t, ou), pending, "a pending scan is never deleted")
+	assert.Contains(t, shadowScanIDs(t, ou), running, "a running scan is never deleted")
+	for _, id := range otherSource {
+		assert.Contains(t, shadowScanIDs(t, ou), id, "only the scans of the connections named go")
+	}
+}
+
+// One PruneScans call deletes at most shadowPruneBatch scans; the next call
+// deletes more.
+func TestShadowPruneScansDeletesABatchAtATime(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	a := newShadowConnection(t, repo, ou, "a")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	t0 := time.Now().UTC().Truncate(time.Microsecond).Add(-24 * time.Hour)
+	for h := 0; h < shadowPruneBatch+3; h++ {
+		finishedScan(t, ou, models.ShadowScanFailed, models.ShadowScanFailed, t0.Add(time.Duration(h)*time.Minute), a.ID)
+	}
+	n, err := repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 1)
+	require.NoError(t, err)
+	assert.EqualValues(t, shadowPruneBatch, n)
+	n, err = repo.PruneScans(ctx, ou, []uuid.UUID{a.ID}, 1)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	assert.Len(t, shadowScanIDs(t, ou), 1, "the newest scan is kept")
+}

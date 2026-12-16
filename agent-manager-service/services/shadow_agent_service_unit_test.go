@@ -1359,7 +1359,9 @@ type shadowScannerHarness struct {
 	progress [][]models.ShadowScanConnectionResult
 	// cancelled makes the scan no longer running, as a user's cancel does.
 	cancelled bool
-	repo      *repomocks.ShadowAgentRepositoryMock
+	// pruned is the connections of every PruneScans call, in order.
+	pruned [][]uuid.UUID
+	repo   *repomocks.ShadowAgentRepositoryMock
 }
 
 func (h *shadowScannerHarness) cancel() {
@@ -1416,6 +1418,12 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 			}
 			h.finished = s
 			return true, nil
+		},
+		PruneScansFunc: func(_ context.Context, _ string, ids []uuid.UUID, _ int) (int64, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.pruned = append(h.pruned, ids)
+			return 0, nil
 		},
 		RenewScanLeaseFunc: func(context.Context, uuid.UUID, int, time.Time) (bool, error) {
 			h.mu.Lock()
@@ -1540,10 +1548,12 @@ func TestShadowScannerGivesUpAfterMaxAttempts(t *testing.T) {
 		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
 			return []models.ShadowConnection{}, nil
 		},
+		PruneScansFunc: func(context.Context, string, []uuid.UUID, int) (int64, error) { return 0, nil },
 	}
 	NewShadowAgentScanner(repo, ShadowConnectors{}, shadowTestKey, discardLogger()).RunOnce(context.Background())
 	require.NotNil(t, finished)
 	assert.Equal(t, models.ShadowScanFailed, finished.Status)
+	assert.Len(t, repo.PruneScansCalls(), 1, "a scan given up on has finished too")
 }
 
 // TestShadowScannerLeavesPendingScans: a tick only claims queued (and

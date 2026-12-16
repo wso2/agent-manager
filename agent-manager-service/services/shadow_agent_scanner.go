@@ -264,6 +264,7 @@ func (s *shadowAgentScanner) runScan(ctx context.Context, scan *models.ShadowSca
 		return
 	}
 	log.Info("Shadow agent scan finished", "status", scan.Status, "agents", total)
+	pruneShadowScans(record, s.repo, log, scan.OUID, scan.ConnectionIDs)
 }
 
 // giveUp fails a scan whose workers stopped too many times: each connection
@@ -292,6 +293,8 @@ func (s *shadowAgentScanner) giveUp(ctx context.Context, scan *models.ShadowScan
 		log.Error("Failed to record an abandoned scan", "error", err)
 	case !ok:
 		log.Info("Abandoned shadow agent scan was cancelled or taken over by another worker; it is not recorded")
+	default:
+		pruneShadowScans(ctx, s.repo, log, scan.OUID, scan.ConnectionIDs)
 	}
 }
 
