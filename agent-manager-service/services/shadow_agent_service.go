@@ -46,7 +46,17 @@ const (
 	maxShadowConnectionsPerOrg  = 50
 	maxShadowNameLength         = 100
 	shadowConnectionTestTimeout = 2 * time.Minute
+	// maxShadowSourceTestsInFlight is how many source tests one server
+	// process runs at once. A test reads each platform reply whole, up to
+	// 32 MiB, and decodes it.
+	maxShadowSourceTestsInFlight = 4
 )
+
+// shadowSourceTestSlots are the source test slots of this server process:
+// every service shares them, and both test routes take one.
+var shadowSourceTestSlots = sync.OnceValue(func() chan struct{} {
+	return make(chan struct{}, maxShadowSourceTestsInFlight)
+})
 
 // ShadowConnectors are the connectors by platform.
 type ShadowConnectors map[string]sa.Connector
@@ -189,6 +199,8 @@ type shadowAgentService struct {
 	runner        ShadowScanRunner
 	commands      scanCommandCount
 	tests         sourceTestCount
+	// testSlots holds a slot for each source test running.
+	testSlots chan struct{}
 	// inventoryUploads and resultUploads limit the uploads of each
 	// organization in an hour.
 	inventoryUploads *shadowUploadCount
@@ -519,6 +531,11 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.takeSourceTestSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	// Limit how often tests are run, before the platform is called.
 	if err := s.tests.take(ouID, c.ID, s.now()); err != nil {
 		return nil, err
@@ -542,6 +559,18 @@ func noCredentialToTest(spec sa.ProviderSpec) error {
 	}
 	return fmt.Errorf("%w: %s connections have no credential to test; %s",
 		utils.ErrInvalidInput, spec.DisplayName, instead)
+}
+
+// takeSourceTestSlot takes a source test slot without waiting, before the
+// test is counted. It fails with utils.ErrShadowSourceTestBusy when every
+// slot is taken. The caller defers the release it returns.
+func (s *shadowAgentService) takeSourceTestSlot() (func(), error) {
+	select {
+	case s.testSlots <- struct{}{}:
+		return func() { <-s.testSlots }, nil
+	default:
+		return nil, utils.ErrShadowSourceTestBusy
+	}
 }
 
 // testConnector is the platform connector that tests a provider's connections.
@@ -646,6 +675,11 @@ func (s *shadowAgentService) TestConnectionDraft(
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.takeSourceTestSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	// The same limit as testing a saved connection, before the platform is
 	// called: a saved connection's test counts for it and the organization, a
 	// new connection's for the organization only.

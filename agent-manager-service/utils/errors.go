@@ -216,7 +216,11 @@ var (
 	ErrShadowScanCommandLimit = errors.New("too many scan commands")
 	// ErrShadowSourceTestLimit is a connection test refused because its
 	// source, or its organization, ran as many as it may this minute.
-	ErrShadowSourceTestLimit  = errors.New("too many source tests")
+	ErrShadowSourceTestLimit = errors.New("too many source tests")
+	// ErrShadowSourceTestBusy is a connection test refused because this
+	// server process is running as many source tests as it may at once.
+	// Maps to 503.
+	ErrShadowSourceTestBusy   = errors.New("busy testing other sources")
 	ErrShadowAlreadyOnboarded = errors.New("the agent is already onboarded")
 	// ErrShadowInventoryUploadLimit is an inventory upload refused because its
 	// organization uploaded as many as it may this hour. Maps to 429.

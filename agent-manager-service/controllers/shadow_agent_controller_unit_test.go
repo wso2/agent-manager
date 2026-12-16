@@ -177,6 +177,33 @@ func TestShadowTestConnectionDraft_TooManyTestsIs429(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Too many source tests in the last minute")
 }
 
+// While the server runs as many source tests as it may, both test routes
+// answer 503 with Retry-After: 10.
+func TestShadowTestConnection_BusyIs503(t *testing.T) {
+	svc := &connectionTestService{err: utils.ErrShadowSourceTestBusy}
+	routes := map[string]func(w http.ResponseWriter){
+		"saved source": func(w http.ResponseWriter) {
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			r.SetPathValue(PathParamShadowConnectionID, uuid.NewString())
+			NewShadowAgentController(svc).TestConnection(w, withOrg(r, "ou-acme"))
+		},
+		"form": func(w http.ResponseWriter) {
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"provider":"openai"}`))
+			NewShadowAgentController(svc).TestConnectionDraft(w, withOrg(r, "ou-acme"))
+		},
+	}
+	for name, serve := range routes {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			serve(w)
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+			assert.Equal(t, "10", w.Header().Get("Retry-After"))
+			assert.Equal(t, "Agent Manager is busy testing other sources. Try again in a few seconds.",
+				errorMessage(t, w))
+		})
+	}
+}
+
 func TestShadowCreateRunnerScan_MalformedBody(t *testing.T) {
 	svc := &runnerScanService{}
 	w := postRunnerScan(t, svc, `{"aiReview":`)
