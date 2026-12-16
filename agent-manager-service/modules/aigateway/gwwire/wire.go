@@ -60,6 +60,7 @@ var repositoryProviderSet = wire.NewSet(
 	gwrepo.NewAgentEnvConfigVariableRepository,
 	ProvideAIApplicationRepository,
 	gwrepo.NewMCPProxyScopeRepository,
+	gwrepo.NewGatewayImportRepo,
 	ProvideBudgetRepository,
 	gwrepo.NewBudgetUsageRepository,
 	gwrepo.NewCostUsageRepository,
@@ -77,10 +78,11 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewA2AProxyService,
 	ProvideA2AProxyHooks,
 	ProvidePlatformGatewayService,
-	gwsvc.NewLLMProviderTemplateConfigService,
-	gwsvc.NewLLMProviderService,
+	ProvideImportGuard,
+	ProvideLLMProviderTemplateConfigService,
+	ProvideLLMProviderService,
 	gwsvc.NewLLMProxyService,
-	gwsvc.NewLLMProviderDeploymentService,
+	ProvideLLMProviderDeploymentService,
 	gwsvc.NewLLMProviderAPIKeyService,
 	gwsvc.NewLLMProxyAPIKeyService,
 	gwsvc.NewAgentAPIKeyService,
@@ -108,6 +110,8 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAgentConfigurationService,
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
+	ProvideManagedResources,
+	ProvideArtifactImportService,
 	gwsvc.NewBudgetService,
 	gwsvc.NewBudgetGateways,
 	wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)),
@@ -161,6 +165,9 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	)
 	return &Gateway{}, nil
 }
+
+// ProvideManagedResources is the module's managed-resources API, which the core binds to the module.
+func ProvideManagedResources(core modkit.CoreAPI) modkit.ManagedResources { return core.Managed() }
 
 // ProvideGatewayManifestCacheBackend builds the gateway-manifest cache backend the settings select (gwconfig.Load
 // has refused any other). Not part of the wire provider sets: the cache is a package-level backend (see
@@ -265,7 +272,8 @@ func ProvideReconcileKinds(
 // the gateways it locks and checks contexts on.
 func ProvideReconcileCore(
 	db *gorm.DB, deploymentRepo gwrepo.DeploymentRepository, gatewayRepo gwrepo.GatewayRepository,
-	hub eventhub.EventHub, kinds reconcile.Kinds, s gwconfig.Settings, logger *slog.Logger,
+	imports gwrepo.GatewayImportRepository, hub eventhub.EventHub, kinds reconcile.Kinds, s gwconfig.Settings,
+	logger *slog.Logger,
 ) *reconcile.Core {
 	return reconcile.NewCore(db, deploymentRepo, hub, kinds, reconcile.Config{
 		RenderInterval: s.Reconcile.RenderInterval,
@@ -273,7 +281,55 @@ func ProvideReconcileCore(
 		DriftInterval:  s.Reconcile.DriftInterval,
 		Lease:          s.Reconcile.RenderLease,
 		AttemptBudget:  s.Reconcile.RenderAttemptBudget,
-	}, logger).WithGateways(gatewayRepo)
+	}, logger).WithGateways(gatewayRepo).WithImports(imports)
+}
+
+// ProvideImportGuard builds the guard that keeps the module's pages from changing what a gateway manages.
+func ProvideImportGuard(
+	db *gorm.DB, imports gwrepo.GatewayImportRepository, deployments gwrepo.DeploymentRepository,
+	managed modkit.ManagedResources,
+) *gwsvc.ImportGuard {
+	return gwsvc.NewImportGuard(db, imports, deployments, managed)
+}
+
+// ProvideLLMProviderTemplateConfigService builds the template settings service behind the import guard.
+func ProvideLLMProviderTemplateConfigService(
+	repo gwrepo.LLMProviderTemplateConfigRepository, core modkit.CoreAPI, guard *gwsvc.ImportGuard,
+) *gwsvc.LLMProviderTemplateConfigService {
+	return gwsvc.NewLLMProviderTemplateConfigService(repo, core).WithImportGuard(guard)
+}
+
+// ProvideLLMProviderService builds the provider service behind the import guard.
+func ProvideLLMProviderService(
+	db *gorm.DB, providerRepo gwrepo.LLMProviderRepository, proxyRepo gwrepo.LLMProxyRepository,
+	artifactRepo gwrepo.ArtifactRepository, gatewayRepo gwrepo.GatewayRepository,
+	deploymentRepo gwrepo.DeploymentRepository, agentMappingRepo gwrepo.EnvAgentModelMappingRepository,
+	apiKeyService *gwsvc.LLMProviderAPIKeyService, guard *gwsvc.ImportGuard,
+) *gwsvc.LLMProviderService {
+	return gwsvc.NewLLMProviderService(db, providerRepo, proxyRepo, artifactRepo, gatewayRepo, deploymentRepo,
+		agentMappingRepo, apiKeyService).WithImportGuard(guard)
+}
+
+// ProvideArtifactImportService builds the import service, which syncs the proxies over a provider an import changes.
+func ProvideArtifactImportService(
+	db *gorm.DB, managed modkit.ManagedResources, deployments gwrepo.DeploymentRepository,
+	imports gwrepo.GatewayImportRepository, templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
+	providers gwrepo.LLMProviderRepository, gateways *gwsvc.PlatformGatewayService, logger *slog.Logger,
+	providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
+	proxyDeployments *gwsvc.LLMProxyDeploymentService,
+) *gwsvc.ArtifactImportService {
+	return gwsvc.NewArtifactImportService(db, managed, deployments, imports, templateConfigs, providers, gateways, logger).
+		WithProxySync(providerService, proxyService, proxyDeployments)
+}
+
+// ProvideLLMProviderDeploymentService builds the provider deployment service behind the import guard.
+func ProvideLLMProviderDeploymentService(
+	tx gwsvc.TxRunner, deploymentRepo gwrepo.DeploymentRepository, providerRepo gwrepo.LLMProviderRepository,
+	gatewayRepo gwrepo.GatewayRepository, events *gwsvc.GatewayEventsService, core *reconcile.Core,
+	guard *gwsvc.ImportGuard,
+) *gwsvc.LLMProviderDeploymentService {
+	return gwsvc.NewLLMProviderDeploymentService(tx, deploymentRepo, providerRepo, gatewayRepo, events, core).
+		WithImportGuard(guard)
 }
 
 // ProvidePlatformGatewayService makes each new gateway-environment mapping place the environment's artifacts, and

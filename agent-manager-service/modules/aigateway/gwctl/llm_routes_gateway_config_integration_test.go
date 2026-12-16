@@ -142,8 +142,59 @@ func TestUpstreamChangeRedeploysEveryPlacement(t *testing.T) {
 			15*time.Second, 100*time.Millisecond, "gateway %s gets one more deployment", gatewayID)
 		pulled := a.pull(uid, key)
 		require.Equal(t, "https://u2.example.com/v1", pulled.Spec.Upstream.URL)
-		require.Equal(t, "Bearer sk-pulled", pulled.Spec.Upstream.Auth.Value, "the credential is read at pull")
+		require.Equal(t, "Bearer sk-pulled", a.pullSecret(pulled.Spec.Upstream.Auth.Value, key))
 	}
+}
+
+// A provider credential's whole life reaches the gateway by reference: created, it is a handle the gateway can fetch;
+// rotated, the redeployed artifact names a new handle and the old one is not found; removed from the gateway, its
+// handle leaves the connection sync and is not found either. This runs on the server's configured vault (local in
+// CI); TestModuleSecretVersionTracksCreateRotateDeleteOpenBao checks the versions handles come from on OpenBao.
+func TestProviderCredentialCreateRotateDeleteReachTheGateway(t *testing.T) {
+	a := newINTAPI(t)
+	gatewayID := a.gateway.UUID.String()
+	handle := unique("lifecycle")
+	doc := coreProviderDoc(handle, "https://u1.example.com/v1")
+	auth := doc["spec"].(map[string]any)["upstream"].(map[string]any)["main"].(map[string]any)["auth"].(map[string]any)
+	auth["value"] = "Bearer sk-first"
+	expect(t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle),
+		map[string]any{"context": "/" + handle, "gateways": []string{a.gateway.Name}}), http.StatusOK)
+	uid := *seedUID(t, a, handle)
+
+	// Create.
+	first := a.secretHandle(a.pull(uid, a.token).Spec.Upstream.Auth.Value)
+	code, value := a.secretValue(first, a.token)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "Bearer sk-first", value)
+	require.Contains(t, a.listedHandles(a.token), first)
+	again := a.secretHandle(a.pull(uid, a.token).Spec.Upstream.Auth.Value)
+	require.Equal(t, first, again, "an unchanged credential keeps its handle")
+
+	// Rotate.
+	before := len(a.deploymentsOn(handle, gatewayID))
+	auth["value"] = "Bearer sk-second"
+	expect(t, a.do(http.MethodPut, "/llm-providers/"+handle, doc), http.StatusOK)
+	require.Eventually(t, func() bool { return len(a.deploymentsOn(handle, gatewayID)) == before+1 },
+		15*time.Second, 100*time.Millisecond, "the rotation redeploys")
+	second := a.secretHandle(a.pull(uid, a.token).Spec.Upstream.Auth.Value)
+	require.NotEqual(t, first, second, "the redeployed artifact names a new handle")
+	code, value = a.secretValue(second, a.token)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "Bearer sk-second", value)
+	code, _ = a.secretValue(first, a.token)
+	require.Equal(t, http.StatusNotFound, code, "the old handle is not found")
+	listed := a.listedHandles(a.token)
+	require.Contains(t, listed, second)
+	require.NotContains(t, listed, first)
+
+	// Delete from the gateway.
+	expect(t, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"gateways": []string{}}), http.StatusOK)
+	require.Eventually(t, func() bool {
+		code, _ := a.secretValue(second, a.token)
+		return code == http.StatusNotFound
+	}, 15*time.Second, 100*time.Millisecond, "an undeployed credential is not found")
+	require.NotContains(t, a.listedHandles(a.token), second, "the gateway's sync drops it")
 }
 
 // A deployment made before an upstream change and a gateway settings change is restored with its own gateway
@@ -176,7 +227,7 @@ func TestRestoreRendersAgainstTheCurrentUpstream(t *testing.T) {
 	pulled := a.pull(uid, a.token)
 	require.Equal(t, "/first", pulled.Spec.Context, "the restored deployment's own gateway settings")
 	require.Equal(t, "https://u2.example.com/v1", pulled.Spec.Upstream.URL, "the current upstream")
-	require.Equal(t, "Bearer sk-pulled", pulled.Spec.Upstream.Auth.Value)
+	require.Equal(t, "Bearer sk-pulled", a.pullSecret(pulled.Spec.Upstream.Auth.Value, a.token))
 	require.Equal(t, "openai", pulled.Spec.Template)
 }
 

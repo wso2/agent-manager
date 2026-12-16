@@ -31,6 +31,8 @@ func NewMCPServerCmd(f *cmdutil.Factory) *cobra.Command {
 		Short:   "Manage the MCP servers in your organization",
 		Aliases: []string{"mcp-servers"},
 	}
+	cmd.AddCommand(NewListCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
 	cmd.AddCommand(NewInitCmd(f))
 	cmd.AddCommand(NewExportCmd(f))
 	return cmd
