@@ -16,7 +16,10 @@
 
 package config
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Config holds all configuration for the application
 type Config struct {
@@ -189,6 +192,38 @@ type Config struct {
 	// running at once, may take the organization past it; platform scans are
 	// never refused.
 	ShadowAgentsMaxStoredAgents int
+	// ShadowAgentsScanSlots is how many connections of platform scans one
+	// server process scans at once, across organizations
+	// (SHADOW_AGENTS_SCAN_SLOTS, default 4). Each holds what its platform
+	// returns in memory until it is saved, up to about 128 MiB.
+	ShadowAgentsScanSlots int
+	// ShadowAgentsOrgConnectionLimit is how many connections of one
+	// organization's scan are scanned at once, on all server processes
+	// together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT, default 2).
+	ShadowAgentsOrgConnectionLimit int
+	// ShadowAgentsOrgConnectionLimitBusy replaces
+	// ShadowAgentsOrgConnectionLimit for an organization while another
+	// organization's scan waits with none of its connections being scanned
+	// (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY, default 1). Connections
+	// already being scanned are never stopped. At most
+	// ShadowAgentsOrgConnectionLimit.
+	ShadowAgentsOrgConnectionLimitBusy int
+	// ShadowAgentsAPICallTimeout bounds one HTTP attempt of a platform scan
+	// or connection test (SHADOW_AGENTS_API_CALL_TIMEOUT, default 30s).
+	ShadowAgentsAPICallTimeout time.Duration
+	// ShadowAgentsConnectionTimeLimit bounds the scan of one OpenAI,
+	// Anthropic or Microsoft Foundry connection
+	// (SHADOW_AGENTS_CONNECTION_TIME_LIMIT, default 10m);
+	// ShadowAgentsGoogleConnectionTimeLimit (default 15m) and
+	// ShadowAgentsBedrockConnectionTimeLimit (default 20m) bound a Google
+	// Agent Platform and an AWS Bedrock connection.
+	ShadowAgentsConnectionTimeLimit        time.Duration
+	ShadowAgentsGoogleConnectionTimeLimit  time.Duration
+	ShadowAgentsBedrockConnectionTimeLimit time.Duration
+	// ShadowAgentsScanTimeLimit bounds a whole platform scan, from when it
+	// started (SHADOW_AGENTS_SCAN_TIME_LIMIT, default 60m). A connection not
+	// started by then is not scanned.
+	ShadowAgentsScanTimeLimit time.Duration
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

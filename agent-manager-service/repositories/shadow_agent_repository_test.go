@@ -442,161 +442,32 @@ func (s ShadowFindingSource) findingUUID(t *testing.T) uuid.UUID {
 	return id
 }
 
-func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
-	ctx := context.Background()
-	repo := NewShadowAgentRepository(db.GetDB())
-	ou := "ou-" + uuid.NewString()
-	s1 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}}
-	require.NoError(t, repo.CreateScan(ctx, s1))
-	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
-	err := repo.CreateScan(ctx, &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}})
-	assert.ErrorIs(t, err, utils.ErrShadowScanInProgress)
-
-	now := time.Now().UTC()
-	var claimed []models.ShadowScan
-	for i := 0; i < 50 && len(claimed) == 0; i++ {
-		got, err := repo.ClaimDueScans(ctx, now, time.Minute, 100)
-		require.NoError(t, err)
-		for _, s := range got {
-			if s.ID == s1.ID {
-				claimed = append(claimed, s)
-			} else {
-				// Another test's scan: release it.
-				db.GetDB().Exec("UPDATE shadow_scans SET status = 'queued', claimed_until = NULL WHERE id = ?", s.ID)
-			}
-		}
-	}
-	require.Len(t, claimed, 1)
-	assert.Equal(t, models.ShadowScanRunning, claimed[0].Status)
-	assert.Equal(t, 1, claimed[0].Attempts)
-
-	again, err := repo.ClaimDueScans(ctx, now, time.Minute, 100)
-	require.NoError(t, err)
-	for _, s := range again {
-		assert.NotEqual(t, s1.ID, s.ID, "a leased scan is not claimed twice")
-	}
-	expired, err := repo.ClaimDueScans(ctx, now.Add(2*time.Minute), time.Minute, 100)
-	require.NoError(t, err)
-	var reclaimed bool
-	for _, s := range expired {
-		if s.ID == s1.ID {
-			reclaimed = true
-			assert.Equal(t, 2, s.Attempts)
-		}
-	}
-	assert.True(t, reclaimed, "a scan whose lease ran out is claimed again")
-
-	finished := time.Now().UTC()
-	s1.Status, s1.FinishedAt, s1.Attempts = models.ShadowScanSucceeded, &finished, 2
-	s1.Results = []models.ShadowScanConnectionResult{{ConnectionID: "x", Outcome: "ok", Calls: []models.ShadowScanCallResult{}}}
-	ok, err := repo.FinishScan(ctx, s1)
-	require.NoError(t, err)
-	assert.True(t, ok, "a running scan is finished")
-	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}}
-	require.NoError(t, repo.CreateScan(ctx, s2), "a new scan can be queued once the last one finished")
-	latest, err := repo.LatestScan(ctx, ou)
-	require.NoError(t, err)
-	assert.Equal(t, s2.ID, latest.ID)
-}
-
-// A worker whose lease ran out and another worker re-claimed the scan is
-// fenced off by the claim's attempts: its renew, progress, apply and finish
-// change nothing, and the new holder's finish is recorded.
-func TestShadowScanLeaseTakeOverFencesTheOldWorker(t *testing.T) {
+func TestShadowScansOneActivePerOrg(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
 	ou := "ou-" + uuid.NewString()
 	c := newShadowConnection(t, repo, ou, "OpenAI")
+	s1 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{c.ID.String()}}
+	require.NoError(t, repo.CreateScan(ctx, s1))
 	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
-	scan := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{c.ID.String()}}
-	require.NoError(t, repo.CreateScan(ctx, scan))
+	var tasks []models.ShadowScanTask
+	require.NoError(t, db.GetDB().Where("scan_id = ?", s1.ID).Find(&tasks).Error)
+	require.Len(t, tasks, 1, "the scan's connection is queued as a task in the same transaction")
+	assert.Equal(t, c.ID.String(), tasks[0].ConnectionID)
+	assert.Equal(t, models.ShadowScanTaskQueued, tasks[0].Status)
+	assert.Equal(t, ou, tasks[0].OUID)
+	err := repo.CreateScan(ctx, &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{c.ID.String()}})
+	assert.ErrorIs(t, err, utils.ErrShadowScanInProgress)
+	var n int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_tasks WHERE ou_id = ?`, ou).Scan(&n).Error)
+	assert.EqualValues(t, 1, n, "a refused scan queues nothing")
 
-	// claim claims the scan at now, releasing other tests' scans.
-	claim := func(now time.Time) models.ShadowScan {
-		t.Helper()
-		for i := 0; i < 50; i++ {
-			got, err := repo.ClaimDueScans(ctx, now, time.Minute, 100)
-			require.NoError(t, err)
-			var mine *models.ShadowScan
-			for j := range got {
-				if got[j].ID == scan.ID {
-					mine = &got[j]
-				} else {
-					db.GetDB().Exec("UPDATE shadow_scans SET status = 'queued', claimed_until = NULL WHERE id = ?", got[j].ID)
-				}
-			}
-			if mine != nil {
-				return *mine
-			}
-		}
-		require.FailNow(t, "the scan was not claimed")
-		return models.ShadowScan{}
-	}
-	now := time.Now().UTC()
-	old := claim(now)
-	require.Equal(t, 1, old.Attempts)
-	// The old worker's lease runs out; another worker takes the scan over.
-	newer := claim(now.Add(2 * time.Minute))
-	require.Equal(t, 2, newer.Attempts)
-
-	renewed, err := repo.RenewScanLease(ctx, scan.ID, old.Attempts, now.Add(time.Hour))
+	require.NoError(t, db.GetDB().Exec("UPDATE shadow_scans SET status = 'succeeded' WHERE id = ?", s1.ID).Error)
+	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{c.ID.String()}}
+	require.NoError(t, repo.CreateScan(ctx, s2), "a new scan can be queued once the last one finished")
+	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
-	assert.False(t, renewed, "the old worker cannot renew the lease")
-	running, err := repo.ScanRunning(ctx, scan.ID, old.Attempts)
-	require.NoError(t, err)
-	assert.False(t, running, "the scan no longer runs under the old attempt")
-	stale := []models.ShadowScanConnectionResult{{ConnectionID: c.ID.String(), Outcome: "stale", Calls: []models.ShadowScanCallResult{}}}
-	ok, err := repo.UpdateScanProgress(ctx, scan.ID, old.Attempts, stale)
-	require.NoError(t, err)
-	assert.False(t, ok, "the old worker's progress is not written")
-	t0 := time.Now().UTC().Truncate(time.Microsecond)
-	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Attempt: old.Attempts,
-		Findings: []ShadowFindingInput{agentInput("agent_stale", "Stale", t0)},
-		Result:   &models.ShadowScanConnectionResult{ConnectionID: c.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
-	})
-	require.ErrorIs(t, err, utils.ErrShadowScanNotRunning)
-	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
-	require.NoError(t, err)
-	assert.Zero(t, total, "the old worker's agents are not written")
-	finished := time.Now().UTC()
-	oldFinish := old
-	oldFinish.Status, oldFinish.FinishedAt, oldFinish.Results = models.ShadowScanFailed, &finished, stale
-	ok, err = repo.FinishScan(ctx, &oldFinish)
-	require.NoError(t, err)
-	assert.False(t, ok, "the old worker cannot record the outcome")
-	got, err := repo.GetScan(ctx, ou, scan.ID)
-	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanRunning, got.Status)
-	assert.Equal(t, 2, got.Attempts)
-	assert.Empty(t, got.Results, "nothing the old worker wrote is kept")
-
-	// The new holder renews, saves and finishes.
-	renewed, err = repo.RenewScanLease(ctx, scan.ID, newer.Attempts, now.Add(time.Hour))
-	require.NoError(t, err)
-	assert.True(t, renewed)
-	running, err = repo.ScanRunning(ctx, scan.ID, newer.Attempts)
-	require.NoError(t, err)
-	assert.True(t, running)
-	n, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: scan.ID, ScanStartedAt: t0, Complete: true, Attempt: newer.Attempts,
-		Findings: []ShadowFindingInput{agentInput("agent_new", "New", t0)},
-		Result:   &models.ShadowScanConnectionResult{ConnectionID: c.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, 1, n)
-	got, err = repo.GetScan(ctx, ou, scan.ID)
-	require.NoError(t, err)
-	newFinish := newer
-	newFinish.Status, newFinish.FinishedAt, newFinish.Results, newFinish.FindingsCount =
-		models.ShadowScanSucceeded, &finished, got.Results, 1
-	ok, err = repo.FinishScan(ctx, &newFinish)
-	require.NoError(t, err)
-	assert.True(t, ok, "the new holder records the outcome")
-	got, err = repo.GetScan(ctx, ou, scan.ID)
-	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
-	assert.Equal(t, 1, got.FindingsCount)
+	assert.Equal(t, s2.ID, latest.ID)
 }
 
 // A pending scan waits for its scan command: the worker never claims it, it
@@ -624,11 +495,10 @@ func TestShadowPendingScans(t *testing.T) {
 	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
 	assert.Equal(t, queued.ID, latest.ID, "a newer pending scan does not hide the cloud scan in progress")
-	claimed, err := repo.ClaimDueScans(ctx, time.Now().UTC(), time.Minute, 100)
-	require.NoError(t, err)
-	for _, s := range claimed {
-		assert.NotEqual(t, pending.ID, s.ID, "the worker never claims a pending scan")
-	}
+	var pendingTasks int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_tasks WHERE scan_id IN (?, ?)`,
+		pending.ID, later.ID).Scan(&pendingTasks).Error)
+	assert.Zero(t, pendingTasks, "a pending scan has no task: the worker never claims it")
 	db.GetDB().Exec("UPDATE shadow_scans SET status = 'succeeded' WHERE id = ?", queued.ID)
 
 	n, err := repo.DeleteFinishedScans(ctx, ou)
@@ -700,27 +570,27 @@ func TestShadowCancelActiveScans(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, cancelled, "a finished scan is not cancelled again")
 
-	running := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanRunning, ConnectionIDs: []string{a.ID.String(), b.ID.String()}}
+	running := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{a.ID.String(), b.ID.String()}}
 	require.NoError(t, repo.CreateScan(ctx, running), "the cancelled scan no longer blocks a new one")
 	pendingCancelled, err := repo.CancelPendingScan(ctx, ou, running.ID, now)
 	require.NoError(t, err)
 	assert.False(t, pendingCancelled, "a running scan is not a pending one")
+	refs := startShadowTasks(t, running)
 	started := now.Add(-time.Minute)
 	finishedAt := now.Add(-time.Second)
-	progress := []models.ShadowScanConnectionResult{
-		{
-			ConnectionID: a.ID.String(), ConnectionName: a.Name, Provider: a.Provider, Outcome: "ok", FindingsCount: 2,
+	_, err = repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: running.ID, ScanStartedAt: now, Task: refs[a.ID.String()],
+		Findings: []ShadowFindingInput{agentInput("agent_a1", "A1", now), agentInput("agent_a2", "A2", now)},
+		Result: &models.ShadowScanConnectionResult{
+			ConnectionID: a.ID.String(), ConnectionName: a.Name, Provider: a.Provider, Outcome: "ok",
 			Calls: []models.ShadowScanCallResult{{Call: "GET /v1/agents", Outcome: "ok", Items: 2}}, StartedAt: &started, FinishedAt: &finishedAt,
 		},
-		{
-			ConnectionID: b.ID.String(), ConnectionName: b.Name, Provider: b.Provider, Outcome: models.ShadowConnectionRunning,
-			Calls: []models.ShadowScanCallResult{{Call: "GET /v1/agents", Outcome: "ok", Items: 1}}, StartedAt: &started,
-		},
-	}
-	ok, err := repo.UpdateScanProgress(ctx, running.ID, 0, progress)
+	})
 	require.NoError(t, err)
-	assert.True(t, ok)
-	ok, err = repo.ScanRunning(ctx, running.ID, 0)
+	ok, err := repo.UpdateScanTaskProgress(ctx, *refs[b.ID.String()], models.ShadowScanConnectionResult{
+		ConnectionID: b.ID.String(), ConnectionName: b.Name, Provider: b.Provider, Outcome: models.ShadowConnectionRunning,
+		Calls: []models.ShadowScanCallResult{{Call: "GET /v1/agents", Outcome: "ok", Items: 1}}, StartedAt: &started,
+	})
 	require.NoError(t, err)
 	assert.True(t, ok)
 
@@ -740,69 +610,63 @@ func TestShadowCancelActiveScans(t *testing.T) {
 	assert.Nil(t, got.Results[1].FinishedAt)
 	assert.Equal(t, 2, got.FindingsCount, "the agents of the connection that finished are counted")
 
-	ok, err = repo.ScanRunning(ctx, running.ID, 0)
-	require.NoError(t, err)
-	assert.False(t, ok)
-	ok, err = repo.UpdateScanProgress(ctx, running.ID, 0, []models.ShadowScanConnectionResult{})
+	ok, err = repo.UpdateScanTaskProgress(ctx, *refs[b.ID.String()], models.ShadowScanConnectionResult{ConnectionID: b.ID.String()})
 	require.NoError(t, err)
 	assert.False(t, ok, "progress no longer changes a cancelled scan")
-	ok, err = repo.FinishScan(ctx, &models.ShadowScan{
-		ID: running.ID, OUID: ou, Status: models.ShadowScanSucceeded,
-		Results: []models.ShadowScanConnectionResult{}, FinishedAt: &now,
+	_, err = repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: running.ID, ScanStartedAt: now, Task: refs[b.ID.String()],
+		Result: &models.ShadowScanConnectionResult{ConnectionID: b.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
 	})
-	require.NoError(t, err)
-	assert.False(t, ok, "the worker does not overwrite a cancelled scan")
+	require.ErrorIs(t, err, utils.ErrShadowScanNotRunning, "the worker does not overwrite a cancelled scan")
 	got, err = repo.GetScan(ctx, ou, running.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanFailed, got.Status)
 	assert.Len(t, got.Results, 2)
 
-	// A connection's agents and final result are saved together.
-	done := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanRunning, ConnectionIDs: []string{a.ID.String(), b.ID.String()}}
+	// A connection's agents and final result are saved together; the last
+	// connection to finish finishes the scan, which can then no longer be
+	// cancelled.
+	done := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{a.ID.String(), b.ID.String()}}
 	require.NoError(t, repo.CreateScan(ctx, done))
-	n, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-		OUID: ou, ConnectionID: a.ID, ScanID: done.ID, ScanStartedAt: now,
-		Findings:    []ShadowFindingInput{agentInput("agent_a", "A", now)},
-		Result:      &models.ShadowScanConnectionResult{ConnectionID: a.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
-		ResultIndex: 0,
+	refs = startShadowTasks(t, done)
+	fin, err := repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: done.ID, ScanStartedAt: now, Task: refs[a.ID.String()],
+		Findings: []ShadowFindingInput{agentInput("agent_a", "A", now)},
+		Result:   &models.ShadowScanConnectionResult{ConnectionID: a.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
+	assert.Equal(t, ShadowScanTaskFinish{Written: 1}, fin)
 	got, err = repo.GetScan(ctx, ou, done.ID)
 	require.NoError(t, err)
 	require.Len(t, got.Results, 2)
 	assert.Equal(t, "ok", got.Results[0].Outcome)
 	assert.Equal(t, 1, got.Results[0].FindingsCount)
 	assert.Equal(t, models.ShadowConnectionQueued, got.Results[1].Outcome, "a connection with no result yet is queued")
-	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-		OUID: ou, ConnectionID: b.ID, ScanID: done.ID, ScanStartedAt: now,
-		Result:      &models.ShadowScanConnectionResult{ConnectionID: b.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
-		ResultIndex: 1,
+	fin, err = repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: done.ID, ScanStartedAt: now, Task: refs[b.ID.String()],
+		Result: &models.ShadowScanConnectionResult{ConnectionID: b.ID.String(), Outcome: "partial", Calls: []models.ShadowScanCallResult{}},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, ShadowScanTaskFinish{ScanFinished: true, ScanStatus: models.ShadowScanPartial, ScanFindings: 1}, fin)
 	cancelled, err = repo.CancelActiveScan(ctx, ou, done.ID, now)
 	require.NoError(t, err)
-	assert.False(t, cancelled, "a scan whose connections all finished is left to its worker")
+	assert.False(t, cancelled, "a finished scan is not cancelled")
 	got, err = repo.GetScan(ctx, ou, done.ID)
 	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanRunning, got.Status)
-	ok, err = repo.FinishScan(ctx, &models.ShadowScan{
-		ID: done.ID, OUID: ou, Status: models.ShadowScanSucceeded, Results: got.Results, FindingsCount: 1, FinishedAt: &now,
-	})
-	require.NoError(t, err)
-	require.True(t, ok)
+	assert.Equal(t, models.ShadowScanPartial, got.Status)
+	assert.Equal(t, 1, got.FindingsCount)
 
 	// A result saved after the cancel committed writes nothing.
-	late := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanRunning, ConnectionIDs: []string{b.ID.String()}}
+	late := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{b.ID.String()}}
 	require.NoError(t, repo.CreateScan(ctx, late))
+	refs = startShadowTasks(t, late)
 	cancelled, err = repo.CancelActiveScan(ctx, ou, late.ID, now)
 	require.NoError(t, err)
 	require.True(t, cancelled)
-	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
-		OUID: ou, ConnectionID: b.ID, ScanID: late.ID, ScanStartedAt: now, Complete: true,
-		Findings:    []ShadowFindingInput{agentInput("agent_b", "B", now)},
-		Result:      &models.ShadowScanConnectionResult{ConnectionID: b.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
-		ResultIndex: 0,
+	_, err = repo.FinishScanTask(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: late.ID, ScanStartedAt: now, Complete: true, Task: refs[b.ID.String()],
+		Findings: []ShadowFindingInput{agentInput("agent_b", "B", now)},
+		Result:   &models.ShadowScanConnectionResult{ConnectionID: b.ID.String(), Outcome: "ok", Calls: []models.ShadowScanCallResult{}},
 	})
 	require.ErrorIs(t, err, utils.ErrShadowScanNotRunning)
 	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &late.ID, Limit: 10})
@@ -813,6 +677,24 @@ func TestShadowCancelActiveScans(t *testing.T) {
 	require.Len(t, got.Results, 1)
 	assert.Equal(t, models.ShadowConnectionCancelledMessage, got.Results[0].Message)
 	assert.Zero(t, got.FindingsCount)
+}
+
+// startShadowTasks starts scan and its tasks as a worker's claim does, and
+// returns each connection's claimed task.
+func startShadowTasks(t *testing.T, scan *models.ShadowScan) map[string]*ShadowScanTaskRef {
+	t.Helper()
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_scans SET status = 'running', started_at = NOW() WHERE id = ?`,
+		scan.ID).Error)
+	var tasks []models.ShadowScanTask
+	require.NoError(t, db.GetDB().Raw(`UPDATE shadow_scan_tasks
+		SET status = 'running', attempts = attempts + 1, claimed_until = NOW() + interval '1 hour'
+		WHERE scan_id = ? RETURNING *`, scan.ID).Scan(&tasks).Error)
+	out := map[string]*ShadowScanTaskRef{}
+	for _, task := range tasks {
+		out[task.ConnectionID] = &ShadowScanTaskRef{ID: task.ID, ScanID: task.ScanID, Attempt: task.Attempts}
+	}
+	require.Len(t, out, len(scan.ConnectionIDs))
+	return out
 }
 
 // Clearing deletes only finished scans with their per-scan agent lists;
@@ -831,11 +713,7 @@ func TestShadowDeleteFinishedScans(t *testing.T) {
 		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0)},
 	})
 	require.NoError(t, err)
-	require.NoError(t, db.GetDB().Exec("UPDATE shadow_scans SET status = 'running' WHERE id = ?", done.ID).Error)
-	done.Status = models.ShadowScanSucceeded
-	ok, err := repo.FinishScan(ctx, done)
-	require.NoError(t, err)
-	require.True(t, ok)
+	require.NoError(t, db.GetDB().Exec("UPDATE shadow_scans SET status = 'succeeded' WHERE id = ?", done.ID).Error)
 	running := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanRunning, ConnectionIDs: []string{}}
 	require.NoError(t, repo.CreateScan(ctx, running))
 

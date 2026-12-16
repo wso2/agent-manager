@@ -85,6 +85,13 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 			col("ou_id", "text", "NO", ""), col("scan_id", "uuid", "NO", ""),
 			col("finding_id", "uuid", "NO", ""),
 		},
+		"shadow_scan_tasks": {
+			id, col("scan_id", "uuid", "NO", ""), col("ou_id", "text", "NO", ""),
+			col("connection_id", "text", "NO", ""), col("status", "text", "NO", "'queued'::text"),
+			col("attempts", "integer", "NO", "0"), col("releases", "integer", "NO", "0"),
+			col("claimed_until", ts, "YES", ""), col("created_at", ts, "NO", now),
+			col("started_at", ts, "YES", ""), col("finished_at", ts, "YES", ""),
+		},
 	}
 	for table, want := range wantColumns {
 		var got []string
@@ -129,6 +136,18 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 	exec(t, g, `INSERT INTO shadow_finding_signals (ou_id, finding_id, code, source)
 		VALUES ('org-060', ?, 'github.d1_agent_dependency', 'agent.py')`, finding)
 	exec(t, g, `INSERT INTO shadow_scan_findings (ou_id, scan_id, finding_id) VALUES ('org-060', ?, ?)`, pending, finding)
+
+	// One task per connection of a scan, in a known status, and tasks go with their scan.
+	task := uuid.New()
+	exec(t, g, `INSERT INTO shadow_scans (id, ou_id, status, connection_ids) VALUES (?, 'org-060-tasks', 'queued', ?::jsonb)`,
+		task, `["`+conn.String()+`"]`)
+	exec(t, g, `INSERT INTO shadow_scan_tasks (scan_id, ou_id, connection_id) VALUES (?, 'org-060-tasks', ?)`, task, conn.String())
+	require.Error(t, g.Exec(`INSERT INTO shadow_scan_tasks (scan_id, ou_id, connection_id) VALUES (?, 'org-060-tasks', ?)`,
+		task, conn.String()).Error, "one task per connection of a scan")
+	require.Error(t, g.Exec(`INSERT INTO shadow_scan_tasks (scan_id, ou_id, connection_id, status) VALUES (?, 'org-060-tasks', 'x', 'lost')`,
+		task).Error, "an unknown status is refused")
+	exec(t, g, `DELETE FROM shadow_scans WHERE id = ?`, task)
+	assert.Zero(t, count(`SELECT COUNT(*) FROM shadow_scan_tasks WHERE scan_id = ?`, task), "tasks go with their scan")
 
 	exec(t, g, `DELETE FROM shadow_connections WHERE id = ?`, conn)
 	assert.Zero(t, count(`SELECT COUNT(*) FROM shadow_findings WHERE id = ?`, finding), "a connection's agents go with it")

@@ -1144,11 +1144,15 @@ func ProvideAgentIdentityInjectionServiceWithEndpointResolver(
 // share one HTTP client that follows a
 // redirect only to the same origin, so a stored credential never leaves the
 // endpoint the org configured, and that reaches only public addresses unless
-// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set.
+// SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS is set. Each HTTP attempt, the AWS
+// and Azure SDKs' included, takes at most SHADOW_AGENTS_API_CALL_TIMEOUT.
 func ProvideShadowConnectors(cfg config.Config, logger *slog.Logger) services.ShadowConnectors {
 	httpClient := shadowagents.NewPublicHTTPClient()
 	if cfg.ShadowAgentsAllowPrivateEndpoints {
 		httpClient = shadowagents.NewHTTPClient(nil)
+	}
+	if cfg.ShadowAgentsAPICallTimeout > 0 {
+		httpClient.Timeout = cfg.ShadowAgentsAPICallTimeout
 	}
 	all := []shadowagents.Connector{openai.New(httpClient, logger), anthropic.New(httpClient, logger), bedrock.New(httpClient, logger), google.New(httpClient, logger), azure.NewFoundry(httpClient, logger)}
 	out := make(services.ShadowConnectors, len(all))
