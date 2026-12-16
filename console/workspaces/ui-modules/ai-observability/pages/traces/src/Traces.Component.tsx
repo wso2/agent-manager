@@ -25,8 +25,9 @@ import {
   PageLayout,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
-import { useParams, useSearchParams } from "react-router-dom";
+import { generatePath, useParams, useSearchParams } from "react-router-dom";
 import {
+  absoluteRouteMap,
   GetTraceListPathParams,
   TraceExportResponse,
   TraceFilters,
@@ -53,6 +54,7 @@ import {
   TraceColumnsMenu,
   TraceDetails,
   TraceFilterBar,
+  TraceTitleMeta,
   TracesView,
 } from "./subComponents";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
@@ -191,6 +193,21 @@ export const TracesComponent: React.FC = () => {
         : undefined,
     [canReadScores, monitorList],
   );
+  // With no monitor, nothing scores the agent's traces: the trace drawer says so, and
+  // links to adding one for those who may.
+  const canWriteMonitors = useFeatureAccess("monitor_write");
+  const hasNoMonitors = canReadScores && monitorList?.monitors?.length === 0;
+  const createMonitorPath = useMemo(
+    () =>
+      canWriteMonitors && orgId && projectId && agentId && envId
+        ? generatePath(
+            absoluteRouteMap.children.org.children.projects.children.agents.children
+              .environment.children.evaluation.children.monitor.children.create.path,
+            { orgId, projectId, agentId, envId },
+          )
+        : undefined,
+    [canWriteMonitors, orgId, projectId, agentId, envId],
+  );
 
   const {
     data: traceData,
@@ -231,6 +248,13 @@ export const TracesComponent: React.FC = () => {
   const selectedTrace = useMemo(
     () => searchParams.get("selectedTrace"),
     [searchParams],
+  );
+
+  // The selected trace's row, for what the trace has as a whole: its conversation in
+  // the drawer's title, and its time, size and tokens in the summary.
+  const selectedTraceOverview = useMemo(
+    () => traceData?.traces.find((t) => t.traceId === selectedTrace),
+    [traceData, selectedTrace],
   );
 
   const handleTraceSelect = useCallback(
@@ -488,11 +512,20 @@ export const TracesComponent: React.FC = () => {
           fullscreen={drawerFullscreen}
         >
           <DrawerHeader
-            title="Trace Details"
+            title={selectedTrace ? "Trace Details:" : "Trace Details"}
             icon={<Workflow size={24} />}
             onClose={handleCloseDrawer}
             isFullscreen={drawerFullscreen}
             onToggleFullscreen={() => setDrawerFullscreen(v => !v)}
+            meta={
+              selectedTrace && (
+                <TraceTitleMeta
+                  traceId={selectedTrace}
+                  conversationId={selectedTraceOverview?.conversationId}
+                  onConversationSelect={handleConversationSelect}
+                />
+              )
+            }
           />
           <DrawerContent>
             {selectedTrace &&
@@ -510,6 +543,9 @@ export const TracesComponent: React.FC = () => {
                 startTime={resolvedTimeRange.startTime}
                 endTime={resolvedTimeRange.endTime}
                 includeScores={canReadScores}
+                overview={selectedTraceOverview}
+                hasNoMonitors={hasNoMonitors}
+                createMonitorPath={createMonitorPath}
               />
             ) : null}
           </DrawerContent>

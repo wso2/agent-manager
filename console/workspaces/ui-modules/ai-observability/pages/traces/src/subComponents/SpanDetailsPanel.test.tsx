@@ -83,32 +83,40 @@ describe("SpanDetailsPanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("heads the panel with kind, name, status, duration, tokens and model", () => {
+  it("heads the panel with kind, name, status, duration, token usage and model", () => {
     setup();
     expect(
       screen.getByRole("heading", { name: "ChatOpenAI.chat" }),
     ).toBeInTheDocument();
     expect(screen.getByText("LLM")).toBeInTheDocument();
     expect(screen.getByText("Success")).toBeInTheDocument();
-    expect(screen.getByText(/12\.21s/)).toHaveTextContent(
-      "12.21s · 912 tokens",
-    );
+    expect(screen.getByText(/12\.21s/)).toHaveTextContent(/^12\.21s$/);
+    const usage = screen.getByRole("group", { name: "Token usage" });
+    expect(usage).toHaveTextContent("912Tokens");
+    expect(usage).toHaveTextContent("900Input");
+    expect(usage).toHaveTextContent("12Output");
+    expect(within(usage).queryByText("Cache read")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Model")).toHaveTextContent("openai/gpt-4o");
     expect(screen.getByLabelText("Temperature")).toHaveTextContent("0.2");
   });
 
-  it("heads the panel with the row's tokens, not the span's own details", () => {
+  it("shows the row's tokens, not the span's own details", () => {
     // A tool span that reports gen_ai.usage.* has tokens in its row, and no data in its details.
     setup(
       { ...llmSpan, name: "execute_tool search", ampAttributes: { kind: "tool" } },
       { inputTokens: 30, outputTokens: 5, totalTokens: 35 },
     );
-    expect(screen.getByText(/12\.21s/)).toHaveTextContent("12.21s · 35 tokens");
+    expect(screen.getByRole("group", { name: "Token usage" })).toHaveTextContent("35Tokens");
   });
 
-  it("leaves tokens out of the header when the row has none", () => {
+  it("shows the input read from the cache when the span reports it", () => {
+    setup(llmSpan, { ...rowTokens, cacheReadInputTokens: 640 });
+    expect(screen.getByRole("group", { name: "Token usage" })).toHaveTextContent("640Cache read");
+  });
+
+  it("shows no token usage when the row has none", () => {
     setup(llmSpan, null);
-    expect(screen.getByText(/12\.21s/)).toHaveTextContent(/^12\.21s$/);
+    expect(screen.queryByRole("group", { name: "Token usage" })).not.toBeInTheDocument();
   });
 
   it("shows a CrewAI agent's usage as the crew's, apart from the span's own tokens", () => {
@@ -126,7 +134,7 @@ describe("SpanDetailsPanel", () => {
       },
       null,
     );
-    expect(screen.getByText(/12\.21s/)).toHaveTextContent(/^12\.21s$/);
+    expect(screen.queryByRole("group", { name: "Token usage" })).not.toBeInTheDocument();
     expect(screen.getByText("Crew: 1,500 tokens")).toBeInTheDocument();
   });
 
@@ -205,7 +213,7 @@ describe("SpanDetailsPanel", () => {
         data: { name: "search" },
       },
     };
-    const { rerender } = setup(failed);
+    const { rerender } = setup(failed, null);
     expect(screen.getByText("TimeoutError")).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "Attributes" }),
@@ -249,7 +257,7 @@ describe("SpanDetailsPanel", () => {
       ...llmSpan,
       ampAttributes: { kind: "tool", status: { error: true, message: "boom" } },
     };
-    const { rerender } = setup(failed);
+    const { rerender } = setup(failed, null);
     fireEvent.click(screen.getByRole("tab", { name: "Status" }));
     rerender(
       <ThemeProvider theme={createTheme()}>

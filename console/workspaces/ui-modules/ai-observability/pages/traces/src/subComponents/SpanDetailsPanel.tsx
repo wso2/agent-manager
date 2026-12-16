@@ -17,7 +17,7 @@
  */
 
 import { Box, Chip, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
-import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
+import type { LLMTokenUsage, ScoreValue, Span } from "@agent-management-platform/types";
 import { Brain, Check, Coins, Database, Filter, Package, Thermometer, X } from "@wso2/oxygen-ui-icons-react";
 import { useMemo, useState } from "react";
 import { FadeIn } from "@agent-management-platform/views";
@@ -29,6 +29,9 @@ import { ToolsSection } from "./spanDetails/ToolsSection";
 import { getSpanMeta } from "./spanDetails/spanMeta";
 import { extractActionReason } from "./spanDetails/statusMessage";
 import { SpanKindBadge } from "./spanTree/SpanKindBadge";
+import { fadeInSx } from "./spanTree/motion";
+import { ScoreCards } from "./TraceScores";
+import { TokenUsageCard } from "./TokenUsage";
 import { formatSpanDuration } from "./spanTree/spanTree";
 
 interface SpanDetailsPanelProps {
@@ -38,6 +41,8 @@ interface SpanDetailsPanelProps {
    * span's row in the tree; undefined when it reports none.
    */
   tokens?: LLMTokenUsage;
+  /** The span's scores, shown under its name and tags. */
+  scores?: ScoreValue[];
 }
 
 /** The framework CrewAI agent spans report, whose token usage is the whole crew's. */
@@ -65,8 +70,11 @@ function StatusChip({ span }: { span: Span }) {
   );
 }
 
-/** The selected span: a header with its kind, name, status and cost, then tabs. */
-export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
+/**
+ * The selected span: a header with its kind, name, status, duration, tags, token usage
+ * and scores, then tabs.
+ */
+export function SpanDetailsPanel({ span, tokens, scores = [] }: SpanDetailsPanelProps) {
   const [tab, setTab] = useState<TabId>("overview");
   const meta = useMemo(() => (span ? getSpanMeta(span) : {}), [span]);
   const hasTools = !!meta.tools?.length;
@@ -124,13 +132,6 @@ export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
             sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
           >
             {formatSpanDuration(span.durationInNanos)}
-            {tokens && (
-              <Tooltip
-                title={`${tokens.inputTokens.toLocaleString()} input tokens, ${tokens.outputTokens.toLocaleString()} output tokens`}
-              >
-                <span>{` · ${tokens.totalTokens.toLocaleString()} tokens`}</span>
-              </Tooltip>
-            )}
           </Typography>
         </Stack>
         {chips.length > 0 && (
@@ -140,6 +141,24 @@ export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
                 <Chip icon={c.icon} size="small" variant="outlined" label={c.label} />
               </Tooltip>
             ))}
+          </Stack>
+        )}
+        {/* Token usage and scores share a row, each under its label, and wrap when narrow. */}
+        {(tokens || scores.length > 0) && (
+          <Stack direction="row" spacing={1.5} alignItems="flex-start" flexWrap="wrap" useFlexGap>
+            {tokens && (
+              <Stack spacing={0.75} sx={{ flexShrink: 0, maxWidth: "100%" }}>
+                <Typography variant="caption" color="text.secondary">
+                  Token usage
+                </Typography>
+                <TokenUsageCard usage={tokens} />
+              </Stack>
+            )}
+            {scores.length > 0 && (
+              <Box sx={{ flex: 1, minWidth: 240 }}>
+                <ScoreCards label="Span scores" values={scores} />
+              </Box>
+            )}
           </Stack>
         )}
         <Tabs
@@ -157,17 +176,28 @@ export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
           {hasStatus && <Tab label="Status" value="status" />}
         </Tabs>
       </Stack>
-      <Box sx={{ flexGrow: 1, minHeight: 0, overflowY: "auto", px: 2.5 }}>
-        <FadeIn key={`${span.spanId}-${activeTab}`}>
-          {activeTab === "overview" && <Overview span={span} />}
-          {activeTab === "tools" && <ToolsSection tools={meta.tools ?? []} />}
-          {activeTab === "attributes" && span.attributes && <AttributesTable attributes={span.attributes} />}
-          {activeTab === "raw" && <AttributesSection attributes={span as unknown as Record<string, unknown>} />}
-          {activeTab === "status" && span.ampAttributes?.status && (
-            <StatusSection status={span.ampAttributes.status} />
-          )}
-        </FadeIn>
-      </Box>
+      {activeTab === "raw" ? (
+        // Raw JSON's editor scrolls itself, so its tab fills what is left and doesn't scroll.
+        <Box
+          key={`${span.spanId}-raw`}
+          sx={{ flexGrow: 1, minHeight: 0, overflow: "hidden", px: 2.5, pb: 2, ...fadeInSx }}
+        >
+          <AttributesSection attributes={span as unknown as Record<string, unknown>} />
+        </Box>
+      ) : (
+        <Box sx={{ flexGrow: 1, minHeight: 0, overflowY: "auto", px: 2.5 }}>
+          <FadeIn key={`${span.spanId}-${activeTab}`}>
+            {activeTab === "overview" && <Overview span={span} />}
+            {activeTab === "tools" && <ToolsSection tools={meta.tools ?? []} />}
+            {activeTab === "attributes" && span.attributes && (
+              <AttributesTable attributes={span.attributes} />
+            )}
+            {activeTab === "status" && span.ampAttributes?.status && (
+              <StatusSection status={span.ampAttributes.status} />
+            )}
+          </FadeIn>
+        </Box>
+      )}
     </Stack>
   );
 }

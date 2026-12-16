@@ -42,6 +42,11 @@ import {
   MOTION_MS,
   prefersReducedMotion,
 } from "./motion";
+import {
+  formatScore,
+  type SpanEvaluatorScore,
+  type TraceSpanScores,
+} from "../TraceScores";
 import { SpanFilterChips, SpanFiltersButton } from "./SpanFilters";
 import {
   SpanKindBadge,
@@ -114,6 +119,63 @@ function saveColumns(columns: SpanColumn[]) {
   } catch {
     // Not remembered; it still applies while the drawer is open.
   }
+}
+
+// The score columns: the average, and one per evaluator. Kept apart from the columns
+// above, since which evaluators exist depends on the trace.
+export const AVERAGE_SCORE_COLUMN = "average";
+const DEFAULT_SCORE_COLUMNS = [AVERAGE_SCORE_COLUMN];
+const SCORE_COLUMNS_STORAGE_KEY = "amp.traces.spanScoreColumns";
+const evaluatorColumn = (name: string) => `evaluator:${name}`;
+
+function loadScoreColumns(): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(SCORE_COLUMNS_STORAGE_KEY) ?? "null",
+    );
+    if (Array.isArray(saved)) {
+      return saved.filter((k): k is string => typeof k === "string");
+    }
+  } catch {
+    // Use the default below.
+  }
+  return DEFAULT_SCORE_COLUMNS;
+}
+
+function saveScoreColumns(columns: string[]) {
+  try {
+    localStorage.setItem(SCORE_COLUMNS_STORAGE_KEY, JSON.stringify(columns));
+  } catch {
+    // Not remembered; it still applies while the drawer is open.
+  }
+}
+
+/** A score cell, like the tokens cell: a percentage, "Skipped" or a dash. */
+function SpanScore({ value, title }: { value?: SpanEvaluatorScore; title?: string }) {
+  if (value?.score === undefined) {
+    const skipped = !!value;
+    const content = (
+      <Typography variant="body2" component="span" color="text.disabled" sx={{ whiteSpace: "nowrap" }}>
+        {skipped ? "Skipped" : "—"}
+      </Typography>
+    );
+    return skipped && value.skipReason ? (
+      <Tooltip title={value.skipReason}>{content}</Tooltip>
+    ) : (
+      content
+    );
+  }
+  const text = (
+    <Typography
+      variant="body2"
+      component="span"
+      color="text.secondary"
+      sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+    >
+      {formatScore(value.score)}
+    </Typography>
+  );
+  return title ? <Tooltip title={title}>{text}</Tooltip> : text;
 }
 
 // Kinds shown on a collapsed row before the rest fold into "+N".
@@ -348,6 +410,8 @@ interface SpanTreeTableProps {
   onSelect: (span: Span) => void;
   /** The trace's span count, when the API sent only the first `spans.length` of it. */
   totalSpans?: number;
+  /** The trace's scores by span, for the score columns. Omit to show no score columns. */
+  spanScores?: TraceSpanScores;
 }
 
 // The card behind a parent row: its gap to the row's top and bottom (the sheets sit in
@@ -521,6 +585,7 @@ export function SpanTreeTable({
   selectedSpanId,
   onSelect,
   totalSpans,
+  spanScores,
 }: SpanTreeTableProps) {
   const tree = useMemo(() => buildSpanTree(spans), [spans]);
   const hidden = useMemo(() => summarizeDescendants(tree), [tree]);
@@ -534,6 +599,27 @@ export function SpanTreeTable({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columns, setColumns] = useState<SpanColumn[]>(loadColumns);
   const show = (c: SpanColumn) => columns.includes(c);
+  const [scoreColumns, setScoreColumns] = useState<string[]>(loadScoreColumns);
+  // Only this trace's evaluators are offered; a remembered one this trace lacks stays
+  // remembered for the next trace that has it.
+  const scoreOptions = useMemo(
+    () =>
+      spanScores
+        ? [
+            // Set apart from the span's own columns, and named as evaluator scores.
+            { key: AVERAGE_SCORE_COLUMN, label: "Average evaluator score", dividerBefore: true },
+            ...spanScores.evaluators.map((name) => ({
+              key: evaluatorColumn(name),
+              label: `Eval: ${name}`,
+            })),
+          ]
+        : [],
+    [spanScores],
+  );
+  const showAverage = !!spanScores && scoreColumns.includes(AVERAGE_SCORE_COLUMN);
+  const shownEvaluators = (spanScores?.evaluators ?? []).filter((name) =>
+    scoreColumns.includes(evaluatorColumn(name)),
+  );
   const win = useMemo(() => traceWindow(spans), [spans]);
   const [axisWidth, setAxisWidth] = useState(0);
   // The columns after the name column, for a collapsed row's card to reach across.
@@ -658,11 +744,20 @@ export function SpanTreeTable({
           onOpenChange={setFiltersOpen}
         />
         <ColumnsMenu
-          options={SPAN_COLUMNS}
-          visibleColumns={columns}
+          options={[...SPAN_COLUMNS, ...scoreOptions]}
+          visibleColumns={[...columns, ...scoreColumns]}
           onChange={(next) => {
-            setColumns(next);
-            saveColumns(next);
+            const nextColumns = SPAN_COLUMNS.map((c) => c.key).filter((k) => next.includes(k));
+            const offered = new Set(scoreOptions.map((o) => o.key));
+            // Keep remembered evaluators this trace doesn't offer.
+            const nextScores = [
+              ...scoreColumns.filter((k) => !offered.has(k)),
+              ...scoreOptions.map((o) => o.key).filter((k) => next.includes(k)),
+            ];
+            setColumns(nextColumns);
+            saveColumns(nextColumns);
+            setScoreColumns(nextScores);
+            saveScoreColumns(nextScores);
           }}
         />
       </Stack>
@@ -716,6 +811,27 @@ export function SpanTreeTable({
                     </Box>
                   </ListingTable.Cell>
                 )}
+                {showAverage && (
+                  <ListingTable.Cell align="right" width={88}>
+                    <Box component="span" sx={{ whiteSpace: "nowrap", ...fadeInSx }}>
+                      Avg score
+                    </Box>
+                  </ListingTable.Cell>
+                )}
+                {shownEvaluators.map((name) => (
+                  <ListingTable.Cell key={name} align="right" width={104}>
+                    <Tooltip title={name}>
+                      <Typography
+                        variant="inherit"
+                        component="span"
+                        noWrap
+                        sx={{ display: "block", maxWidth: 104, ...fadeInSx }}
+                      >
+                        {name}
+                      </Typography>
+                    </Tooltip>
+                  </ListingTable.Cell>
+                ))}
                 {show("time") && (
                   <ListingTable.Cell align="right" width={88}>
                     <Box component="span" sx={fadeInSx}>
@@ -894,6 +1010,44 @@ export function SpanTreeTable({
                         </Box>
                       </ListingTable.Cell>
                     )}
+                    {showAverage && (
+                      <ListingTable.Cell align="right">
+                        <Box
+                          component="span"
+                          sx={{ display: "inline-block", position: "relative", ...motion }}
+                        >
+                          {(() => {
+                            const summary = spanScores?.bySpan.get(span.spanId);
+                            return (
+                              <SpanScore
+                                value={
+                                  summary?.average !== undefined
+                                    ? { score: summary.average }
+                                    : undefined
+                                }
+                                title={
+                                  summary && summary.scoredCount > 1
+                                    ? `Average of ${summary.scoredCount} evaluators`
+                                    : undefined
+                                }
+                              />
+                            );
+                          })()}
+                        </Box>
+                      </ListingTable.Cell>
+                    )}
+                    {shownEvaluators.map((name) => (
+                      <ListingTable.Cell key={name} align="right">
+                        <Box
+                          component="span"
+                          sx={{ display: "inline-block", position: "relative", ...motion }}
+                        >
+                          <SpanScore
+                            value={spanScores?.bySpan.get(span.spanId)?.evaluators.get(name)}
+                          />
+                        </Box>
+                      </ListingTable.Cell>
+                    ))}
                     {show("time") && (
                       <ListingTable.Cell align="right">
                         <Typography

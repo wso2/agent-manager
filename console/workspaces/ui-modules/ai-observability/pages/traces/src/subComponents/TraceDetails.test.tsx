@@ -74,7 +74,10 @@ function mockTrace() {
   );
 }
 
-const renderDetails = (includeScores?: boolean) =>
+const renderDetails = (
+  includeScores?: boolean,
+  extra: Partial<React.ComponentProps<typeof TraceDetails>> = {},
+) =>
   render(
     <ThemeProvider theme={createTheme()}>
       <TraceDetails
@@ -86,6 +89,7 @@ const renderDetails = (includeScores?: boolean) =>
         startTime="2026-11-01T00:00:00Z"
         endTime="2026-11-02T00:00:00Z"
         includeScores={includeScores}
+        {...extra}
       />
     </ThemeProvider>,
   );
@@ -149,16 +153,77 @@ describe("TraceDetails", () => {
     expect(within(heading.parentElement as HTMLElement).getByText("Gateway")).toBeInTheDocument();
   });
 
-  it("shows the trace's scores, then the selected span's, when asked for scores", () => {
+  it("shows the trace's scores above the spans, and a span's under its name", () => {
     mockScoredTrace();
     renderDetails(true);
     expect(vi.mocked(useTrace).mock.calls[0][7]).toBe(true);
-    expect(screen.getByText("Trace scores")).toBeInTheDocument();
+    const traceScores = screen.getByText("Trace scores");
+    const table = screen.getByRole("table", { name: "Spans" });
+    expect(traceScores.compareDocumentPosition(table)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     expect(screen.getByText("Helpfulness")).toBeInTheDocument();
-    expect(screen.queryByText("Latency")).not.toBeInTheDocument();
+    expect(screen.queryByText("Span scores")).not.toBeInTheDocument();
     fireEvent.click(treeRow("external_processing.process"));
-    expect(screen.getByText("Span scores")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: "external_processing.process" });
+    const spanScores = screen.getByText("Span scores");
+    expect(heading.compareDocumentPosition(spanScores)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     expect(screen.getByText("Latency")).toBeInTheDocument();
+  });
+
+  it("sums the trace up from its row, leaving its IDs to the drawer's title", () => {
+    renderDetails(false, {
+      overview: {
+        traceId: "t",
+        rootSpanId: "root",
+        rootSpanName: "invoke_agent bot",
+        startTime: "2026-11-01T12:00:00Z",
+        endTime: "2026-11-01T12:00:01Z",
+        durationInNanos: 1_000_000_000,
+        spanCount: 2,
+        conversationId: "conv-42",
+      },
+    });
+    const summaryCard = screen.getByRole("region", { name: "Trace summary" });
+    expect(within(summaryCard).getByText("Started")).toBeInTheDocument();
+    expect(within(summaryCard).getByText("Spans")).toBeInTheDocument();
+    expect(within(summaryCard).queryByText("Trace ID")).not.toBeInTheDocument();
+    expect(screen.queryByText("conv-42")).not.toBeInTheDocument();
+  });
+
+  it("shows the trace's tokens with their input and output split", () => {
+    renderDetails(false, {
+      overview: {
+        traceId: "t",
+        rootSpanId: "root",
+        rootSpanName: "invoke_agent bot",
+        startTime: "2026-11-01T12:00:00Z",
+        endTime: "2026-11-01T12:00:01Z",
+        durationInNanos: 1_000_000_000,
+        spanCount: 2,
+        tokenUsage: { inputTokens: 20_100, outputTokens: 6_127, totalTokens: 26_227 },
+      },
+    });
+    expect(screen.getByText("26,227")).toBeInTheDocument();
+    expect(screen.getByText("20,100 in · 6,127 out")).toBeInTheDocument();
+  });
+
+  it("shows no summary from another trace's row", () => {
+    renderDetails(false, {
+      overview: {
+        traceId: "other",
+        rootSpanId: "r",
+        rootSpanName: "x",
+        startTime: "2026-11-01T12:00:00Z",
+        endTime: "2026-11-01T12:00:01Z",
+        durationInNanos: 1,
+        spanCount: 1,
+        conversationId: "conv-42",
+      },
+    });
+    expect(screen.queryByRole("region", { name: "Trace summary" })).not.toBeInTheDocument();
   });
 
   it("neither asks for nor shows scores without the permission to read them", () => {

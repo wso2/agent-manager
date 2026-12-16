@@ -19,6 +19,7 @@
 import { NoDataFound, TextInput } from "@agent-management-platform/views";
 import Editor, { type Monaco } from "@monaco-editor/react";
 import {
+  Box,
   Stack,
   useColorScheme,
   Typography,
@@ -287,8 +288,10 @@ export function AttributesSection({ attributes }: AttributesSectionProps) {
     );
   }
 
+  // Fills the height it is given: the search on top, and the editor, which scrolls
+  // itself, in the rest, so nothing around it needs to scroll too.
   return (
-    <Stack direction="column" spacing={2}>
+    <Stack direction="column" spacing={2} sx={{ height: "100%", minHeight: 0 }}>
       <Stack
         spacing={1}
         pt={2}
@@ -345,34 +348,38 @@ export function AttributesSection({ attributes }: AttributesSectionProps) {
           </Stack>
         )}
       </Stack>
-      <Editor
-        height="calc(100vh - 266px)"
-        theme={
-          colorSchemeMode === "dark" ? CUSTOM_DARK_THEME : CUSTOM_LIGHT_THEME
-        }
-        value={attributesText}
-        language="json"
-        beforeMount={handleEditorWillMount}
-        onMount={handleEditorMount}
-        options={{
-          readOnly: true,
-          contextmenu: false,
-          minimap: {
-            enabled: false,
-          },
-          scrollBeyondLastLine: false,
-          scrollbar: {
-            horizontal: "auto",
-            vertical: "auto",
-          },
-          wordWrap: "on",
-          folding: true,
-          foldingStrategy: "auto",
-          showFoldingControls: "always",
-          foldingHighlight: true,
-          unfoldOnClickAfterEndOfLine: true,
-        }}
-      />
+      <Box sx={{ flex: 1, minHeight: 0 }}>
+        <Editor
+          height="100%"
+          theme={
+            colorSchemeMode === "dark" ? CUSTOM_DARK_THEME : CUSTOM_LIGHT_THEME
+          }
+          value={attributesText}
+          language="json"
+          beforeMount={handleEditorWillMount}
+          onMount={handleEditorMount}
+          options={{
+            readOnly: true,
+            contextmenu: false,
+            minimap: {
+              enabled: false,
+            },
+            scrollBeyondLastLine: false,
+            scrollbar: {
+              horizontal: "auto",
+              vertical: "auto",
+            },
+            wordWrap: "on",
+            folding: true,
+            foldingStrategy: "auto",
+            showFoldingControls: "always",
+            foldingHighlight: true,
+            unfoldOnClickAfterEndOfLine: true,
+            // Follows its box, as when the drawer is maximized or restored.
+            automaticLayout: true,
+          }}
+        />
+      </Box>
     </Stack>
   );
 }

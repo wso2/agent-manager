@@ -19,13 +19,14 @@
 import { Box, Card, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
 import { useTrace, useSpanDetail } from "@agent-management-platform/api-client";
 import { FadeIn, NoDataFound } from "@agent-management-platform/views";
-import { Span, TraceSpanSummary } from "@agent-management-platform/types";
+import { Span, TraceOverview, TraceSpanSummary } from "@agent-management-platform/types";
 import { Workflow } from "@wso2/oxygen-ui-icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
 import { fadeInSx } from "./spanTree/motion";
 import { SpanTreeTable } from "./spanTree/SpanTreeTable";
-import { TraceScores } from "./TraceScores";
+import { spanScoreSummaries, spanScoreValues, traceScoreValues } from "./TraceScores";
+import { TraceSummary } from "./TraceSummary";
 
 /** A centred spinner filling the space it stands in for (UX_GUIDELINES.md §3). */
 function Loading({ label }: { label: string }) {
@@ -86,6 +87,12 @@ interface TraceDetailsProps {
   endTime: string;
   // Reads and shows the trace's scores; needs the permission to read them.
   includeScores?: boolean;
+  /** The trace's row in the list, for what the trace has as a whole. */
+  overview?: TraceOverview;
+  /** The agent has no monitor, so nothing scores its traces. */
+  hasNoMonitors?: boolean;
+  /** Where a monitor is added; omit when the viewer may not add one. */
+  createMonitorPath?: string;
 }
 export function TraceDetails({
   traceId,
@@ -96,6 +103,9 @@ export function TraceDetails({
   startTime,
   endTime,
   includeScores = false,
+  overview,
+  hasNoMonitors = false,
+  createMonitorPath,
 }: TraceDetailsProps) {
   const {
     data: traceDetails,
@@ -162,6 +172,20 @@ export function TraceDetails({
     [traceDetails?.spans],
   );
 
+  // The span table's score columns, only when the viewer may read scores.
+  const spanScores = useMemo(
+    () => (includeScores ? spanScoreSummaries(traceDetails?.scores) : undefined),
+    [includeScores, traceDetails?.scores],
+  );
+  const traceScores = useMemo(
+    () => (includeScores ? traceScoreValues(traceDetails?.scores) : []),
+    [includeScores, traceDetails?.scores],
+  );
+  const selectedSpanScores = useMemo(
+    () => (includeScores ? spanScoreValues(traceDetails?.scores, selectedSpanId) : []),
+    [includeScores, traceDetails?.scores, selectedSpanId],
+  );
+
   const displaySelectedSpan = useMemo(() => {
     if (!selectedSpanId) return null;
     return spansForExplorer.find((s) => s.spanId === selectedSpanId) ?? null;
@@ -201,64 +225,76 @@ export function TraceDetails({
     );
   }
 
-  // Fills the drawer body exactly, so the drawer never scrolls: the span table and
-  // the span's details each scroll inside their own card.
+  // Fills the drawer body exactly, so the drawer never scrolls: the trace's summary sits
+  // on top, and the span table and the span's details each scroll inside their own card.
   return (
-    <Stack
-      direction="row"
-      sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}
-    >
-      {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
-      <Box
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          pr: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {traceId && (
-          <SpanTreeTable
-            key={traceId}
-            onSelect={handleOpenAttributesClick}
-            selectedSpanId={displaySelectedSpan?.spanId ?? null}
-            spans={spansForExplorer}
-            totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
-          />
-        )}
-      </Box>
-      {/* The span's details sit in a card, like the span table beside them. Their share
-          stops growing past a readable width. */}
-      <Box sx={{ width: "55%", maxWidth: SPAN_DETAILS_MAX_PX, flexShrink: 0, pl: 1, minHeight: 0 }}>
-        <Card
+    <Stack spacing={2} sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}>
+      <TraceSummary
+        overview={overview?.traceId === traceId ? overview : undefined}
+        scores={traceScores}
+        hasNoMonitors={includeScores && hasNoMonitors}
+        createMonitorPath={createMonitorPath}
+      />
+      <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
+        {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
+        <Box
           sx={{
-            height: "100%",
+            flex: 1,
+            minWidth: 0,
+            pr: 1,
+            minHeight: 0,
             display: "flex",
             flexDirection: "column",
-            overflow: "hidden",
           }}
         >
-          {/* Scores scroll on their own, so a long list never hides the span's details. */}
-          {includeScores && (
-            <Box sx={{ flexShrink: 0, maxHeight: "40%", overflow: "auto" }}>
-              <TraceScores scores={traceDetails?.scores} spanId={selectedSpanId} />
-            </Box>
+          {traceId && (
+            <SpanTreeTable
+              key={traceId}
+              onSelect={handleOpenAttributesClick}
+              selectedSpanId={displaySelectedSpan?.spanId ?? null}
+              spans={spansForExplorer}
+              totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
+              spanScores={spanScores}
+            />
           )}
-          {showSpanDetailLoading ? (
-            <Loading label="Loading span" />
-          ) : isSpanDetailError ? (
-            <Box sx={{ p: 2 }}>
-              <Typography color="error">
-                Failed to load span details. Try again later.
-              </Typography>
-            </Box>
-          ) : (
-            <SpanDetailsPanel span={panelSpan} tokens={displaySelectedSpan?.tokenUsage} />
-          )}
-        </Card>
-      </Box>
+        </Box>
+        {/* The span's details sit in a card, like the span table beside them. Their share
+          stops growing past a readable width. */}
+        <Box
+          sx={{
+            width: "55%",
+            maxWidth: SPAN_DETAILS_MAX_PX,
+            flexShrink: 0,
+            pl: 1,
+            minHeight: 0,
+          }}
+        >
+          <Card
+            sx={{
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {showSpanDetailLoading ? (
+              <Loading label="Loading span" />
+            ) : isSpanDetailError ? (
+              <Box sx={{ p: 2 }}>
+                <Typography color="error">
+                  Failed to load span details. Try again later.
+                </Typography>
+              </Box>
+            ) : (
+              <SpanDetailsPanel
+                span={panelSpan}
+                tokens={displaySelectedSpan?.tokenUsage}
+                scores={selectedSpanScores}
+              />
+            )}
+          </Card>
+        </Box>
+      </Stack>
     </Stack>
   );
 }
