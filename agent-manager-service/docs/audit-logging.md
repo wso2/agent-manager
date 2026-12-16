@@ -332,14 +332,16 @@ The operations below emit a record describing what actually changed, not just th
 | A2A card source | `agent:set-card-source` / `agent:remove-card-source` | Fail-open |
 | A2A proxy | `agent:set-a2a-proxy` / `agent:remove-a2a-proxy` | Fail-closed |
 | Per-config API keys | `api-key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
+| LLM proxies | `llm-proxy:sync-auth` (a proxy rewritten and redeployed because its provider's API-key settings changed; ancillary) | Fail-open |
 | Monitors | `monitor:create` / `:update` / `:delete` / `:start` / `:stop` / `:rerun` | Fail-open |
 | Monitors | `monitor:run-failed` (scheduler, system actor) | Fail-open |
 
-Three of these carry detail worth calling out:
+Some of these carry detail worth calling out:
 
 - **`agent:deploy` and `agent:promote` both record the target environment and `isProduction`.** The route declares only the tier floor whatever the agent actually lands on, so the declared permission cannot tell a sandbox push from a production one — only the record can. Both flags come free: the environment-tier check (`requireEnvTier`) has already resolved the environment by the time the record is opened. `agent:promote` records both ends of the move as well.
 - **`agent:remove-a2a-proxy` is also written when the card source of a proxied environment is removed**, since that discards the stored upstream secret too; the card route's own `agent:remove-card-source` is written alongside it.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
+- **`llm-proxy:sync-auth` is written per proxy when a provider's API-key settings change.** Each proxy holds its own copy of the header agents send and the header it forwards to the provider, so an LLM provider update that changes either rewrites and redeploys every proxy in front of it, detached from the request. One record per proxy that needed a change names the provider and the proxy, the header names both hops now use (`apiKeyHeader`, `upstreamHeader`; never the key or its secret reference), what the upstream hop needed (`upstreamAuth`: `rename`, `provision`, `clear` or `unchanged`), whether the change was stored (`saved`) and whether its gateway redeploy was queued (`redeployQueued`). A failure at any step is recorded with outcome `failure` and how far it got, since a proxy left on the old headers is what stops its agents authenticating. The record carries the provider update's actor, `correlationId`, `requestMethod` and `requestPath`, which is how it cites the update that caused it. A key minted for a proxy has its own `api-key:create` record. It is ancillary, so it never stands in for the provider update's record.
 
 ## Action reference
 
@@ -401,6 +403,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `git-secret:delete` | credential | 4 critical | — |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `llm-proxy:sync-auth` | config | 2 notice | `apiKeyHeader`, `apiKeyIn`, `apiKeyRequired`, `ingressChanged`, `providerName`, `proxyName`, `redeployQueued`, `saved`, `upstreamAuth`, `upstreamHeader` |
 | `monitor-score:publish` | config | 1 info | `monitorId`, `runId`, `scoreCount` |
 | `monitor:create` | config | 1 info | `agentName`, `evaluators`, `monitorName`, `monitorType` |
 | `monitor:delete` | config | 2 notice | `agentName`, `evaluators`, `monitorName`, `monitorType` |
@@ -1967,6 +1970,55 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
       "members": [
         "2b7d9e41-0c3a-4f6e-8d1b-7a9c5e3f2d10"
       ]
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><code>llm-proxy:sync-auth</code> — RecordAncillary · `services/llm_provider_service.go:1515`</summary>
+
+Written by the detached sync after an LLM provider update changed its API-key header, for one proxy in front of it.
+
+```json
+{
+  "log_type": "audit",
+  "event": {
+    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
+    "schemaVersion": 1,
+    "occurredAt": "2026-09-25T08:13:37Z",
+    "action": "llm-proxy:sync-auth",
+    "actionClass": "config",
+    "severity": 2,
+    "actorType": "user",
+    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
+    "actorOuId": "ou-9f2",
+    "authMethod": "jwt-bearer",
+    "surface": "api",
+    "sourceIp": "203.0.113.77",
+    "userAgent": "Mozilla/5.0",
+    "correlationId": "c0ffee-4d2a-9b1e",
+    "requestMethod": "PUT",
+    "requestPath": "/orgs/{orgName}/llm-providers/{providerId}",
+    "ouId": "ou-9f2",
+    "resourceType": "llm-proxy",
+    "resourceId": "3f6a2b1c-8d4e-4f7a-9b2c-1e5d7a9c3b20",
+    "resourceName": "checkout-agent-openai-proxy",
+    "outcome": "success",
+    "requiredPermission": "amp:llm-provider:update",
+    "details": {
+      "apiKeyHeader": "X-API-Key",
+      "apiKeyIn": "header",
+      "apiKeyRequired": true,
+      "ingressChanged": true,
+      "providerName": "acme-openai",
+      "proxyName": "checkout-agent-openai-proxy",
+      "redeployQueued": true,
+      "saved": true,
+      "upstreamAuth": "rename",
+      "upstreamHeader": "api-key"
     }
   }
 }

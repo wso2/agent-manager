@@ -168,6 +168,12 @@ const (
 	// Score publishing by the evaluation job.
 	ActionMonitorScorePublish Action = "monitor-score:publish"
 
+	// ActionLLMProxySyncAuth is an LLM proxy rewritten and redeployed because
+	// the API-key settings of the provider behind it changed: the header agents
+	// send to the proxy, the one it forwards to the provider, or whether a key
+	// is required at all. Done detached from the provider update, per proxy.
+	ActionLLMProxySyncAuth Action = "llm-proxy:sync-auth"
+
 	// A source build's workload step publishing the Workload it generated, through
 	// the build publisher endpoint, and the organization-scoped build token that
 	// authorizes it.
@@ -188,6 +194,9 @@ const (
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
 )
+
+// ResourceLLMProxy is an LLM proxy, as named on the records of changes made to it.
+const ResourceLLMProxy = "llm-proxy"
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
 // route shares one permission and one action, so without this the trail cannot
@@ -639,6 +648,26 @@ func init() {
 	RegisterDetailSchema(ActionDeploymentSync, map[string]FieldKind{})
 	Register(ActionArtifactCheckExists, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionArtifactCheckExists, map[string]FieldKind{})
+
+	// A proxy's auth headers follow its provider's. A wrong header stops every
+	// agent behind the proxy from authenticating, so a notice. Header names are
+	// recorded; a key minted for the proxy has its own api-key:create record.
+	Register(ActionLLMProxySyncAuth, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionLLMProxySyncAuth, map[string]FieldKind{
+		"providerName": KindName,
+		"proxyName":    KindName,
+		// The hop agents use: whether it changed, and what it now asks for.
+		"ingressChanged": KindFlag,
+		"apiKeyRequired": KindFlag,
+		"apiKeyHeader":   KindName,
+		"apiKeyIn":       KindEnum,
+		// The hop to the provider: rename, provision, clear or unchanged.
+		"upstreamAuth":   KindEnum,
+		"upstreamHeader": KindName,
+		// Whether the change was stored, and whether its redeploy was queued.
+		"saved":          KindFlag,
+		"redeployQueued": KindFlag,
+	})
 
 	// The evaluation job publishing monitor scores. This route carries no RBAC
 	// permission at all, so its record is the only account of who wrote scores.

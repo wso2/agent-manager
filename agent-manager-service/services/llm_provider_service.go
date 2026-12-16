@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -1368,13 +1369,24 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	upstreamHeader string,
 	proxyService *LLMProxyService,
 	proxyDeploymentService *LLMProxyDeploymentService,
-) (bool, error) {
+) (changed bool, err error) {
 	ingress := newProxyIngressSecurity(provider)
 	ingressStale := proxyIngressStale(proxy, ingress)
 	upstreamAction := proxyUpstreamAuthAction(proxy, upstreamHeader)
 	if !ingressStale && upstreamAction == upstreamAuthUnchanged {
 		return false, nil
 	}
+
+	// From here the proxy needs a change, so record what was attempted and how far it got,
+	// whatever the outcome: a proxy left on the old headers is what an operator needs to find.
+	saved, redeployQueued := false, false
+	defer func() {
+		recordProxyAuthSync(ctx, proxyAuthSyncRecord{
+			proxy: proxy, ouID: ouID, provider: provider, ingress: ingress,
+			ingressChanged: ingressStale, upstreamAction: upstreamAction, upstreamHeader: upstreamHeader,
+			saved: saved, redeployQueued: redeployQueued, err: err,
+		})
+	}()
 
 	// Store moves first, since a redeploy regenerates gateway config from it. The prior
 	// ingress block is kept only to undo the in-memory change if building the upstream
@@ -1430,6 +1442,7 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 		revokeMintedKey()
 		return false, fmt.Errorf("failed to update proxy %s: %w", proxy.Handle, err)
 	}
+	saved = true
 
 	// The stored headers are the source of truth once saved: every gateway the proxy is placed on re-renders from
 	// them, and a gateway that fails keeps its previous config and is retried by the worker, so nothing is rolled
@@ -1440,7 +1453,66 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 		}
 		return false, fmt.Errorf("proxy %s saved but gateway update failed (the failure is recorded on each affected gateway): %w", proxy.Handle, err)
 	}
+	redeployQueued = true
 	return true, nil
+}
+
+// proxyAuthSyncRecord is what one proxy's auth sync did, for its audit record.
+type proxyAuthSyncRecord struct {
+	proxy          *models.LLMProxy
+	ouID           string
+	provider       *models.LLMProvider
+	ingress        *models.SecurityConfig
+	ingressChanged bool
+	upstreamAction upstreamAuthAction
+	upstreamHeader string
+	saved          bool
+	redeployQueued bool
+	err            error
+}
+
+// upstreamAuthActionNames are the upstreamAuth values recorded for each action.
+var upstreamAuthActionNames = map[upstreamAuthAction]string{
+	upstreamAuthUnchanged: "unchanged",
+	upstreamAuthRename:    "rename",
+	upstreamAuthProvision: "provision",
+	upstreamAuthClear:     "clear",
+}
+
+// recordProxyAuthSync records that a provider's API-key change was carried to one of its
+// proxies: the provider and proxy by name, the header names both hops now use, and whether
+// the proxy was stored and its redeploy queued. Header names only — the key itself, or its
+// secret reference, never reaches the record.
+//
+// The sync runs detached from the provider update, with that request's context values, so
+// the record names the user who made the update and carries the request's correlationId,
+// method and route. It is ancillary: written after the request returned, it must not count
+// as the request's own record, and fail-open, since the change has already been made.
+func recordProxyAuthSync(ctx context.Context, r proxyAuthSyncRecord) {
+	apiKeyHeader, apiKeyIn := "", ""
+	apiKeyRequired := r.ingress.RequiresAPIKey()
+	if apiKeyRequired {
+		apiKeyHeader, apiKeyIn = r.ingress.APIKeyNameAndLocation(models.DefaultLLMProxyAPIKeyHeader)
+	}
+	opts := []audit.Option{
+		audit.Org(r.ouID),
+		audit.ResourceNamed(audit.ResourceLLMProxy, r.proxy.UUID.String(), r.proxy.Handle),
+		audit.Detail("providerName", r.provider.Configuration.Handle),
+		audit.Detail("proxyName", r.proxy.Handle),
+		audit.Detail("ingressChanged", r.ingressChanged),
+		audit.Detail("apiKeyRequired", apiKeyRequired),
+		audit.Detail("upstreamAuth", upstreamAuthActionNames[r.upstreamAction]),
+		audit.Detail("saved", r.saved),
+		audit.Detail("redeployQueued", r.redeployQueued),
+		audit.Result(r.err),
+	}
+	if apiKeyHeader != "" {
+		opts = append(opts, audit.Detail("apiKeyHeader", apiKeyHeader), audit.Detail("apiKeyIn", apiKeyIn))
+	}
+	if r.upstreamHeader != "" {
+		opts = append(opts, audit.Detail("upstreamHeader", r.upstreamHeader))
+	}
+	audit.RecordAncillary(ctx, audit.ActionLLMProxySyncAuth, opts...)
 }
 
 // ListProxiesByProvider lists all LLM proxies for a provider
