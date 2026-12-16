@@ -44,8 +44,8 @@ func catalogItemNames(list apiv1.CatalogItemListResponse) []string {
 }
 
 // The catalog over the real database: every project's agents, newest first,
-// with paging, the project and label filters, the agent entry, the admin-only
-// permission and the organization boundary.
+// with paging, the project and label filters, the agent entry, the
+// catalog_item:read permission and the organization boundary.
 func TestCoreCatalogAPI(t *testing.T) {
 	w := newCoreWorld(t)
 	mustCall(t, w.admin, http.StatusAccepted, http.MethodPost, projectsPath(""), projectDocument("apps", "Apps", nil))

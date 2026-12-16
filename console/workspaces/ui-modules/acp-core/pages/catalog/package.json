@@ -42,7 +42,7 @@
   ],
   "author": "",
   "license": "Apache-2.0",
-  "description": "The organization Catalog: its agents across every project, for organization admins",
+  "description": "The organization Catalog: its agents across every project",
   "dependencies": {
     "react-dom": "19.2.3",
     "react-router-dom": "6.30.6",

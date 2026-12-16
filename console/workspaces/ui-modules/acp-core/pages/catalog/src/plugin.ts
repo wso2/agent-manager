@@ -29,7 +29,7 @@ import {
 
 const catalogRoute = absoluteRouteMap.children.org.children.catalog;
 
-/** The catalog is for organization admins: it needs catalog_item:read, which only Admin holds. */
+/** The catalog needs catalog_item:read, which Admin and Developer hold. */
 const useCatalogActivation = () => useFeatureAccess("catalog_item_read");
 
 export const catalogPlugin: PluginManifest = {

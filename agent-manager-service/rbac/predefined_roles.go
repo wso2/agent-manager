@@ -56,6 +56,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		AgentSuspend, AgentTokenManage,
 		LLMProviderTemplateRead, LLMProviderRead, MCPServerRead,
 		SubscriptionPlanRead,
+		CatalogItemRead,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 

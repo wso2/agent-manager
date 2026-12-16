@@ -141,7 +141,7 @@ func TestPredefinedRolesHoldOnlyCatalogScopes(t *testing.T) {
 func TestPredefinedRoleSizes(t *testing.T) {
 	want := map[string]int{
 		RoleAdmin:            60,
-		RoleDeveloper:        25,
+		RoleDeveloper:        26,
 		RoleAILead:           27,
 		RolePlatformEngineer: 39,
 	}
