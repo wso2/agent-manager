@@ -307,7 +307,7 @@ func (h *Host) ServeHeartbeat() http.Handler {
 func (h *Host) checkIn(ctx context.Context, module string, in modkit.CheckIn) (modkit.Workload, error) {
 	if in.Credential == "" || in.Protocol == "" ||
 		!validLabel(in.Instance, 255) || !validLabel(in.Protocol, 63) || !validLabel(in.Version, 63) {
-		return modkit.Workload{}, errors.New("modkit: a check-in needs a credential and a protocol; instance, protocol and version hold no spaces")
+		return modkit.Workload{}, modkit.ErrInvalidCheckIn
 	}
 	if in.Instance == "" {
 		in.Instance = "default"

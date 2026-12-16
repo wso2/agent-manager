@@ -18,7 +18,8 @@
 
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
+import { managedLockReason } from "@agent-management-platform/shared-component";
+import { managedByGateway, makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
 import { LLMProviderResilienceSection } from "./LLMProviderResilienceSection";
 
 const onUpdate = vi.fn();
@@ -60,5 +61,32 @@ describe("LLMProviderResilienceSection", () => {
   it("is read only without write access", () => {
     renderSection({ llm_provider_gateway_write: false });
     expect(screen.queryByRole("button", { name: "Save timeouts" })).not.toBeInTheDocument();
+  });
+});
+
+describe("LLMProviderResilienceSection of a managed provider", () => {
+  const renderManaged = (managed?: typeof managedByGateway) =>
+    renderWithProviders(
+      <LLMProviderResilienceSection
+        providerData={makeProvider({ resilience: { timeout: "30s" }, managed })}
+        onUpdate={onUpdate}
+        isUpdating={false}
+      />,
+    );
+
+  it("disables the fields and hides Save, leaving the lock notice to the Deployment tab", () => {
+    renderManaged(managedByGateway);
+    fireEvent.click(screen.getByText("Resilience"));
+    expect(screen.getByLabelText("Request Timeout")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save timeouts" })).not.toBeInTheDocument();
+    expect(screen.queryByText(managedLockReason(managedByGateway))).not.toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderManaged();
+    fireEvent.click(screen.getByText("Resilience"));
+    expect(screen.getByLabelText("Request Timeout")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save timeouts" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

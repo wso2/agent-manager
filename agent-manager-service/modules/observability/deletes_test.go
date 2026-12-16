@@ -104,7 +104,6 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	for _, r := range rows {
 		assert.Equal(t, obsproto.SharedPlane, r.PlaneID)
 		assert.Equal(t, obsproto.KindAgentDeleted, r.Kind)
-		assert.Nil(t, r.ExpiresAt, "a delete waits for its plane however long it is away")
 		assert.True(t, isUUID(r.ID))
 		var body obsproto.AgentDeleted
 		require.NoError(t, json.Unmarshal([]byte(r.Body), &body))
@@ -114,7 +113,6 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 
 	// The plane connects after the agents were deleted and is told of each, in order.
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
-	p.fullCopy()
 	for _, r := range rows {
 		msg := p.next()
 		assert.Equal(t, r.ID, msg.ID)

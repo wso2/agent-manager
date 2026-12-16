@@ -19,12 +19,32 @@
 import { Chip, Tooltip } from "@wso2/oxygen-ui";
 import type { ManagedStatus } from "@agent-management-platform/types";
 
+// Short badge labels by managing module; others read "Managed by <module> · <source>".
+const MANAGED_BADGE_LABELS: Record<string, string> = {
+  "ai-gateway": "Gateway import",
+};
+
+// Who manages a resource, by managing module; others read "Managed by <module> from <source>."
+const MANAGED_BY: Record<string, (source: string) => string> = {
+  "ai-gateway": (source) => `Managed by the gateway "${source}".`,
+};
+
 /** Why a managed resource cannot be changed or deleted here, for tooltips and notes. */
 export function managedLockReason(managed: ManagedStatus): string {
+  const managedBy =
+    MANAGED_BY[managed.manager]?.(managed.sourceLabel) ??
+    `Managed by ${managed.managerDisplayName} from ${managed.sourceLabel}.`;
   return (
-    `Managed by ${managed.managerDisplayName} from ${managed.sourceLabel}. ` +
-    "Change or remove it there, or detach it to manage it here." +
-    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked until detached.`)
+    `${managedBy} Change or remove it there.` +
+    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked.`)
+  );
+}
+
+/** The badge text for a managed resource. */
+export function managedBadgeLabel(managed: ManagedStatus): string {
+  return (
+    MANAGED_BADGE_LABELS[managed.manager] ??
+    `Managed by ${managed.managerDisplayName} · ${managed.sourceLabel}`
   );
 }
 
@@ -32,17 +52,12 @@ interface ManagedBadgeProps {
   managed?: ManagedStatus;
 }
 
-/** "Managed by AI Gateway · prod-eu" on a resource a module manages; nothing otherwise. */
+/** "Gateway import" on a resource a module manages, with the reason on hover; nothing otherwise. */
 export function ManagedBadge({ managed }: ManagedBadgeProps) {
   if (!managed) return null;
   return (
     <Tooltip title={managedLockReason(managed)}>
-      <Chip
-        size="small"
-        variant="outlined"
-        color="info"
-        label={`Managed by ${managed.managerDisplayName} · ${managed.sourceLabel}`}
-      />
+      <Chip size="small" variant="outlined" color="info" label={managedBadgeLabel(managed)} />
     </Tooltip>
   );
 }

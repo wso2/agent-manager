@@ -92,7 +92,20 @@ class LLMJudgeConfig(BaseSettings):
 
     api_key: str = Field(
         default="",
-        description="Optional gateway API key, injected as the 'api-key' auth header when api_base is set",
+        description="Optional gateway API key, sent in the api_key_header header when api_base is set",
+    )
+
+    api_key_header: str = Field(
+        default="api-key",
+        description=(
+            "Header that carries api_key when api_base is set. 'Authorization' gives the key to the OpenAI or "
+            "Anthropic SDK as its own key instead: a bearer token for an OpenAI-style API"
+        ),
+    )
+
+    timeout: Optional[float] = Field(
+        default=None,
+        description="Seconds an OpenAI-style judge call through api_base may wait for its answer; unset keeps the SDK's",
     )
 
     azure_openai_api_version: str = Field(

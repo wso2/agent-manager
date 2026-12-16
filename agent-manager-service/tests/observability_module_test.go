@@ -491,7 +491,9 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 
 	// Its report on the channel is the module's health detail.
 	reachable := true
-	require.NoError(t, plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}))
+	eventually(t, "the report sent", func() bool {
+		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}) == nil
+	})
 	eventually(t, "the report kept", func() bool {
 		h, err = w.host.Health(ctx, observability.Name)
 		require.NoError(t, err)
@@ -569,7 +571,18 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 
 	// A second instance connects and is sent nothing that was confirmed.
 	w.connect(t, credential, "q-1", handle)
-	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
+	eventually(t, "q-1 listed in the module's health", func() bool {
+		h, err := w.host.Health(context.Background(), observability.Name)
+		require.NoError(t, err)
+		for _, wl := range h.Workloads {
+			for _, in := range wl.Instances {
+				if in.Instance == "q-1" {
+					return true
+				}
+			}
+		}
+		return false
+	})
 	time.Sleep(2 * time.Second)
 	assert.Equal(t, want, cleaner.deleted(), "a confirmed delete is not sent again")
 

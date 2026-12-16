@@ -514,10 +514,9 @@ func TestManifestRefusesASpecEventType(t *testing.T) {
 	assert.ErrorContains(t, h.Boot(ctx, nil), "declared in the API spec")
 }
 
-// internalAtUsers are the modules allowed to call Runtime.HandleInternalAt,
-// which exists only until the AI Gateway's controllers can register as
-// workloads (wso2/agent-manager#2493). A new caller fails this test; when the
-// list is empty again, HandleInternalAt goes.
+// internalAtUsers are the modules allowed to call Runtime.HandleInternalAt: the
+// observability module for good, the AI Gateway until its controllers can
+// register as workloads (wso2/agent-manager#2493). A new caller fails this test.
 var internalAtUsers = map[string]bool{
 	"aigateway":     true, // its controller API at /api/internal/v1
 	"observability": true, // its plane's WebSocket at /api/internal/v1/ws/observability/connect, checked with Runtime.CheckIn
@@ -626,7 +625,7 @@ func TestHandleInternalAtUsers(t *testing.T) {
 	})
 	require.NoError(t, err)
 	for dir := range found {
-		assert.True(t, internalAtUsers[dir], "modules/%s calls HandleInternalAt, which is reserved for the AI Gateway until #2493", dir)
+		assert.True(t, internalAtUsers[dir], "modules/%s calls HandleInternalAt, which only the modules in internalAtUsers may", dir)
 	}
 	for dir := range internalAtUsers {
 		assert.True(t, found[dir], "modules/%s no longer calls HandleInternalAt: drop it from internalAtUsers", dir)

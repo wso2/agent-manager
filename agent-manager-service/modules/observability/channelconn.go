@@ -126,6 +126,9 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, modkit.ErrUnsupportedProtocol):
 		refuse(w, http.StatusConflict, obsproto.ProtocolRefused, "amp-api speaks "+obsproto.Protocol)
 		return
+	case errors.Is(err, modkit.ErrInvalidCheckIn):
+		refuse(w, http.StatusBadRequest, "invalid_request", "the instance, protocol and version headers hold no spaces")
+		return
 	case err != nil:
 		h.log.ErrorContext(ctx, "observability: checking a plane's connection failed", "error", err)
 		refuse(w, http.StatusServiceUnavailable, "unavailable", "the connection could not be checked; retry")
@@ -147,27 +150,14 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		c.pong.Store(time.Now().UnixNano())
 		return nil
 	})
-	first, err := h.fullCopy(ctx, plane)
-	if err == nil {
-		err = c.send(first)
-	}
-	if err != nil {
-		h.log.ErrorContext(ctx, "observability: sending a plane its full copy failed", "plane", plane, "instance", c.instance, "error", err)
-		c.close(websocket.CloseInternalServerErr, "the full copy could not be sent")
-		return
-	}
 	h.register(c)
-	h.seen(ctx, plane, true)
+	h.seen(ctx, plane)
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)
 	stop := make(chan struct{})
 	go h.keepAlive(ctx, c, in, stop)
 	h.read(ctx, c)
 	close(stop)
-	if h.unregister(c) {
-		gone, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		h.seen(gone, plane, false)
-		cancel()
-	}
+	h.unregister(c)
 	h.log.InfoContext(ctx, "observability: a plane disconnected", "plane", plane, "instance", c.instance)
 }
 
@@ -243,7 +233,7 @@ func (h *hub) keepAlive(ctx context.Context, c *planeConn, in modkit.CheckIn, st
 		} else if err != nil {
 			h.log.WarnContext(ctx, "observability: checking a connected plane failed", "plane", c.plane, "error", err)
 		}
-		h.seen(ctx, c.plane, true)
+		h.seen(ctx, c.plane)
 		if err := c.frame(websocket.PingMessage, nil); err != nil {
 			c.close(closeGoingAway, "ping failed")
 			return

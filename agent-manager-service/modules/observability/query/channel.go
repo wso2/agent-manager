@@ -51,7 +51,7 @@ const (
 	silentFor = 45 * time.Second
 	// writeWait bounds one write to amp-api.
 	writeWait = 10 * time.Second
-	// maxMessageBytes caps a message from amp-api; a full copy is the largest.
+	// maxMessageBytes caps a message from amp-api.
 	maxMessageBytes = 32 << 20
 	// keepHandled is how long a handled message's ID is remembered, to confirm a repeat without doing it again.
 	keepHandled = 30 * time.Minute
@@ -66,9 +66,6 @@ var errNotConnected = errors.New("not connected to amp-api")
 // Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later.
 type Handler func(ctx context.Context, msg obsproto.Message) error
 
-// CopyHandler replaces what the plane holds of one part of the full copy, read at message number seq.
-type CopyHandler func(ctx context.Context, seq int64, part json.RawMessage) error
-
 // Channel is observability-query's end of the one WebSocket to amp-api: it keeps it open and handles each message once.
 type Channel struct {
 	url        string
@@ -81,9 +78,8 @@ type Channel struct {
 	retry     func(failures int) time.Duration
 	workRetry func(failures int) time.Duration
 
-	// workers and copies are set before Run.
+	// workers are set before Run.
 	workers map[string]*worker
-	copies  map[string]CopyHandler
 
 	// write serializes frames: the WebSocket takes one writer at a time.
 	write sync.Mutex
@@ -106,7 +102,7 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 	c := &Channel{
 		url: channelURL, credential: credential, instance: instance, version: version, log: log,
 		dialer:  &websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: dialTimeout},
-		workers: map[string]*worker{}, copies: map[string]CopyHandler{},
+		workers: map[string]*worker{},
 		changed: make(chan struct{}, 1), handled: map[string]time.Time{},
 	}
 	c.retry, c.workRetry = c.retryWait, workBackoff
@@ -117,9 +113,6 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 func (c *Channel) Handle(kind string, h Handler) {
 	c.workers[kind] = &worker{kind: kind, handle: h, more: make(chan struct{}, 1)}
 }
-
-// HandleCopy sets the handler of one part of the full copy.
-func (c *Channel) HandleCopy(part string, h CopyHandler) { c.copies[part] = h }
 
 // Off reports whether amp-api refused the channel twice in a row: it doesn't know the credential, or the channel URL answers 404.
 func (c *Channel) Off() bool {
@@ -282,9 +275,7 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 			c.log.Warn("observability-query: amp-api sent a frame that is no message")
 			continue
 		}
-		if !c.take(ctx, msg) {
-			break
-		}
+		c.take(msg)
 	}
 	c.mu.Lock()
 	c.conn = nil
@@ -294,18 +285,15 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 	}
 }
 
-// take passes one message on; false means the connection must be opened again for a new full copy.
-func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
-	if msg.Kind == obsproto.KindCopy {
-		return c.applyCopy(ctx, msg)
-	}
+// take passes one message on to its kind's worker.
+func (c *Channel) take(msg obsproto.Message) {
 	w := c.workers[msg.Kind]
 	if w == nil && msg.Kind == obsproto.KindConfirm {
-		return true
+		return
 	}
 	if w == nil {
 		c.log.Warn("observability-query: amp-api sent a message this observability-query handles no kind of; it waits in amp-api", "kind", msg.Kind)
-		return true
+		return
 	}
 	if msg.ID != "" && msg.Kind != obsproto.KindConfirm {
 		c.mu.Lock()
@@ -318,27 +306,10 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 			if !done.IsZero() {
 				_ = c.send(obsproto.Message{ID: msg.ID, Kind: obsproto.KindConfirm})
 			}
-			return true
+			return
 		}
 	}
 	w.add(job{msg: msg})
-	return true
-}
-
-// applyCopy hands each part of the full copy to its handler.
-func (c *Channel) applyCopy(ctx context.Context, msg obsproto.Message) bool {
-	var full obsproto.Copy
-	if err := json.Unmarshal(msg.Body, &full); err != nil {
-		c.log.Warn("observability-query: amp-api's full copy is not readable")
-		return false
-	}
-	for part, apply := range c.copies {
-		if err := apply(ctx, full.Seq, full.Parts[part]); err != nil {
-			c.log.Warn("observability-query: keeping amp-api's full copy failed; opening the channel again", "part", part, "error", err)
-			return false
-		}
-	}
-	return true
 }
 
 // finished marks a message handled, forgets those handled long ago, and confirms it.
