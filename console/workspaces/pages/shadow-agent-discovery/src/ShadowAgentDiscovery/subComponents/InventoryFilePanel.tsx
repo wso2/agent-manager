@@ -16,7 +16,15 @@
  * under the License.
  */
 
-import { useCallback, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type ReactNode,
+} from "react";
 import {
   Alert,
   Box,
@@ -48,6 +56,7 @@ import {
 } from "@agent-management-platform/types";
 import { CodeHint, CUSTOM_PLATFORM, formatCount, unmanagedAgentsPath } from "../shadowUi";
 import { scanFindingsPath } from "./ScansTab";
+import { busyKind } from "./BusyRetry";
 
 /** The largest inventory file Agent Manager accepts. */
 export const MAX_INVENTORY_BYTES = 5 * 1024 * 1024;
@@ -139,7 +148,7 @@ export function inventoryUploadErrorMessage(e: unknown): string {
         "Try again later.";
     case 503:
       // Busy saving other uploads, or the audit log could not record the upload.
-      return /busy/i.test(said)
+      return busyKind(e) && said
         ? said
         : "Agent Manager couldn't record the upload in the audit log, so nothing was " +
           "saved. Try again later.";
@@ -445,6 +454,7 @@ export function InventoryFilePanel({
   state,
   result,
   error,
+  status,
   disabled = false,
 }: {
   orgName: string | undefined;
@@ -453,6 +463,8 @@ export function InventoryFilePanel({
   result?: ShadowInventoryUploadResponse | null;
   /** Why the last upload failed. */
   error?: string | null;
+  /** What the upload is waiting for, while Agent Manager is busy. */
+  status?: ReactNode;
   /** While saving or uploading: the file cannot be changed. */
   disabled?: boolean;
 }) {
@@ -645,6 +657,7 @@ export function InventoryFilePanel({
         )}
         {fileError && !result && <Alert severity="error">{fileError}</Alert>}
         {error && !result && <Alert severity="error">{error}</Alert>}
+        {!result && status}
         <FieldTable fields={fields} format={format} />
         <Box>
           <Typography variant="body2" fontWeight={500}>

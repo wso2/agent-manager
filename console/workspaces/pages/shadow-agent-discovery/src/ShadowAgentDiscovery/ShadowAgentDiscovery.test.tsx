@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type {
@@ -444,6 +444,10 @@ import {
   inventoryFormatOf,
   inventoryUploadErrorMessage,
 } from "./subComponents/InventoryFilePanel";
+
+/** Matches the element whose whole text is text, though it spans child elements. */
+const statusText = (text: string) => (_: string, el: Element | null) =>
+  el?.textContent === text;
 
 function ShowLocation() {
   const l = useLocation();
@@ -1542,7 +1546,22 @@ describe("ConnectionsTab (Platforms)", () => {
       latestScan: scan({ status: "queued", results: [] }),
     };
     renderTab();
-    expect(screen.getByRole("alert")).toHaveTextContent("Waiting to start");
+    expect(screen.getByRole("alert")).toHaveTextContent("Queued: starts when a scan slot is free");
+  });
+
+  it("says a running scan whose first connector has not started yet is starting", () => {
+    hoisted.connections = [connection()];
+    hoisted.summary = {
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan: scan({ status: "running", results: [] }),
+    };
+    renderTab();
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent("Starting");
+    expect(notice).not.toHaveTextContent("Queued");
   });
 
   it("cancels a running scan after confirming, only with the manage permission", () => {
@@ -2964,7 +2983,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(screen.queryByText("No inventory files added")).not.toBeInTheDocument();
   });
 
-  it("creates Your inventory on the first upload, uploads to it and shows what it gave", () => {
+  it("creates Your inventory on the first upload, uploads to it and shows what it gave", async () => {
     const file = jsonFile();
     openTab();
     choose(file);
@@ -2983,7 +3002,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
       { connectionId: "c9", file },
       expect.anything(),
     );
-    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
+    await act(async () => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
     // The file is dropped from the mutation's cache.
     expect(hoisted.resetInventory).toHaveBeenCalled();
     const result = screen.getByRole("alert");
@@ -2998,9 +3017,9 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
   });
 
-  it("links to the scan the upload recorded", () => {
+  it("links to the scan the upload recorded", async () => {
     firstUpload();
-    act(() => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
+    await act(async () => hoisted.uploadInventory.mock.calls[0][1].onSuccess(uploadResult()));
     fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "View scan" }));
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/organizations/acme/shadow-agent-discovery/scans/s-up",
@@ -3015,9 +3034,9 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.createConnection.mock.calls[0][0].name).toBe("Your inventory 2");
   });
 
-  it("shows why an upload failed, and uploads again to the source it created", () => {
+  it("shows why an upload failed, and uploads again to the source it created", async () => {
     firstUpload();
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onError(
         Object.assign(new Error("The file has no name column."), { status: 400 }),
       ),
@@ -3027,6 +3046,74 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.createConnection).toHaveBeenCalledTimes(1);
     expect(hoisted.uploadInventory).toHaveBeenCalledTimes(2);
     expect(hoisted.uploadInventory.mock.calls[1][0].connectionId).toBe("c9");
+  });
+
+  describe("while Agent Manager is busy", () => {
+    const ORG = "Another upload in this organization is being saved. Try again in a few seconds.";
+    const orgBusy = () =>
+      Object.assign(new Error(ORG), {
+        status: 503,
+        body: { message: ORG, code: "SHADOW_UPLOAD_ORG_BUSY" },
+      });
+    const answer = async (call: number, r: { ok: unknown } | { error: unknown }) => {
+      const opts = hoisted.uploadInventory.mock.calls[call][1];
+      await act(async () => ("ok" in r ? opts.onSuccess(r.ok) : opts.onError(r.error)));
+    };
+    const wait = async (ms: number) => {
+      await act(async () => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits, counting down, then uploads the same file again", async () => {
+      vi.useFakeTimers();
+      const file = jsonFile();
+      firstUpload(file);
+      await answer(0, { error: orgBusy() });
+      expect(
+        screen.getByText(
+          statusText(
+            "Waiting for another upload in this organization to finish. Trying again in 10 s.",
+          ),
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(ORG)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+      await wait(1000);
+      expect(screen.getByText(/Trying again in 9 s\./)).toBeInTheDocument();
+      await wait(9000);
+      expect(hoisted.uploadInventory).toHaveBeenCalledTimes(2);
+      expect(hoisted.uploadInventory.mock.calls[1][0]).toEqual({ connectionId: "c9", file });
+      await answer(1, { ok: uploadResult() });
+      expect(screen.getByRole("alert")).toHaveTextContent("12 agents saved");
+    });
+
+    it("stops waiting on Stop waiting and keeps the file chosen", async () => {
+      vi.useFakeTimers();
+      firstUpload();
+      await answer(0, { error: orgBusy() });
+      fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
+      await wait(30000);
+      expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+      expect(screen.queryByText(ORG)).not.toBeInTheDocument();
+      expect(screen.getByText("agents.json")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
+    });
+
+    it("shows any other error at once", async () => {
+      vi.useFakeTimers();
+      firstUpload();
+      await answer(0, { error: Object.assign(new Error("audit down"), { status: 503 }) });
+      expect(screen.getByText(/couldn't record the upload in the audit log/)).toBeInTheDocument();
+      expect(screen.queryByText(/Trying again/)).not.toBeInTheDocument();
+      await wait(30000);
+      expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("creates the source with no notice of its own, and says once, plainly, why it failed", () => {
@@ -3102,7 +3189,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
       () => new Promise<void>((resolve) => { refreshed = resolve; }),
     );
     firstUpload();
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onError(
         Object.assign(new Error("HTTP error! status: 404"), { status: 404 }),
       ),
@@ -3118,7 +3205,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.createConnection).toHaveBeenCalledTimes(2);
   });
 
-  it("forgets the source it created when the org changes", () => {
+  it("forgets the source it created when the org changes", async () => {
     const view = router(
       <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />,
       INVENTORY,
@@ -3130,7 +3217,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
         connection({ id: "c9", name: "Your inventory", provider: "custom" }),
       ),
     );
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onError(
         Object.assign(new Error("The file has no name column."), { status: 400 }),
       ),
@@ -3152,7 +3239,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
   });
 
-  it("sends one create and one upload for a quick double click", () => {
+  it("sends one create and one upload for a quick double click", async () => {
     openTab();
     choose(jsonFile());
     upload();
@@ -3166,7 +3253,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     upload();
     expect(hoisted.uploadInventory).toHaveBeenCalledTimes(1);
     // Once the upload fails, Upload works again.
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onError(
         Object.assign(new Error("HTTP error! status: 500"), { status: 500 }),
       ),
@@ -3334,7 +3421,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
   });
 
-  it("splits rows left out from warnings, in the uploaded file's wording", () => {
+  it("splits rows left out from warnings, in the uploaded file's wording", async () => {
     openTab();
     choose(new File(["id,name\n"], "agents.csv", { type: "text/csv" }));
     // The JSON tab is shown, but the file is CSV: rows, not agents.
@@ -3345,7 +3432,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
         connection({ id: "c9", provider: "custom" }),
       ),
     );
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onSuccess({
         ...uploadResult(),
         agentsSaved: 10,
@@ -3370,9 +3457,9 @@ describe("Inventory tab (Bring your own inventory)", () => {
     expect(within(result).queryByText(/Showing the first/)).not.toBeInTheDocument();
   });
 
-  it("says when the server sent only the first problems", () => {
+  it("says when the server sent only the first problems", async () => {
     firstUpload();
-    act(() =>
+    await act(async () =>
       hoisted.uploadInventory.mock.calls[0][1].onSuccess({
         ...uploadResult(),
         leftOut: 80,
@@ -3474,6 +3561,13 @@ describe("inventory file helpers", () => {
     );
     const busy = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
     expect(inventoryUploadErrorMessage(err(503, busy))).toBe(busy);
+    const orgBusy = "Another upload in this organization is being saved. Try again in a few " +
+      "seconds.";
+    expect(
+      inventoryUploadErrorMessage(
+        Object.assign(err(503, orgBusy), { body: { code: "SHADOW_UPLOAD_ORG_BUSY" } }),
+      ),
+    ).toBe(orgBusy);
     expect(inventoryUploadErrorMessage(err(503, "audit unavailable"))).toMatch(/audit log/);
   });
 

@@ -143,7 +143,8 @@ export function progressLine(
     const steps = stepsSummary(now.result?.calls ?? []);
     parts.push(rows.length > 1 ? `${now.name}: ${steps}` : steps);
   } else if (done === 0) {
-    parts.push("Waiting to start");
+    // A running scan's first connector was claimed but has not started yet.
+    parts.push(scan.status === "queued" ? "Queued: starts when a scan slot is free" : "Starting");
   }
   return parts.join(" · ");
 }

@@ -35,6 +35,7 @@ import {
   inventoryUploadErrorMessage,
   useInventoryFile,
 } from "./InventoryFilePanel";
+import { BusyWaitStatus, BusyWaitStopped, useBusyRetry } from "./BusyRetry";
 
 /** The name of the inventory source the first upload creates. */
 export const INVENTORY_SOURCE_NAME = "Your inventory";
@@ -102,6 +103,7 @@ export function InventoryTab({
   // The tab reports the outcome itself: no "Source created" notice for the hidden source.
   const create = useCreateShadowConnection(orgName, { silent: true });
   const upload = useUploadShadowInventory(orgName);
+  const retry = useBusyRetry();
   const refreshConnections = useRefreshShadowConnections(orgName);
   const state = useInventoryFile();
   const [result, setResult] = useState<ShadowInventoryUploadResponse | null>(null);
@@ -116,7 +118,7 @@ export function InventoryTab({
   // Set while the list refreshes after a stale target, so Upload waits for the new list.
   const [refreshing, setRefreshing] = useState(false);
   const uploading = create.isPending || upload.isPending;
-  const busy = uploading || refreshing;
+  const busy = uploading || refreshing || !!retry.waiting;
   // Set from the click until the upload ends, so a quick second click sends nothing.
   const inFlight = useRef(false);
 
@@ -132,23 +134,33 @@ export function InventoryTab({
     });
   };
 
+  // While Agent Manager is busy, the same file is sent again after a wait.
   const send = (connectionId: string, file: File) =>
-    upload.mutate(
-      { connectionId, file },
-      {
-        onSuccess: (r) => {
+    void retry
+      .run(
+        () =>
+          new Promise<ShadowInventoryUploadResponse>((resolve, reject) =>
+            upload.mutate({ connectionId, file }, { onSuccess: resolve, onError: reject }),
+          ),
+      )
+      .then(
+        (r) => {
           inFlight.current = false;
           setResult(r);
           // The variables hold the whole file.
           upload.reset();
         },
-        onError: (e) => {
+        (e) => {
+          if (e instanceof BusyWaitStopped) {
+            // Stopped waiting: the file stays chosen for a later upload.
+            inFlight.current = false;
+            return;
+          }
           if ((e as { status?: number } | null)?.status === 404) recover();
           else inFlight.current = false;
           setError(inventoryUploadErrorMessage(e));
         },
-      },
-    );
+      );
 
   const submit = () => {
     const file = state.file;
@@ -207,6 +219,9 @@ export function InventoryTab({
             state={state}
             result={result}
             error={error}
+            status={
+              retry.waiting && <BusyWaitStatus waiting={retry.waiting} onStop={retry.stop} />
+            }
             disabled={busy || !!result}
           />
           <Stack direction="row" spacing={1.5}>

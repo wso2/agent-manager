@@ -199,6 +199,14 @@ func (u *shadowOrgUploads) hold(
 
 const msgShadowBusy = "Agent Manager is busy saving other uploads. Try again in a few seconds."
 
+const msgShadowOrgBusy = "Another upload in this organization is being saved. Try again in a few seconds."
+
+// Error codes of the two busy answers, so the console can tell them apart.
+const (
+	errCodeShadowUploadOrgBusy = "SHADOW_UPLOAD_ORG_BUSY"
+	errCodeShadowUploadBusy    = "SHADOW_UPLOAD_BUSY"
+)
+
 // shadowBusyRetryAfter is the Retry-After of a 503 answered while every
 // upload slot is taken, in seconds. One save can hold a slot for minutes;
 // the scan command waits as long as Retry-After asks, up to 60 seconds.
@@ -220,22 +228,22 @@ const shadowSameScanWait = 2 * time.Minute
 func (c *shadowAgentController) takeUploadSlot(
 	w http.ResponseWriter, r *http.Request, ouID, scanID string, limit int64,
 ) (func(), bool) {
-	refuse := func(status int, msg string) (func(), bool) {
+	refuse := func(status int, msg, code string) (func(), bool) {
 		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, limit))
 		if status == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", shadowBusyRetryAfter)
 		}
-		utils.WriteErrorResponse(w, status, msg)
+		utils.WriteErrorResponseWithReason(w, status, msg, "", code)
 		return nil, false
 	}
 	if ouID == "" {
 		// Every upload without an organization would share one hold.
 		logger.GetLogger(r.Context()).Error("Shadow agent upload has no organization")
-		return refuse(http.StatusInternalServerError, "Failed to start the upload")
+		return refuse(http.StatusInternalServerError, "Failed to start the upload", "")
 	}
 	h, waited := c.orgUploads.hold(r.Context(), ouID, scanID, shadowSameScanWait)
 	if h == nil {
-		return refuse(http.StatusServiceUnavailable, msgShadowBusy)
+		return refuse(http.StatusServiceUnavailable, msgShadowOrgBusy, errCodeShadowUploadOrgBusy)
 	}
 	if waited {
 		// The wait used up part of the time to read the body.
@@ -249,7 +257,7 @@ func (c *shadowAgentController) takeUploadSlot(
 		}, true
 	default:
 		c.orgUploads.release(ouID, h)
-		return refuse(http.StatusServiceUnavailable, msgShadowBusy)
+		return refuse(http.StatusServiceUnavailable, msgShadowBusy, errCodeShadowUploadBusy)
 	}
 }
 
