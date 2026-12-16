@@ -2,7 +2,7 @@
 
 The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: Agent Manager keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
 
-- **The control part**, in `amp-api`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v1/observability/setup`), and asks the data plane for span keys ([Span keys](#span-keys)) and tells it of a deleted agent over [the channel](#the-channel-to-amp-api). It never opens the trace store, holds none of its passwords and signs no span key.
+- **The control part**, in `amp-api`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v1/observability/setup`), asks the data plane for span keys ([Span keys](#span-keys)), tells it of a deleted agent over [the channel](#the-channel-to-amp-api), and holds the evaluation settings ([Evaluation settings](#evaluation-settings)). It never opens the trace store, holds none of its passwords and signs no span key.
 - **The data plane**, from the `amp-observability` image and the OTel collector's:
   - the **OTel collector** receives spans over OTLP/HTTP, checks each span key itself against observability-query's public keys and writes the spans to the trace store;
   - **observability-query** signs agents' span keys and serves their public keys to the collector, serves traces to signed-in users, whose tokens it checks itself, deletes a deleted agent's spans and reports the store's health;
@@ -225,11 +225,11 @@ Only the control part's own settings, `otlp-endpoint` and `query-url`, go in `am
 
 ## Send traces
 
-Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Setup Agent** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and gets the key ([Span keys](#span-keys)).
+Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Configure instrumentation** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and gets the key ([Span keys](#span-keys)).
 
 ### Span keys
 
-An agent's span key is signed by observability-query, not by `amp-api`. The console's **Setup Agent** panel, `amctl agent create --provisioning external` and the MCP tool `create_external_agent` get one from `amp-api`:
+An agent's span key is signed by observability-query, not by `amp-api`. The console's **Configure instrumentation** panel, `amctl agent create --provisioning external` and the MCP tool `create_external_agent` get one from `amp-api`:
 
 ```
 POST /api/v1/observability/agents/{agentName}/span-key?project=<project>
@@ -369,9 +369,30 @@ The message kinds:
 
 `amp-api` allows a data plane 30 connections a minute, and refuses a message from the data plane over 64 KiB.
 
+## Evaluation settings
+
+Evaluation scores an agent's traces with evaluators. Its settings are the evaluators, the monitors that use them on an agent, and the judge connection. `amp-api` owns these settings: they are changed only through its API, with its permissions and its audit log, and are kept in its database.
+
+Nothing runs them yet. Running monitors and scoring traces comes with the observability data plane, which will work from a copy of these settings. Until then a monitor only stores whether it is started or stopped, and there are no runs and no scores.
+
+- **Evaluators** (`/api/v1/observability/evaluators`): the built-in evaluators, which are compiled into Agent Manager, and the organization's custom evaluators. A custom evaluator is an LLM judge's prompt (`llm_judge`) or Python code (`code`). While a monitor uses a custom evaluator, it can't be deleted and its settings (`configSchema`) can't change.
+- **Monitors** (`/api/v1/observability/agents/<agent>/monitors?project=<project>`): a saved choice of evaluators for one agent, each with its settings. A `future` monitor is for every interval from now on; it is created started, and `POST .../<monitor>/stop` and `.../start` change that. A `past` monitor is for one past time window, within the last 30 days. Deleting an agent deletes its monitors.
+- **The judge connection** (`/api/v1/observability/judge-connection`): the address and model the organization's LLM judges call, and the key they send. The key is kept in the module's secret store, and is never returned, logged or written to the audit log. A change without `apiKey` keeps the stored key; when the address moves to another scheme, host or port, the key must be sent again.
+
+| Permission | Allows | Roles that have it |
+|---|---|---|
+| `observability:evaluator:read` | List and read evaluators | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:evaluator:create`, `observability:evaluator:update`, `observability:evaluator:delete` | Create, change and delete custom evaluators | Agent Manager Admin, AI Lead |
+| `observability:evaluator:write_code` | Needed as well to create, change or delete a `code` evaluator | Agent Manager Admin |
+| `observability:monitor:read`, `observability:monitor:create`, `observability:monitor:update`, `observability:monitor:delete` | List, read, create, change and delete monitors | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:monitor:execute` | Start and stop monitors | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:judge:manage` | Read and set the judge connection | Agent Manager Admin |
+
+Every change is written to the audit log. A custom evaluator's record has its kind and a hash of its source, never the source; the judge connection's record says whether the key changed, never the key. A change to a custom evaluator or to the judge connection is refused when it can't be recorded.
+
 ## Deleted agents
 
-Deleting an agent writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's spans with the cleaner login and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
+Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's spans with the cleaner login and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
 
 ## Health
 

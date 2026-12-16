@@ -36,7 +36,7 @@ var (
 
 // controlSettings are the keys the control part reads.
 var controlSettings = []modkit.Setting{
-	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
+	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
 	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host."},
 }
 

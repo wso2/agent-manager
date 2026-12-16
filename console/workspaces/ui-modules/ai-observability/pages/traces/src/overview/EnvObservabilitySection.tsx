@@ -339,8 +339,12 @@ export const EnvObservabilitySection: React.FC<
   );
   // The setup checklist is an AI Gateway panel; without the module it never shows.
   const { data: runtimeConfig } = useRuntimeConfig();
-  const checklistShown =
-    Boolean(runtimeConfig?.modules?.includes("ai-gateway")) && setupStatus !== "done";
+  const hasChecklist = Boolean(runtimeConfig?.modules?.includes("ai-gateway"));
+  // Lays the card out under the checklist only once it shows: while the setup state
+  // loads, the agent map's placeholder sits below this card and needs its gap.
+  const checklistShown = hasChecklist && setupStatus === "needed";
+  // Still may show: the empty-traces notice waits, so it doesn't flash and give way.
+  const checklistMayShow = hasChecklist && setupStatus !== "done";
 
   const latencyPoints = useMemo(
     () =>
@@ -410,7 +414,7 @@ export const EnvObservabilitySection: React.FC<
   if (!isTracesLoading && traces.length === 0) {
     // While the agent still shows its setup checklist, the checklist is the next step:
     // waiting for a request it can't serve yet would only add noise.
-    if (checklistShown) {
+    if (checklistMayShow) {
       return null;
     }
     // A failed request is not an empty window; traces already on screen stay through

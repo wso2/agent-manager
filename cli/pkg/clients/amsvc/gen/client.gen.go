@@ -742,6 +742,9 @@ type ClientInterface interface {
 
 	UpdateLLMProviderTemplate(ctx context.Context, templateId string, body UpdateLLMProviderTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DetachLLMProviderTemplate request
+	DetachLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLLMProviderTemplateGatewayConfig request
 	GetLLMProviderTemplateGatewayConfig(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -749,9 +752,6 @@ type ClientInterface interface {
 	UpdateLLMProviderTemplateGatewayConfigWithBody(ctx context.Context, templateId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateLLMProviderTemplateGatewayConfig(ctx context.Context, templateId string, body UpdateLLMProviderTemplateGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ReleaseLLMProviderTemplate request
-	ReleaseLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListLLMProviders request
 	ListLLMProviders(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -800,6 +800,9 @@ type ClientInterface interface {
 	// RestoreLLMProviderDeployment request
 	RestoreLLMProviderDeployment(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DetachLLMProvider request
+	DetachLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetLLMProviderGatewayConfig request
 	GetLLMProviderGatewayConfig(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -807,9 +810,6 @@ type ClientInterface interface {
 	UpdateLLMProviderGatewayConfigWithBody(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateLLMProviderGatewayConfig(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ReleaseLLMProvider request
-	ReleaseLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListLLMProxies request
 	ListLLMProxies(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -917,8 +917,8 @@ type ClientInterface interface {
 
 	UpdateMCPServer(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReleaseMCPServer request
-	ReleaseMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// DetachMCPServer request
+	DetachMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListOAuth2Keys request
 	ListOAuth2Keys(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -944,10 +944,62 @@ type ClientInterface interface {
 
 	GenerateOAuth2KeyToken(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMonitors request
+	ListMonitors(ctx context.Context, agentName ObservabilityAgentName, params *ListMonitorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMonitorWithBody request with any body
+	CreateMonitorWithBody(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateMonitor(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, body CreateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteMonitor request
+	DeleteMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *DeleteMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMonitor request
+	GetMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *GetMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateMonitorWithBody request with any body
+	UpdateMonitorWithBody(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StartMonitor request
+	StartMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StopMonitor request
+	StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CreateSpanKeyWithBody request with any body
 	CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListEvaluators request
+	ListEvaluators(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateEvaluatorWithBody request with any body
+	CreateEvaluatorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateEvaluator(ctx context.Context, body CreateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteEvaluator request
+	DeleteEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetEvaluator request
+	GetEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateEvaluatorWithBody request with any body
+	UpdateEvaluatorWithBody(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetJudgeConnection request
+	GetJudgeConnection(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetJudgeConnectionWithBody request with any body
+	SetJudgeConnectionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentSetup request
 	GetAgentSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3906,6 +3958,18 @@ func (c *Client) UpdateLLMProviderTemplate(ctx context.Context, templateId strin
 	return c.Client.Do(req)
 }
 
+func (c *Client) DetachLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachLLMProviderTemplateRequest(c.Server, templateId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetLLMProviderTemplateGatewayConfig(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLLMProviderTemplateGatewayConfigRequest(c.Server, templateId)
 	if err != nil {
@@ -3932,18 +3996,6 @@ func (c *Client) UpdateLLMProviderTemplateGatewayConfigWithBody(ctx context.Cont
 
 func (c *Client) UpdateLLMProviderTemplateGatewayConfig(ctx context.Context, templateId string, body UpdateLLMProviderTemplateGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateLLMProviderTemplateGatewayConfigRequest(c.Server, templateId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ReleaseLLMProviderTemplate(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReleaseLLMProviderTemplateRequest(c.Server, templateId)
 	if err != nil {
 		return nil, err
 	}
@@ -4158,6 +4210,18 @@ func (c *Client) RestoreLLMProviderDeployment(ctx context.Context, providerId st
 	return c.Client.Do(req)
 }
 
+func (c *Client) DetachLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachLLMProviderRequest(c.Server, providerId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetLLMProviderGatewayConfig(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetLLMProviderGatewayConfigRequest(c.Server, providerId)
 	if err != nil {
@@ -4184,18 +4248,6 @@ func (c *Client) UpdateLLMProviderGatewayConfigWithBody(ctx context.Context, pro
 
 func (c *Client) UpdateLLMProviderGatewayConfig(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateLLMProviderGatewayConfigRequest(c.Server, providerId, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) ReleaseLLMProvider(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReleaseLLMProviderRequest(c.Server, providerId)
 	if err != nil {
 		return nil, err
 	}
@@ -4674,8 +4726,8 @@ func (c *Client) UpdateMCPServer(ctx context.Context, mcpServerId string, body U
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReleaseMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReleaseMCPServerRequest(c.Server, mcpServerId)
+func (c *Client) DetachMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachMCPServerRequest(c.Server, mcpServerId)
 	if err != nil {
 		return nil, err
 	}
@@ -4794,6 +4846,114 @@ func (c *Client) GenerateOAuth2KeyToken(ctx context.Context, keyName string, bod
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListMonitors(ctx context.Context, agentName ObservabilityAgentName, params *ListMonitorsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMonitorsRequest(c.Server, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateMonitorWithBody(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMonitorRequestWithBody(c.Server, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateMonitor(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, body CreateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMonitorRequest(c.Server, agentName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *DeleteMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *GetMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateMonitorWithBody(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMonitorRequestWithBody(c.Server, agentName, monitorName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMonitorRequest(c.Server, agentName, monitorName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StartMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStartMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStopMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateSpanKeyRequestWithBody(c.Server, agentName, params, contentType, body)
 	if err != nil {
@@ -4808,6 +4968,126 @@ func (c *Client) CreateSpanKeyWithBody(ctx context.Context, agentName string, pa
 
 func (c *Client) CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateSpanKeyRequest(c.Server, agentName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListEvaluators(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListEvaluatorsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateEvaluatorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEvaluatorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateEvaluator(ctx context.Context, body CreateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateEvaluatorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteEvaluatorRequest(c.Server, identifier)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetEvaluatorRequest(c.Server, identifier)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateEvaluatorWithBody(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEvaluatorRequestWithBody(c.Server, identifier, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateEvaluatorRequest(c.Server, identifier, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetJudgeConnection(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetJudgeConnectionRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetJudgeConnectionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetJudgeConnectionRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetJudgeConnectionRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -15001,6 +15281,40 @@ func NewUpdateLLMProviderTemplateRequestWithBody(server string, templateId strin
 	return req, nil
 }
 
+// NewDetachLLMProviderTemplateRequest generates requests for DetachLLMProviderTemplate
+func NewDetachLLMProviderTemplateRequest(server string, templateId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "templateId", templateId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-provider-templates/%s/detach", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetLLMProviderTemplateGatewayConfigRequest generates requests for GetLLMProviderTemplateGatewayConfig
 func NewGetLLMProviderTemplateGatewayConfigRequest(server string, templateId string) (*http.Request, error) {
 	var err error
@@ -15078,40 +15392,6 @@ func NewUpdateLLMProviderTemplateGatewayConfigRequestWithBody(server string, tem
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewReleaseLLMProviderTemplateRequest generates requests for ReleaseLLMProviderTemplate
-func NewReleaseLLMProviderTemplateRequest(server string, templateId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "templateId", templateId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-provider-templates/%s/release", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -15731,6 +16011,40 @@ func NewRestoreLLMProviderDeploymentRequest(server string, providerId string, pa
 	return req, nil
 }
 
+// NewDetachLLMProviderRequest generates requests for DetachLLMProvider
+func NewDetachLLMProviderRequest(server string, providerId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-providers/%s/detach", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetLLMProviderGatewayConfigRequest generates requests for GetLLMProviderGatewayConfig
 func NewGetLLMProviderGatewayConfigRequest(server string, providerId string) (*http.Request, error) {
 	var err error
@@ -15808,40 +16122,6 @@ func NewUpdateLLMProviderGatewayConfigRequestWithBody(server string, providerId 
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewReleaseLLMProviderRequest generates requests for ReleaseLLMProvider
-func NewReleaseLLMProviderRequest(server string, providerId string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "providerId", providerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/llm-providers/%s/release", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -17273,8 +17553,8 @@ func NewUpdateMCPServerRequestWithBody(server string, mcpServerId string, conten
 	return req, nil
 }
 
-// NewReleaseMCPServerRequest generates requests for ReleaseMCPServer
-func NewReleaseMCPServerRequest(server string, mcpServerId string) (*http.Request, error) {
+// NewDetachMCPServerRequest generates requests for DetachMCPServer
+func NewDetachMCPServerRequest(server string, mcpServerId string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -17289,7 +17569,7 @@ func NewReleaseMCPServerRequest(server string, mcpServerId string) (*http.Reques
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/mcp-servers/%s/release", pathParam0)
+	operationPath := fmt.Sprintf("/mcp-servers/%s/detach", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -17612,6 +17892,431 @@ func NewGenerateOAuth2KeyTokenRequestWithBody(server string, keyName string, con
 	return req, nil
 }
 
+// NewListMonitorsRequest generates requests for ListMonitors
+func NewListMonitorsRequest(server string, agentName ObservabilityAgentName, params *ListMonitorsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateMonitorRequest calls the generic CreateMonitor builder with application/json body
+func NewCreateMonitorRequest(server string, agentName ObservabilityAgentName, params *CreateMonitorParams, body CreateMonitorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateMonitorRequestWithBody(server, agentName, params, "application/json", bodyReader)
+}
+
+// NewCreateMonitorRequestWithBody generates requests for CreateMonitor with any type of body
+func NewCreateMonitorRequestWithBody(server string, agentName ObservabilityAgentName, params *CreateMonitorParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteMonitorRequest generates requests for DeleteMonitor
+func NewDeleteMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *DeleteMonitorParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMonitorRequest generates requests for GetMonitor
+func NewGetMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *GetMonitorParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateMonitorRequest calls the generic UpdateMonitor builder with application/json body
+func NewUpdateMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateMonitorRequestWithBody(server, agentName, monitorName, params, "application/json", bodyReader)
+}
+
+// NewUpdateMonitorRequestWithBody generates requests for UpdateMonitor with any type of body
+func NewUpdateMonitorRequestWithBody(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewStartMonitorRequest generates requests for StartMonitor
+func NewStartMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s/start", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStopMonitorRequest generates requests for StopMonitor
+func NewStopMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s/stop", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewCreateSpanKeyRequest calls the generic CreateSpanKey builder with application/json body
 func NewCreateSpanKeyRequest(server string, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -17668,6 +18373,357 @@ func NewCreateSpanKeyRequestWithBody(server string, agentName string, params *Cr
 	}
 
 	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListEvaluatorsRequest generates requests for ListEvaluators
+func NewListEvaluatorsRequest(server string, params *ListEvaluatorsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/evaluators")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Tags != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "tags", *params.Tags, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Search != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "search", *params.Search, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Provider != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "provider", *params.Provider, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Source != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateEvaluatorRequest calls the generic CreateEvaluator builder with application/json body
+func NewCreateEvaluatorRequest(server string, body CreateEvaluatorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateEvaluatorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateEvaluatorRequestWithBody generates requests for CreateEvaluator with any type of body
+func NewCreateEvaluatorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/evaluators")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteEvaluatorRequest generates requests for DeleteEvaluator
+func NewDeleteEvaluatorRequest(server string, identifier ObservabilityEvaluatorIdentifier) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "identifier", identifier, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/evaluators/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetEvaluatorRequest generates requests for GetEvaluator
+func NewGetEvaluatorRequest(server string, identifier ObservabilityEvaluatorIdentifier) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "identifier", identifier, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/evaluators/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateEvaluatorRequest calls the generic UpdateEvaluator builder with application/json body
+func NewUpdateEvaluatorRequest(server string, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateEvaluatorRequestWithBody(server, identifier, "application/json", bodyReader)
+}
+
+// NewUpdateEvaluatorRequestWithBody generates requests for UpdateEvaluator with any type of body
+func NewUpdateEvaluatorRequestWithBody(server string, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "identifier", identifier, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/evaluators/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetJudgeConnectionRequest generates requests for GetJudgeConnection
+func NewGetJudgeConnectionRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/judge-connection")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetJudgeConnectionRequest calls the generic SetJudgeConnection builder with application/json body
+func NewSetJudgeConnectionRequest(server string, body SetJudgeConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetJudgeConnectionRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetJudgeConnectionRequestWithBody generates requests for SetJudgeConnection with any type of body
+func NewSetJudgeConnectionRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/judge-connection")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -20231,6 +21287,9 @@ type ClientWithResponsesInterface interface {
 
 	UpdateLLMProviderTemplateWithResponse(ctx context.Context, templateId string, body UpdateLLMProviderTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProviderTemplateResp, error)
 
+	// DetachLLMProviderTemplateWithResponse request
+	DetachLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*DetachLLMProviderTemplateResp, error)
+
 	// GetLLMProviderTemplateGatewayConfigWithResponse request
 	GetLLMProviderTemplateGatewayConfigWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*GetLLMProviderTemplateGatewayConfigResp, error)
 
@@ -20238,9 +21297,6 @@ type ClientWithResponsesInterface interface {
 	UpdateLLMProviderTemplateGatewayConfigWithBodyWithResponse(ctx context.Context, templateId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProviderTemplateGatewayConfigResp, error)
 
 	UpdateLLMProviderTemplateGatewayConfigWithResponse(ctx context.Context, templateId string, body UpdateLLMProviderTemplateGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProviderTemplateGatewayConfigResp, error)
-
-	// ReleaseLLMProviderTemplateWithResponse request
-	ReleaseLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderTemplateResp, error)
 
 	// ListLLMProvidersWithResponse request
 	ListLLMProvidersWithResponse(ctx context.Context, params *ListLLMProvidersParams, reqEditors ...RequestEditorFn) (*ListLLMProvidersResp, error)
@@ -20289,6 +21345,9 @@ type ClientWithResponsesInterface interface {
 	// RestoreLLMProviderDeploymentWithResponse request
 	RestoreLLMProviderDeploymentWithResponse(ctx context.Context, providerId string, params *RestoreLLMProviderDeploymentParams, reqEditors ...RequestEditorFn) (*RestoreLLMProviderDeploymentResp, error)
 
+	// DetachLLMProviderWithResponse request
+	DetachLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*DetachLLMProviderResp, error)
+
 	// GetLLMProviderGatewayConfigWithResponse request
 	GetLLMProviderGatewayConfigWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*GetLLMProviderGatewayConfigResp, error)
 
@@ -20296,9 +21355,6 @@ type ClientWithResponsesInterface interface {
 	UpdateLLMProviderGatewayConfigWithBodyWithResponse(ctx context.Context, providerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateLLMProviderGatewayConfigResp, error)
 
 	UpdateLLMProviderGatewayConfigWithResponse(ctx context.Context, providerId string, body UpdateLLMProviderGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateLLMProviderGatewayConfigResp, error)
-
-	// ReleaseLLMProviderWithResponse request
-	ReleaseLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderResp, error)
 
 	// ListLLMProxiesWithResponse request
 	ListLLMProxiesWithResponse(ctx context.Context, params *ListLLMProxiesParams, reqEditors ...RequestEditorFn) (*ListLLMProxiesResp, error)
@@ -20406,8 +21462,8 @@ type ClientWithResponsesInterface interface {
 
 	UpdateMCPServerWithResponse(ctx context.Context, mcpServerId string, body UpdateMCPServerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPServerResp, error)
 
-	// ReleaseMCPServerWithResponse request
-	ReleaseMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*ReleaseMCPServerResp, error)
+	// DetachMCPServerWithResponse request
+	DetachMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*DetachMCPServerResp, error)
 
 	// ListOAuth2KeysWithResponse request
 	ListOAuth2KeysWithResponse(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*ListOAuth2KeysResp, error)
@@ -20433,10 +21489,62 @@ type ClientWithResponsesInterface interface {
 
 	GenerateOAuth2KeyTokenWithResponse(ctx context.Context, keyName string, body GenerateOAuth2KeyTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateOAuth2KeyTokenResp, error)
 
+	// ListMonitorsWithResponse request
+	ListMonitorsWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *ListMonitorsParams, reqEditors ...RequestEditorFn) (*ListMonitorsResp, error)
+
+	// CreateMonitorWithBodyWithResponse request with any body
+	CreateMonitorWithBodyWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMonitorResp, error)
+
+	CreateMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, body CreateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMonitorResp, error)
+
+	// DeleteMonitorWithResponse request
+	DeleteMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *DeleteMonitorParams, reqEditors ...RequestEditorFn) (*DeleteMonitorResp, error)
+
+	// GetMonitorWithResponse request
+	GetMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *GetMonitorParams, reqEditors ...RequestEditorFn) (*GetMonitorResp, error)
+
+	// UpdateMonitorWithBodyWithResponse request with any body
+	UpdateMonitorWithBodyWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error)
+
+	UpdateMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error)
+
+	// StartMonitorWithResponse request
+	StartMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*StartMonitorResp, error)
+
+	// StopMonitorWithResponse request
+	StopMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*StopMonitorResp, error)
+
 	// CreateSpanKeyWithBodyWithResponse request with any body
 	CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
 
 	CreateSpanKeyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
+
+	// ListEvaluatorsWithResponse request
+	ListEvaluatorsWithResponse(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*ListEvaluatorsResp, error)
+
+	// CreateEvaluatorWithBodyWithResponse request with any body
+	CreateEvaluatorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEvaluatorResp, error)
+
+	CreateEvaluatorWithResponse(ctx context.Context, body CreateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEvaluatorResp, error)
+
+	// DeleteEvaluatorWithResponse request
+	DeleteEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*DeleteEvaluatorResp, error)
+
+	// GetEvaluatorWithResponse request
+	GetEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*GetEvaluatorResp, error)
+
+	// UpdateEvaluatorWithBodyWithResponse request with any body
+	UpdateEvaluatorWithBodyWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error)
+
+	UpdateEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error)
+
+	// GetJudgeConnectionWithResponse request
+	GetJudgeConnectionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJudgeConnectionResp, error)
+
+	// SetJudgeConnectionWithBodyWithResponse request with any body
+	SetJudgeConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
+
+	SetJudgeConnectionWithResponse(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
 
 	// GetAgentSetupWithResponse request
 	GetAgentSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentSetupResp, error)
@@ -25226,6 +26334,32 @@ func (r UpdateLLMProviderTemplateResp) StatusCode() int {
 	return 0
 }
 
+type DetachLLMProviderTemplateResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProviderTemplateDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachLLMProviderTemplateResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachLLMProviderTemplateResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetLLMProviderTemplateGatewayConfigResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -25274,32 +26408,6 @@ func (r UpdateLLMProviderTemplateGatewayConfigResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateLLMProviderTemplateGatewayConfigResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ReleaseLLMProviderTemplateResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LlmProviderTemplateDocument
-	JSON401      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ReleaseLLMProviderTemplateResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReleaseLLMProviderTemplateResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -25653,6 +26761,32 @@ func (r RestoreLLMProviderDeploymentResp) StatusCode() int {
 	return 0
 }
 
+type DetachLLMProviderResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LlmProviderDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachLLMProviderResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachLLMProviderResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetLLMProviderGatewayConfigResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -25703,32 +26837,6 @@ func (r UpdateLLMProviderGatewayConfigResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateLLMProviderGatewayConfigResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type ReleaseLLMProviderResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *LlmProviderDocument
-	JSON401      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r ReleaseLLMProviderResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReleaseLLMProviderResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -26474,7 +27582,7 @@ func (r UpdateMCPServerResp) StatusCode() int {
 	return 0
 }
 
-type ReleaseMCPServerResp struct {
+type DetachMCPServerResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *McpServerDocument
@@ -26485,7 +27593,7 @@ type ReleaseMCPServerResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r ReleaseMCPServerResp) Status() string {
+func (r DetachMCPServerResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -26493,7 +27601,7 @@ func (r ReleaseMCPServerResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r ReleaseMCPServerResp) StatusCode() int {
+func (r DetachMCPServerResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -26666,6 +27774,199 @@ func (r GenerateOAuth2KeyTokenResp) StatusCode() int {
 	return 0
 }
 
+type ListMonitorsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorListResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMonitorsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMonitorsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *MonitorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type StartMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r StartMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StartMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type StopMonitorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MonitorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r StopMonitorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StopMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type CreateSpanKeyResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -26688,6 +27989,194 @@ func (r CreateSpanKeyResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r CreateSpanKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListEvaluatorsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EvaluatorListResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListEvaluatorsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListEvaluatorsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateEvaluatorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *EvaluatorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON409      *ObservabilityConflict
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateEvaluatorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateEvaluatorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteEvaluatorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteEvaluatorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteEvaluatorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetEvaluatorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EvaluatorResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetEvaluatorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetEvaluatorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateEvaluatorResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *EvaluatorResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateEvaluatorResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateEvaluatorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetJudgeConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *JudgeConnectionResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetJudgeConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetJudgeConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SetJudgeConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *JudgeConnectionResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SetJudgeConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetJudgeConnectionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -29661,6 +31150,15 @@ func (c *ClientWithResponses) UpdateLLMProviderTemplateWithResponse(ctx context.
 	return ParseUpdateLLMProviderTemplateResp(rsp)
 }
 
+// DetachLLMProviderTemplateWithResponse request returning *DetachLLMProviderTemplateResp
+func (c *ClientWithResponses) DetachLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*DetachLLMProviderTemplateResp, error) {
+	rsp, err := c.DetachLLMProviderTemplate(ctx, templateId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachLLMProviderTemplateResp(rsp)
+}
+
 // GetLLMProviderTemplateGatewayConfigWithResponse request returning *GetLLMProviderTemplateGatewayConfigResp
 func (c *ClientWithResponses) GetLLMProviderTemplateGatewayConfigWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*GetLLMProviderTemplateGatewayConfigResp, error) {
 	rsp, err := c.GetLLMProviderTemplateGatewayConfig(ctx, templateId, reqEditors...)
@@ -29685,15 +31183,6 @@ func (c *ClientWithResponses) UpdateLLMProviderTemplateGatewayConfigWithResponse
 		return nil, err
 	}
 	return ParseUpdateLLMProviderTemplateGatewayConfigResp(rsp)
-}
-
-// ReleaseLLMProviderTemplateWithResponse request returning *ReleaseLLMProviderTemplateResp
-func (c *ClientWithResponses) ReleaseLLMProviderTemplateWithResponse(ctx context.Context, templateId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderTemplateResp, error) {
-	rsp, err := c.ReleaseLLMProviderTemplate(ctx, templateId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReleaseLLMProviderTemplateResp(rsp)
 }
 
 // ListLLMProvidersWithResponse request returning *ListLLMProvidersResp
@@ -29845,6 +31334,15 @@ func (c *ClientWithResponses) RestoreLLMProviderDeploymentWithResponse(ctx conte
 	return ParseRestoreLLMProviderDeploymentResp(rsp)
 }
 
+// DetachLLMProviderWithResponse request returning *DetachLLMProviderResp
+func (c *ClientWithResponses) DetachLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*DetachLLMProviderResp, error) {
+	rsp, err := c.DetachLLMProvider(ctx, providerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachLLMProviderResp(rsp)
+}
+
 // GetLLMProviderGatewayConfigWithResponse request returning *GetLLMProviderGatewayConfigResp
 func (c *ClientWithResponses) GetLLMProviderGatewayConfigWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*GetLLMProviderGatewayConfigResp, error) {
 	rsp, err := c.GetLLMProviderGatewayConfig(ctx, providerId, reqEditors...)
@@ -29869,15 +31367,6 @@ func (c *ClientWithResponses) UpdateLLMProviderGatewayConfigWithResponse(ctx con
 		return nil, err
 	}
 	return ParseUpdateLLMProviderGatewayConfigResp(rsp)
-}
-
-// ReleaseLLMProviderWithResponse request returning *ReleaseLLMProviderResp
-func (c *ClientWithResponses) ReleaseLLMProviderWithResponse(ctx context.Context, providerId string, reqEditors ...RequestEditorFn) (*ReleaseLLMProviderResp, error) {
-	rsp, err := c.ReleaseLLMProvider(ctx, providerId, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReleaseLLMProviderResp(rsp)
 }
 
 // ListLLMProxiesWithResponse request returning *ListLLMProxiesResp
@@ -30220,13 +31709,13 @@ func (c *ClientWithResponses) UpdateMCPServerWithResponse(ctx context.Context, m
 	return ParseUpdateMCPServerResp(rsp)
 }
 
-// ReleaseMCPServerWithResponse request returning *ReleaseMCPServerResp
-func (c *ClientWithResponses) ReleaseMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*ReleaseMCPServerResp, error) {
-	rsp, err := c.ReleaseMCPServer(ctx, mcpServerId, reqEditors...)
+// DetachMCPServerWithResponse request returning *DetachMCPServerResp
+func (c *ClientWithResponses) DetachMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*DetachMCPServerResp, error) {
+	rsp, err := c.DetachMCPServer(ctx, mcpServerId, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseReleaseMCPServerResp(rsp)
+	return ParseDetachMCPServerResp(rsp)
 }
 
 // ListOAuth2KeysWithResponse request returning *ListOAuth2KeysResp
@@ -30307,6 +31796,85 @@ func (c *ClientWithResponses) GenerateOAuth2KeyTokenWithResponse(ctx context.Con
 	return ParseGenerateOAuth2KeyTokenResp(rsp)
 }
 
+// ListMonitorsWithResponse request returning *ListMonitorsResp
+func (c *ClientWithResponses) ListMonitorsWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *ListMonitorsParams, reqEditors ...RequestEditorFn) (*ListMonitorsResp, error) {
+	rsp, err := c.ListMonitors(ctx, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMonitorsResp(rsp)
+}
+
+// CreateMonitorWithBodyWithResponse request with arbitrary body returning *CreateMonitorResp
+func (c *ClientWithResponses) CreateMonitorWithBodyWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMonitorResp, error) {
+	rsp, err := c.CreateMonitorWithBody(ctx, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMonitorResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, params *CreateMonitorParams, body CreateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMonitorResp, error) {
+	rsp, err := c.CreateMonitor(ctx, agentName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMonitorResp(rsp)
+}
+
+// DeleteMonitorWithResponse request returning *DeleteMonitorResp
+func (c *ClientWithResponses) DeleteMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *DeleteMonitorParams, reqEditors ...RequestEditorFn) (*DeleteMonitorResp, error) {
+	rsp, err := c.DeleteMonitor(ctx, agentName, monitorName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteMonitorResp(rsp)
+}
+
+// GetMonitorWithResponse request returning *GetMonitorResp
+func (c *ClientWithResponses) GetMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *GetMonitorParams, reqEditors ...RequestEditorFn) (*GetMonitorResp, error) {
+	rsp, err := c.GetMonitor(ctx, agentName, monitorName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMonitorResp(rsp)
+}
+
+// UpdateMonitorWithBodyWithResponse request with arbitrary body returning *UpdateMonitorResp
+func (c *ClientWithResponses) UpdateMonitorWithBodyWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error) {
+	rsp, err := c.UpdateMonitorWithBody(ctx, agentName, monitorName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateMonitorResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error) {
+	rsp, err := c.UpdateMonitor(ctx, agentName, monitorName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateMonitorResp(rsp)
+}
+
+// StartMonitorWithResponse request returning *StartMonitorResp
+func (c *ClientWithResponses) StartMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*StartMonitorResp, error) {
+	rsp, err := c.StartMonitor(ctx, agentName, monitorName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStartMonitorResp(rsp)
+}
+
+// StopMonitorWithResponse request returning *StopMonitorResp
+func (c *ClientWithResponses) StopMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*StopMonitorResp, error) {
+	rsp, err := c.StopMonitor(ctx, agentName, monitorName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStopMonitorResp(rsp)
+}
+
 // CreateSpanKeyWithBodyWithResponse request with arbitrary body returning *CreateSpanKeyResp
 func (c *ClientWithResponses) CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error) {
 	rsp, err := c.CreateSpanKeyWithBody(ctx, agentName, params, contentType, body, reqEditors...)
@@ -30322,6 +31890,93 @@ func (c *ClientWithResponses) CreateSpanKeyWithResponse(ctx context.Context, age
 		return nil, err
 	}
 	return ParseCreateSpanKeyResp(rsp)
+}
+
+// ListEvaluatorsWithResponse request returning *ListEvaluatorsResp
+func (c *ClientWithResponses) ListEvaluatorsWithResponse(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*ListEvaluatorsResp, error) {
+	rsp, err := c.ListEvaluators(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListEvaluatorsResp(rsp)
+}
+
+// CreateEvaluatorWithBodyWithResponse request with arbitrary body returning *CreateEvaluatorResp
+func (c *ClientWithResponses) CreateEvaluatorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateEvaluatorResp, error) {
+	rsp, err := c.CreateEvaluatorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEvaluatorResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateEvaluatorWithResponse(ctx context.Context, body CreateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateEvaluatorResp, error) {
+	rsp, err := c.CreateEvaluator(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateEvaluatorResp(rsp)
+}
+
+// DeleteEvaluatorWithResponse request returning *DeleteEvaluatorResp
+func (c *ClientWithResponses) DeleteEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*DeleteEvaluatorResp, error) {
+	rsp, err := c.DeleteEvaluator(ctx, identifier, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteEvaluatorResp(rsp)
+}
+
+// GetEvaluatorWithResponse request returning *GetEvaluatorResp
+func (c *ClientWithResponses) GetEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, reqEditors ...RequestEditorFn) (*GetEvaluatorResp, error) {
+	rsp, err := c.GetEvaluator(ctx, identifier, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetEvaluatorResp(rsp)
+}
+
+// UpdateEvaluatorWithBodyWithResponse request with arbitrary body returning *UpdateEvaluatorResp
+func (c *ClientWithResponses) UpdateEvaluatorWithBodyWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error) {
+	rsp, err := c.UpdateEvaluatorWithBody(ctx, identifier, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEvaluatorResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error) {
+	rsp, err := c.UpdateEvaluator(ctx, identifier, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateEvaluatorResp(rsp)
+}
+
+// GetJudgeConnectionWithResponse request returning *GetJudgeConnectionResp
+func (c *ClientWithResponses) GetJudgeConnectionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJudgeConnectionResp, error) {
+	rsp, err := c.GetJudgeConnection(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetJudgeConnectionResp(rsp)
+}
+
+// SetJudgeConnectionWithBodyWithResponse request with arbitrary body returning *SetJudgeConnectionResp
+func (c *ClientWithResponses) SetJudgeConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error) {
+	rsp, err := c.SetJudgeConnectionWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetJudgeConnectionResp(rsp)
+}
+
+func (c *ClientWithResponses) SetJudgeConnectionWithResponse(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error) {
+	rsp, err := c.SetJudgeConnection(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetJudgeConnectionResp(rsp)
 }
 
 // GetAgentSetupWithResponse request returning *GetAgentSetupResp
@@ -40247,6 +41902,60 @@ func ParseUpdateLLMProviderTemplateResp(rsp *http.Response) (*UpdateLLMProviderT
 	return response, nil
 }
 
+// ParseDetachLLMProviderTemplateResp parses an HTTP response from a DetachLLMProviderTemplateWithResponse call
+func ParseDetachLLMProviderTemplateResp(rsp *http.Response) (*DetachLLMProviderTemplateResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachLLMProviderTemplateResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProviderTemplateDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetLLMProviderTemplateGatewayConfigResp parses an HTTP response from a GetLLMProviderTemplateGatewayConfigWithResponse call
 func ParseGetLLMProviderTemplateGatewayConfigResp(rsp *http.Response) (*GetLLMProviderTemplateGatewayConfigResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -40363,60 +42072,6 @@ func ParseUpdateLLMProviderTemplateGatewayConfigResp(rsp *http.Response) (*Updat
 			return nil, err
 		}
 		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseReleaseLLMProviderTemplateResp parses an HTTP response from a ReleaseLLMProviderTemplateWithResponse call
-func ParseReleaseLLMProviderTemplateResp(rsp *http.Response) (*ReleaseLLMProviderTemplateResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReleaseLLMProviderTemplateResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LlmProviderTemplateDocument
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	}
 
@@ -41188,6 +42843,60 @@ func ParseRestoreLLMProviderDeploymentResp(rsp *http.Response) (*RestoreLLMProvi
 	return response, nil
 }
 
+// ParseDetachLLMProviderResp parses an HTTP response from a DetachLLMProviderWithResponse call
+func ParseDetachLLMProviderResp(rsp *http.Response) (*DetachLLMProviderResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachLLMProviderResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LlmProviderDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetLLMProviderGatewayConfigResp parses an HTTP response from a GetLLMProviderGatewayConfigWithResponse call
 func ParseGetLLMProviderGatewayConfigResp(rsp *http.Response) (*GetLLMProviderGatewayConfigResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -41318,60 +43027,6 @@ func ParseUpdateLLMProviderGatewayConfigResp(rsp *http.Response) (*UpdateLLMProv
 			return nil, err
 		}
 		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseReleaseLLMProviderResp parses an HTTP response from a ReleaseLLMProviderWithResponse call
-func ParseReleaseLLMProviderResp(rsp *http.Response) (*ReleaseLLMProviderResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReleaseLLMProviderResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LlmProviderDocument
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
 
 	}
 
@@ -42967,15 +44622,15 @@ func ParseUpdateMCPServerResp(rsp *http.Response) (*UpdateMCPServerResp, error) 
 	return response, nil
 }
 
-// ParseReleaseMCPServerResp parses an HTTP response from a ReleaseMCPServerWithResponse call
-func ParseReleaseMCPServerResp(rsp *http.Response) (*ReleaseMCPServerResp, error) {
+// ParseDetachMCPServerResp parses an HTTP response from a DetachMCPServerWithResponse call
+func ParseDetachMCPServerResp(rsp *http.Response) (*DetachMCPServerResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &ReleaseMCPServerResp{
+	response := &DetachMCPServerResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -43415,6 +45070,461 @@ func ParseGenerateOAuth2KeyTokenResp(rsp *http.Response) (*GenerateOAuth2KeyToke
 	return response, nil
 }
 
+// ParseListMonitorsResp parses an HTTP response from a ListMonitorsWithResponse call
+func ParseListMonitorsResp(rsp *http.Response) (*ListMonitorsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMonitorsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateMonitorResp parses an HTTP response from a CreateMonitorWithResponse call
+func ParseCreateMonitorResp(rsp *http.Response) (*CreateMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MonitorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteMonitorResp parses an HTTP response from a DeleteMonitorWithResponse call
+func ParseDeleteMonitorResp(rsp *http.Response) (*DeleteMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMonitorResp parses an HTTP response from a GetMonitorWithResponse call
+func ParseGetMonitorResp(rsp *http.Response) (*GetMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateMonitorResp parses an HTTP response from a UpdateMonitorWithResponse call
+func ParseUpdateMonitorResp(rsp *http.Response) (*UpdateMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStartMonitorResp parses an HTTP response from a StartMonitorWithResponse call
+func ParseStartMonitorResp(rsp *http.Response) (*StartMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StartMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStopMonitorResp parses an HTTP response from a StopMonitorWithResponse call
+func ParseStopMonitorResp(rsp *http.Response) (*StopMonitorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StopMonitorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MonitorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseCreateSpanKeyResp parses an HTTP response from a CreateSpanKeyWithResponse call
 func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -43477,6 +45587,426 @@ func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
 			return nil, err
 		}
 		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListEvaluatorsResp parses an HTTP response from a ListEvaluatorsWithResponse call
+func ParseListEvaluatorsResp(rsp *http.Response) (*ListEvaluatorsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListEvaluatorsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvaluatorListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateEvaluatorResp parses an HTTP response from a CreateEvaluatorWithResponse call
+func ParseCreateEvaluatorResp(rsp *http.Response) (*CreateEvaluatorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateEvaluatorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest EvaluatorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteEvaluatorResp parses an HTTP response from a DeleteEvaluatorWithResponse call
+func ParseDeleteEvaluatorResp(rsp *http.Response) (*DeleteEvaluatorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteEvaluatorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetEvaluatorResp parses an HTTP response from a GetEvaluatorWithResponse call
+func ParseGetEvaluatorResp(rsp *http.Response) (*GetEvaluatorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetEvaluatorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvaluatorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateEvaluatorResp parses an HTTP response from a UpdateEvaluatorWithResponse call
+func ParseUpdateEvaluatorResp(rsp *http.Response) (*UpdateEvaluatorResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateEvaluatorResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EvaluatorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetJudgeConnectionResp parses an HTTP response from a GetJudgeConnectionWithResponse call
+func ParseGetJudgeConnectionResp(rsp *http.Response) (*GetJudgeConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetJudgeConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JudgeConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetJudgeConnectionResp parses an HTTP response from a SetJudgeConnectionWithResponse call
+func ParseSetJudgeConnectionResp(rsp *http.Response) (*SetJudgeConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetJudgeConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JudgeConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 

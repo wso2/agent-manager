@@ -23,12 +23,12 @@ const hoisted = vi.hoisted(() => ({
   idp: true,
   access: new Set<string>(),
   eventsEnabled: true,
-  tokenScopes: { enforced: true, scopes: new Set<string>() },
+  canReadOrgEvents: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useEventsEnabled: () => hoisted.eventsEnabled,
-  useTokenScopes: () => hoisted.tokenScopes,
+  useCanReadOrgEvents: () => hoisted.canReadOrgEvents,
 }));
 vi.mock("@agent-management-platform/auth", () => ({
   get hasIdentityProvider() {
@@ -63,7 +63,7 @@ beforeEach(() => {
   hoisted.idp = true;
   hoisted.access = new Set(["member_read"]);
   hoisted.eventsEnabled = true;
-  hoisted.tokenScopes = { enforced: true, scopes: new Set() };
+  hoisted.canReadOrgEvents = false;
 });
 
 describe("settingsPlugin", () => {
@@ -92,13 +92,10 @@ describe("settingsPlugin", () => {
     },
   );
 
-  it("shows org Events only with the events scopes", () => {
+  it("shows org Events only to those who can read them", () => {
     expect(activated("org-events-nav")).toBe(false);
 
-    hoisted.tokenScopes = { enforced: true, scopes: new Set(["amp:events:read"]) };
-    expect(activated("org-events-nav")).toBe(true);
-
-    hoisted.tokenScopes = { enforced: false, scopes: new Set() };
+    hoisted.canReadOrgEvents = true;
     expect(activated("org-events-nav")).toBe(true);
 
     hoisted.eventsEnabled = false;

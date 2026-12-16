@@ -62,13 +62,10 @@ export const ExternalAgentForm = ({
   });
 
   const handleFieldChange = useCallback(
-    (field: keyof ConnectAgentFormValues, value: unknown) => {
-      setFormData((prevData) => {
-        const newData = { ...prevData, [field]: value };
-        const error = validateField(field, value, newData);
-        setFieldError(field, error);
-        return newData;
-      });
+    (field: keyof ConnectAgentFormValues, value: unknown, validate = true) => {
+      const error = validate ? validateField(field, value) : undefined;
+      setFieldError(field, error);
+      setFormData((prevData) => ({ ...prevData, [field]: value }));
     },
     [setFormData, validateField, setFieldError]
   );
@@ -77,8 +74,8 @@ export const ExternalAgentForm = ({
   const debouncedGenerateName = useMemo(
     () =>
       debounce((name: string) => {
-        if(name.length < 3) {
-          handleFieldChange("name", "");
+        if (name.length < 3) {
+          handleFieldChange("name", "", false);
           return;
         }
         generateName({
@@ -116,7 +113,7 @@ export const ExternalAgentForm = ({
       debouncedGenerateName(formData.displayName);
     } else {
       debouncedGenerateName.cancel();
-      handleFieldChange("name", "");
+      handleFieldChange("name", "", false);
     }
   }, [formData.displayName, debouncedGenerateName, handleFieldChange, isHandleEditable]);
 

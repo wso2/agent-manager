@@ -54,3 +54,26 @@ func TestSpanKeysNeedTheAgentKeyPermission(t *testing.T) {
 		t.Errorf("the span key route checks %q, the agent key route %q", permAgentTokenManage, rbac.AgentTokenManage)
 	}
 }
+
+// TestEvaluationGrants: every role keeps trace:read, and only the admin writes code and manages the judge connection.
+func TestEvaluationGrants(t *testing.T) {
+	grants := (module{}).Manifest().RoleGrants
+	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+	for role, want := range map[string][]string{
+		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage},
+		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},
+		"Developer":           {PermEvaluatorRead},
+		"Platform Engineer":   {PermEvaluatorRead},
+	} {
+		want = append(append([]string{PermTracesRead}, want...), monitors...)
+		got := slices.Clone(grants[role])
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s gets %v, want %v", role, got, want)
+		}
+	}
+	if len(grants) != 4 {
+		t.Errorf("grants to %d roles, want 4", len(grants))
+	}
+}

@@ -74,7 +74,7 @@ file_auth: {users_path: /tmp/users.yaml}
 	}, c.KeyManagerConfigurations.Audience)
 	assert.Equal(t, "amp-api-client", c.IDP.ClientID)
 	assert.Equal(t, "amp-system-client", c.Thunder.ClientID)
-	assert.Equal(t, []string{"http://thunder.amp.localhost:8080"}, c.OAuthAuthorizationServers)
+	assert.Empty(t, c.OAuthAuthorizationServers, "file sign-in has no authorization server to advertise")
 	assert.Equal(t, DefaultTrialOrgOUID, c.PlatformAdminOUID, "file sign-in's organization is the platform one")
 
 	require.NoError(t, loadWith(t, `

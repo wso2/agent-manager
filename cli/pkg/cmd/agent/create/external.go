@@ -103,6 +103,6 @@ func spanKeyError(resp *amsvc.CreateSpanKeyResp) error {
 
 // spanKeyLater says how to get the agent's span key after create gave none.
 func spanKeyLater(opts *CreateOptions, agent string) string {
-	return fmt.Sprintf("get one later with Setup Agent on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s",
+	return fmt.Sprintf("get one later with Configure instrumentation on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s",
 		agent, url.QueryEscape(opts.Proj))
 }

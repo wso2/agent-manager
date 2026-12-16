@@ -311,7 +311,7 @@ func spanKey(ctx context.Context, ouID, project, agent, environment string) (*to
 	if !ok {
 		return nil, "Observability is off, so the agent has no span key."
 	}
-	later := fmt.Sprintf("Get one later with Setup Agent on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s.",
+	later := fmt.Sprintf("Get one later with Configure instrumentation on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s.",
 		agent, url.QueryEscape(project))
 	if ouID == "" {
 		return nil, "The agent has no span key yet: the caller's token names no organization. " + later

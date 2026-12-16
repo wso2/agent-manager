@@ -32,10 +32,10 @@ export class RegisterAgentPage {
 export class AgentOverviewPage {
   // Reopens the setup drawer (?setup=true): in the setup checklist's title row while
   // nothing is configured, then in the agent map's header.
-  readonly viewApiKey: Locator;
+  readonly configureInstrumentation: Locator;
 
   constructor(readonly page: Page) {
-    this.viewApiKey = page.getByRole('button', { name: 'View API key' });
+    this.configureInstrumentation = page.getByRole('button', { name: 'Configure instrumentation' });
   }
 
   async goto(project: string, agent: string): Promise<void> {
@@ -47,14 +47,17 @@ export class AgentOverviewPage {
 export class SetupAgentDrawer {
   readonly root: Locator;
   readonly generate: Locator;
-  readonly observabilityOff: Locator;
+  readonly copyToken: Locator;
+  readonly generated: Locator;
   readonly close: Locator;
 
   constructor(readonly page: Page) {
-    this.root = page.getByRole('dialog').filter({ hasText: 'Setup Agent' })
-      .or(page.getByRole('presentation').filter({ hasText: 'Setup Agent' })).first();
+    // Titled like the button that opens it, so it is found by its key step instead.
+    this.root = page.getByRole('dialog').filter({ hasText: 'Token Duration' })
+      .or(page.getByRole('presentation').filter({ hasText: 'Token Duration' })).first();
     this.generate = this.root.getByRole('button', { name: /^(Generate|Regenerate)$/ });
-    this.observabilityOff = this.root.getByText(/Observability is off/);
+    this.copyToken = this.root.getByRole('button', { name: 'Copy API key' });
+    this.generated = this.root.getByText(/Token generated successfully/);
     this.close = this.root.getByRole('button', { name: 'Close' });
   }
 }

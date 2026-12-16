@@ -36,6 +36,23 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (key: string) => key === "agent_identity_read",
 }));
 
+const activation = vi.hoisted(() => ({
+  installed: true as boolean | undefined,
+  loading: false,
+  source: undefined as string | undefined,
+}));
+vi.mock("@agent-management-platform/api-client", () => ({
+  useRouteAgent: () => ({
+    data: {
+      identity: activation.source ? { source: activation.source } : undefined,
+    },
+    isLoading: activation.loading,
+  }),
+}));
+vi.mock("@agent-management-platform/views", () => ({
+  useIsUIModuleInstalled: () => activation.installed,
+}));
+
 const contribution = (id: string) => {
   const found = agentIdentityPlugin.contributions.find((c) => c.id === id);
   if (!found) throw new Error(`no contribution ${id}`);
@@ -68,6 +85,29 @@ describe("agentIdentityPlugin", () => {
       expect(result.current).toBe(true);
     }
   });
+
+  it.each([
+    [true, undefined, true],
+    [true, "trusted_idp", false],
+    [false, undefined, false],
+    [true, "acp_managed", true],
+    [true, "identity_only", true],
+    [undefined, undefined, undefined],
+  ] as const)(
+    "keeps legacy agent views exclusive (%s, %s)",
+    (installed, source, expected) => {
+      activation.installed = installed;
+      activation.source = source;
+      for (const id of ["agent-id-page", "agent-id-nav"]) {
+        const hook = contribution(id).useActivation as () =>
+          | boolean
+          | undefined;
+        const { result, unmount } = renderHook(hook);
+        expect(result.current).toBe(expected);
+        unmount();
+      }
+    },
+  );
 
   it("names the module to turn on for its locked menu items", () => {
     expect(agentIdentityPlugin.requires).toEqual({ type: "config-module", module: "AI Gateway" });

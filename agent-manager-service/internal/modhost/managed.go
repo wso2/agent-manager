@@ -36,12 +36,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
-// ManagedWriter applies the managed-resource rules (internal/managed.Service). Apply and Release run in the
+// ManagedWriter applies the managed-resource rules (internal/managed.Service). Apply and Detach run in the
 // transaction they are given.
 type ManagedWriter interface {
 	Kinds() []string
 	Apply(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind string, spec any, revision int64, label string) (modkit.ApplyResult, error)
-	Release(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error
+	Detach(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error
 	List(ctx context.Context, orgID uuid.UUID, module, kind string) ([]modkit.ManagedRow, error)
 }
 
@@ -291,12 +291,12 @@ func (u *managedTx) Apply(kind string, spec any, revision int64, label string) (
 	return res, nil
 }
 
-func (u *managedTx) Release(kind, handle string) error {
+func (u *managedTx) Detach(kind, handle string) error {
 	err := u.inSavepoint(kind, func(sp *gorm.DB) error {
-		return u.m.writer.Release(u.ctx, sp, u.orgID, u.m.module, kind, handle)
+		return u.m.writer.Detach(u.ctx, sp, u.orgID, u.m.module, kind, handle)
 	})
 	if err == nil {
-		u.add(managedRecord{action: audit.ActionManagedResourceRelease, kind: kind, name: handle})
+		u.add(managedRecord{action: audit.ActionManagedResourceDetach, kind: kind, name: handle})
 	}
 	return err
 }
@@ -335,7 +335,7 @@ func writeAction(kind string, outcome modkit.ApplyOutcome) audit.Action {
 // own record of the request is kept.
 func (r managedRecord) emit(ctx context.Context, ou, module string) {
 	opts := []audit.Option{audit.Org(ou), audit.ResourceNamed(managedAudit[r.kind].resource, r.id, r.name), audit.Detail("module", module)}
-	if r.action == audit.ActionManagedResourceRelease {
+	if r.action == audit.ActionManagedResourceDetach {
 		opts = append(opts, audit.Detail("kind", r.kind))
 	} else {
 		opts = append(opts, audit.Detail("managed", true), audit.Detail("sourceLabel", r.label))

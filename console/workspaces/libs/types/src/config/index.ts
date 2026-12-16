@@ -142,15 +142,6 @@ export interface AppConfig {
   };
   /** Feature flags, read through @agent-management-platform/feature-management. */
   featureFlags?: Partial<FeatureFlags>;
-  /** Console UI modules and their page plugins; see UIModuleManifest. */
-  uiModules?: {
-    /**
-     * Shows the AI module manager (user menu) and the module details
-     * pages. Off by default: install and uninstall there are a front-end
-     * preview that deploys nothing.
-     */
-    marketplace?: boolean;
-  };
 }
 
 export type GuardrailCapabilities = {

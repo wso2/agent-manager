@@ -811,3 +811,67 @@ func TestLoadEnvs_DatabaseDriver(t *testing.T) {
 		}
 	})
 }
+
+// TestFileModeAdvertisesNoAuthorizationServer pins the discovery half of file
+// mode. The protected-resource metadata is what amctl and MCP clients read to
+// decide where to sign in, and in file mode this service issues the tokens it
+// accepts — there is nowhere to send them. Advertising an identity provider
+// anyway sends them through a sign-in whose token is then refused, and the 401
+// names none of that.
+func TestFileModeAdvertisesNoAuthorizationServer(t *testing.T) {
+	base := map[string]string{
+		"DB_HOST": "localhost", "DB_USER": "unit", "DB_PASSWORD": "unit", "DB_NAME": "unit",
+		"OAUTH_AUTHORIZATION_SERVERS": "https://idp.example.com",
+	}
+	setBase := func(t *testing.T) {
+		t.Helper()
+		for k, v := range base {
+			t.Setenv(k, v)
+		}
+	}
+
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		t.Helper()
+		var buf bytes.Buffer
+		orig := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		t.Cleanup(func() { slog.SetDefault(orig) })
+		return &buf
+	}
+
+	t.Run("file mode drops it and says so", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("AUTH_MODE", "file")
+		t.Setenv("FILE_AUTH_USERS_PATH", "/etc/amp/users.yaml")
+		logs := captureLogs(t)
+		loadEnvs()
+		if got := GetConfig().OAuthAuthorizationServers; len(got) != 0 {
+			t.Errorf("file mode advertises %v, want none: a client following it gets a token this service refuses", got)
+		}
+		if !strings.Contains(logs.String(), "OAUTH_AUTHORIZATION_SERVERS is ignored") {
+			t.Errorf("no warning that the set value is ignored; logs:\n%s", logs)
+		}
+	})
+
+	t.Run("file mode without it set stays quiet", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("OAUTH_AUTHORIZATION_SERVERS", "")
+		t.Setenv("AUTH_MODE", "file")
+		t.Setenv("FILE_AUTH_USERS_PATH", "/etc/amp/users.yaml")
+		logs := captureLogs(t)
+		loadEnvs()
+		if strings.Contains(logs.String(), "OAUTH_AUTHORIZATION_SERVERS is ignored") {
+			t.Errorf("warned about a value the operator did not set; logs:\n%s", logs)
+		}
+	})
+
+	t.Run("idp mode keeps it", func(t *testing.T) {
+		setBase(t)
+		t.Setenv("AUTH_MODE", "idp")
+		loadEnvs()
+		got := GetConfig().OAuthAuthorizationServers
+		if len(got) != 1 || got[0] != "https://idp.example.com" {
+			t.Errorf("idp mode advertises %v, want the configured server", got)
+		}
+	})
+}
