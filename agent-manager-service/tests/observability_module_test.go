@@ -21,9 +21,13 @@ package tests
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -33,11 +37,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -56,6 +63,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
@@ -75,6 +83,8 @@ type obsOrg struct {
 	id, handle         string
 	projectID, agentID string
 	full, limited      http.Handler
+	// noAgentKeys is signed in as full, but without agent:token_manage.
+	noAgentKeys http.Handler
 }
 
 // obsWorld is the observability module on the integration database, off until
@@ -85,6 +95,8 @@ type obsWorld struct {
 	a, b     obsOrg
 	internal http.Handler
 	signer   services.WorkloadTokenSigner
+	// handler is the API, MCP included, on this world's host, signed in by auth.
+	handler func(auth jwtassertion.Middleware) http.Handler
 	// restart stops this world's host and boots a new one with the modules in
 	// on, on the same database and organizations.
 	restart func(on ...string) obsWorld
@@ -163,12 +175,17 @@ func newObsWorld(t *testing.T) obsWorld {
 		for _, o := range []*obsOrg{&w.a, &w.b} {
 			o.full = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle, tracesReadScope)), nil, nil, host)
 			o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
+			o.noAgentKeys = api.MakeHTTPHandlerWithModules(params(withoutScope(moduleAuth(o.id, o.handle, tracesReadScope),
+				rbac.AgentTokenManage.Scope())), nil, nil, host)
 		}
 		w.as = func(o obsOrg, scopes ...string) http.Handler {
 			return api.MakeHTTPHandlerWithModules(params(onlyScopes(o.id, o.handle, scopes...)), nil, nil, host)
 		}
 		w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
 		w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
+		w.handler = func(auth jwtassertion.Middleware) http.Handler {
+			return api.MakeHTTPHandlerWithModules(params(auth), nil, nil, host)
+		}
 		return w
 	}
 	w := start()
@@ -177,7 +194,7 @@ func newObsWorld(t *testing.T) obsWorld {
 		// Emptied, so the next test finds none of this one's rows, waiting messages or live credentials.
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
 		for _, table := range []string{
-			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_reports",
+			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_reports", "mod_observability_key_requests",
 			"mod_observability_monitor_evaluators", "mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
 		} {
 			_ = database.Exec("DELETE FROM " + table).Error
@@ -303,9 +320,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 
 	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
 	require.Equal(t, http.StatusOK, code, string(jwks))
-	keysFile := filepath.Join(t.TempDir(), "jwks.json")
-	require.NoError(t, os.WriteFile(keysFile, jwks, 0o600))
-	keys, err := query.LoadKeys(keysFile)
+	keys, err := query.ParseKeys(jwks)
 	require.NoError(t, err)
 	traces := memory.New()
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
@@ -336,14 +351,6 @@ func TestObservabilityUserTokens(t *testing.T) {
 	}
 	code, body := list(w.a, w.heartbeat(t))
 	assert.Equal(t, http.StatusUnauthorized, code, "a workload token: "+body)
-	code, raw := w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
-	require.Equal(t, http.StatusOK, code, string(raw))
-	var key struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &key))
-	code, body = list(w.a, key.Token)
-	assert.Equal(t, http.StatusUnauthorized, code, "an agent key: "+body)
 }
 
 // heartbeat exchanges a credential of observability-query at the core for a workload token.
@@ -496,7 +503,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "q-0", h.Detail["instance"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "loaded or fetched 12 s ago", h.Detail["keys"])
+	assert.Equal(t, "fetched, or observability-query started, 12 s ago", h.Detail["keys"])
 
 	// A revoked credential opens no channel.
 	_, err = w.host.RevokeAllCredentials(audit.WithRecorder(ctx, audit.NewNoopRecorder()), observability.Name)
@@ -581,4 +588,253 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 
 	w = w.restart()
 	assert.Equal(t, http.StatusNotFound, w.channelStatus(t, "Bearer "+credential), "the module off")
+}
+
+// withoutScope is the sign-in auth makes, without scope.
+func withoutScope(auth jwtassertion.Middleware, scope string) jwtassertion.Middleware {
+	return func(next http.Handler) http.Handler {
+		return auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := *jwtassertion.GetTokenClaims(r.Context())
+			kept := []string{}
+			for _, s := range strings.Fields(claims.Scope) {
+				if s != scope {
+					kept = append(kept, s)
+				}
+			}
+			claims.Scope = strings.Join(kept, " ")
+			next.ServeHTTP(w, r.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), &claims)))
+		}))
+	}
+}
+
+// answerKeys runs observability-query's channel with its key signer until the returned stop is called; stop reports how many key requests reached it.
+func (w obsWorld) answerKeys(t *testing.T, signer *query.Signer) (stop func() int) {
+	t.Helper()
+	target, cfg := w.channelServer(t)
+	log := slog.New(slog.DiscardHandler)
+	c := query.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
+	sign := query.NewKeySigner(c, signer, log).Sign
+	var asked atomic.Int32
+	c.Handle(obsproto.KindKeySign, func(ctx context.Context, msg obsproto.Message) error {
+		asked.Add(1)
+		return sign(ctx, msg)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx)
+	}()
+	var once sync.Once
+	stop = func() int {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+		return int(asked.Load())
+	}
+	t.Cleanup(func() { stop() })
+	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
+	return stop
+}
+
+// keyWorkLeft counts the organizations' key requests and every key.sign message still in the database.
+func (w obsWorld) keyWorkLeft(t *testing.T) int64 {
+	t.Helper()
+	var rows, messages int64
+	require.NoError(t, w.db.Table("mod_observability_key_requests").Where("org_id IN ?", []string{w.a.id, w.b.id}).Count(&rows).Error)
+	require.NoError(t, w.db.Table("mod_observability_plane_messages").Where("kind = ?", obsproto.KindKeySign).Count(&messages).Error)
+	return rows + messages
+}
+
+// claimsOf are a JWT's claims, unverified.
+func claimsOf(t *testing.T, token string) map[string]any {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	require.Len(t, parts, 3)
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	require.NoError(t, err)
+	var c map[string]any
+	require.NoError(t, json.Unmarshal(payload, &c))
+	return c
+}
+
+// verifiesAt reports whether the keys URL's key set verifies token as a span key.
+func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
+	t.Helper()
+	set, err := signer.KeySet()
+	require.NoError(t, err)
+	var keys struct {
+		Keys []struct{ Kid, X, Y string } `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(set, &keys))
+	for _, k := range keys.Keys {
+		x, err1 := base64.RawURLEncoding.DecodeString(k.X)
+		y, err2 := base64.RawURLEncoding.DecodeString(k.Y)
+		require.NoError(t, errors.Join(err1, err2))
+		pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), append(append([]byte{4}, x...), y...))
+		require.NoError(t, err)
+		_, err = jwt.Parse(token, func(*jwt.Token) (any, error) { return pub, nil },
+			jwt.WithValidMethods([]string{"ES256"}), jwt.WithIssuer(obsproto.AgentKeyIssuer), jwt.WithExpirationRequired())
+		if err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// TestObservabilitySpanKeys: a user with the agent key permission gets a span key for an agent of their own organization through amp-api, which observability-query signs when asked over the channel; it verifies at the keys URL and names the agent as the core's agent key does, with the plane's issuer. Nothing is left afterwards. With no plane connected the route answers 503 and leaves nothing, and it answers 501 while the module is off, when no span key capability is offered either.
+func TestObservabilitySpanKeys(t *testing.T) {
+	w := newObsWorld(t)
+	_, on := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
+	assert.False(t, on, "the span key capability with the module off")
+	code, body := w.call(t, w.a.full, http.MethodPost, "/api/v1/observability/agents/"+obsAgent+"/span-key?project="+obsProject, nil)
+	assert.Equal(t, http.StatusNotImplemented, code, string(body))
+
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	_, on = coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
+	assert.True(t, on, "no span key capability with the module on")
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+
+	route := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
+
+	// With no plane connected the call gets "didn't answer" within its wait, and nothing is left in any table.
+	start := time.Now()
+	code, body = w.call(t, w.a.full, http.MethodPost, route, nil)
+	assert.Equal(t, http.StatusServiceUnavailable, code, string(body))
+	assert.Contains(t, string(body), "didn't answer")
+	assert.Less(t, time.Since(start), 15*time.Second, "the route waits 10 seconds")
+	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left with no plane")
+
+	stop := w.answerKeys(t, signer)
+	code, body = w.call(t, w.a.full, http.MethodPost, route, map[string]any{"expires_in": "720h"})
+	require.Equal(t, http.StatusOK, code, string(body))
+	var key struct {
+		Token     string `json:"token"`
+		ExpiresAt int64  `json:"expires_at"`
+		IssuedAt  int64  `json:"issued_at"`
+		TokenType string `json:"token_type"`
+	}
+	require.NoError(t, json.Unmarshal(body, &key))
+	assert.Equal(t, "Bearer", key.TokenType)
+	assert.Equal(t, int64(720*3600), key.ExpiresAt-key.IssuedAt)
+	assert.True(t, verifiesAt(t, signer, key.Token), "the span key doesn't verify at the keys URL")
+
+	// Its claims name the agent, under the plane's issuer.
+	claims := claimsOf(t, key.Token)
+	assert.Equal(t, obsproto.AgentKeyIssuer, claims["iss"])
+	assert.Equal(t, w.a.id, claims["org_id"])
+	assert.Equal(t, w.a.projectID, claims["project_uid"])
+	assert.Equal(t, w.a.agentID, claims["component_uid"])
+	assert.NotEmpty(t, claims["environment_uid"])
+	assert.Equal(t, obsAgent, claims["sub"])
+	assert.Equal(t, obsAgent, claims["agent"])
+	assert.Equal(t, obsProject, claims["project"])
+
+	// The organization is the caller's: another organization's agent isn't found, and the body names nothing but the lifetime.
+	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v1/agents", map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
+		"metadata": map[string]any{"name": "onlyinb", "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": obsProject}},
+		"spec": map[string]any{
+			"displayName": "onlyinb", "provisioning": map[string]any{"type": "external"}, "agentType": map[string]any{"type": "external-agent-api"},
+		},
+	})
+	require.Equal(t, http.StatusAccepted, code, string(body))
+	code, body = w.call(t, w.a.full, http.MethodPost, "/api/v1/observability/agents/onlyinb/span-key?project="+obsProject, nil)
+	assert.Equal(t, http.StatusNotFound, code, string(body))
+	code, body = w.call(t, w.a.full, http.MethodPost, route, map[string]any{"org_id": w.b.id})
+	assert.Equal(t, http.StatusBadRequest, code, string(body))
+	code, body = w.call(t, w.a.full, http.MethodPost, route, map[string]any{"expires_in": "876000h"})
+	assert.Equal(t, http.StatusBadRequest, code, "100 years: "+string(body))
+	code, body = w.call(t, w.a.noAgentKeys, http.MethodPost, route, nil)
+	assert.Equal(t, http.StatusForbidden, code, "without agent:token_manage: "+string(body))
+
+	assert.Equal(t, 1, stop(), "one request, one key: the call that got no answer never reaches the plane")
+	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left")
+}
+
+// withoutHandle is auth with the token's ouHandle claim left out.
+func withoutHandle(auth jwtassertion.Middleware) jwtassertion.Middleware {
+	return func(next http.Handler) http.Handler {
+		return auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := *jwtassertion.GetTokenClaims(r.Context())
+			claims.OuHandle = ""
+			next.ServeHTTP(w, r.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), &claims)))
+		}))
+	}
+}
+
+// bearerHeader sends a bearer header, which the MCP route requires; the test's sign-in sets the claims and ignores its value.
+type bearerHeader struct{}
+
+func (bearerHeader) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer signed-in-by-the-test")
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// externalAgentResult is create_external_agent's result.
+type externalAgentResult struct {
+	AgentName    string `json:"agent_name"`
+	TokenDetails *struct {
+		Token string `json:"token"`
+	} `json:"token_details"`
+	Note string `json:"note"`
+}
+
+// createOverMCP calls create_external_agent for agent in obsProject.
+func createOverMCP(t *testing.T, session *gomcp.ClientSession, agent string) externalAgentResult {
+	t.Helper()
+	res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{
+		Name:      "create_external_agent",
+		Arguments: map[string]any{"project_name": obsProject, "agent_name": agent, "display_name": agent},
+	})
+	require.NoError(t, err)
+	require.False(t, res.IsError, "%+v", res.Content)
+	var out externalAgentResult
+	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, res.StructuredContent)), &out))
+	require.Equal(t, agent, out.AgentName)
+	return out
+}
+
+// TestObservabilitySpanKeyOverMCP: create_external_agent, signed in with a token naming the organization's ID and no handle, gets the new agent's span key from the module, which observability-query signs when asked over the channel. With no plane connected, it returns the agent and a note within its 5-second wait, and nothing is left.
+func TestObservabilitySpanKeyOverMCP(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+	srv := httptest.NewServer(w.handler(withoutHandle(moduleAuth(w.a.id, w.a.handle))))
+	t.Cleanup(srv.Close)
+	client := gomcp.NewClient(&gomcp.Implementation{Name: "obs-test", Version: "0.0.1"}, nil)
+	session, err := client.Connect(context.Background(), &gomcp.StreamableClientTransport{
+		Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerHeader{}},
+	}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	stop := w.answerKeys(t, signer)
+	out := createOverMCP(t, session, "withkey")
+	assert.Equal(t, 1, stop(), "one request, one key")
+	require.NotNil(t, out.TokenDetails, out.Note)
+	assert.Empty(t, out.Note)
+	assert.True(t, verifiesAt(t, signer, out.TokenDetails.Token), "the span key doesn't verify at the keys URL")
+	claims := claimsOf(t, out.TokenDetails.Token)
+	_, agentID := resolveIDs(t, w.db, w.a.id, obsProject, "withkey")
+	assert.Equal(t, w.a.id, claims["org_id"])
+	assert.Equal(t, agentID, claims["component_uid"])
+	assert.NotEmpty(t, claims["organization"])
+	assert.Zero(t, w.keyWorkLeft(t))
+
+	start := time.Now()
+	out = createOverMCP(t, session, "withoutkey")
+	took := time.Since(start)
+	assert.Nil(t, out.TokenDetails)
+	assert.Contains(t, out.Note, "didn't answer within 5 seconds")
+	assert.Contains(t, out.Note, "/api/v1/observability/agents/withoutkey/span-key?project="+obsProject)
+	assert.Less(t, took, 6*time.Second, "the tool waits 5 seconds")
+	resolveIDs(t, w.db, w.a.id, obsProject, "withoutkey")
+	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left")
 }

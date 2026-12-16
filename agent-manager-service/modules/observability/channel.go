@@ -57,12 +57,13 @@ func (planeState) TableName() string { return "mod_observability_plane_states" }
 
 // planeMessage is a message that waits for its plane to confirm it.
 type planeMessage struct {
-	ID        string    `gorm:"column:id;primaryKey"`
-	PlaneID   string    `gorm:"column:plane_id"`
-	Seq       int64     `gorm:"column:seq"`
-	Kind      string    `gorm:"column:kind"`
-	Body      string    `gorm:"column:body"`
-	CreatedAt time.Time `gorm:"column:created_at"`
+	ID        string     `gorm:"column:id;primaryKey"`
+	PlaneID   string     `gorm:"column:plane_id"`
+	Seq       int64      `gorm:"column:seq"`
+	Kind      string     `gorm:"column:kind"`
+	Body      string     `gorm:"column:body"`
+	ExpiresAt *time.Time `gorm:"column:expires_at"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
 }
 
 func (planeMessage) TableName() string { return "mod_observability_plane_messages" }
@@ -72,6 +73,8 @@ type outbound struct {
 	ID   string
 	Kind string
 	Body any
+	// Expires, when set, is when the message is dropped unsent.
+	Expires time.Time
 }
 
 // inbound handles a message a plane sent; one with an ID is confirmed when it returns nil.
@@ -162,10 +165,19 @@ func (h *hub) queueTx(ctx context.Context, tx *gorm.DB, plane string, out outbou
 		return fmt.Errorf("numbering a %s message: %w", out.Kind, err)
 	}
 	row := planeMessage{ID: out.ID, PlaneID: plane, Seq: state.Seq, Kind: out.Kind, Body: string(body), CreatedAt: now}
+	if !out.Expires.IsZero() {
+		expires := out.Expires.UTC()
+		row.ExpiresAt = &expires
+	}
 	if _, err := dbx.InsertIfAbsent(tx, &row); err != nil {
 		return fmt.Errorf("writing a %s message: %w", out.Kind, err)
 	}
 	return nil
+}
+
+// drop removes a message, sent or not.
+func (h *hub) drop(ctx context.Context, id string) error {
+	return h.db().WithContext(ctx).Where("id = ?", id).Delete(&planeMessage{}).Error
 }
 
 // confirmed removes a message its plane confirmed, in up to confirmTries tries; one left behind is sent again when the plane next connects.
@@ -237,7 +249,7 @@ func (h *hub) deliver(ctx context.Context) {
 	}
 }
 
-// deliverTo sends a plane's newest connection its messages after the last sent.
+// deliverTo sends a plane's newest connection its messages after the last sent, dropping those that expired.
 func (h *hub) deliverTo(ctx context.Context, state planeState) {
 	h.mu.Lock()
 	p := h.planes[state.PlaneID]
@@ -256,8 +268,13 @@ func (h *hub) deliverTo(ctx context.Context, state planeState) {
 		}
 		return
 	}
+	now := dbx.Now()
 	for _, row := range rows {
-		if err := c.send(obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: json.RawMessage(row.Body)}); err != nil {
+		if row.ExpiresAt != nil && !row.ExpiresAt.After(now) {
+			if err := db.Where("id = ?", row.ID).Delete(&planeMessage{}).Error; err != nil {
+				h.log.WarnContext(ctx, "observability: dropping an expired message failed", "message", row.ID, "error", err)
+			}
+		} else if err := c.send(obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: json.RawMessage(row.Body)}); err != nil {
 			h.log.WarnContext(ctx, "observability: sending to a plane failed; closing its connection", "plane", c.plane, "instance", c.instance, "error", err)
 			c.close(closeGoingAway, "send failed")
 			return
@@ -380,7 +397,8 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 		return channelConnected
 	}
 	var waiting int64
-	if err := db.Model(&planeMessage{}).Where("plane_id = ?", obsproto.SharedPlane).Count(&waiting).Error; err != nil {
+	live := db.Model(&planeMessage{}).Where("plane_id = ? AND (expires_at IS NULL OR expires_at > ?)", obsproto.SharedPlane, now.UTC())
+	if err := live.Count(&waiting).Error; err != nil {
 		return "unknown: counting the plane's messages failed"
 	}
 	if waiting == 0 {
