@@ -296,6 +296,160 @@ rm -f "$TMP/registries.yaml"
 assert_eq "an unreadable node is reported as unknown, not as missing" "unknown" \
     "$(node_has_creds registry.example.com/proj)"
 
+# --- reusing pull Secrets when no credentials are given -------------------------
+# kubectl is stubbed over a directory that stands for the cluster: one folder per
+# namespace, one per Secret, holding its type and its data lines. `apply -n` keeps
+# what it was given, and `create secret` (the credentials path) is recorded.
+STUB4="$TMP/stub4"; mkdir -p "$STUB4"
+cat > "$STUB4/kubectl" <<EOF
+#!/bin/bash
+C="$TMP/cluster"; ns=""; out=""
+args=("\$@")
+for ((i = 0; i < \${#args[@]}; i++)); do
+  case "\${args[i]}" in
+    -n|--namespace) ns="\${args[i+1]}" ;;
+    -o) out="\${args[i+1]}" ;;
+  esac
+done
+case "\$1 \$2" in
+  "get secret")
+    if [ "\$ns" = "\${KUBECTL_FORBIDDEN_NS:-}" ]; then
+      echo "Error from server (Forbidden): secrets is forbidden in \$ns" >&2; exit 1
+    fi
+    d="\$C/\$ns/\$3"
+    # --ignore-not-found: a missing Secret or namespace prints nothing.
+    [ -d "\$d" ] || exit 0
+    cat "\$d/type"; echo; cat "\$d/data" ;;
+  "get namespace") [ -d "\$C/\$3" ] && echo "namespace/\$3" ;;
+  "create namespace") mkdir -p "\$C/\$3" ;;
+  "create secret") echo "\$4 \$ns" >> "$TMP/created" ;;
+  apply*)
+    if [ -n "\${KUBECTL_APPLY_FAIL:-}" ]; then cat > /dev/null; echo "Error from server (Invalid)" >&2; exit 1; fi
+    if [ -n "\$ns" ]; then cat > "$TMP/applied.\$ns"; else cat > /dev/null; fi ;;
+esac
+exit 0
+EOF
+cat > "$STUB4/helm" <<EOF
+#!/bin/sh
+case "\$1 \$2" in
+  "show chart") exit "\${HELM_SHOW_RC:-0}" ;;
+esac
+printf '%s\n' "\$*" > "$TMP/helm.args"
+cat > /dev/null
+EOF
+chmod +x "$STUB4/kubectl" "$STUB4/helm"
+
+# mksecret <namespace> <name> <host>: a pull Secret for <host>. AUTH sets the
+# entry's auth, to tell an old token from a new one.
+mksecret() {
+    mkraw "$1" "$2" "$(printf '{"auths":{"%s":{"auth":"%s"}}}' "$3" "${AUTH:-eA==}")"
+}
+# mkraw <namespace> <name> <docker-config-json>: a pull Secret holding that config.
+# TYPE sets the Secret's type.
+mkraw() {
+    local d="$TMP/cluster/$1/$2"
+    mkdir -p "$d"
+    printf '%s' "${TYPE:-kubernetes.io/dockerconfigjson}" > "$d/type"
+    printf '  ".dockerconfigjson": %s\n' "$(printf '%s' "$3" | base64 | tr -d '\n')" > "$d/data"
+}
+# reuse_run [VAR=value...] -- <command> <args>: runs a helper with no credentials
+# and no terminal unless the assignments give some. Prints its exit code, and
+# keeps what it wrote to stderr in $TMP/err.
+reuse_run() {
+    local assigns=()
+    while [ "$1" != "--" ]; do assigns+=("$1"); shift; done
+    shift
+    rm -f "$TMP"/applied.* "$TMP/created" "$TMP/helm.args" "$TMP/err"
+    ( unset AMP_REGISTRY_USERNAME AMP_REGISTRY_PASSWORD AMP_REGISTRY_CREDENTIALS_FILE
+      export PATH="$STUB4:$PATH" AMP_REGISTRY_ALLOW_INSECURE=true \
+             AMP_IMAGE_REGISTRY=registry.example.com/proj \
+             ${assigns[@]+"${assigns[@]}"}
+      . "$LIB"; "$@" </dev/null >/dev/null 2>"$TMP/err"; echo "$?" )
+}
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+mksecret workflows-dev wso2-registry-credentials registry.example.com
+assert_eq "a Secret that matches the install's is kept, with no credentials asked for" "0" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)"
+assert_eq "a kept Secret is not rewritten" "" "$(ls "$TMP"/applied.* "$TMP/created" 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+assert_eq "a missing Secret is copied from the install's namespace" "0" \
+  "$(reuse_run -- amp_create_pull_secret workflows-staging)"
+assert_eq "the copy carries the source's docker config" \
+  "$(cat "$TMP/cluster/wso2-amp/wso2-registry-credentials/data")" \
+  "$(grep '^  ".dockerconfigjson": ' "$TMP/applied.workflows-staging" 2>/dev/null)"
+assert_eq "the copy keeps the Secret's name and type" \
+  "name: wso2-registry-credentials|type: kubernetes.io/dockerconfigjson" \
+  "$(grep -E '^  name:|^type:' "$TMP/applied.workflows-staging" 2>/dev/null | sed 's/^ *//' | paste -sd'|' -)"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+mksecret workflows-dev wso2-registry-credentials other.example.com
+reuse_run -- amp_create_pull_secret workflows-dev >/dev/null
+assert_eq "a Secret for another host is replaced by the install's copy" "yes" \
+  "$([ -f "$TMP/applied.workflows-dev" ] && echo yes)"
+
+rm -rf "$TMP/cluster"; AUTH=bmV3 mksecret wso2-amp wso2-registry-credentials registry.example.com
+AUTH=b2xk mksecret workflows-dev wso2-registry-credentials registry.example.com
+reuse_run -- amp_create_pull_secret workflows-dev >/dev/null
+assert_eq "a Secret with an older token is replaced by the install's, so a rotated token reaches it" \
+  "$(cat "$TMP/cluster/wso2-amp/wso2-registry-credentials/data")" \
+  "$(grep '^  ".dockerconfigjson": ' "$TMP/applied.workflows-dev" 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; mksecret workflows-dev wso2-registry-credentials registry.example.com
+assert_eq "with no Secret in the install's namespace, an existing one is kept" "0|" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+assert_eq "re-running the install's own step leaves its Secret alone" "0|" \
+  "$(reuse_run -- amp_create_pull_secret wso2-amp)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+# install-helpers.sh passes the install's own namespace along with the others.
+rm -rf "$TMP/cluster"; AUTH=bmV3 mksecret wso2-amp wso2-registry-credentials registry.example.com
+AUTH=b2xk mksecret amp-observability wso2-registry-credentials registry.example.com
+assert_eq "an install re-run with no credentials keeps its own Secret and refreshes the rest" \
+  "0|$TMP/applied.amp-observability $TMP/applied.workflows-default" \
+  "$(reuse_run -- amp_create_pull_secret wso2-amp amp-observability workflows-default)|$(echo "$TMP"/applied.*)"
+
+rm -rf "$TMP/cluster"; mkraw wso2-amp wso2-registry-credentials \
+  '{"auths":{"other.example.com":{"username":"registry.example.com","auth":"eA=="}}}'
+assert_eq "the host as a value, not an auths key, is not reused" "1|" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; TYPE=Opaque mksecret wso2-amp wso2-registry-credentials registry.example.com
+assert_eq "an Opaque source with a matching docker config is not reused" "1|" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)|$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; TYPE=Opaque mksecret workflows-dev wso2-registry-credentials registry.example.com
+assert_eq "an Opaque Secret already in the namespace is not kept" "1" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+assert_eq "a kubectl error stops the run instead of asking for credentials" "1|yes|" \
+  "$(reuse_run KUBECTL_FORBIDDEN_NS=workflows-dev -- amp_create_pull_secret workflows-dev)|$(grep -q Forbidden "$TMP/err" && echo yes)|$(grep -o 'No registry username' "$TMP/err")"
+assert_eq "an unreadable source stops the run too" "1|yes|" \
+  "$(reuse_run KUBECTL_FORBIDDEN_NS=wso2-amp -- amp_create_pull_secret workflows-dev)|$(grep -q Forbidden "$TMP/err" && echo yes)|$(grep -o 'No registry username' "$TMP/err")"
+assert_eq "a failed copy names the namespace and does not ask for credentials" "1|yes|" \
+  "$(reuse_run KUBECTL_APPLY_FAIL=1 -- amp_create_pull_secret workflows-dev)|$(grep -q 'Cannot copy wso2-registry-credentials from wso2-amp into workflows-dev' "$TMP/err" && echo yes)|$(grep -o 'No registry username' "$TMP/err")"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials other.example.com
+assert_eq "with nothing to reuse and no terminal, it still stops" "1" \
+  "$(reuse_run -- amp_create_pull_secret workflows-dev)"
+assert_eq "nothing is copied when the source is for another host" "" "$(ls "$TMP"/applied.* 2>/dev/null)"
+
+rm -rf "$TMP/cluster"; mksecret wso2-amp wso2-registry-credentials registry.example.com
+mksecret workflows-dev wso2-registry-credentials registry.example.com
+reuse_run AMP_REGISTRY_USERNAME=u AMP_REGISTRY_PASSWORD=p -- amp_create_pull_secret workflows-dev >/dev/null
+assert_eq "given credentials still rewrite the Secret, so a new token takes effect" \
+  "wso2-registry-credentials workflows-dev" "$(cat "$TMP/created" 2>/dev/null)"
+
+assert_eq "a helm that can already read the chart is not signed in again" "0|" \
+  "$(reuse_run HELM_CHART_REGISTRY=registry.example.com/proj/helm-charts/gw -- amp_registry_helm_login)|$(cat "$TMP/helm.args" 2>/dev/null)"
+assert_eq "a helm that cannot read the chart still needs credentials" "1" \
+  "$(reuse_run HELM_SHOW_RC=1 HELM_CHART_REGISTRY=registry.example.com/proj/helm-charts/gw -- amp_registry_helm_login)"
+assert_eq "given credentials still sign helm in" "registry login registry.example.com --username u --password-stdin" \
+  "$(reuse_run AMP_REGISTRY_USERNAME=u AMP_REGISTRY_PASSWORD=p HELM_CHART_REGISTRY=registry.example.com/proj/helm-charts/gw -- amp_registry_helm_login >/dev/null; cat "$TMP/helm.args" 2>/dev/null)"
+
 if ((FAILURES > 0)); then
     printf '\n%d assertion(s) failed\n' "$FAILURES"
     exit 1
