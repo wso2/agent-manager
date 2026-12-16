@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -781,4 +782,209 @@ func TestShadowScannerTimeLimitKeepsItsMessageAtTheAgentLimit(t *testing.T) {
 	assert.Zero(t, got.FindingsCount, "the scan had no agent left")
 	assert.True(t, hasAgentLimitCall(got.Calls), "its calls show the agent limit")
 	assert.False(t, h.applied[c.ID.String()].Complete)
+}
+
+// A connector that ignores its context and runs past its time limit by more
+// than the grace is given up on: its connection fails with the calls it made
+// so far and saves no agents, its slot goes to the next task, and its lease
+// is no longer renewed. Nothing is saved when it returns later.
+func TestShadowScannerGivesUpOnAConnectorPastItsTimeLimit(t *testing.T) {
+	stuck := shadowTestConnection(t, "stuck")
+	stuck.Provider = models.ShadowProviderBedrock
+	next := shadowTestConnection(t, "next")
+	started := time.Now().UTC()
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started,
+		ConnectionIDs: []string{stuck.ID.String(), next.ID.String()},
+	}
+	h := newShadowScannerHarness(scan, stuck, next)
+	release, returned := make(chan struct{}), make(chan struct{})
+	connectors := ShadowConnectors{
+		models.ShadowProviderBedrock: &fakeShadowConnector{
+			provider: models.ShadowProviderBedrock,
+			scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+				defer close(returned)
+				calls := sa.NewCallsFor(ctx)
+				calls.Record("ListAgents us-east-1", 1, nil)
+				<-release // ignores ctx
+				return agentResult("agent_stuck", calls.Results()...)
+			},
+		},
+		models.ShadowProviderOpenAI: &fakeShadowConnector{provider: models.ShadowProviderOpenAI, scan: func(sa.Connection) *sa.Result {
+			return agentResult("agent_next", models.ShadowScanCallResult{Call: "GET /v1/agents", Outcome: models.ShadowCallOK, Items: 1})
+		}},
+	}
+	limits := shadowScanTimeLimits{connection: time.Hour, google: time.Hour, bedrock: 30 * time.Millisecond, scan: time.Hour}
+	s := timeLimitedScanner(h, connectors, limits).(*shadowAgentScanner)
+	s.limits.Slots = 1 // the next connection runs only once the stuck one's slot is freed
+	s.stuckGrace = 20 * time.Millisecond
+	s.renewEvery = 5 * time.Millisecond
+	stopped := newLogSignal("Shadow agent scan of a connection stopped")
+	s.logger = slog.New(stopped)
+	var renewedAfterGivingUp bool
+	h.repo.RenewScanTaskLeasesFunc = func(
+		_ context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time,
+	) ([]uuid.UUID, error) {
+		out := []uuid.UUID{}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, r := range refs {
+			if h.done[r.ID] && r.ID == h.tasks[0].ID {
+				renewedAfterGivingUp = true
+			}
+			out = append(out, r.ID)
+		}
+		return out, nil
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		s.RunOnce(context.Background())
+	}()
+	select {
+	case <-finished:
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the worker waited for a connector that ignores its context")
+	}
+
+	require.NotNil(t, h.finished, "the scan finishes without the stuck connector")
+	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
+	got := h.finished.Results[0]
+	assert.Equal(t, shadowConnectionFailed, got.Outcome)
+	assert.Equal(t, "Stopped: the connection reached its 30ms time limit, but its platform calls did not end; "+
+		"nothing it found is saved.", got.Message)
+	require.Len(t, got.Calls, 1, "the calls made so far are kept")
+	assert.Equal(t, "ListAgents us-east-1", got.Calls[0].Call)
+	assert.Zero(t, got.FindingsCount)
+	assert.Empty(t, h.applied[stuck.ID.String()].Findings, "no agents are saved")
+	assert.False(t, h.applied[stuck.ID.String()].Complete, "nothing is marked gone")
+	assert.Equal(t, shadowConnectionOK, h.finished.Results[1].Outcome, "the freed slot runs the next connection")
+	assert.False(t, renewedAfterGivingUp, "the stuck connection's lease is not renewed once given up on")
+
+	close(release)
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stuck connector did not return")
+	}
+	select {
+	case <-stopped.seen:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stuck connection's run did not end after its connector returned")
+	}
+	require.ErrorIs(t, stopped.cause(), errShadowConnectorStuck,
+		"the run ends as given up on, so it neither saves nor releases the lease")
+	assert.Len(t, h.repo.FinishScanTaskCalls(), 2, "nothing is saved when the stuck connector returns")
+}
+
+// A connector that returns before the worker gives up on it is not given
+// up on, and once it is given up on, the run's context ends with that cause
+// before the connector's result could be saved.
+func TestShadowTaskRunGivesUpOnlyOnARunningConnector(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	run := &shadowTaskRun{cancel: cancel}
+	now := time.Now()
+
+	run.connectorRunning(now.Add(-time.Second), "the connection reached its 10 minute time limit")
+	run.connectorEnded()
+	_, stuck := run.giveUpIfStuck(now)
+	assert.False(t, stuck, "a connector that returned is not given up on")
+	require.NoError(t, ctx.Err())
+
+	run.connectorRunning(now.Add(time.Second), "the connection reached its 10 minute time limit")
+	_, stuck = run.giveUpIfStuck(now)
+	assert.False(t, stuck, "a connector within its grace is not given up on")
+	require.NoError(t, ctx.Err())
+
+	run.connectorRunning(now.Add(-time.Second), "the connection reached its 10 minute time limit")
+	limitText, stuck := run.giveUpIfStuck(now)
+	assert.True(t, stuck)
+	assert.Equal(t, "the connection reached its 10 minute time limit", limitText)
+	assert.ErrorIs(t, context.Cause(ctx), errShadowConnectorStuck, "giving up ends the run's context at once")
+}
+
+// Stopping the worker does not wait for ever on a connector that ignores its
+// context and is still within its time limit: the stop waits at most
+// stopWait, and the connection saves nothing.
+func TestShadowScannerStopDoesNotWaitForAConnectorThatIgnoresItsContext(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	started, release := make(chan struct{}), make(chan struct{})
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scanCtx: func(_ context.Context, _ sa.Connection) *sa.Result {
+			close(started)
+			<-release // ignores ctx
+			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	s := fastShadowScanner(h, connectors)
+	s.(*shadowAgentScanner).stopWait = 50 * time.Millisecond
+	defer close(release)
+	require.NoError(t, s.Start(context.Background()))
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not claim the task")
+	}
+
+	stoppedAt := make(chan error)
+	go func() { stoppedAt <- s.Stop() }()
+	select {
+	case err := <-stoppedAt:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop waited for a connector that ignores its context")
+	}
+	assert.Zero(t, s.(*shadowAgentScanner).runningCount(), "the connection left behind frees its slot")
+	assert.Empty(t, h.repo.FinishScanTaskCalls(), "a stopped connection saves nothing")
+}
+
+// logSignal is a log handler that closes seen when a record with msg is
+// logged, and keeps that record's cause.
+type logSignal struct {
+	msg  string
+	seen chan struct{}
+	once *sync.Once
+	mu   *sync.Mutex
+	got  *error
+}
+
+func newLogSignal(msg string) logSignal {
+	var cause error
+	return logSignal{msg: msg, seen: make(chan struct{}), once: &sync.Once{}, mu: &sync.Mutex{}, got: &cause}
+}
+
+func (l logSignal) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l logSignal) Handle(_ context.Context, r slog.Record) error {
+	if r.Message != l.msg {
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "cause" {
+			if err, ok := a.Value.Any().(error); ok {
+				l.mu.Lock()
+				*l.got = err
+				l.mu.Unlock()
+			}
+		}
+		return true
+	})
+	l.once.Do(func() { close(l.seen) })
+	return nil
+}
+
+func (l logSignal) WithAttrs([]slog.Attr) slog.Handler { return l }
+
+func (l logSignal) WithGroup(string) slog.Handler { return l }
+
+func (l logSignal) cause() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return *l.got
 }

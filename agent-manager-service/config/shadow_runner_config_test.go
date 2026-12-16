@@ -475,9 +475,9 @@ func TestLoadEnvs_ShadowAgentsScanLimits(t *testing.T) {
 	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "")
 	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "")
 	loadEnvs()
-	if config.ShadowAgentsScanSlots != 8 || config.ShadowAgentsOrgConnectionLimit != 2 ||
+	if config.ShadowAgentsScanSlots != 4 || config.ShadowAgentsOrgConnectionLimit != 2 ||
 		config.ShadowAgentsOrgConnectionLimitBusy != 1 {
-		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 8, 2, 1 by default", config.ShadowAgentsScanSlots,
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 4, 2, 1 by default", config.ShadowAgentsScanSlots,
 			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
 	}
 

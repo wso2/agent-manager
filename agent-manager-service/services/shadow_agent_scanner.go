@@ -54,11 +54,24 @@ const (
 	// shadowScanReleaseTimeout bounds the write that releases the lease of a
 	// task the worker stopped, so a stop never waits long on the database.
 	shadowScanReleaseTimeout = 5 * time.Second
+	// shadowScanStuckGrace is how long a connector may run past its time
+	// limit before the worker gives up on it. Every call has its own 30 second
+	// timeout, so a connector that honours its context stops well within it.
+	shadowScanStuckGrace = 2 * time.Minute
+	// shadowScanStopWait bounds how long a stopping worker waits for its
+	// running connections to end. One whose connector honours its context
+	// ends within the release timeout; one that does not is left behind,
+	// and another worker takes it over when its lease runs out.
+	shadowScanStopWait = 10 * time.Second
 )
 
 // Defaults of the scan slot settings, for a configuration that has none.
 const (
-	defaultShadowScanSlots              = 8
+	// Each slot can hold a reply of up to 32 MiB while it is read and
+	// decoded, and the agents its connection keeps until they are saved:
+	// about 128 MiB at worst. 4 slots reach the chart's 512 MiB limit only
+	// when every one is at its worst at once.
+	defaultShadowScanSlots              = 4
 	defaultShadowOrgConnectionLimit     = 2
 	defaultShadowOrgConnectionBusyLimit = 1
 )
@@ -98,6 +111,10 @@ func (l shadowScanTimeLimits) forProvider(provider string) time.Duration {
 // took it over.
 var errShadowScanCancelled = errors.New("the scan was cancelled or taken over by another worker")
 
+// errShadowConnectorStuck is the cause of a running connection's context
+// when its connector ran past its time limit and the worker gave up on it.
+var errShadowConnectorStuck = errors.New("the connector did not stop at its time limit")
+
 // Connection outcomes in a scan result.
 const (
 	shadowConnectionOK      = "ok"
@@ -129,6 +146,10 @@ type shadowAgentScanner struct {
 	renewEvery    time.Duration
 	limits        repositories.ShadowScanClaimLimits
 	timeLimits    shadowScanTimeLimits
+	// stuckGrace is how long a connector may run past its time limit.
+	stuckGrace time.Duration
+	// stopWait is how long a stopping worker waits for its running tasks.
+	stopWait time.Duration
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -157,6 +178,45 @@ type shadowTaskRun struct {
 	timeLimited bool
 	cancel      context.CancelCauseFunc
 	progress    *shadowTaskProgress
+	// leave frees the task's slot, once: when the run ends, or when the
+	// worker gives up on a connector that ran past its time limit.
+	leave func()
+
+	// mu guards the connector's deadline, which the watch reads.
+	mu sync.Mutex
+	// stuckAfter is when the worker gives up on the running connector, and
+	// limitText the limit it ran past; zero while no connector runs.
+	stuckAfter time.Time
+	limitText  string
+}
+
+// connectorRunning records that the connector runs until deadline, under
+// the limit limitText says, and may run until stuckAfter.
+func (r *shadowTaskRun) connectorRunning(stuckAfter time.Time, limitText string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stuckAfter, r.limitText = stuckAfter, limitText
+}
+
+// connectorEnded records that the connector returned: what is left (saving
+// what it found) is not given up on.
+func (r *shadowTaskRun) connectorEnded() {
+	r.connectorRunning(time.Time{}, "")
+}
+
+// giveUpIfStuck gives up on the connector when it still runs past
+// stuckAfter at now: it ends the task's context, so the run saves nothing,
+// and returns the limit the connector ran past. It does both under mu, so a
+// connector that returns at the same moment either ended first, and its
+// result is saved, or finds its context ended, and saves nothing.
+func (r *shadowTaskRun) giveUpIfStuck(now time.Time) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stuckAfter.IsZero() || !now.After(r.stuckAfter) {
+		return "", false
+	}
+	r.cancel(errShadowConnectorStuck)
+	return r.limitText, true
 }
 
 // NewShadowAgentScanner creates the scan worker. Its slots, the organization
@@ -169,6 +229,7 @@ func NewShadowAgentScanner(
 		repo: repo, connectors: connectors, encryptionKey: encryptionKey,
 		logger: logger.With("component", "shadow-agent-scanner"), now: time.Now,
 		progressEvery: shadowScanProgressEvery, watchEvery: shadowScanWatchEvery, renewEvery: shadowScanRenewEvery,
+		stuckGrace: shadowScanStuckGrace, stopWait: shadowScanStopWait,
 		limits: repositories.ShadowScanClaimLimits{
 			Slots:        positiveOr(cfg.ShadowAgentsScanSlots, defaultShadowScanSlots),
 			OrgLimit:     positiveOr(cfg.ShadowAgentsOrgConnectionLimit, defaultShadowOrgConnectionLimit),
@@ -217,7 +278,7 @@ func (s *shadowAgentScanner) Start(ctx context.Context) error {
 				// No more claims. The running tasks' contexts end with runCtx,
 				// so they save nothing and release their leases: another worker
 				// (or this one after a restart) takes them over at once.
-				s.tasks.Wait()
+				s.waitTasks()
 				<-watched
 				return
 			case <-ticker.C:
@@ -262,9 +323,35 @@ loop:
 		case <-s.ended:
 		}
 	}
-	s.tasks.Wait()
+	s.waitTasks()
 	cancel()
 	<-watched
+}
+
+// waitTasks waits for the running tasks to end, at most stopWait. A
+// connector that ignores its context may never return: its task is left
+// behind, still leased, and another worker takes it over when the lease
+// runs out. Its slot is freed, so the wait ends and a later start is clean.
+func (s *shadowAgentScanner) waitTasks() {
+	waited := make(chan struct{})
+	go func() {
+		s.tasks.Wait()
+		close(waited)
+	}()
+	timer := time.NewTimer(s.stopWait)
+	defer timer.Stop()
+	select {
+	case <-waited:
+		return
+	case <-timer.C:
+	}
+	runs := s.runs()
+	s.logger.Warn("Shadow agent scanner stopped without waiting for connectors that did not stop",
+		"running", len(runs))
+	for _, run := range runs {
+		run.leave()
+	}
+	<-waited
 }
 
 func (s *shadowAgentScanner) runningCount() int {
@@ -330,21 +417,30 @@ func (s *shadowAgentScanner) start(ctx context.Context, claim *repositories.Shad
 	log := s.logger.With("orgId", t.OUID, "scanId", t.ScanID, "taskId", t.ID, "connectionId", t.ConnectionID)
 	run.progress = newShadowTaskProgress(run.ref, t.ConnectionID, s.repo, cancel, log)
 
+	var left sync.Once
+	run.leave = func() {
+		left.Do(func() {
+			s.mu.Lock()
+			if s.running[t.ID] == run {
+				delete(s.running, t.ID)
+			}
+			s.mu.Unlock()
+			s.tasks.Done()
+			select {
+			case s.ended <- struct{}{}:
+			default:
+			}
+		})
+	}
+
 	s.mu.Lock()
 	s.running[t.ID] = run
 	s.mu.Unlock()
 	s.tasks.Add(1)
 	go func() {
-		defer s.tasks.Done()
 		defer func() {
 			cancel(nil)
-			s.mu.Lock()
-			delete(s.running, t.ID)
-			s.mu.Unlock()
-			select {
-			case s.ended <- struct{}{}:
-			default:
-			}
+			run.leave()
 		}()
 		s.runTask(taskCtx, run, log)
 	}()
@@ -375,7 +471,7 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 		// nothing the connection found is saved.
 		cause := context.Cause(ctx)
 		log.Info("Shadow agent scan of a connection stopped", "cause", cause)
-		if !errors.Is(cause, errShadowScanCancelled) {
+		if !errors.Is(cause, errShadowScanCancelled) && !errors.Is(cause, errShadowConnectorStuck) {
 			s.releaseLease(record, run, log)
 		}
 		return
@@ -561,7 +657,7 @@ func (s *shadowAgentScanner) watch(ctx context.Context) {
 			}
 			cancelShadowTasksNotIn(runs, live)
 		case <-leaseTick.C:
-			runs := s.runs()
+			runs := s.stopStuck(ctx, s.runs())
 			if len(runs) == 0 {
 				continue
 			}
@@ -575,6 +671,33 @@ func (s *shadowAgentScanner) watch(ctx context.Context) {
 			cancelShadowTasksNotIn(runs, renewed)
 		}
 	}
+}
+
+// stopStuck gives up on the runs whose connector ran past its time limit by
+// more than the grace, and returns the others. Such a connector ignores its
+// context, so it may never return: its connection fails with the calls it
+// made so far and saves no agents, its slot is freed for another task, and
+// its lease is no longer renewed. The worker does not wait for it to stop.
+func (s *shadowAgentScanner) stopStuck(ctx context.Context, runs []*shadowTaskRun) []*shadowTaskRun {
+	now := s.now().UTC()
+	keep := runs[:0]
+	for _, run := range runs {
+		limitText, stuck := run.giveUpIfStuck(now)
+		if !stuck {
+			keep = append(keep, run)
+			continue
+		}
+		log := s.logger.With("orgId", run.task.OUID, "scanId", run.task.ScanID, "taskId", run.task.ID,
+			"connectionId", run.task.ConnectionID)
+		log.Error("Shadow agent connector did not stop at its time limit; its connection fails and its slot is freed",
+			"limit", limitText)
+		res := run.progress.snapshot()
+		res.Outcome = shadowConnectionFailed
+		res.Message = "Stopped: " + limitText + ", but its platform calls did not end; nothing it found is saved."
+		s.finishTask(context.WithoutCancel(ctx), run, res, nil, log)
+		run.leave()
+	}
+	return keep
 }
 
 func shadowTaskRefs(runs []*shadowTaskRun) []repositories.ShadowScanTaskRef {
@@ -645,6 +768,15 @@ func (p *shadowTaskProgress) calls(calls []models.ShadowScanCallResult) {
 	p.result.Calls = calls
 	p.dirty = true
 	p.mu.Unlock()
+}
+
+// snapshot returns the connection's result so far.
+func (p *shadowTaskProgress) snapshot() models.ShadowScanConnectionResult {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.result
+	out.Calls = append([]models.ShadowScanCallResult{}, p.result.Calls...)
+	return out
 }
 
 // applyFinal runs apply, which saves the connection's agents and final
@@ -765,7 +897,9 @@ func (s *shadowAgentScanner) scanConnection(
 	// scan may run at the same time.
 	limit := sa.NewAgentLimit(int64(max(sa.MaxScanAgents-run.stored, 0)))
 	cctx = sa.WithAgentLimit(cctx, limit)
+	run.connectorRunning(deadline.Add(s.stuckGrace), limitText)
 	out := runConnector(cctx, connector, conn, log)
+	run.connectorEnded()
 	if limit.Reached() {
 		// Some agents were not kept: the results are partial, so the agents
 		// not kept are not marked as gone.

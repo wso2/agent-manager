@@ -751,11 +751,11 @@ assert_cm "a large stored agents cap from a values file renders as an integer" \
 rm -f "$SHADOW_STORED_VALUES"
 
 # --- shadow scan slots -----------------------------------------------------------
-assert_cm "each pod scans 8 connections at once by default" SHADOW_AGENTS_SCAN_SLOTS "8"
+assert_cm "each pod scans 4 connections at once by default" SHADOW_AGENTS_SCAN_SLOTS "4"
 assert_cm "an organization has 2 connections scanned at once by default" SHADOW_AGENTS_ORG_CONNECTION_LIMIT "2"
 assert_cm "an organization has 1 while another waits by default" SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY "1"
-assert_cm "an install can change the scan slots" SHADOW_AGENTS_SCAN_SLOTS "4" \
-  --set agentManagerService.config.shadowAgents.scanSlots=4
+assert_cm "an install can change the scan slots" SHADOW_AGENTS_SCAN_SLOTS "8" \
+  --set agentManagerService.config.shadowAgents.scanSlots=8
 SHADOW_SLOTS_VALUES="$(mktemp)"
 cat >"$SHADOW_SLOTS_VALUES" <<'EOF'
 agentManagerService:

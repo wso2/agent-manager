@@ -331,9 +331,11 @@ agentManagerService:
       maxStoredAgents: 50000
       # How many connections of platform scans each agent-manager-service
       # pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS).
-      # Each holds what its platform returns in memory until it is saved, so
-      # raise it only with the pod's memory limit.
-      scanSlots: 8
+      # Each holds what its platform returns in memory until it is saved, up
+      # to about 128 MiB at worst, so 4 reach the default 512Mi limit only
+      # when every one is at its worst at once: raise it only with
+      # resources.limits.memory, about 128Mi for each slot.
+      scanSlots: 4
       # How many connections of one organization's scan are scanned at once,
       # on all pods together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT).
       orgConnectionLimit: 2

@@ -345,7 +345,7 @@ func loadEnvs() {
 	config.ShadowAgentsInventoryUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", 10))
 	config.ShadowAgentsResultUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", 30))
 	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
-	config.ShadowAgentsScanSlots = int(r.readOptionalInt64("SHADOW_AGENTS_SCAN_SLOTS", 8))
+	config.ShadowAgentsScanSlots = int(r.readOptionalInt64("SHADOW_AGENTS_SCAN_SLOTS", 4))
 	config.ShadowAgentsOrgConnectionLimit = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", 2))
 	config.ShadowAgentsOrgConnectionLimitBusy = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", 1))
 	config.ShadowAgentsAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,

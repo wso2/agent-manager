@@ -194,8 +194,8 @@ type Config struct {
 	ShadowAgentsMaxStoredAgents int
 	// ShadowAgentsScanSlots is how many connections of platform scans one
 	// server process scans at once, across organizations
-	// (SHADOW_AGENTS_SCAN_SLOTS, default 8). Each holds what its platform
-	// returns in memory until it is saved.
+	// (SHADOW_AGENTS_SCAN_SLOTS, default 4). Each holds what its platform
+	// returns in memory until it is saved, up to about 128 MiB.
 	ShadowAgentsScanSlots int
 	// ShadowAgentsOrgConnectionLimit is how many connections of one
 	// organization's scan are scanned at once, on all server processes

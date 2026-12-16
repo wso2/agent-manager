@@ -905,8 +905,8 @@
                   "type": "integer"
                 },
                 "scanSlots": {
-                  "default": 8,
-                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved.",
+                  "default": 4,
+                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved, up to about 128 MiB, so raise it only with the pod's memory limit.",
                   "minimum": 1,
                   "required": [],
                   "title": "scanSlots",
