@@ -59,6 +59,12 @@ const (
 	// limit before the worker gives up on it. Every call has its own 30 second
 	// timeout, so a connector that honours its context stops well within it.
 	shadowScanStuckGrace = 2 * time.Minute
+	// shadowScanGiveUpTimeout bounds, all together, the writes that fail the
+	// connections the watch gives up on in one pass, with the scan finishes
+	// they may bring, so the watch soon renews the other leases again. A
+	// write cut by this limit or by a stop is not tried again: its task,
+	// still leased, is taken over when its lease runs out.
+	shadowScanGiveUpTimeout = time.Minute
 	// shadowScanStopWait bounds how long a stopping worker waits for its
 	// running connections to end. One whose connector honours its context
 	// ends within the release timeout; one that does not is left behind,
@@ -151,6 +157,8 @@ type shadowAgentScanner struct {
 	stuckGrace time.Duration
 	// stopWait is how long a stopping worker waits for its running tasks.
 	stopWait time.Duration
+	// giveUpTimeout bounds the writes of one pass of stopStuck.
+	giveUpTimeout time.Duration
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -230,7 +238,7 @@ func NewShadowAgentScanner(
 		repo: repo, connectors: connectors, encryptionKey: encryptionKey,
 		logger: logger.With("component", "shadow-agent-scanner"), now: time.Now,
 		progressEvery: shadowScanProgressEvery, watchEvery: shadowScanWatchEvery, renewEvery: shadowScanRenewEvery,
-		stuckGrace: shadowScanStuckGrace, stopWait: shadowScanStopWait,
+		stuckGrace: shadowScanStuckGrace, stopWait: shadowScanStopWait, giveUpTimeout: shadowScanGiveUpTimeout,
 		limits: repositories.ShadowScanClaimLimits{
 			Slots:        positiveOr(cfg.ShadowAgentsScanSlots, defaultShadowScanSlots),
 			OrgLimit:     positiveOr(cfg.ShadowAgentsOrgConnectionLimit, defaultShadowOrgConnectionLimit),
@@ -578,7 +586,9 @@ func (s *shadowAgentScanner) finishTask(
 	done, err := run.progress.applyFinal(func() (repositories.ShadowScanTaskFinish, error) {
 		return s.repo.FinishScanTask(ctx, apply)
 	})
-	if err != nil && !errors.Is(err, utils.ErrShadowScanNotRunning) {
+	// A write a stop cut is not tried again: the task runs again when its
+	// lease runs out.
+	if err != nil && !errors.Is(err, utils.ErrShadowScanNotRunning) && ctx.Err() == nil {
 		log.Error("Failed to save a connection's scan result", "error", err)
 		failed := res
 		failed.Outcome, failed.Message = shadowConnectionFailed, "failed to save what the scan found"
@@ -593,6 +603,10 @@ func (s *shadowAgentScanner) finishTask(
 	case errors.Is(err, utils.ErrShadowScanNotRunning):
 		log.Info("Shadow agent scan was cancelled or taken over by another worker before the connection's result " +
 			"was saved; nothing it found is saved")
+		return
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
+		log.Info("A connection's scan did not end because the worker is stopping; "+
+			"it runs again when its lease runs out", "error", err)
 		return
 	case err != nil:
 		log.Error("Failed to end a connection's scan; it runs again when its lease runs out", "error", err)
@@ -680,8 +694,14 @@ func (s *shadowAgentScanner) watch(ctx context.Context) {
 // context, so it may never return: its connection fails with the calls it
 // made so far and saves no agents, its slot is freed for another task, and
 // its lease is no longer renewed. The worker does not wait for it to stop.
+// The writes that fail the connections end with ctx, so a stop never waits
+// on them, and share one time limit, so the pass soon returns to renew the
+// other leases; a connection whose write was cut runs again when its lease
+// runs out.
 func (s *shadowAgentScanner) stopStuck(ctx context.Context, runs []*shadowTaskRun) []*shadowTaskRun {
 	now := s.now().UTC()
+	finishCtx, cancel := context.WithTimeout(ctx, s.giveUpTimeout)
+	defer cancel()
 	keep := runs[:0]
 	for _, run := range runs {
 		limitText, stuck := run.giveUpIfStuck(now)
@@ -696,7 +716,7 @@ func (s *shadowAgentScanner) stopStuck(ctx context.Context, runs []*shadowTaskRu
 		res := run.progress.snapshot()
 		res.Outcome = shadowConnectionFailed
 		res.Message = "Stopped: " + limitText + ", but its platform calls did not end; nothing it found is saved."
-		s.finishTask(context.WithoutCancel(ctx), run, res, nil, log)
+		s.finishTask(finishCtx, run, res, nil, log)
 		run.leave()
 	}
 	return keep

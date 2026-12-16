@@ -957,6 +957,110 @@ func TestShadowScannerStopDoesNotWaitForAConnectorThatIgnoresItsContext(t *testi
 	assert.Empty(t, h.repo.FinishScanTaskCalls(), "a stopped connection saves nothing")
 }
 
+// A stop does not wait on the write that fails a connection given up on:
+// the write ends with the stop, and has its own time limit too. Nothing is
+// saved, so the task runs again when its lease runs out.
+func TestShadowScannerStopDoesNotWaitForAGiveUp(t *testing.T) {
+	c := shadowTestConnection(t, "stuck")
+	c.Provider = models.ShadowProviderBedrock
+	started := time.Now().UTC()
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1, StartedAt: &started,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	h := newShadowScannerHarness(scan, c)
+	release := make(chan struct{})
+	defer close(release)
+	connectors := ShadowConnectors{models.ShadowProviderBedrock: &fakeShadowConnector{
+		provider: models.ShadowProviderBedrock,
+		scanCtx: func(_ context.Context, _ sa.Connection) *sa.Result {
+			<-release // ignores ctx
+			return agentResult("agent_stuck", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	limits := shadowScanTimeLimits{connection: time.Hour, google: time.Hour, bedrock: 30 * time.Millisecond, scan: time.Hour}
+	s := timeLimitedScanner(h, connectors, limits).(*shadowAgentScanner)
+	s.stuckGrace = 20 * time.Millisecond
+	s.renewEvery = 5 * time.Millisecond
+	s.stopWait = 50 * time.Millisecond
+	entered := make(chan struct{})
+	var finishErr error
+	var hasDeadline bool
+	h.repo.FinishScanTaskFunc = func(ctx context.Context, _ repositories.ShadowConnectionApply) (repositories.ShadowScanTaskFinish, error) {
+		_, hasDeadline = ctx.Deadline()
+		close(entered)
+		<-ctx.Done() // a write that does not end on its own
+		finishErr = ctx.Err()
+		return repositories.ShadowScanTaskFinish{}, ctx.Err()
+	}
+	require.NoError(t, s.Start(context.Background()))
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the worker did not give up on the stuck connector")
+	}
+
+	stopped := make(chan error)
+	go func() { stopped <- s.Stop() }()
+	select {
+	case err := <-stopped:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop waited for the give-up's write")
+	}
+	require.ErrorIs(t, finishErr, context.Canceled, "the stop ends the give-up's write")
+	assert.True(t, hasDeadline, "the give-up's write has a time limit")
+	assert.Len(t, h.repo.FinishScanTaskCalls(), 1, "the write is not tried again once the stop ended it")
+	assert.Nil(t, h.finished, "nothing is saved, so the task runs again when its lease runs out")
+	assert.Zero(t, s.runningCount(), "the given up connection frees its slot")
+}
+
+// The writes that fail the connections given up on in one pass share one
+// time limit, so writes that do not end hold the watch up for that limit
+// once, not once for each connection.
+func TestShadowScannerGiveUpsShareOneTimeLimit(t *testing.T) {
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Status: models.ShadowScanRunning, Attempts: 1}
+	h := newShadowScannerHarness(scan)
+	s := fastShadowScanner(h, ShadowConnectors{}).(*shadowAgentScanner)
+	s.giveUpTimeout = 50 * time.Millisecond
+	var mu sync.Mutex
+	var deadlines []time.Time
+	h.repo.FinishScanTaskFunc = func(ctx context.Context, _ repositories.ShadowConnectionApply) (repositories.ShadowScanTaskFinish, error) {
+		d, ok := ctx.Deadline()
+		require.True(t, ok, "the give-up's write has a time limit")
+		mu.Lock()
+		deadlines = append(deadlines, d)
+		mu.Unlock()
+		<-ctx.Done() // a write that does not end on its own
+		return repositories.ShadowScanTaskFinish{}, ctx.Err()
+	}
+	left := 0
+	stuck := func() *shadowTaskRun {
+		task := models.ShadowScanTask{
+			ID: uuid.New(), ScanID: scan.ID, OUID: shadowTestOU, ConnectionID: uuid.NewString(), Attempts: 1,
+		}
+		ref := repositories.ShadowScanTaskRef{ID: task.ID, ScanID: scan.ID, Attempt: 1}
+		ctx, cancel := context.WithCancelCause(context.Background())
+		t.Cleanup(func() { cancel(ctx.Err()) })
+		run := &shadowTaskRun{
+			ref: ref, task: task, scan: scan, cancel: cancel, leave: func() { left++ },
+			progress: newShadowTaskProgress(ref, task.ConnectionID, h.repo, cancel, discardLogger()),
+		}
+		run.connectorRunning(time.Now().Add(-time.Second), "the connection reached its 10 minute time limit")
+		return run
+	}
+
+	keep := s.stopStuck(context.Background(), []*shadowTaskRun{stuck(), stuck(), stuck()})
+
+	assert.Empty(t, keep, "every stuck connection is given up on")
+	assert.Equal(t, 3, left, "every given up connection frees its slot")
+	require.Len(t, deadlines, 3)
+	for _, d := range deadlines[1:] {
+		assert.True(t, d.Equal(deadlines[0]), "the writes of one pass share one time limit")
+	}
+	assert.Len(t, h.repo.FinishScanTaskCalls(), 3, "a write cut by the time limit is not tried again")
+}
+
 // logSignal is a log handler that closes seen when a record with msg is
 // logged, and keeps that record's cause.
 type logSignal struct {
