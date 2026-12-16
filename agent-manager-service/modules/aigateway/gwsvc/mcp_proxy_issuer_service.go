@@ -371,21 +371,19 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 	auditIssuerChange(ctx, issuer, nil)
 	s.logChange(ctx, ouID, "delete", proxy, issuer)
 	if err := s.proxies.RedeployMCPProxy(ctx, proxy, ouID); err != nil {
-		return fmt.Errorf("issuer removed but gateway re-emission failed (retry by redeploying the proxy): %w", err)
+		return fmt.Errorf("%w (retry by redeploying the proxy): %w", gwerr.ErrMCPProxyIssuerNotApplied, err)
 	}
 	return nil
 }
 
-// afterWrite re-emits the proxy (its rendering ignores issuers until the renderer reads them) and returns the view.
+// afterWrite re-emits the proxy (its rendering ignores issuers until the renderer reads them) and returns the view of
+// the version this request saved, not a reload: a later request may have changed or removed the stored row. The write
+// is committed, so a re-emission failure is the typed not-applied error, never a plain failure.
 func (s *mcpProxyIssuerService) afterWrite(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) (*gwmodels.MCPProxyIssuerView, error) {
 	if err := s.proxies.RedeployMCPProxy(ctx, proxy, ouID); err != nil {
-		return nil, fmt.Errorf("issuer saved but gateway re-emission failed (retry by redeploying the proxy): %w", err)
+		return nil, fmt.Errorf("%w (retry by redeploying the proxy): %w", gwerr.ErrMCPProxyIssuerNotApplied, err)
 	}
-	stored, err := s.repo.Get(ctx, ouID, proxy.UUID, issuer.UUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to reload MCP proxy issuer: %w", err)
-	}
-	views, err := s.views(ctx, ouID, proxy, []gwmodels.MCPProxyIssuer{*stored})
+	views, err := s.views(ctx, ouID, proxy, []gwmodels.MCPProxyIssuer{*issuer})
 	if err != nil {
 		return nil, err
 	}
@@ -492,7 +490,7 @@ func validateIssuerAudience(audience *string) (value string, set bool, err error
 	return a, true, nil
 }
 
-// validateToolRules normalizes the tool rules into stored rows. Tools with no claims get no row (open). known is the
+// validateToolRules turns the tool rules into stored rows, keeping each tool name exactly as submitted. Tools with no claims get no row (open). known is the
 // proxy's discovered tool names; when it is empty any name is accepted.
 func validateToolRules(tools []gwmodels.MCPToolRuleInput, known map[string]struct{}) ([]gwmodels.MCPProxyToolRule, error) {
 	if len(tools) > maxIssuerTools {
@@ -501,8 +499,9 @@ func validateToolRules(tools []gwmodels.MCPToolRuleInput, known map[string]struc
 	seen := make(map[string]struct{}, len(tools))
 	rules := make([]gwmodels.MCPProxyToolRule, 0, len(tools))
 	for _, tool := range tools {
-		name := strings.TrimSpace(tool.Name)
-		if name == "" || len(name) > maxToolNameLen {
+		// Names are exact, as the server lists them (a name may carry spaces): only an empty or blank one is refused.
+		name := tool.Name
+		if strings.TrimSpace(name) == "" || len(name) > maxToolNameLen {
 			return nil, fmt.Errorf("%w: tool names must be 1 to %d characters", httpx.ErrInvalidInput, maxToolNameLen)
 		}
 		if _, dup := seen[name]; dup {
@@ -539,7 +538,7 @@ func validateClaims(tool string, claims []gwmodels.MCPToolClaim) ([]gwmodels.MCP
 	out := make([]gwmodels.MCPToolClaim, 0, len(claims))
 	for _, c := range claims {
 		key := strings.TrimSpace(c.Claim)
-		if key == "" || len(key) > maxClaimNameLen || hasUnsafeRune(key) {
+		if key == "" || utf8.RuneCountInString(key) > maxClaimNameLen || hasUnsafeRune(key) {
 			return nil, fmt.Errorf("%w: tool %q has an invalid claim name", httpx.ErrInvalidInput, tool)
 		}
 		if _, reserved := reservedRuleClaims[key]; reserved {

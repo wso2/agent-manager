@@ -6977,7 +6977,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/McpProxyIssuerDocument"
+              $ref: "#/components/schemas/McpProxyIssuerCreateDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -16010,7 +16010,7 @@ components:
       properties:
         name:
           type: string
-          description: MCP tool name; must be one of the proxy's discovered tools when they are known.
+          description: MCP tool name, exactly as the server lists it (spaces included); must be one of the proxy's discovered tools when they are known.
         claims:
           type: array
           description: At most 10 claims; an empty list leaves the tool open.
@@ -16027,6 +16027,28 @@ components:
           description: >-
             The exact issuer URL (iss), the issuer of one of the organization's identity providers. Required on create;
             fixed afterwards.
+          example: https://login.example.com/tenant/v2.0
+        audience:
+          type: string
+          nullable: true
+          maxLength: 512
+          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+        tools:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerTool"
+    McpProxyIssuerCreateSpec:
+      type: object
+      description: Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
+      required:
+        - issuer
+      properties:
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: The exact issuer URL (iss), the issuer of one of the organization's identity providers. Fixed after creation.
           example: https://login.example.com/tenant/v2.0
         audience:
           type: string
@@ -16113,6 +16135,30 @@ components:
           $ref: "#/components/schemas/GatewayDocumentMetadata"
         spec:
           $ref: "#/components/schemas/McpProxyIssuerSpec"
+        status:
+          $ref: "#/components/schemas/McpProxyIssuerStatus"
+    McpProxyIssuerCreateDocument:
+      type: object
+      description: A token issuer to add to an MCP proxy, as a document. As McpProxyIssuerDocument, with spec.issuer required.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - MCPProxyIssuer
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/McpProxyIssuerCreateSpec"
         status:
           $ref: "#/components/schemas/McpProxyIssuerStatus"
     MCPProxyIssuerListResponse:

@@ -1785,6 +1785,36 @@ func (e McpProxyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for McpProxyIssuerCreateDocumentApiVersion.
+const (
+	McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerCreateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerCreateDocumentApiVersion enum.
+func (e McpProxyIssuerCreateDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyIssuerCreateDocumentKind.
+const (
+	McpProxyIssuerCreateDocumentKindMCPProxyIssuer McpProxyIssuerCreateDocumentKind = "MCPProxyIssuer"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerCreateDocumentKind enum.
+func (e McpProxyIssuerCreateDocumentKind) Valid() bool {
+	switch e {
+	case McpProxyIssuerCreateDocumentKindMCPProxyIssuer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for McpProxyIssuerDocumentApiVersion.
 const (
 	McpProxyIssuerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1802,13 +1832,13 @@ func (e McpProxyIssuerDocumentApiVersion) Valid() bool {
 
 // Defines values for McpProxyIssuerDocumentKind.
 const (
-	MCPProxyIssuer McpProxyIssuerDocumentKind = "MCPProxyIssuer"
+	McpProxyIssuerDocumentKindMCPProxyIssuer McpProxyIssuerDocumentKind = "MCPProxyIssuer"
 )
 
 // Valid indicates whether the value is a known member of the McpProxyIssuerDocumentKind enum.
 func (e McpProxyIssuerDocumentKind) Valid() bool {
 	switch e {
-	case MCPProxyIssuer:
+	case McpProxyIssuerDocumentKindMCPProxyIssuer:
 		return true
 	default:
 		return false
@@ -2099,13 +2129,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case AiControlPlaneChoreolabsComv1:
+	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -6187,6 +6217,37 @@ type McpProxyIssuerClaim struct {
 	Values []string `json:"values"`
 }
 
+// McpProxyIssuerCreateDocument A token issuer to add to an MCP proxy, as a document. As McpProxyIssuerDocument, with spec.issuer required.
+type McpProxyIssuerCreateDocument struct {
+	ApiVersion McpProxyIssuerCreateDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     McpProxyIssuerCreateDocumentKind `json:"kind"`
+	Metadata GatewayDocumentMetadata          `json:"metadata"`
+
+	// Spec Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
+	Spec McpProxyIssuerCreateSpec `json:"spec"`
+
+	// Status Derived state of an issuer. Server-populated and ignored on input.
+	Status *McpProxyIssuerStatus `json:"status,omitempty"`
+}
+
+// McpProxyIssuerCreateDocumentApiVersion defines model for McpProxyIssuerCreateDocument.ApiVersion.
+type McpProxyIssuerCreateDocumentApiVersion string
+
+// McpProxyIssuerCreateDocumentKind Must match the route; never ignored.
+type McpProxyIssuerCreateDocumentKind string
+
+// McpProxyIssuerCreateSpec Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
+type McpProxyIssuerCreateSpec struct {
+	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+	Audience nullable.Nullable[string] `json:"audience,omitempty"`
+
+	// Issuer The exact issuer URL (iss), the issuer of one of the organization's identity providers. Fixed after creation.
+	Issuer string                `json:"issuer"`
+	Tools  *[]McpProxyIssuerTool `json:"tools,omitempty"`
+}
+
 // McpProxyIssuerDocument A token issuer an MCP proxy accepts, as a document; metadata.name is the issuer id.
 type McpProxyIssuerDocument struct {
 	ApiVersion McpProxyIssuerDocumentApiVersion `json:"apiVersion"`
@@ -6233,7 +6294,7 @@ type McpProxyIssuerTool struct {
 	// Claims At most 10 claims; an empty list leaves the tool open.
 	Claims []McpProxyIssuerClaim `json:"claims"`
 
-	// Name MCP tool name; must be one of the proxy's discovered tools when they are known.
+	// Name MCP tool name, exactly as the server lists it (spaces included); must be one of the proxy's discovered tools when they are known.
 	Name string `json:"name"`
 }
 
@@ -8776,7 +8837,7 @@ type CreateMCPProxyJSONRequestBody = McpProxyDocument
 type UpdateMCPProxyJSONRequestBody = McpProxyDocument
 
 // CreateMCPProxyIssuerJSONRequestBody defines body for CreateMCPProxyIssuer for application/json ContentType.
-type CreateMCPProxyIssuerJSONRequestBody = McpProxyIssuerDocument
+type CreateMCPProxyIssuerJSONRequestBody = McpProxyIssuerCreateDocument
 
 // UpdateMCPProxyIssuerJSONRequestBody defines body for UpdateMCPProxyIssuer for application/json ContentType.
 type UpdateMCPProxyIssuerJSONRequestBody = McpProxyIssuerDocument

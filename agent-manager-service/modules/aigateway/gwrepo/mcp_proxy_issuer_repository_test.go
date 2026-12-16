@@ -110,7 +110,7 @@ func TestMCPProxyIssuerReadsAreOneStatement(t *testing.T) {
 	assert.NotContains(t, logs.String(), "one.example.com")
 }
 
-// A rule saved after notAfter survives the prune even for a tool missing from keep.
+// A rule saved at or after notAfter survives the prune even for a tool missing from keep.
 func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
 	ctx := context.Background()
 	ou, proxy := issuerFixtureProxy(t, "issuer-prune")
@@ -286,4 +286,59 @@ func TestProxyVersionFollowsTheProxyUpdate(t *testing.T) {
 	assert.True(t, v2.After(v1))
 	_, err = repo.ProxyVersion(ctx, ou, uuid.New())
 	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
+}
+
+// A rule saved exactly at notAfter survives; older ones for tools missing from keep are removed.
+func TestPruneRulesForServerKeepsRulesSavedAtNotAfter(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune-equal")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("at_cutoff"), issuerRule("older")},
+	}
+	require.NoError(t, repo.Create(ctx, issuer))
+	notAfter := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ? AND tool_name = ?",
+		notAfter, ou, "at_cutoff").Error)
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ? AND tool_name = ?",
+		notAfter.Add(-time.Microsecond), ou, "older").Error)
+
+	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"other"}, notAfter)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	require.Len(t, got.Rules, 1)
+	assert.Equal(t, "at_cutoff", got.Rules[0].ToolName)
+}
+
+// Names are compared without trailing spaces, as SQL Server does: either spelling in keep retains the rule, and a
+// genuinely stale name is still removed.
+func TestPruneRulesForServerIgnoresTrailingSpaces(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune-space")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("tool"), issuerRule("spaced "), issuerRule("stale")},
+	}
+	require.NoError(t, repo.Create(ctx, issuer))
+
+	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"tool ", "spaced"}, time.Now().UTC().Add(time.Minute))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "only the stale name is removed")
+	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	var tools []string
+	for _, r := range got.Rules {
+		tools = append(tools, r.ToolName)
+	}
+	assert.Equal(t, []string{"spaced ", "tool"}, tools)
 }

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -80,7 +82,7 @@ func TestIssuerChangesAreAuditedBeforeRedeploy(t *testing.T) {
 	}
 
 	_, err := f.svc.Create(ctx, testOrg, "ledger", twoToolInput(testClaimSecret))
-	require.ErrorContains(t, err, "gateway re-emission failed", "a redeploy failure still returns its error")
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerNotApplied, "a redeploy failure still returns its error")
 	require.Len(t, f.stored, 1, "the change is committed")
 	assert.Equal(t, f.stored[0].UUID.String(), rec.resource)
 	assert.Equal(t, map[string]any{
@@ -112,7 +114,7 @@ func TestIssuerChangesAreAuditedBeforeRedeploy(t *testing.T) {
 	// A delete is audited with what it removed, also when the re-emission then fails.
 	f.proxies.onRedeploy = func() error { return errors.New("gateway down") }
 	ctx, rec = auditedCtx()
-	require.ErrorContains(t, f.svc.Delete(ctx, testOrg, "ledger", id), "re-emission failed")
+	require.ErrorIs(t, f.svc.Delete(ctx, testOrg, "ledger", id), gwerr.ErrMCPProxyIssuerNotApplied)
 	assert.Equal(t, id, rec.resource)
 	assert.Equal(t, []string{"balance", "transfer"}, rec.details["toolNames"])
 	assert.Equal(t, 2, rec.details["toolRuleCount"])
@@ -259,4 +261,121 @@ func TestIssuerDeleteAuditsTheVersionDeleted(t *testing.T) {
 	require.NoError(t, f.svc.Delete(ctx, testOrg, "ledger", view.Issuer.UUID.String()))
 	assert.Equal(t, 1, rec.details["toolRuleCount"], "audited from the version deleted")
 	assert.Empty(t, f.stored)
+}
+
+func TestRequireIssuerAudiencesStayEqual(t *testing.T) {
+	aud := "api://ledger"
+	other := "api://other"
+	for name, tc := range map[string]struct {
+		issuers  []gwmodels.MCPProxyIssuer
+		conflict bool
+	}{
+		"none":                {nil, false},
+		"one default":         {[]gwmodels.MCPProxyIssuer{{}}, false},
+		"one explicit":        {[]gwmodels.MCPProxyIssuer{{Audience: &aud}}, false},
+		"all default":         {[]gwmodels.MCPProxyIssuer{{}, {}}, false},
+		"all explicit":        {[]gwmodels.MCPProxyIssuer{{Audience: &aud}, {Audience: &other}}, false},
+		"mixed":               {[]gwmodels.MCPProxyIssuer{{}, {Audience: &aud}}, true},
+		"mixed among several": {[]gwmodels.MCPProxyIssuer{{}, {}, {Audience: &aud}}, true},
+	} {
+		svc := &MCPProxyService{issuerRepo: &gwrepomocks.MCPProxyIssuerRepositoryMock{
+			ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) { return tc.issuers, nil },
+		}}
+		err := svc.requireIssuerAudiencesStayEqual(context.Background(), nil, testOrg, uuid.New())
+		if tc.conflict {
+			require.ErrorIs(t, err, httpx.ErrConflict, name)
+			assert.NotContains(t, err.Error(), "api://", name)
+		} else {
+			require.NoError(t, err, name)
+		}
+	}
+	assert.True(t, equalOptionalString(nil, nil))
+	same := "/a"
+	assert.True(t, equalOptionalString(&same, &same))
+	assert.False(t, equalOptionalString(&same, nil))
+}
+
+// A committed write whose re-emission fails returns the typed not-applied error, and the write stays committed.
+func TestIssuerCommittedWriteWithFailedRedeployIsNotApplied(t *testing.T) {
+	ctx := context.Background()
+	f := trustedFixture(t)
+	view, err := f.svc.Create(ctx, testOrg, "ledger", twoToolInput("Pay"))
+	require.NoError(t, err)
+	id := view.Issuer.UUID.String()
+	f.proxies.onRedeploy = func() error { return errors.New("gateway down at 10.0.0.1") }
+
+	aud := "api://ledger"
+	in := twoToolInput("Admin")
+	in.Audience = &aud
+	_, err = f.svc.Update(ctx, testOrg, "ledger", id, in)
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerNotApplied)
+	require.Len(t, f.stored, 1)
+	require.NotNil(t, f.stored[0].Audience, "the update is committed")
+
+	err = f.svc.Delete(ctx, testOrg, "ledger", id)
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerNotApplied)
+	assert.Empty(t, f.stored, "the delete is committed")
+
+	f.proxies.onRedeploy = func() error { return errors.New("gateway down") }
+	_, err = f.svc.Create(ctx, testOrg, "ledger", twoToolInput("Pay"))
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerNotApplied)
+	assert.Len(t, f.stored, 1, "the create is committed")
+}
+
+// The response is the version this request saved, whatever other requests did to the stored row since.
+func TestIssuerWriteReturnsWhatItSaved(t *testing.T) {
+	ctx := context.Background()
+	f := trustedFixture(t)
+	f.proxies.onRedeploy = func() error { // another request replaces, then removes, the issuer while this one redeploys
+		f.stored[0].Rules = nil
+		aud := "api://changed"
+		f.stored[0].Audience = &aud
+		return nil
+	}
+	created, err := f.svc.Create(ctx, testOrg, "ledger", twoToolInput("Pay"))
+	require.NoError(t, err)
+	require.Len(t, created.Rules, 2, "the created rules, not the reloaded ones")
+	assert.Nil(t, created.Issuer.Audience)
+
+	f.proxies.onRedeploy = func() error { f.stored = nil; return nil } // a DELETE landed
+	in := twoToolInput("Admin")
+	updated, err := f.svc.Update(ctx, testOrg, "ledger", created.Issuer.UUID.String(), in)
+	require.NoError(t, err, "a removed row does not turn a committed write into an error")
+	require.Len(t, updated.Rules, 2)
+	assert.Equal(t, created.Issuer.UUID, updated.Issuer.UUID)
+	assert.Equal(t, testIssuer, updated.Issuer.Issuer)
+}
+
+// Tool names are exact: one the server lists with a trailing space takes a rule for that name only.
+func TestValidateToolRulesKeepsExactToolNames(t *testing.T) {
+	known := map[string]struct{}{"search ": {}, "get_balance": {}}
+	rule := func(name string) []gwmodels.MCPToolRuleInput {
+		return []gwmodels.MCPToolRuleInput{{Name: name, Claims: []gwmodels.MCPToolClaim{claim("roles", "r")}}}
+	}
+	rules, err := validateToolRules(rule("search "), known)
+	require.NoError(t, err)
+	require.Len(t, rules, 1)
+	assert.Equal(t, "search ", rules[0].ToolName, "stored exactly as submitted")
+
+	_, err = validateToolRules(rule("search"), known)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	_, err = validateToolRules(rule(" get_balance"), known)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "a leading space is part of the name")
+	_, err = validateToolRules(rule("   "), known)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	rules, err = validateToolRules(rule("get_balance"), known)
+	require.NoError(t, err)
+	assert.Equal(t, "get_balance", rules[0].ToolName)
+	_, err = validateToolRules(append(rule("search "), rule("search ")...), known)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "the same exact name twice")
+}
+
+func TestValidateClaimsCountsRunesInClaimNames(t *testing.T) {
+	ok := strings.Repeat("é", 100) // 200 bytes
+	_, err := validateClaims("t", []gwmodels.MCPToolClaim{claim(ok, "v")})
+	require.NoError(t, err)
+	_, err = validateClaims("t", []gwmodels.MCPToolClaim{claim(strings.Repeat("é", 128), "v")})
+	require.NoError(t, err, "128 runes is the limit")
+	_, err = validateClaims("t", []gwmodels.MCPToolClaim{claim(strings.Repeat("é", 129), "v")})
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 }

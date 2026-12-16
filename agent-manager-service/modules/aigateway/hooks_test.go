@@ -419,7 +419,8 @@ func TestMCPServerUpdatedRedeploysAndReturnsBothErrors(t *testing.T) {
 		assert.Equal(t, 1, redeployed, name+": the redeploy always runs")
 		assert.Len(t, calls, tc.wantPrunes, name)
 		if tc.wantPrunes > 0 {
-			assert.False(t, calls[0].After(before.Add(time.Second)) || calls[0].After(time.Now().UTC()), name+": notAfter is taken at the start")
+			assert.False(t, calls[0].Before(before.Add(-pruneSkewMargin-time.Second)) || calls[0].After(time.Now().UTC().Add(-pruneSkewMargin)),
+				name+": the cutoff is the start of the prune minus the skew margin")
 		}
 		if len(tc.want) == 0 {
 			assert.NoError(t, err, name)
@@ -428,4 +429,15 @@ func TestMCPServerUpdatedRedeploysAndReturnsBothErrors(t *testing.T) {
 			assert.ErrorIs(t, err, w, name)
 		}
 	}
+}
+
+// A rule saved within the margin of the prune's start is not before the cutoff, so it is not pruned.
+func TestPruneCutoffLeavesRulesSavedWithinTheMargin(t *testing.T) {
+	start := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+	cutoff := pruneCutoff(start)
+	assert.Equal(t, start.Add(-5*time.Second), cutoff)
+	for _, saved := range []time.Time{start, start.Add(-time.Second), cutoff} {
+		assert.False(t, saved.Before(cutoff), "saved %v is kept", saved)
+	}
+	assert.True(t, start.Add(-time.Minute).Before(cutoff), "an older rule is pruned")
 }

@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -176,12 +177,20 @@ func mcpServerUpdated(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo
 	}
 }
 
+// pruneSkewMargin is how far before the prune started a rule must have been saved to be pruned. A rule saved within
+// it (the same microsecond, or on a replica whose clock runs behind) is left for the next prune: a leftover rule for a
+// removed tool restricts nothing.
+const pruneSkewMargin = 5 * time.Second
+
+// pruneCutoff is the time before which rules may be pruned, given when the prune started.
+func pruneCutoff(start time.Time) time.Time { return start.Add(-pruneSkewMargin) }
+
 // pruneRulesOfRemovedTools deletes the issuer tool rules for tools the MCP server no longer lists. A server that
 // lists no tools is left alone, as validation treats that as "tools unknown", and so is one whose tool list cannot be
-// parsed (logged; a retry would not help). A failed read or delete is returned. A rule saved after the tool list was
-// read is kept: it was validated against a newer list.
+// parsed (logged; a retry would not help). A failed read or delete is returned. A rule saved within pruneSkewMargin of the
+// tool list being read, or after, is kept: it may have been validated against a newer list.
 func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) error {
-	start := dbx.Now() // the clock the rule writers stamp updated_at with, taken before the tool list is read
+	cutoff := pruneCutoff(dbx.Now()) // the clock the rule writers stamp updated_at with, taken before the tool list is read
 	server, err := rt.Core().GetMCPServerByID(ctx, orgID, serverID)
 	if err != nil {
 		return fmt.Errorf("read the tools of MCP server %s: %w", serverID, err)
@@ -194,7 +203,7 @@ func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gw
 	if len(names) == 0 {
 		return nil
 	}
-	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names, start)
+	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names, cutoff)
 	if err != nil {
 		return fmt.Errorf("prune the tool rules of MCP server %s: %w", serverID, err)
 	}

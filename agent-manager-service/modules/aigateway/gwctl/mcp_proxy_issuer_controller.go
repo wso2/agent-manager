@@ -28,7 +28,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -56,6 +55,12 @@ func writeIssuerError(w http.ResponseWriter, r *http.Request, op string, err err
 	log := logger.GetLogger(r.Context())
 	proxyID := r.PathValue(gwutil.PathParamProxyId)
 	switch {
+	case errors.Is(err, gwerr.ErrMCPProxyIssuerNotApplied):
+		// The change is stored; only the gateway re-emission failed. The wrapped error stays in the log.
+		log.Error(op+": saved, but the gateway has not applied it", "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusInternalServerError,
+			"The change was saved, but the gateway has not applied it yet",
+			"Redeploy the MCP proxy to apply it; do not repeat the request.", gwerr.ErrCodeMCPProxyIssuerNotApplied)
 	case errors.Is(err, httpx.ErrInvalidInput):
 		log.Debug(op+": invalid request", "proxyID", proxyID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
@@ -72,13 +77,14 @@ func writeIssuerError(w http.ResponseWriter, r *http.Request, op string, err err
 	}
 }
 
-func decodeIssuerDocument(w http.ResponseWriter, r *http.Request, op string) (apiv1.McpProxyIssuerDocument, gwmodels.MCPProxyIssuerInput, bool) {
-	var doc apiv1.McpProxyIssuerDocument
+// decodeIssuerDocument reads the request body as a T and converts it into the service input.
+func decodeIssuerDocument[T any](w http.ResponseWriter, r *http.Request, op string, convert func(T) (gwmodels.MCPProxyIssuerInput, error)) (T, gwmodels.MCPProxyIssuerInput, bool) {
+	var doc T
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxDocumentBytes)).Decode(&doc); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return doc, gwmodels.MCPProxyIssuerInput{}, false
 	}
-	in, err := gwconv.MCPProxyIssuerFromDocument(doc)
+	in, err := convert(doc)
 	if err != nil {
 		writeDocumentError(w, r.Context(), op, modkit.OrgID(r.Context()), err)
 		return doc, in, false
@@ -108,7 +114,7 @@ func (c *mcpProxyIssuerController) GetMCPProxyIssuer(w http.ResponseWriter, r *h
 
 // CreateMCPProxyIssuer handles POST /api/v1/mcp-proxies/{proxyId}/issuers.
 func (c *mcpProxyIssuerController) CreateMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
-	_, in, ok := decodeIssuerDocument(w, r, "CreateMCPProxyIssuer")
+	_, in, ok := decodeIssuerDocument(w, r, "CreateMCPProxyIssuer", gwconv.MCPProxyIssuerCreateFromDocument)
 	if !ok {
 		return
 	}
@@ -123,7 +129,7 @@ func (c *mcpProxyIssuerController) CreateMCPProxyIssuer(w http.ResponseWriter, r
 // UpdateMCPProxyIssuer handles PUT /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
 func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	issuerID := r.PathValue(gwutil.PathParamIssuerId)
-	doc, in, ok := decodeIssuerDocument(w, r, "UpdateMCPProxyIssuer")
+	doc, in, ok := decodeIssuerDocument(w, r, "UpdateMCPProxyIssuer", gwconv.MCPProxyIssuerFromDocument)
 	if !ok {
 		return
 	}

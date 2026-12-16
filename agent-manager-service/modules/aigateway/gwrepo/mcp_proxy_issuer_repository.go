@@ -19,6 +19,7 @@ package gwrepo
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,8 +54,8 @@ type MCPProxyIssuerRepository interface {
 	// ProxyVersion is the proxy's version stamp (its artifact's updated_at), bumped by every proxy update.
 	ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
-	// and returns how many it deleted. A rule saved after notAfter is kept: it may name a tool the caller's tool
-	// list predates.
+	// and returns how many it deleted. A rule saved at or after notAfter is kept: it may name a tool the caller's
+	// tool list predates. Tool names are compared without trailing spaces, as SQL Server does.
 	PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error)
 	// ConnectedAgentIDs returns the distinct agents whose MCP configuration uses the proxy in an environment
 	// that is not excluded, or holds the proxy reference with no environment mapping yet.
@@ -189,10 +190,11 @@ func (r *mcpProxyIssuerRepository) Create(ctx context.Context, issuer *gwmodels.
 }
 
 func (r *mcpProxyIssuerRepository) Replace(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error {
+	issuer.UpdatedAt = dbx.Now()
 	return r.conn(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&gwmodels.MCPProxyIssuer{}).
 			Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", issuer.OrgID, issuer.MCPProxyUUID, issuer.UUID).
-			Updates(map[string]any{"audience": issuer.Audience, "updated_at": dbx.Now()})
+			Updates(map[string]any{"audience": issuer.Audience, "updated_at": issuer.UpdatedAt})
 		if res.Error != nil {
 			return fmt.Errorf("failed to update mcp proxy issuer: %w", res.Error)
 		}
@@ -260,23 +262,26 @@ func (r *mcpProxyIssuerRepository) ProxyVersion(ctx context.Context, orgID strin
 }
 
 func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error) {
-	// The rules in scope: the server's proxies' issuers, saved no later than notAfter.
+	// The rules in scope: the server's proxies' issuers, saved strictly before notAfter.
 	scoped := func() *gorm.DB {
 		return r.conn(ctx).Model(&gwmodels.MCPProxyToolRule{}).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
 			JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
-			WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at <= ?`, orgID, orgID, serverID, notAfter)
+			WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at < ?`, orgID, orgID, serverID, notAfter)
 	}
 	var names []string
 	if err := scoped().Distinct().Pluck("tool_name", &names).Error; err != nil {
 		return 0, fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
 	}
+	// SQL Server's = and IN ignore trailing spaces, so "tool" and "tool " are one name there. Comparing trimmed names
+	// here keeps a rule on every database whenever either spelling is kept; on PostgreSQL and SQLite this can only
+	// keep more than an exact comparison, never delete more.
 	kept := make(map[string]struct{}, len(keep))
 	for _, k := range keep {
-		kept[k] = struct{}{}
+		kept[strings.TrimRight(k, " ")] = struct{}{}
 	}
 	stale := make([]string, 0, len(names))
 	for _, n := range names {
-		if _, ok := kept[n]; !ok {
+		if _, ok := kept[strings.TrimRight(n, " ")]; !ok {
 			stale = append(stale, n)
 		}
 	}

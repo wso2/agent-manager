@@ -39,6 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtx"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -75,6 +76,7 @@ type MCPProxyService struct {
 	artifactRepo         gwrepo.ArtifactRepository
 	agentConfigRepo      gwrepo.AgentConfigurationRepository
 	mcpProxyScopeRepo    gwrepo.MCPProxyScopeRepository
+	issuerRepo           gwrepo.MCPProxyIssuerRepository
 	gatewayEventsService *GatewayEventsService
 	apiKeyBroadcaster    apiKeyBroadcaster
 	// plans is how the proxy finds the subscription plans it may offer (subscription.plans/v1).
@@ -108,6 +110,7 @@ func NewMCPProxyService(
 	logger *slog.Logger,
 	secrets modkit.Secrets,
 	mcpProxyScopeRepo gwrepo.MCPProxyScopeRepository,
+	issuerRepo gwrepo.MCPProxyIssuerRepository,
 	resolver identityv1.Directory,
 	core *reconcile.Core,
 	kind *MCPProxyKind,
@@ -129,6 +132,7 @@ func NewMCPProxyService(
 		agentConfigRepo:      agentConfigRepo,
 		artifactRepo:         gwrepo.NewArtifactRepo(db, nil),
 		mcpProxyScopeRepo:    mcpProxyScopeRepo,
+		issuerRepo:           issuerRepo,
 		gatewayEventsService: gatewayEventsService,
 		apiKeyBroadcaster: apiKeyBroadcaster{
 			gatewayRepo:    gatewayRepo,
@@ -602,6 +606,11 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			return fmt.Errorf("%w: subscription plan %q was removed from the MCP proxy while saving; reload it and save again",
 				httpx.ErrConflict, h)
 		}
+		if !equalOptionalString(proxy.Configuration.Context, req.Context) {
+			if err := s.requireIssuerAudiencesStayEqual(ctx, tx, orgUUID, proxy.UUID); err != nil {
+				return err
+			}
+		}
 		proxy.MCPServerID = &server.ID
 		proxy.Configuration = gwmodels.MCPProxyConfig{
 			Name:              name,
@@ -637,7 +646,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		if rejected := mcpDeployRejection(err); rejected != nil {
 			return nil, rejected
 		}
-		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, httpx.ErrConflict) {
 			return nil, err
 		}
 		if mapped := mapMCPProxyWriteError(err); mapped != nil {
@@ -680,6 +689,40 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	dto.McpServer = &server.Handle
 	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, req.Endpoints)
 	return dto, nil
+}
+
+func equalOptionalString(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// requireIssuerAudiencesStayEqual runs in the transaction that holds the proxy's row lock, the lock issuer writes
+// take: a context change moves the proxy's own URL, the default audience, so issuers that use it (no audience set)
+// and issuers that set one could stop agreeing, which the gateway refuses. All-default issuers move together and
+// all-explicit ones are unaffected. It reads the database only.
+func (s *MCPProxyService) requireIssuerAudiencesStayEqual(ctx context.Context, tx *gorm.DB, orgUUID string, proxyUUID uuid.UUID) error {
+	if s.issuerRepo == nil {
+		return nil
+	}
+	issuers, err := s.issuerRepo.ListByProxy(gwtx.With(ctx, tx), orgUUID, proxyUUID)
+	if err != nil {
+		return err
+	}
+	if len(issuers) < 2 {
+		return nil
+	}
+	defaults := 0
+	for _, issuer := range issuers {
+		if issuer.Audience == nil {
+			defaults++
+		}
+	}
+	if defaults > 0 && defaults < len(issuers) {
+		return fmt.Errorf("%w: change the issuers' audiences first: some use the proxy's own URL and others set one", httpx.ErrConflict)
+	}
+	return nil
 }
 
 // Delete removes an MCP proxy by handle. MCP proxy mappings are deployable artifacts

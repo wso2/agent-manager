@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,7 +236,10 @@ func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFi
 		GetFunc: func(_ context.Context, _ string, _, id uuid.UUID) (*gwmodels.MCPProxyIssuer, error) {
 			for i := range f.stored {
 				if f.stored[i].UUID == id {
-					return &f.stored[i], nil
+					// A copy, as a database read is: a later write to the stored row must not change what was read.
+					cp := f.stored[i]
+					cp.Rules = slices.Clone(f.stored[i].Rules)
+					return &cp, nil
 				}
 			}
 			return nil, gorm.ErrRecordNotFound

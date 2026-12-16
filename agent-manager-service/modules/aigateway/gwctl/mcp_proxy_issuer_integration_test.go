@@ -341,6 +341,9 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 		"issuer": issuerOne, "tools": []any{agRule("get_balance", "roles", "r"), agRule("transfer", "roles", "r")},
 	})), http.StatusCreated)
 	require.EqualValues(t, 2, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
+	// Rules saved within the prune's skew margin are left for the next prune, so these are made older.
+	require.NoError(t, a.db.Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ?",
+		time.Now().UTC().Add(-time.Minute), a.org).Error)
 
 	expect(t, a.do(http.MethodPut, "/mcp-servers/ledger", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer", "metadata": map[string]any{"name": "ledger"},
@@ -425,4 +428,51 @@ func TestAGRoutesPendingMCPConnectionGuardsIssuers(t *testing.T) {
 	rec = a.do(http.MethodDelete, issuersBase+"/"+created.Metadata.Name, nil)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	assert.Contains(t, errorMessage(t, rec), "1 connected agents")
+}
+
+// A proxy update that changes the context moves the proxy's own URL, the default audience, so it is refused while
+// issuers that use the default and issuers that set an audience are mixed.
+func TestAGRoutesMCPProxyContextChangeRefusedWhenIssuerAudiencesMix(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance")
+	agTrustIssuer(t, a, "corp", issuerOne)
+	agTrustIssuer(t, a, "other", issuerTwo)
+	gateway := agGatewayIn(t, a, a.defaultEnv().String())
+	moved := func(context string) map[string]any {
+		body := agMCPProxyBody("ledger", gateway)
+		ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
+		ep["security"] = map[string]any{"enabled": true, "identity": map[string]any{"enabled": true}}
+		body["spec"].(map[string]any)["context"] = context
+		return body
+	}
+
+	first := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	require.NotEmpty(t, first.Status.EffectiveAudiences)
+	// One issuer alone: nothing to disagree with.
+	expect(t, a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-2")), http.StatusOK)
+	first = expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+first.Metadata.Name, nil), http.StatusOK)
+	defaultAudience := first.Status.EffectiveAudiences[0].Audience
+
+	// A second issuer that sets an audience equal to the default: mixed.
+	expect(t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerTwo, "audience": defaultAudience})), http.StatusCreated)
+	rec := a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-3"))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "change the issuers' audiences first")
+	assert.NotContains(t, rec.Body.String(), defaultAudience)
+
+	// The same context is no change, so nothing is checked.
+	expect(t, a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-2")), http.StatusOK)
+}
+
+// The create document requires spec.issuer; one without it is a 400, while an update keeps the stored issuer.
+func TestAGRoutesMCPProxyIssuerCreateRequiresIssuer(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance")
+	agTrustIssuer(t, a, "corp", issuerOne)
+	for name, spec := range map[string]map[string]any{"empty spec": {}, "audience only": {"audience": "api://ledger"}} {
+		rec := a.do(http.MethodPost, issuersBase, agIssuerDoc("x", spec))
+		require.Equal(t, http.StatusBadRequest, rec.Code, name+": "+rec.Body.String())
+		assert.Contains(t, errorMessage(t, rec), "spec.issuer is required", name)
+	}
+	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 }
