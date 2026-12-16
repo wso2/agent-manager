@@ -66,6 +66,9 @@ type DefaultGateway struct {
 	TokenFile string
 	// SpanKeyFile is where the gateway's own gateway key is written, as a span header line; empty writes none.
 	SpanKeyFile string
+	// SecretDelivery is how the gateway receives credentials: "inline" in the artifacts it fetches, or "reference",
+	// as {{ secret }} placeholders it resolves from its own encrypted secret store. Applied at every start.
+	SecretDelivery string
 }
 
 // ManifestCache selects the gateway-manifest cache: "memory" (one replica only) or "redis" (required with
@@ -143,6 +146,7 @@ func Load(get func(key string) string) (Settings, error) {
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
 			SpanKeyFile:       strings.TrimSpace(r.str("DEFAULT_GATEWAY_SPAN_KEY_FILE", "")),
+			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "reference")),
 		},
 		SpanKeysFile:         strings.TrimSpace(r.str("SPAN_KEYS_FILE", "")),
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
@@ -195,6 +199,9 @@ func (s Settings) check(r *reader) {
 	if g := s.DefaultGateway; g.Name != "" && (g.Vhost == "" || (g.Token == "" && g.TokenFile == "")) {
 		r.fail("%sDEFAULT_GATEWAY_NAME needs %sDEFAULT_GATEWAY_VHOST and %sDEFAULT_GATEWAY_TOKEN or %sDEFAULT_GATEWAY_TOKEN_FILE",
 			envPrefix, envPrefix, envPrefix, envPrefix)
+	}
+	if d := s.DefaultGateway.SecretDelivery; d != "inline" && d != "reference" {
+		r.fail("%sDEFAULT_GATEWAY_SECRET_DELIVERY %q is not valid (must be \"inline\" or \"reference\")", envPrefix, d)
 	}
 	if addr := s.A2ACardFetchDialAddr; addr != "" {
 		if host, port, err := net.SplitHostPort(addr); err != nil {

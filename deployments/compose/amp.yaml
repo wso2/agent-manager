@@ -153,6 +153,7 @@ modules:
       # Empty registers none: with BUNDLED_GATEWAY=0 in .env, once your own
       # gateways connect.
       default_gateway_name: default
+      # default_gateway_secret_delivery: reference  # Use inline only for legacy gateways.
       default_gateway_vhost: ${env:STACK_GATEWAY_VHOST:-http://default-default.gateway.localhost:19080}
       default_gateway_token: ${file:/amp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
