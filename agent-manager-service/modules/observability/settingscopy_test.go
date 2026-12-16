@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
@@ -192,6 +193,12 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 		w.secrets.mu.Unlock()
 	}
 	unreadable(orgA)
+	// judgeChanged queues orgA's judge change in a transaction, as every caller does.
+	judgeChanged := func() {
+		require.NoError(t, w.db.Transaction(func(tx *gorm.DB) error {
+			return w.copy.changed(t.Context(), tx, orgA, obsproto.SettingJudge, "")
+		}))
+	}
 
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	full := settingsOf(t, p.fullCopy())
@@ -202,7 +209,7 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 	assert.Equal(t, unread, change(t, p))
 	assert.Equal(t, judgeKey+"-b", change(t, p).Judge.APIKey, "another organization's change goes on")
 
-	require.NoError(t, w.copy.changed(t.Context(), w.db, orgA, obsproto.SettingJudge, ""))
+	judgeChanged()
 	next := queued(t, h, 1)
 	assert.Equal(t, unread, change(t, p))
 	assert.Equal(t, next[0], p.next().ID, "a message after the unread change is not held back")
@@ -213,7 +220,7 @@ func TestUnreadableJudgeKeyFailsAlone(t *testing.T) {
 	assert.NotContains(t, h.logs.String(), judgeKey)
 
 	unreadable("")
-	require.NoError(t, w.copy.changed(t.Context(), w.db, orgA, obsproto.SettingJudge, ""))
+	judgeChanged()
 	h.nudge()
 	assert.Equal(t, judgeKey, change(t, p).Judge.APIKey, "readable again, the next change brings the key")
 }
