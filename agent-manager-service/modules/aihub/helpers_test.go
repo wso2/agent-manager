@@ -42,6 +42,10 @@ var _ modkit.Secrets = (*fakeSecrets)(nil)
 
 func newFakeSecrets() *fakeSecrets { return &fakeSecrets{values: map[string]string{}} }
 
+func (*fakeSecrets) Prepare(ctx context.Context, _, _, _ string) (context.Context, error) {
+	return ctx, nil
+}
+
 func (s *fakeSecrets) Put(_ context.Context, orgID, path, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

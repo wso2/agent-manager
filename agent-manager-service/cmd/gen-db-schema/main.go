@@ -14,9 +14,9 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Command gen-postgres-schema writes the PostgreSQL schema file for the full
-// distribution (every first-party module). `make schema` runs it after
-// schemagen, so it embeds the module migrations schemagen just wrote.
+// Command gen-db-schema writes the schema file of each server database (dbschema.Drivers) for the full distribution
+// (every first-party module), under the repository root it is given. `make schema` runs it after schemagen, so it
+// embeds the module migrations schemagen just wrote.
 package main
 
 import (
@@ -24,38 +24,41 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/wso2/agent-manager/agent-manager-service/internal/dbschema"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all" // the modules amp ships
 )
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: gen-postgres-schema PATH")
+		fmt.Fprintln(os.Stderr, "usage: gen-db-schema REPO_ROOT")
 		os.Exit(2)
 	}
 	if err := run(os.Args[1]); err != nil {
-		fmt.Fprintln(os.Stderr, "gen-postgres-schema:", err)
+		fmt.Fprintln(os.Stderr, "gen-db-schema:", err)
 		os.Exit(1)
 	}
 }
 
-func run(path string) error {
-	cs, err := migrate.Components(pgschema.Driver, modkit.Registered())
-	if err != nil {
-		return err
+func run(root string) error {
+	for _, d := range dbschema.Drivers {
+		cs, err := migrate.Components(d, modkit.Registered())
+		if err != nil {
+			return err
+		}
+		out, err := dbschema.Render(d, cs)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(root, dbschema.Path(d))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
+			return err
+		}
+		fmt.Println("wrote", path)
 	}
-	out, err := pgschema.Render(cs)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
-		return err
-	}
-	fmt.Println("wrote", path)
 	return nil
 }

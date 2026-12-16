@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -52,6 +53,27 @@ type CreateAgentInput struct {
 	ProvisioningType string
 	Labels           map[string]string
 	CreatedBy        string
+	// Identity, when set, is the identity the agent carries from a trusted
+	// identity provider, validated and canonical.
+	Identity *models.AgentIdentity
+}
+
+// AgentDeleteTarget identifies the exact agent and version approved for deletion.
+type AgentDeleteTarget struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
+// UpdateAgentInput is the agent after an update.
+type UpdateAgentInput struct {
+	DisplayName string
+	Description string
+	// Labels, when non-nil, replace the agent's label set.
+	Labels *map[string]string
+	// SetIdentity, when true, makes Identity the agent's identity (nil
+	// removes it). When false the stored identity is left untouched.
+	SetIdentity bool
+	Identity    *models.AgentIdentity
 }
 
 // PlatformRepository stores organizations, projects, the per-org default
@@ -72,13 +94,16 @@ type PlatformRepository interface {
 
 	CreateAgent(ctx context.Context, ouID, projectName string, in CreateAgentInput) (*models.AgentResponse, error)
 	GetAgent(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error)
-	// UpdateAgentBasicInfo replaces display name and description; labels, when
-	// non-nil, replace the agent's label set.
-	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error
+	// UpdateAgentBasicInfo replaces display name, description and identity;
+	// labels, when non-nil, replace the agent's label set. It reports whether
+	// the identity changed, and raises agent.updated in the same transaction.
+	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (identityChanged bool, err error)
 	// CheckDeleteAgent asks the active modules whether the agent may be
-	// deleted; call it before tearing anything down.
-	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) error
-	DeleteAgent(ctx context.Context, ouID, projectName, agentName string) error
+	// deleted and returns the exact agent and version they saw. Pass that target
+	// through marking and final deletion so name reuse cannot delete another agent.
+	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (AgentDeleteTarget, error)
+	MarkAgentDeleting(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error
+	DeleteMarkedAgent(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error
 	ListAgents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error)
 	CountProjectAgents(ctx context.Context, ouID, projectName string) (int, error)
 	AgentExists(ctx context.Context, ouID, projectName, agentName string) (bool, error)
@@ -288,7 +313,7 @@ func (r *platformRepo) ListProjects(ctx context.Context, ouID string) ([]*models
 	return out, nil
 }
 
-func agentResponse(projectName string, a *models.Agent) *models.AgentResponse {
+func agentResponse(projectName string, a *models.Agent, identity *models.AgentIdentity) *models.AgentResponse {
 	var labels map[string]string
 	if len(a.Labels) > 0 {
 		labels = make(map[string]string, len(a.Labels))
@@ -306,6 +331,7 @@ func agentResponse(projectName string, a *models.Agent) *models.AgentResponse {
 		Provisioning: models.Provisioning{Type: a.ProvisioningType},
 		Type:         models.AgentType{Type: string(utils.AgentTypeForProvisioning(a.ProvisioningType))},
 		Labels:       labels,
+		Identity:     identity,
 	}
 }
 
@@ -328,6 +354,29 @@ func (r *platformRepo) agent(ctx context.Context, ouID, projectName, agentName s
 		return nil, nil, nil, err
 	}
 	return org, p, &a, nil
+}
+
+func (r *platformRepo) agentByID(ctx context.Context, ouID string, agentID uuid.UUID) (*orgRef, *models.Project, *models.Agent, error) {
+	org, err := r.orgByOUID(ctx, ouID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var a models.Agent
+	err = r.db.WithContext(ctx).Preload("Labels").Where("org_id = ? AND id = ?", org.ID, agentID).First(&a).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, nil, utils.ErrAgentNotFound
+	}
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("looking up agent by ID: %w", err)
+	}
+	var p models.Project
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND id = ?", org.ID, a.ProjectID).First(&p).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, nil, utils.ErrProjectNotFound
+		}
+		return nil, nil, nil, fmt.Errorf("looking up agent project by ID: %w", err)
+	}
+	return org, &p, &a, nil
 }
 
 func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string, in CreateAgentInput) (*models.AgentResponse, error) {
@@ -359,7 +408,15 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 		a.Labels = append(a.Labels, models.AgentLabel{AgentID: a.ID, OrgID: org.ID, LabelKey: k, LabelValue: optional(in.Labels[k])})
 	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Run again on a lock conflict: concurrent creates naming one issuer can deadlock on its lock row (on SQL Server
+	// a failed duplicate insert keeps its shared lock until the transaction ends).
+	err = dbx.RetryTx(ctx, r.db, func(tx *gorm.DB) error {
+		if in.Identity != nil {
+			// Lock first (schema rule 10); writeAgentIdentity takes it again, which is a no-op.
+			if err := lockIdentityIssuer(tx, org.ID, in.Identity.Issuer); err != nil {
+				return err
+			}
+		}
 		inserted, err := dbx.InsertIfAbsent(tx, &a, "Labels")
 		if err != nil {
 			return err
@@ -372,39 +429,133 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 				return err
 			}
 		}
-		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, agentObject(p.Name, &a))
+		if in.Identity != nil {
+			if _, err := writeAgentIdentity(tx, org.ID, a.ID, in.Identity); err != nil {
+				return err
+			}
+		}
+		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, agentObject(p.Name, &a, in.Identity))
 	})
 	if err != nil {
 		return nil, err
 	}
-	return agentResponse(p.Name, &a), nil
+	return agentResponse(p.Name, &a, in.Identity), nil
 }
 
 func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
-	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
-	if err != nil {
+	if _, err := EnsureOrg(ctx, r.db, ouID); err != nil {
 		return nil, err
 	}
-	return agentResponse(p.Name, a), nil
-}
-
-func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error {
-	_, _, a, err := r.agent(ctx, ouID, projectName, agentName)
-	if err != nil {
-		return err
-	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return writeAgentBasicInfo(tx, a, displayName, description, labels)
+	var response *models.AgentResponse
+	err := r.withAgentReadSnapshot(ctx, func(tx *gorm.DB) error {
+		reader := *r
+		reader.db = tx
+		_, p, a, err := reader.agent(ctx, ouID, projectName, agentName)
+		if err != nil {
+			return err
+		}
+		identity, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
+		if err != nil {
+			return err
+		}
+		response = agentResponse(p.Name, a, identity)
+		return nil
 	})
+	return response, err
 }
 
-func writeAgentBasicInfo(tx *gorm.DB, a *models.Agent, displayName, description string, labels *map[string]string) error {
-	if err := tx.Model(&models.Agent{}).Where("id = ?", a.ID).Updates(map[string]interface{}{
+// withAgentReadSnapshot keeps agent, label and identity reads on one database snapshot.
+func (r *platformRepo) withAgentReadSnapshot(ctx context.Context, read func(*gorm.DB) error) error {
+	return dbx.ReadSnapshot(r.db.WithContext(ctx), read)
+}
+
+func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (bool, error) {
+	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return false, err
+	}
+	op := coreext.Begin(ctx, modkit.ResourceAgent)
+	identityChanged := false
+	// Run again on a lock conflict, as CreateAgent does.
+	err = dbx.RetryTx(ctx, r.db, func(tx *gorm.DB) error {
+		identityChanged = false
+		if in.SetIdentity && in.Identity != nil {
+			// Keep the issuer lock before the agent lock, as in agent creation.
+			if err := lockIdentityIssuer(tx, a.OrgID, in.Identity.Issuer); err != nil {
+				return err
+			}
+		}
+		if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", a.OrgID, a.ID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrAgentNotFound
+			}
+			return fmt.Errorf("locking agent for update: %w", err)
+		}
+		var state models.Agent
+		if err := tx.Select("deleting_at", "updated_at").Where("org_id = ? AND id = ?", a.OrgID, a.ID).First(&state).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrAgentNotFound
+			}
+			return fmt.Errorf("reading agent deletion state: %w", err)
+		}
+		if state.DeletingAt != nil {
+			return utils.ErrResourceBeingDeleted
+		}
+		updatedAt := dbx.Now()
+		if !updatedAt.After(state.UpdatedAt) {
+			updatedAt = state.UpdatedAt.Add(time.Microsecond)
+		}
+		if err := writeAgentBasicInfo(tx, a, in.DisplayName, in.Description, in.Labels, updatedAt); err != nil {
+			return err
+		}
+		identity := in.Identity
+		if in.SetIdentity {
+			changed, err := writeAgentIdentity(tx, a.OrgID, a.ID, in.Identity)
+			if err != nil {
+				return err
+			}
+			identityChanged = changed
+		} else {
+			// Kept: read inside the transaction, for the event only.
+			stored, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
+			if err != nil {
+				return fmt.Errorf("reading retained agent identity: %w", err)
+			}
+			identity = stored
+		}
+		a.DisplayName, a.Description = in.DisplayName, optional(in.Description)
+		if in.Labels != nil {
+			a.Labels = a.Labels[:0]
+			for k, v := range *in.Labels {
+				a.Labels = append(a.Labels, models.AgentLabel{AgentID: a.ID, OrgID: a.OrgID, LabelKey: k, LabelValue: optional(v)})
+			}
+		} else {
+			a.Labels = nil
+			if err := tx.Where("org_id = ? AND agent_id = ?", a.OrgID, a.ID).Find(&a.Labels).Error; err != nil {
+				return fmt.Errorf("reading retained agent labels: %w", err)
+			}
+		}
+		object := agentObject(p.Name, a, identity)
+		object["identityChanged"] = identityChanged
+		return emit(ctx, op, tx, modkit.EventAgentUpdated, a.OrgID.String(), a.Name, object)
+	})
+	if err != nil {
+		return false, err
+	}
+	return identityChanged, nil
+}
+
+func writeAgentBasicInfo(tx *gorm.DB, a *models.Agent, displayName, description string, labels *map[string]string, updatedAt time.Time) error {
+	result := tx.Model(&models.Agent{}).Where("org_id = ? AND id = ?", a.OrgID, a.ID).Updates(map[string]interface{}{
 		"display_name": displayName,
 		"description":  optional(description),
-		"updated_at":   dbx.Now(),
-	}).Error; err != nil {
-		return err
+		"updated_at":   updatedAt,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return utils.ErrAgentNotFound
 	}
 	if labels == nil {
 		return nil
@@ -425,27 +576,112 @@ func writeAgentBasicInfo(tx *gorm.DB, a *models.Agent, displayName, description 
 // CheckDeleteAgent asks the active modules whether an agent may be deleted.
 // The core calls it before it tears anything down, so a refusal leaves the
 // agent whole.
-func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
-	if err != nil {
-		return err
+func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (AgentDeleteTarget, error) {
+	if _, err := EnsureOrg(ctx, r.db, ouID); err != nil {
+		return AgentDeleteTarget{}, err
 	}
-	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a)}
-	return coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req)
+	var req modkit.HookRequest
+	var target AgentDeleteTarget
+	err := r.withAgentReadSnapshot(ctx, func(tx *gorm.DB) error {
+		reader := *r
+		reader.db = tx
+		_, p, a, err := reader.agent(ctx, ouID, projectName, agentName)
+		if err != nil {
+			return err
+		}
+		identity, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
+		if err != nil {
+			return err
+		}
+		req = modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a, identity)}
+		target = AgentDeleteTarget{ID: a.ID, UpdatedAt: a.UpdatedAt}
+		return nil
+	})
+	if err != nil {
+		return AgentDeleteTarget{}, err
+	}
+	if err := coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req); err != nil {
+		return AgentDeleteTarget{}, err
+	}
+	return target, nil
 }
 
-// DeleteAgent deletes an agent. Modules clean up in their finalize hooks,
-// which cannot refuse, so rolling back a half-created agent always works.
-func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agentName string) error {
-	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
+// MarkAgentDeleting closes the identity update window before external cleanup starts.
+// A repeat delete may resume after an interrupted cleanup.
+func (r *platformRepo) MarkAgentDeleting(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error {
+	if target.ID == uuid.Nil {
+		return utils.ErrAgentNotFound
+	}
+	_, p, a, err := r.agentByID(ctx, ouID, target.ID)
 	if err != nil {
 		return err
 	}
+	if p.Name != projectName {
+		return utils.ErrAgentNotFound
+	}
+	result := r.db.WithContext(ctx).Model(&models.Agent{}).
+		Where("org_id = ? AND id = ? AND updated_at = ?", a.OrgID, target.ID, target.UpdatedAt).Update("deleting_at", dbx.Now())
+	if result.Error != nil {
+		return fmt.Errorf("marking agent for deletion: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		var count int64
+		if err := r.db.WithContext(ctx).Model(&models.Agent{}).Where("org_id = ? AND id = ?", a.OrgID, a.ID).Count(&count).Error; err != nil {
+			return fmt.Errorf("checking agent after delete validation: %w", err)
+		}
+		if count == 0 {
+			return utils.ErrAgentNotFound
+		}
+		return fmt.Errorf("%w: agent changed during delete validation; retry the delete", httpx.ErrConflict)
+	}
+	return nil
+}
+
+// DeleteMarkedAgent finishes deletion of the originally validated agent, even
+// when another agent has since taken its name.
+func (r *platformRepo) DeleteMarkedAgent(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error {
+	if target.ID == uuid.Nil {
+		return utils.ErrAgentNotFound
+	}
+	_, p, a, err := r.agentByID(ctx, ouID, target.ID)
+	if err != nil {
+		return err
+	}
+	if p.Name != projectName {
+		return utils.ErrAgentNotFound
+	}
+	return r.deleteAgent(ctx, p, a)
+}
+
+func (r *platformRepo) deleteAgent(ctx context.Context, p *models.Project, a *models.Agent) error {
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	stored := agentObject(p.Name, a)
-	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: stored}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", a.OrgID, a.ID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrAgentNotFound
+			}
+			return fmt.Errorf("locking agent for deletion: %w", err)
+		}
+		if err := tx.Preload("Labels").Where("org_id = ? AND id = ?", a.OrgID, a.ID).First(a).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrAgentNotFound
+			}
+			return fmt.Errorf("reloading agent for deletion: %w", err)
+		}
+		if a.DeletingAt == nil {
+			return fmt.Errorf("%w: agent is not marked for deletion", httpx.ErrConflict)
+		}
+		identity, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
+		if err != nil {
+			return err
+		}
+		stored := agentObject(p.Name, a, identity)
+		req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: stored}
 		_ = op.Run(ctx, tx, modkit.Finalize, req)
+		// The foreign key cascades too; deleting it here keeps the delete explicit on every database.
+		if err := tx.Delete(&models.AgentIdentityRow{}, "org_id = ? AND agent_id = ?", a.OrgID, a.ID).Error; err != nil {
+			return fmt.Errorf("removing agent identity: %w", err)
+		}
 		if err := tx.Delete(&models.Agent{}, "id = ?", a.ID).Error; err != nil {
 			return err
 		}
@@ -453,47 +689,71 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 	})
 }
 
-// agentObject is an agent as module hooks and events see it.
-func agentObject(projectName string, a *models.Agent) map[string]any {
+// agentObject is an agent as module hooks and events see it, with its
+// identity from a trusted identity provider when it has one.
+func agentObject(projectName string, a *models.Agent, identity *models.AgentIdentity) map[string]any {
 	labels := map[string]string{}
 	for _, l := range a.Labels {
 		labels[l.LabelKey] = deref(l.LabelValue)
 	}
-	return map[string]any{
+	object := map[string]any{
 		"id": a.ID.String(), "orgId": a.OrgID.String(), "projectId": a.ProjectID.String(), "projectName": projectName,
 		"name": a.Name, "displayName": a.DisplayName, "description": deref(a.Description),
 		"provisioning": a.ProvisioningType, "labels": labels,
 	}
+	if identity != nil {
+		object["identity"] = toModkitIdentity(identity)
+	}
+	return object
 }
 
-// emit records a core event for module subscribers inside tx.
+// emit records a core event for module subscribers inside tx. The payload can
+// carry an agent's identity claims, so the statement is logged without its
+// parameters.
 func emit(ctx context.Context, op coreext.Operation, tx *gorm.DB, eventType, orgID, subject string, object map[string]any) error {
 	data, err := json.Marshal(object)
 	if err != nil {
 		return err
 	}
-	return op.Emit(ctx, tx, modkit.Event{Type: eventType, OrgID: orgID, Subject: subject, Data: data})
+	return op.Emit(ctx, withoutSQLParams(tx), modkit.Event{Type: eventType, OrgID: orgID, Subject: subject, Data: data})
 }
 
 func (r *platformRepo) ListAgents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error) {
-	org, err := r.orgByOUID(ctx, ouID)
-	if err != nil {
+	if _, err := EnsureOrg(ctx, r.db, ouID); err != nil {
 		return nil, err
 	}
-	p, err := r.project(ctx, org, projectName)
-	if err != nil {
-		return nil, err
-	}
-	var agents []models.Agent
-	if err := r.db.WithContext(ctx).Preload("Labels").
-		Where("org_id = ? AND project_id = ?", org.ID, p.ID).Order("created_at DESC, id").Find(&agents).Error; err != nil {
-		return nil, err
-	}
-	out := make([]*models.AgentResponse, 0, len(agents))
-	for i := range agents {
-		out = append(out, agentResponse(p.Name, &agents[i]))
-	}
-	return out, nil
+	var out []*models.AgentResponse
+	err := r.withAgentReadSnapshot(ctx, func(tx *gorm.DB) error {
+		reader := *r
+		reader.db = tx
+		org, err := reader.orgByOUID(ctx, ouID)
+		if err != nil {
+			return err
+		}
+		p, err := reader.project(ctx, org, projectName)
+		if err != nil {
+			return err
+		}
+		var agents []models.Agent
+		if err := tx.Preload("Labels").Where("org_id = ? AND project_id = ?", org.ID, p.ID).
+			Order("created_at DESC, id").Find(&agents).Error; err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, 0, len(agents))
+		for i := range agents {
+			ids = append(ids, agents[i].ID)
+		}
+		identities, err := agentIdentities(ctx, tx, org.ID, ids)
+		if err != nil {
+			return err
+		}
+		out = make([]*models.AgentResponse, 0, len(agents))
+		for i := range agents {
+			out = append(out, agentResponse(p.Name, &agents[i], identities[agents[i].ID]))
+		}
+		return nil
+	})
+	return out, err
 }
 
 func (r *platformRepo) CountProjectAgents(ctx context.Context, ouID, projectName string) (int, error) {

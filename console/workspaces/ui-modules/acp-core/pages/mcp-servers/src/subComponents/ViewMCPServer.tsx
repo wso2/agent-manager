@@ -34,6 +34,7 @@ import {
 } from "@agent-management-platform/types";
 import {
   EntityAvatar,
+  OverflowTooltip,
   returnToState,
   SecondaryText,
   TextInput,
@@ -80,7 +81,6 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import { CapabilityAccordions } from "./UpstreamServerInfo";
 import { UnsavedChangesBar } from "./UnsavedChangesBar";
-import { OverflowTooltip } from "./OverflowTooltip";
 
 type TabId = "overview" | "backend";
 

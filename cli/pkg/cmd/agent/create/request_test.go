@@ -45,7 +45,7 @@ func TestBuildProvisioning(t *testing.T) {
 	if p.Repository.AppPath != opts.RepoPath {
 		t.Errorf("AppPath = %q, want %q", p.Repository.AppPath, opts.RepoPath)
 	}
-	if p.Repository.SecretRef != nil {
+	if !p.Repository.SecretRef.IsNull() {
 		t.Errorf("SecretRef = %v, want nil", p.Repository.SecretRef)
 	}
 }
@@ -58,11 +58,11 @@ func TestBuildProvisioning_WithSecret(t *testing.T) {
 		RepoSecret: "gh-token",
 	}
 	p := buildProvisioning(opts)
-	if p.Repository.SecretRef == nil {
+	if !p.Repository.SecretRef.IsSpecified() {
 		t.Fatal("SecretRef is nil")
 	}
-	if *p.Repository.SecretRef != "gh-token" {
-		t.Errorf("SecretRef = %q, want gh-token", *p.Repository.SecretRef)
+	if p.Repository.SecretRef.GetOrEmpty() != "gh-token" {
+		t.Errorf("SecretRef = %q, want gh-token", p.Repository.SecretRef.GetOrEmpty())
 	}
 }
 

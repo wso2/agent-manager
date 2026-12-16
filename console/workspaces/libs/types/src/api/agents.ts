@@ -188,6 +188,10 @@ export interface AgentSummary {
   displayName: string;
   projectName: string;
   projectDisplayName: string;
+  createdAt?: string;
+  /** When the agent last changed. */
+  updatedAt?: string;
+  provisioningType?: ProvisioningType;
 }
 
 export interface AgentSummaryListResponse {

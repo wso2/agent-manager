@@ -10,6 +10,7 @@ Direct (non-indirect) dependencies from `go.mod`, cross-checked against vendored
 | github.com/gorilla/websocket | BSD-2-Clause | https://github.com/gorilla/websocket/blob/main/LICENSE |
 | github.com/hashicorp/vault/api | MPL-2.0 | https://github.com/hashicorp/vault/blob/main/api/LICENSE |
 | github.com/jackc/pgx/v5 | MIT | https://github.com/jackc/pgx/blob/master/LICENSE |
+| github.com/microsoft/go-mssqldb | BSD-3-Clause | https://github.com/microsoft/go-mssqldb/blob/main/LICENSE.txt |
 | github.com/modelcontextprotocol/go-sdk | Apache-2.0 | https://github.com/modelcontextprotocol/go-sdk/blob/main/LICENSE |
 | github.com/oapi-codegen/runtime | Apache-2.0 | https://github.com/oapi-codegen/oapi-codegen/blob/main/LICENSE |
 | github.com/stretchr/testify | MIT | https://github.com/stretchr/testify/blob/master/LICENSE |
@@ -18,5 +19,6 @@ Direct (non-indirect) dependencies from `go.mod`, cross-checked against vendored
 | golang.org/x/sync | BSD-3-Clause | https://github.com/golang/sync/blob/master/LICENSE |
 | gopkg.in/yaml.v3 | MIT and Apache-2.0 (dual) | https://github.com/go-yaml/yaml/blob/v3/LICENSE |
 | gorm.io/driver/postgres | MIT | https://github.com/go-gorm/postgres/blob/master/License |
+| gorm.io/driver/sqlserver | MIT | https://github.com/go-gorm/sqlserver/blob/master/License |
 | gorm.io/gorm | MIT | https://github.com/go-gorm/gorm/blob/master/LICENSE |
 

@@ -85,7 +85,7 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 			current := stored
 			return &current, nil
 		},
-		UpdateFunc: func(p *gwmodels.LLMProxy, _, _ string) error {
+		UpdateFunc: func(_ context.Context, p *gwmodels.LLMProxy, _, _ string) error {
 			f.savedConfigs = append(f.savedConfigs, p.Configuration)
 			return nil
 		},
@@ -200,7 +200,7 @@ func TestSyncProxyAuthHeaderKeepsHeadersWhenQueueingFails(t *testing.T) {
 // A key minted for a proxy whose save failed has no owner, so it is handed back and nothing is redeployed.
 func TestSyncProxyAuthHeaderRevokesTheKeyWhenTheSaveFails(t *testing.T) {
 	f := newProxySyncFixture(t)
-	f.proxyRepo.UpdateFunc = func(*gwmodels.LLMProxy, string, string) error { return errors.New("connection reset") }
+	f.proxyRepo.UpdateFunc = func(context.Context, *gwmodels.LLMProxy, string, string) error { return errors.New("connection reset") }
 	// QueueRenderFunc is nil: queueing a redeploy panics.
 
 	_, err := f.sync(t)

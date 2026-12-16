@@ -47,7 +47,7 @@ import (
 // schema; replicas are expected to keep their clocks in sync.
 
 var coreEvents = []string{
-	modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+	modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
 	modkit.EventLLMProviderCreated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
 	modkit.EventSubscriptionPlanCreated, modkit.EventSubscriptionPlanUpdated,
@@ -249,17 +249,17 @@ func (h *Host) claim(ctx context.Context, n int) (*view, string, []deliveryRow) 
 	db := h.db.WithContext(ctx)
 	now := dbx.Now()
 	conds := make([]string, 0, len(types))
-	args := []any{now}
+	args := make([]any, 0, 2*len(types))
 	for m, ts := range types {
 		conds = append(conds, `(d.module = ? AND e.type IN ?)`)
 		args = append(args, m, ts)
 	}
-	args = append(args, n)
 	var due []deliveryRow
-	if err := db.Raw(`SELECT d.event_id, d.module, d.attempts FROM module_event_deliveries d
-		JOIN module_events e ON e.id = d.event_id
-		WHERE d.available_at <= ? AND d.failed_at IS NULL AND (`+strings.Join(conds, " OR ")+`)
-		ORDER BY d.available_at LIMIT ?`, args...).Scan(&due).Error; err != nil {
+	if err := db.Table("module_event_deliveries d").Select("d.event_id, d.module, d.attempts").
+		Joins("JOIN module_events e ON e.id = d.event_id").
+		Where("d.available_at <= ? AND d.failed_at IS NULL", now).
+		Where("("+strings.Join(conds, " OR ")+")", args...).
+		Order("d.available_at").Limit(n).Scan(&due).Error; err != nil {
 		if ctx.Err() == nil {
 			h.log.Error("modhost:reading module event deliveries failed", "error", err)
 		}

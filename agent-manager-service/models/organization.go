@@ -73,6 +73,7 @@ type Agent struct {
 	DisplayName      string       `gorm:"column:display_name"`
 	Description      *string      `gorm:"column:description"`
 	ProvisioningType string       `gorm:"column:provisioning_type"`
+	DeletingAt       *time.Time   `gorm:"column:deleting_at"`
 	CreatedBy        *string      `gorm:"column:created_by"`
 	CreatedAt        time.Time    `gorm:"column:created_at"`
 	UpdatedAt        time.Time    `gorm:"column:updated_at"`

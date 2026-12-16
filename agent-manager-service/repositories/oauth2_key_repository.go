@@ -159,7 +159,8 @@ func (r *oauth2KeyRepository) Create(ctx context.Context, key *models.OAuth2Key)
 	if key.ID == uuid.Nil {
 		key.ID = NewID()
 	}
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		tx = tx.WithContext(ctx)
 		// The identity provider's row is locked as its update locks it, so its registration endpoint can't
 		// move between the check and the insert. The client was registered at the endpoint the caller
 		// read; if it has moved since, the key would address another server, so it is refused and the
@@ -177,7 +178,7 @@ func (r *oauth2KeyRepository) Create(ctx context.Context, key *models.OAuth2Key)
 		if idp.Config.RegistrationEndpoint != key.RegisteredAt {
 			return fmt.Errorf("%w: the identity provider's registration endpoint changed while the client was registered; try again", httpx.ErrConflict)
 		}
-		secretID, err := r.secrets.Put(tx, key.OUID, oauth2KeySecretOwner, key.ID, nil, key.RegistrationToken)
+		secretID, err := r.secrets.putCredential(tx, credentialSlot{org: key.OUID, kind: oauth2KeySecretOwner, handle: key.ID.String()}, key.ID, nil, key.RegistrationToken)
 		if err != nil {
 			return err
 		}
@@ -204,7 +205,8 @@ func (r *oauth2KeyRepository) Create(ctx context.Context, key *models.OAuth2Key)
 }
 
 func (r *oauth2KeyRepository) SetRegistration(ctx context.Context, key *models.OAuth2Key) error {
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		tx = tx.WithContext(ctx)
 		stored, err := lockOAuth2Key(tx, key.OUID, key.ID)
 		if err != nil {
 			return err
@@ -260,7 +262,7 @@ func lockOAuth2Key(tx *gorm.DB, ouID string, id uuid.UUID) (*models.OAuth2Key, e
 
 // setRegistration writes key's registration onto stored, the key's locked row.
 func (r *oauth2KeyRepository) setRegistration(tx *gorm.DB, key, stored *models.OAuth2Key) error {
-	secretID, err := r.secrets.Put(tx, key.OUID, oauth2KeySecretOwner, key.ID, stored.RegistrationTokenRef, key.RegistrationToken)
+	secretID, err := r.secrets.putCredential(tx, credentialSlot{org: key.OUID, kind: oauth2KeySecretOwner, handle: key.ID.String()}, key.ID, stored.RegistrationTokenRef, key.RegistrationToken)
 	if err != nil {
 		return err
 	}
