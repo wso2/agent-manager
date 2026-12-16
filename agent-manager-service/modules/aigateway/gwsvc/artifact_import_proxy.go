@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
@@ -317,9 +318,11 @@ func (i *llmProxyImporter) apply(ctx context.Context, in importInput) importOutc
 		return importOutcome{Err: fmt.Errorf("failed to encode the content of LLM proxy %q: %w", in.Handle, err)}
 	}
 
+	// An external vault stages the credential and reruns the transaction, which must then write the same path.
+	newID := uuid.Must(uuid.NewV7())
 	var id string
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		proxy, refresh, err := i.write(ctx, tx, in, cfg, projectID, provider.UUID)
+	err = modkit.WithSecretTransaction(ctx, s.db, s.secrets, func(ctx context.Context, tx *gorm.DB) error {
+		proxy, refresh, err := i.write(ctx, tx, in, cfg, projectID, provider.UUID, newID)
 		if err != nil {
 			return err
 		}
@@ -344,11 +347,11 @@ func (i *llmProxyImporter) apply(ctx context.Context, in importInput) importOutc
 	return importOutcome{ID: id}
 }
 
-// write creates the proxy, or rewrites an import's runtime when the push is not older than what this gateway runs or
-// its removal there.
+// write creates the proxy with the id newID, or rewrites an import's runtime when the push is not older than what this
+// gateway runs or its removal there.
 // refresh reports whether the proxy's settings were written.
 func (i *llmProxyImporter) write(
-	ctx context.Context, tx *gorm.DB, in importInput, cfg importedLLMProxy, projectID, providerID uuid.UUID,
+	ctx context.Context, tx *gorm.DB, in importInput, cfg importedLLMProxy, projectID, providerID, newID uuid.UUID,
 ) (proxy *gwmodels.LLMProxy, refresh bool, err error) {
 	s := i.svc
 	stored, err := s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
@@ -360,7 +363,7 @@ func (i *llmProxyImporter) write(
 		if err := i.checkNameFree(ctx, tx, in, cfg, nil); err != nil {
 			return nil, false, err
 		}
-		pushed.CreatedBy = importedLLMProxyCreator
+		pushed.UUID, pushed.CreatedBy = newID, importedLLMProxyCreator
 		if err := s.llmProxies.CreateInTx(ctx, tx, pushed, in.Handle, cfg.DisplayName, cfg.Version, in.OUID); err != nil {
 			return nil, false, fmt.Errorf("failed to create LLM proxy %q: %w", in.Handle, err)
 		}

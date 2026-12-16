@@ -66,7 +66,7 @@ func (s *MCPProxyService) importedOrgProxy(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository, ouID, serverID string,
 	cfg importedMCPConfig, env uuid.UUID, refresh bool,
 ) (proxyID, bindingArtifactID uuid.UUID, err error) {
-	return s.writeImportedProxy(ctx, tx, imports, ouID, nil, &serverID, cfg, env, refresh)
+	return s.writeImportedProxy(ctx, tx, imports, ouID, nil, &serverID, uuid.Nil, cfg, env, refresh)
 }
 
 // importedProjectProxy saves, in tx, the MCP proxy of project that has its own upstream, and returns it and its
@@ -74,16 +74,17 @@ func (s *MCPProxyService) importedOrgProxy(
 // errMCPProxyHandleTaken.
 func (s *MCPProxyService) importedProjectProxy(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository, ouID string, project modkit.Project,
-	cfg importedMCPConfig, env uuid.UUID, refresh bool,
+	newID uuid.UUID, cfg importedMCPConfig, env uuid.UUID, refresh bool,
 ) (proxyID, bindingArtifactID uuid.UUID, err error) {
-	return s.writeImportedProxy(ctx, tx, imports, ouID, &project, nil, cfg, env, refresh)
+	return s.writeImportedProxy(ctx, tx, imports, ouID, &project, nil, newID, cfg, env, refresh)
 }
 
 // writeImportedProxy is the writer both importedOrgProxy and importedProjectProxy share. It writes only on tx,
-// reads before it writes, and opens no savepoint, so it runs inside a managed unit.
+// reads before it writes, and opens no savepoint, so it runs inside a managed unit. A new proxy gets the id newID,
+// or a fresh one when it is uuid.Nil.
 func (s *MCPProxyService) writeImportedProxy(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository, ouID string, project *modkit.Project,
-	serverID *string, cfg importedMCPConfig, env uuid.UUID, refresh bool,
+	serverID *string, newID uuid.UUID, cfg importedMCPConfig, env uuid.UUID, refresh bool,
 ) (uuid.UUID, uuid.UUID, error) {
 	proxy, err := s.importedProxyRow(ctx, tx, ouID, cfg.Handle)
 	if err != nil {
@@ -107,7 +108,7 @@ func (s *MCPProxyService) writeImportedProxy(
 			return uuid.Nil, uuid.Nil, err
 		}
 		proxy = &gwmodels.MCPProxy{
-			CreatedBy: importedMCPCreator, Status: gwmodels.StatusCreated, MCPServerID: serverID, Configuration: config,
+			UUID: newID, CreatedBy: importedMCPCreator, Status: gwmodels.StatusCreated, MCPServerID: serverID, Configuration: config,
 		}
 		if err := s.repo.Create(ctx, tx, proxy, cfg.Handle, name, cfg.Version, ouID, projectID, projectName); err != nil {
 			return uuid.Nil, uuid.Nil, fmt.Errorf("failed to create the imported MCP proxy: %w", err)

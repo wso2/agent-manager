@@ -217,7 +217,7 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 			return i.svc.refusedClash(ctx, u, in, gwmodels.CoreKindMCPServer, clash, &itemErr)
 		}
 		if err != nil {
-			return fmt.Errorf("failed to apply MCP server %q: %w", in.Handle, err)
+			return applyError("MCP server", in.Handle, err)
 		}
 		id = res.ID
 		return i.recordOrg(ctx, u.Tx(), in, cfg, res, content)
@@ -342,13 +342,16 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 	if err != nil {
 		return importOutcome{Err: fmt.Errorf("failed to encode the content of MCP proxy %q: %w", in.Handle, err)}
 	}
+	// An external vault stages the credential and reruns the transaction, which must then write the same path.
+	newID := uuid.Must(uuid.NewV7())
 	var id string
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = modkit.WithSecretTransaction(ctx, s.db, s.secrets, func(ctx context.Context, tx *gorm.DB) error {
 		refresh, err := i.projectRefresh(ctx, tx, in)
 		if err != nil {
 			return err
 		}
-		proxyID, binding, err := s.mcp.importedProjectProxy(ctx, tx, s.imports, in.OUID, project, cfg, in.EnvironmentID, refresh)
+		proxyID, binding, err := s.mcp.importedProjectProxy(ctx, tx, s.imports, in.OUID, project, newID, cfg,
+			in.EnvironmentID, refresh)
 		if err != nil {
 			return err
 		}

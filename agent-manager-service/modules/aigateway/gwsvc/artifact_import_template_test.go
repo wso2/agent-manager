@@ -69,7 +69,8 @@ func newTemplateFixture(t *testing.T) *templateFixture {
 		},
 	})
 	f.svc = NewArtifactImportService(gdb, f.managed, gwrepo.NewDeploymentRepo(gdb), f.imports, f.configs,
-		gwrepo.NewLLMProviderRepo(gdb, &gwtest.Core{}), gwrepo.NewLLMProxyRepo(gdb, nil), gateways, nil, nil, discardLogger())
+		gwrepo.NewLLMProviderRepo(gdb, &gwtest.Core{}), gwrepo.NewLLMProxyRepo(gdb, nil), gateways, nil, nil, nil,
+		discardLogger())
 	return f
 }
 

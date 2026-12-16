@@ -115,7 +115,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	modelPriceRepository := gwrepo.NewModelPriceRepository(db)
 	pricingService := gwsvc.NewPricingService(modelPriceRepository)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
-	artifactImportService := ProvideArtifactImportService(db, managedResources, deploymentRepository, gatewayImportRepository, llmProviderTemplateConfigRepository, llmProviderRepository, llmProxyRepository, platformGatewayService, mcpProxyService, coreAPI, logger, llmProviderService, llmProxyService, llmProxyDeploymentService)
+	artifactImportService := ProvideArtifactImportService(db, managedResources, deploymentRepository, gatewayImportRepository, llmProviderTemplateConfigRepository, llmProviderRepository, llmProxyRepository, platformGatewayService, mcpProxyService, coreAPI, store, logger, llmProviderService, llmProxyService, llmProxyDeploymentService)
 	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, budgetGateways, pricingService, subscriptionPlans, subscriptionArtifacts, artifactImportService)
 	catalogRepository := ProvideCatalogRepository(db)
 	catalogService := gwsvc.NewCatalogService(logger, catalogRepository, coreAPI)
@@ -352,12 +352,12 @@ func ProvideArtifactImportService(
 	db *gorm.DB, managed modkit.ManagedResources, deployments gwrepo.DeploymentRepository,
 	imports gwrepo.GatewayImportRepository, templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
 	providers gwrepo.LLMProviderRepository, proxies gwrepo.LLMProxyRepository, gateways *gwsvc.PlatformGatewayService,
-	mcp *gwsvc.MCPProxyService, core modkit.CoreAPI, logger *slog.Logger,
+	mcp *gwsvc.MCPProxyService, core modkit.CoreAPI, secrets modkit.Secrets, logger *slog.Logger,
 	providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
 	proxyDeployments *gwsvc.LLMProxyDeploymentService,
 ) *gwsvc.ArtifactImportService {
 	return gwsvc.NewArtifactImportService(
-		db, managed, deployments, imports, templateConfigs, providers, proxies, gateways, mcp, core, logger,
+		db, managed, deployments, imports, templateConfigs, providers, proxies, gateways, mcp, core, secrets, logger,
 	).WithProxySync(providerService, proxyService, proxyDeployments)
 }
 

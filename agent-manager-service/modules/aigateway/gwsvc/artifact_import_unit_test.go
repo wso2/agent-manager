@@ -109,7 +109,7 @@ func newImportFixture(t *testing.T) *importFixture {
 	f.svc = NewArtifactImportService(nil, f.managed, deployments, &gwrepomocks.GatewayImportRepositoryMock{},
 		&gwrepomocks.LLMProviderTemplateConfigRepositoryMock{}, &gwrepomocks.LLMProviderRepositoryMock{},
 		&gwrepomocks.LLMProxyRepositoryMock{}, gateways,
-		nil, nil, discardLogger())
+		nil, nil, nil, discardLogger())
 	f.importers = map[string]*fakeImporter{}
 	for _, kind := range []string{kindLLMProviderTemplate, kindLLMProvider, kindLLMProxy, kindMCPProxy} {
 		imp := &fakeImporter{pushedKind: kind, log: &f.calls, outcome: importOutcome{ID: "id-" + kind}}
@@ -299,7 +299,7 @@ func TestWithoutSecretRefs(t *testing.T) {
 
 func TestNewArtifactImportServiceRegistersTemplateProviderAndMCPImporters(t *testing.T) {
 	f := newImportFixture(t)
-	svc := NewArtifactImportService(nil, f.managed, nil, nil, nil, nil, nil, nil, nil, nil, discardLogger())
+	svc := NewArtifactImportService(nil, f.managed, nil, nil, nil, nil, nil, nil, nil, nil, nil, discardLogger())
 
 	imp, ok := svc.importers[kindLLMProviderTemplate]
 	require.True(t, ok)

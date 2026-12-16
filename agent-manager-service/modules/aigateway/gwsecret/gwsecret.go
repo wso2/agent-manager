@@ -74,6 +74,15 @@ func (st *Store) get() (modkit.Secrets, error) {
 // In returns the store writing through tx.
 func (st *Store) In(tx *gorm.DB) modkit.Secrets { return txStore{st: st, tx: tx} }
 
+// WithCredentialTransaction runs fn in the transaction of the store behind st; see modkit.WithSecretTransaction.
+func (st *Store) WithCredentialTransaction(ctx context.Context, db *gorm.DB, fn func(context.Context, *gorm.DB) error) error {
+	s, err := st.get()
+	if err != nil {
+		return err
+	}
+	return modkit.WithSecretTransaction(ctx, db, s, fn)
+}
+
 func (st *Store) Put(ctx context.Context, orgID, path, value string) error {
 	return st.In(nil).Put(ctx, orgID, path, value)
 }

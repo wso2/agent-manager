@@ -21,6 +21,7 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
@@ -77,8 +79,51 @@ func newMCPImportFixtureOn(t *testing.T, unitDB *gorm.DB) *mcpImportFixture {
 	f.svc = NewArtifactImportService(gdb, f.managed, gwrepo.NewDeploymentRepo(gdb), f.imports,
 		gwrepo.NewLLMProviderTemplateConfigRepo(gdb), gwrepo.NewLLMProviderRepo(gdb, &gwtest.Core{}),
 		gwrepo.NewLLMProxyRepo(gdb, f.secrets),
-		NewPlatformGatewayService(gwrepo.NewGatewayRepo(gdb)), mcp, core, discardLogger())
+		NewPlatformGatewayService(gwrepo.NewGatewayRepo(gdb)), mcp, core, f.secrets, discardLogger())
 	return f
+}
+
+// hostVault is an external vault behind the host's staging transaction: a credential not staged yet rolls the
+// transaction back, is staged, and the transaction runs again.
+type hostVault struct {
+	*gwtest.StagingSecrets
+	runs int
+}
+
+type stageRequest struct{ org, path, value string }
+
+func (*stageRequest) Error() string { return "the credential needs staging" }
+
+func (v *hostVault) Put(ctx context.Context, orgID, path, value string) error {
+	if err := v.StagingSecrets.Put(ctx, orgID, path, value); err != nil {
+		return &stageRequest{org: orgID, path: path, value: value}
+	}
+	return nil
+}
+
+func (v *hostVault) In(*gorm.DB) modkit.Secrets { return v }
+
+func (v *hostVault) WithCredentialTransaction(
+	ctx context.Context, gdb *gorm.DB, fn func(context.Context, *gorm.DB) error,
+) error {
+	for staged := 0; ; staged++ {
+		v.runs++
+		err := gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(ctx, tx) })
+		var req *stageRequest
+		if !errors.As(err, &req) || staged == 3 {
+			return err
+		}
+		if _, err := v.Prepare(ctx, req.org, req.path, req.value); err != nil {
+			return err
+		}
+	}
+}
+
+// behindHostVault has the imports keep their credentials in a hostVault.
+func (f *mcpImportFixture) behindHostVault() *hostVault {
+	v := &hostVault{StagingSecrets: gwtest.NewStagingSecrets()}
+	f.svc.secrets, f.svc.mcp.secrets = v, v
+	return v
 }
 
 func (f *mcpImportFixture) envOf(t *testing.T, gw *gwmodels.Gateway) uuid.UUID {
@@ -237,6 +282,20 @@ func TestImportOrgMCPCreatesServerAndFrontingProxy(t *testing.T) {
 		Take(&deployment).Error)
 	assert.NotContains(t, string(deployment.Content), "s3cret", "the content holds no auth value")
 	assert.Contains(t, string(deployment.Content), "deepwiki:8080")
+}
+
+func TestImportOrgMCPCoreRefusal(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.managed.Refuse = map[string]error{
+		"mcp_server/deepwiki": httpx.NewValidationError("Invalid MCP server", "upstream.url must be an absolute URL"),
+	}
+	it := f.item(t, "deepwiki", "", time.Now().UTC())
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, "Invalid MCP server: upstream.url must be an absolute URL", resp.Artifacts[it.DPID].Error)
+	assert.Empty(t, f.managed.Applied)
 }
 
 func TestImportOrgMCPOpensNoSavepoint(t *testing.T) {
@@ -466,6 +525,22 @@ func TestImportProjectMCPIsModuleOnly(t *testing.T) {
 	placed, ok := f.placed(t, f.gateway, binding)
 	require.True(t, ok)
 	assert.Equal(t, at.UnixMicro(), placed.Revision)
+}
+
+func TestImportProjectMCPStagesTheCredentialForAnExternalVault(t *testing.T) {
+	f := newMCPImportFixture(t)
+	vault := f.behindHostVault()
+	f.project(t, "proj-a")
+	it := f.item(t, "deepwiki", "proj-a", time.Now().UTC())
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, 2, vault.runs, "staged once, then run again")
+	proxy := f.proxy(t, "deepwiki")
+	secret, err := vault.Get(context.Background(), f.ouID, gwsecret.MCPEndpoint(proxy.UUID, "default"))
+	require.NoError(t, err)
+	assert.Equal(t, "s3cret", secret)
 }
 
 func TestImportProjectMCPByProjectID(t *testing.T) {

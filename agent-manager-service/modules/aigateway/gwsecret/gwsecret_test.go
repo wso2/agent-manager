@@ -143,6 +143,32 @@ func TestStoreReportsVersionsOfTheActiveStore(t *testing.T) {
 	require.ErrorIs(t, err, modkit.ErrNotImplemented, "a store that keeps no versions says so")
 }
 
+func TestStoreRunsTheTransactionOfTheStoreBehindIt(t *testing.T) {
+	ctx := context.Background()
+	fn := func(context.Context, *gorm.DB) error { return errors.New("ran") }
+
+	require.ErrorContains(t, modkit.WithSecretTransaction(ctx, nil, gwsecret.NewStore(), fn), "not available")
+
+	st := gwsecret.NewStore()
+	host := &stagingHost{Secrets: gwtest.NewSecrets()}
+	st.Use(host)
+	require.EqualError(t, modkit.WithSecretTransaction(ctx, nil, st, fn), "ran")
+	assert.Equal(t, 1, host.calls)
+}
+
+// stagingHost is a store with the host's staging transaction, which here only counts its calls.
+type stagingHost struct {
+	*gwtest.Secrets
+	calls int
+}
+
+func (h *stagingHost) WithCredentialTransaction(
+	ctx context.Context, tx *gorm.DB, fn func(context.Context, *gorm.DB) error,
+) error {
+	h.calls++
+	return fn(ctx, tx)
+}
+
 // versionless hides the Version method of the store it wraps.
 type versionless struct{ s *gwtest.Secrets }
 

@@ -62,7 +62,7 @@ func newLLMProxyFixture(t *testing.T) *llmProxyFixture {
 	f.llm = gwrepo.NewLLMProxyRepo(gdb, m.secrets)
 	m.svc = NewArtifactImportService(gdb, m.managed, gwrepo.NewDeploymentRepo(gdb), m.imports,
 		gwrepo.NewLLMProviderTemplateConfigRepo(gdb), gwrepo.NewLLMProviderRepo(gdb, core), f.llm,
-		m.svc.gateways, m.svc.mcp, repositories.NewCoreReadAPI(gdb, nil, nil), discardLogger())
+		m.svc.gateways, m.svc.mcp, repositories.NewCoreReadAPI(gdb, nil, nil), m.secrets, discardLogger())
 	return f
 }
 
@@ -150,6 +150,27 @@ func TestImportLLMProxyCreatesMarkedProxy(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, at.UnixMicro(), placed.Revision)
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+func TestImportLLMProxyStagesTheCredentialForAnExternalVault(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	vault := f.mcpImportFixture.behindHostVault()
+	f.llm = gwrepo.NewLLMProxyRepo(db.GetDB(), vault)
+	f.svc.llmProxies = f.llm
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, nil)).Success)
+	rotated := f.item(t, "proj-a", at.Add(time.Minute), func(spec map[string]any) {
+		spec["provider"] = map[string]any{"id": "openai", "auth": map[string]any{"type": "api-key", "value": "sk-rotated"}}
+	})
+	resp := f.run(rotated)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, 4, vault.runs, "each credential staged once, then run again")
+	secret, err := vault.Get(context.Background(), f.ouID, gwsecret.LLMProxy(f.stored(t).UUID))
+	require.NoError(t, err)
+	assert.Equal(t, "sk-rotated", secret)
 }
 
 func TestImportLLMProxyUnknownProvider(t *testing.T) {

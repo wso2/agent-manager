@@ -128,6 +128,7 @@ type ArtifactImportService struct {
 	gateways        *PlatformGatewayService
 	mcp             *MCPProxyService
 	core            modkit.CoreAPI
+	secrets         modkit.Secrets
 	logger          *slog.Logger
 	importers       map[string]kindImporter // by pushed kind
 	// proxySync brings the proxies provisioned over a provider in line with its API-key settings; nil skips it.
@@ -146,12 +147,13 @@ func NewArtifactImportService(
 	gateways *PlatformGatewayService,
 	mcp *MCPProxyService,
 	core modkit.CoreAPI,
+	secrets modkit.Secrets,
 	logger *slog.Logger,
 ) *ArtifactImportService {
 	s := &ArtifactImportService{
 		db: db, managed: managed, deployments: deployments, imports: imports, templateConfigs: templateConfigs,
-		providers: providers, llmProxies: llmProxies, gateways: gateways, mcp: mcp, core: core, logger: logger,
-		importers: map[string]kindImporter{},
+		providers: providers, llmProxies: llmProxies, gateways: gateways, mcp: mcp, core: core, secrets: secrets,
+		logger: logger, importers: map[string]kindImporter{},
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
