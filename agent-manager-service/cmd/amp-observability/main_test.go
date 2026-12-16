@@ -31,6 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
@@ -349,13 +350,13 @@ func oidcProvider(t *testing.T, c map[string]any) map[string]any {
 
 // TestInitRendersTheCollectorConfigFromSettings: the exporter writes to the
 // configured ClickHouse and database as the writer login, reading the password
-// init wrote for it, and the collector accepts the configured issuer's keys
-// from the keys file only.
+// init wrote for it, and the collector accepts observability-query's agent
+// keys from the configured keys URL, with no keys file.
 func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE", "traces")
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER", "amp-staging")
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://query.example.com/keys")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -369,8 +370,8 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 		t.Errorf("exporter = %v, want %v", got, want)
 	}
 	p := oidcProvider(t, c)
-	if p["issuer_url"] != "amp-staging" || p["public_keys_file"] != "/amp/keys/jwks.json" || p["jwks_url"] != nil {
-		t.Errorf("provider = %v, want the configured issuer and the keys file only", p)
+	if p["issuer_url"] != obsproto.AgentKeyIssuer || p["jwks_url"] != "https://query.example.com/keys" || p["public_keys_file"] != nil {
+		t.Errorf("provider = %v, want observability-query's issuer and the configured keys URL only", p)
 	}
 	conf, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
 	if err != nil {
@@ -382,14 +383,14 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 		}
 	}
 
-	// Unset, the issuer is the core's default.
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER", "")
+	// Unset, the keys URL is observability-query's in Compose.
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "")
 	dir = t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := oidcProvider(t, collectorConfig(t, dir))["issuer_url"]; got != "agent-manager-service" {
-		t.Errorf("default issuer = %v, want agent-manager-service", got)
+	if got := oidcProvider(t, collectorConfig(t, dir))["jwks_url"]; got != "http://observability-query:8080/keys" {
+		t.Errorf("default keys URL = %v, want observability-query's in Compose", got)
 	}
 }
 
@@ -427,8 +428,8 @@ func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
 
 // TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
 // the reader and cleaner passwords, the schema step's only the migrator's,
-// the collector's only the writer's, and the store's and the keys folder
-// none.
+// the collector's only the writer's, and the store's none. Init makes no
+// signing folder: observability-query's image does.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
@@ -441,7 +442,6 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		"migrate":   {"migrator-password"},
 		"collector": {"writer-password"},
 		"store":     nil,
-		"keys":      nil,
 	} {
 		entries, err := os.ReadDir(filepath.Join(dir, folder))
 		if err != nil {
@@ -456,6 +456,9 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s holds %v, want %v", folder, got, want)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "signing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("init made a signing folder: %v", err)
 	}
 }
 

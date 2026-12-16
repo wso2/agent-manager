@@ -340,11 +340,6 @@ type ClientInterface interface {
 	// GetAgentRoles request
 	GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GenerateAgentTokenWithBody request with any body
-	GenerateAgentTokenWithBody(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ListAPIPortals request
 	ListAPIPortals(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -968,6 +963,11 @@ type ClientInterface interface {
 
 	// StopMonitor request
 	StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSpanKeyWithBody request with any body
+	CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListEvaluators request
 	ListEvaluators(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2215,30 +2215,6 @@ func (c *Client) ListAgentPublications(ctx context.Context, agentName string, pa
 
 func (c *Client) GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentRolesRequest(c.Server, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GenerateAgentTokenWithBody(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGenerateAgentTokenRequestWithBody(c.Server, agentName, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGenerateAgentTokenRequest(c.Server, agentName, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4939,6 +4915,30 @@ func (c *Client) StartMonitor(ctx context.Context, agentName ObservabilityAgentN
 
 func (c *Client) StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStopMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSpanKeyRequestWithBody(c.Server, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSpanKeyRequest(c.Server, agentName, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9444,87 +9444,6 @@ func NewGetAgentRolesRequest(server string, agentName string, params *GetAgentRo
 	if err != nil {
 		return nil, err
 	}
-
-	return req, nil
-}
-
-// NewGenerateAgentTokenRequest calls the generic GenerateAgentToken builder with application/json body
-func NewGenerateAgentTokenRequest(server string, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewGenerateAgentTokenRequestWithBody(server, agentName, params, "application/json", bodyReader)
-}
-
-// NewGenerateAgentTokenRequestWithBody generates requests for GenerateAgentToken with any type of body
-func NewGenerateAgentTokenRequestWithBody(server string, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/token", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if params.Environment != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment", *params.Environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -18288,6 +18207,71 @@ func NewStopMonitorRequest(server string, agentName ObservabilityAgentName, moni
 	return req, nil
 }
 
+// NewCreateSpanKeyRequest calls the generic CreateSpanKey builder with application/json body
+func NewCreateSpanKeyRequest(server string, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateSpanKeyRequestWithBody(server, agentName, params, "application/json", bodyReader)
+}
+
+// NewCreateSpanKeyRequestWithBody generates requests for CreateSpanKey with any type of body
+func NewCreateSpanKeyRequestWithBody(server string, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/span-key", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListEvaluatorsRequest generates requests for ListEvaluators
 func NewListEvaluatorsRequest(server string, params *ListEvaluatorsParams) (*http.Request, error) {
 	var err error
@@ -20791,11 +20775,6 @@ type ClientWithResponsesInterface interface {
 	// GetAgentRolesWithResponse request
 	GetAgentRolesWithResponse(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*GetAgentRolesResp, error)
 
-	// GenerateAgentTokenWithBodyWithResponse request with any body
-	GenerateAgentTokenWithBodyWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error)
-
-	GenerateAgentTokenWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error)
-
 	// ListAPIPortalsWithResponse request
 	ListAPIPortalsWithResponse(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*ListAPIPortalsResp, error)
 
@@ -21419,6 +21398,11 @@ type ClientWithResponsesInterface interface {
 
 	// StopMonitorWithResponse request
 	StopMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*StopMonitorResp, error)
+
+	// CreateSpanKeyWithBodyWithResponse request with any body
+	CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
+
+	CreateSpanKeyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
 
 	// ListEvaluatorsWithResponse request
 	ListEvaluatorsWithResponse(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*ListEvaluatorsResp, error)
@@ -23276,31 +23260,6 @@ func (r GetAgentRolesResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetAgentRolesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GenerateAgentTokenResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *TokenResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GenerateAgentTokenResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GenerateAgentTokenResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -27870,6 +27829,34 @@ func (r StopMonitorResp) StatusCode() int {
 	return 0
 }
 
+type CreateSpanKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *TokenResponse
+	JSON400      *ObservabilityErrorResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON404      *ObservabilityErrorResponse
+	JSON429      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ObservabilityErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSpanKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSpanKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListEvaluatorsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -29757,23 +29744,6 @@ func (c *ClientWithResponses) GetAgentRolesWithResponse(ctx context.Context, age
 		return nil, err
 	}
 	return ParseGetAgentRolesResp(rsp)
-}
-
-// GenerateAgentTokenWithBodyWithResponse request with arbitrary body returning *GenerateAgentTokenResp
-func (c *ClientWithResponses) GenerateAgentTokenWithBodyWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error) {
-	rsp, err := c.GenerateAgentTokenWithBody(ctx, agentName, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGenerateAgentTokenResp(rsp)
-}
-
-func (c *ClientWithResponses) GenerateAgentTokenWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error) {
-	rsp, err := c.GenerateAgentToken(ctx, agentName, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGenerateAgentTokenResp(rsp)
 }
 
 // ListAPIPortalsWithResponse request returning *ListAPIPortalsResp
@@ -31748,6 +31718,23 @@ func (c *ClientWithResponses) StopMonitorWithResponse(ctx context.Context, agent
 		return nil, err
 	}
 	return ParseStopMonitorResp(rsp)
+}
+
+// CreateSpanKeyWithBodyWithResponse request with arbitrary body returning *CreateSpanKeyResp
+func (c *ClientWithResponses) CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error) {
+	rsp, err := c.CreateSpanKeyWithBody(ctx, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSpanKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateSpanKeyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error) {
+	rsp, err := c.CreateSpanKey(ctx, agentName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSpanKeyResp(rsp)
 }
 
 // ListEvaluatorsWithResponse request returning *ListEvaluatorsResp
@@ -35699,53 +35686,6 @@ func ParseGetAgentRolesResp(rsp *http.Response) (*GetAgentRolesResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGenerateAgentTokenResp parses an HTTP response from a GenerateAgentTokenWithResponse call
-func ParseGenerateAgentTokenResp(rsp *http.Response) (*GenerateAgentTokenResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GenerateAgentTokenResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest TokenResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	}
 
@@ -45391,6 +45331,74 @@ func ParseStopMonitorResp(rsp *http.Response) (*StopMonitorResp, error) {
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateSpanKeyResp parses an HTTP response from a CreateSpanKeyWithResponse call
+func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSpanKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TokenResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

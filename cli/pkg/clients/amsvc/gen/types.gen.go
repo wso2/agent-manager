@@ -7021,7 +7021,7 @@ type TokenRateLimit struct {
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	// ExpiresIn Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-	// If not provided, the default expiry from configuration is used.
+	// If not provided, the key lasts 90 days.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 }
 
@@ -7690,15 +7690,6 @@ type GetAgentRolesParams struct {
 	Project string `form:"project" json:"project"`
 }
 
-// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
-type GenerateAgentTokenParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// Environment Environment name (defaults to configured default if not provided)
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
-}
-
 // ListAPIPortalsParams defines parameters for ListAPIPortals.
 type ListAPIPortalsParams struct {
 	// Query Case-insensitive match on the portal's name or handle.
@@ -8317,6 +8308,12 @@ type StopMonitorParams struct {
 	Project ObservabilityProject `form:"project" json:"project"`
 }
 
+// CreateSpanKeyParams defines parameters for CreateSpanKey.
+type CreateSpanKeyParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // ListEvaluatorsParams defines parameters for ListEvaluators.
 type ListEvaluatorsParams struct {
 	// Limit How many to return, at most 100.
@@ -8509,9 +8506,6 @@ type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
 type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
-// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
-type GenerateAgentTokenJSONRequestBody = TokenRequest
-
 // CreateAPIPortalJSONRequestBody defines body for CreateAPIPortal for application/json ContentType.
 type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 
@@ -8670,6 +8664,9 @@ type CreateMonitorJSONRequestBody = CreateMonitorRequest
 
 // UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
 type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+
+// CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
+type CreateSpanKeyJSONRequestBody = TokenRequest
 
 // CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
 type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest

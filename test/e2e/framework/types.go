@@ -286,17 +286,6 @@ type PublishKindResponse struct {
 	Description string `json:"description,omitempty"`
 }
 
-type TokenRequest struct {
-	ExpiresIn string `json:"expires_in,omitempty"`
-}
-
-type TokenResponse struct {
-	Token     string `json:"token"`
-	ExpiresAt int64  `json:"expires_at"`
-	IssuedAt  int64  `json:"issued_at"`
-	TokenType string `json:"token_type"`
-}
-
 // ---------------------------------------------------------------------------
 
 // ProjectDocument is a project as the API reads and writes it.

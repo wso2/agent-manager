@@ -20,6 +20,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -44,6 +45,22 @@ func TestWorkloads(t *testing.T) {
 	}
 	if !slices.Equal(ws[0].Protocols, []string{obsproto.Protocol}) {
 		t.Errorf("observability-query speaks %v", ws[0].Protocols)
+	}
+}
+
+// TestSpanKeysNeedTheAgentKeyPermission: the span key route checks the core's
+// agent:token_manage.
+func TestSpanKeysNeedTheAgentKeyPermission(t *testing.T) {
+	if permAgentTokenManage != string(rbac.AgentTokenManage) {
+		t.Errorf("the span key route checks %q, want %q", permAgentTokenManage, rbac.AgentTokenManage)
+	}
+}
+
+// TestSpanKeyAuditAction: the contract names the action the span key route
+// records, as the host names it.
+func TestSpanKeyAuditAction(t *testing.T) {
+	if got := Name + ":" + auditSpanKeyCreate; got != spankeyv1.AuditAction {
+		t.Errorf("the route records %q, the contract names %q", got, spankeyv1.AuditAction)
 	}
 }
 

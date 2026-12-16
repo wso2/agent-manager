@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package querytest signs tokens as the core does, and writes the keys file
+// Package querytest signs tokens as the core does, and serves the key set
 // that verifies them, for tests of observability-query.
 package querytest
 
@@ -24,7 +24,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
-	"os"
 	"testing"
 	"time"
 
@@ -70,14 +69,6 @@ func KeySet(tb testing.TB, signers ...Signer) []byte {
 		tb.Fatal(err)
 	}
 	return b
-}
-
-// WriteKeySet writes the signers' public keys to path, as observability-query does.
-func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
-	tb.Helper()
-	if err := os.WriteFile(path, KeySet(tb, signers...), 0o644); err != nil {
-		tb.Fatal(err)
-	}
 }
 
 // Issuer and Audience are those of a user token from file login.
