@@ -102,8 +102,6 @@ type hub struct {
 	mu     sync.Mutex
 	planes map[string]*planeConns
 	tries  map[string][]time.Time
-	// seenAt is the seen_at this copy last wrote for each plane connected to it.
-	seenAt map[string]time.Time
 	wake   chan struct{}
 }
 
@@ -112,7 +110,7 @@ func newHub(db func() *gorm.DB, log *slog.Logger, checkIn func(context.Context, 
 	return &hub{
 		db: db, log: log, checkIn: checkIn, planeOf: planeOf, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
 		handlers: map[string]inbound{}, planes: map[string]*planeConns{}, tries: map[string][]time.Time{},
-		seenAt: map[string]time.Time{}, wake: make(chan struct{}, 1),
+		wake: make(chan struct{}, 1),
 	}
 }
 
@@ -306,8 +304,8 @@ func (h *hub) register(c *planeConn) {
 	h.nudge()
 }
 
-// unregister removes a connection and closes it; it reports whether the plane has none left on this copy.
-func (h *hub) unregister(c *planeConn) (last bool) {
+// unregister removes a connection and closes it.
+func (h *hub) unregister(c *planeConn) {
 	h.mu.Lock()
 	if p := h.planes[c.plane]; p != nil {
 		kept := p.conns[:0]
@@ -319,7 +317,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 		if len(kept) != len(p.conns) {
 			p.conns, p.sent = kept, 0
 			p.changes++
-			last = len(kept) == 0
 		}
 		if len(p.conns) == 0 {
 			delete(h.planes, c.plane)
@@ -328,7 +325,6 @@ func (h *hub) unregister(c *planeConn) (last bool) {
 	h.mu.Unlock()
 	c.close(closeNormal, "closed")
 	h.nudge()
-	return last
 }
 
 // closeAll closes every connection.
@@ -344,39 +340,19 @@ func (h *hub) closeAll() {
 	}
 }
 
-// seen records that plane is connected now, or, with connected false, that its last connection here closed.
-func (h *hub) seen(ctx context.Context, plane string, connected bool) {
+// seen records that plane is connected now; only live connections write seen_at, so it goes stale once none is left.
+func (h *hub) seen(ctx context.Context, plane string) {
 	db := h.db().WithContext(ctx)
 	now := dbx.Now()
-	h.mu.Lock()
-	last, mine := h.seenAt[plane]
-	if connected {
-		h.seenAt[plane] = now
-	} else {
-		delete(h.seenAt, plane)
-	}
-	h.mu.Unlock()
-	if !connected && !mine {
-		return
-	}
-	var at *time.Time
-	if connected {
-		at = &now
-	}
 	mark := func() (int64, error) {
-		q := db.Model(&planeState{}).Where("plane_id = ?", plane)
-		if !connected {
-			// A later seen_at is another copy's, which serves the plane now: it stays.
-			q = q.Where("seen_at <= ?", last)
-		}
-		r := q.Update("seen_at", at)
+		r := db.Model(&planeState{}).Where("plane_id = ?", plane).Update("seen_at", now)
 		return r.RowsAffected, r.Error
 	}
 	marked, err := mark()
-	if err == nil && marked == 0 && connected {
+	if err == nil && marked == 0 {
 		// The plane has no row yet: add it, which another copy may do at the same time, and mark it again if so.
 		var added bool
-		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: at, UpdatedAt: now}); err == nil && !added {
+		if added, err = dbx.InsertIfAbsent(db, &planeState{PlaneID: plane, SeenAt: &now, UpdatedAt: now}); err == nil && !added {
 			_, err = mark()
 		}
 	}
@@ -404,7 +380,10 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 		return channelConnected
 	}
 	var waiting int64
-	if err := db.Model(&planeMessage{}).Where("plane_id = ?", obsproto.SharedPlane).Count(&waiting).Error; err != nil || waiting == 0 {
+	if err := db.Model(&planeMessage{}).Where("plane_id = ?", obsproto.SharedPlane).Count(&waiting).Error; err != nil {
+		return "unknown: counting the plane's messages failed"
+	}
+	if waiting == 0 {
 		return channelNotConnected
 	}
 	if waiting == 1 {

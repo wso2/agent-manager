@@ -440,8 +440,8 @@ func TestChannelNumbersAPlanesFirstMessagesFromTwoCopies(t *testing.T) {
 
 	// A plane that connects before it has any message gets its row from the connection.
 	other := copies[0]
-	other.seen(context.Background(), orgB, true)
-	other.seen(context.Background(), orgB, true)
+	other.seen(context.Background(), orgB)
+	other.seen(context.Background(), orgB)
 	var state planeState
 	require.NoError(t, db.Where("plane_id = ?", orgB).Take(&state).Error)
 	assert.NotNil(t, state.SeenAt)
@@ -464,7 +464,7 @@ func TestChannelSendsAgainWhatWasNotConfirmed(t *testing.T) {
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 2 }, 5*time.Second, 10*time.Millisecond)
 	_ = p.ws.Close()
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
-	healthBecomes(t, db, "not connected: 2 messages wait for observability-query")
+	assert.Equal(t, "not connected: 2 messages wait for observability-query", channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
 
 	again := h.connect(t, credential, "q-0", true)
 	assert.Equal(t, ids[0], again.next().ID)
@@ -607,7 +607,7 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	core.revoke(credential)
 	assert.Equal(t, websocket.ClosePolicyViolation, second.gone(), "a connection whose credential was revoked")
 	require.Eventually(t, func() bool { return h.connected() == 0 }, 5*time.Second, 10*time.Millisecond)
-	healthBecomes(t, db, channelNotConnected)
+	assert.Equal(t, channelNotConnected, channelHealth(context.Background(), db, time.Now().Add(seenFor+time.Second)), "once seen_at goes stale")
 	assert.NotContains(t, h.logs.String(), credential)
 
 	silent := startHub(t, db, core, func(h *hub) { h.pingEvery, h.pongWait = 20*time.Millisecond, 60*time.Millisecond })
@@ -679,20 +679,6 @@ func TestChannelHealthLine(t *testing.T) {
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	assert.Equal(t, "not connected: 1 message waits for observability-query", channelHealth(ctx, db, now.Add(time.Second)))
-}
-
-// TestChannelSeenLeavesAnotherCopysConnection: a copy whose last connection closes leaves a seen_at another copy wrote since.
-func TestChannelSeenLeavesAnotherCopysConnection(t *testing.T) {
-	db := queueDB(t)
-	ctx := context.Background()
-	copyOf := func() *hub { return newHub(func() *gorm.DB { return db }, slog.New(slog.DiscardHandler), nil) }
-	first, second := copyOf(), copyOf()
-
-	first.seen(ctx, obsproto.SharedPlane, true)
-	time.Sleep(time.Millisecond)
-	second.seen(ctx, obsproto.SharedPlane, true)
-	first.seen(ctx, obsproto.SharedPlane, false)
-	assert.Equal(t, channelConnected, channelHealth(ctx, db, time.Now()), "the plane is still connected to the second copy")
-	second.seen(ctx, obsproto.SharedPlane, false)
-	assert.Equal(t, channelNotConnected, channelHealth(ctx, db, time.Now()))
+	require.NoError(t, db.Migrator().DropTable(&planeMessage{}))
+	assert.Equal(t, "unknown: counting the plane's messages failed", channelHealth(ctx, db, now.Add(time.Second)), "a failed count is no empty queue")
 }

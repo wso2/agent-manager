@@ -6,7 +6,7 @@ tables:
   # One row per observability plane a message was made for. seq is its newest
   # message's number, taken under this row's lock so messages keep the order
   # they were committed in. seen_at is when an amp-api copy last saw the plane
-  # on its channel, empty once its last connection there closed.
+  # on its channel; it goes stale once no copy holds a connection.
   - name: mod_observability_plane_states
     columns:
       - {name: plane_id, type: text, size: 64}
