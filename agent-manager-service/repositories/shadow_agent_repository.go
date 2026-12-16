@@ -294,7 +294,7 @@ type ShadowAgentRepository interface {
 	// During a rolling upgrade, replicas from before scans were split into
 	// tasks still queue and claim whole scans. A scan such a replica queued,
 	// or claimed and stopped running (its lease ran out), gets its tasks here
-	// first, as migration 063 gave them; and claiming a task of a scan such a
+	// first; and claiming a task of a scan such a
 	// replica holds raises the scan's attempts and clears its lease, so that
 	// replica stops.
 	ClaimScanTasks(
@@ -956,11 +956,11 @@ const shadowConnectionFinished = `EXISTS (
 	WHERE r.v->>'connectionId' = c.id AND r.v->>'outcome' NOT IN ('queued', 'running'))`
 
 // backfillShadowScanTasks gives the scans shadowScanNeedsTasks matches a task
-// for each connection that has not finished, as migration 063 did for the
-// scans of its time. A queued scan's tasks are queued; a running scan's tasks
-// are running under the scan's expired lease and its attempts, so the claim
-// takes them over at once (and fences the old replica out). A running scan
-// whose connections had all finished runs again from the start.
+// for each connection that has not finished. A queued scan's tasks are
+// queued; a running scan's tasks are running under the scan's expired lease
+// and its attempts, so the claim takes them over at once (and fences the old
+// replica out). A running scan whose connections had all finished runs again
+// from the start.
 //
 // It also ends the tasks of scans no longer queued or running: an older
 // replica that finished, gave up or cancelled a scan left its tasks as they

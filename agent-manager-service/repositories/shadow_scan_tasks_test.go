@@ -502,7 +502,7 @@ func scanTaskCount(t *testing.T, scanID uuid.UUID) int64 {
 }
 
 // During a rolling upgrade, replicas of the earlier version still create
-// and claim whole scans after migration 063. The claim gives their scans
+// and claim whole scans after the upgrade. The claim gives their scans
 // tasks: a queued scan's connections are queued; a running scan whose lease
 // ran out has its unfinished connections taken over (its finished ones keep
 // their results), or all of them when every one had finished. A running
