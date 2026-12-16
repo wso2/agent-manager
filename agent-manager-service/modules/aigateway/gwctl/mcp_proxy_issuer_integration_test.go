@@ -388,3 +388,41 @@ func TestAGRoutesMCPProxyIssuerConcurrentAudienceCreates(t *testing.T) {
 		expect(t, a.do(http.MethodDelete, issuersBase+"/"+list.List[0].Metadata.Name, nil), http.StatusNoContent)
 	}
 }
+
+// agPendingMCPConnection is a connection that holds its proxy reference but has no environment mapping yet.
+func agPendingMCPConnection(t *testing.T, a *routeAPI, project, agent, proxyHandle string) {
+	t.Helper()
+	var proxyID string
+	require.NoError(t, a.db.Raw("SELECT id FROM mod_ai_gateway_artifacts WHERE org_id = ? AND handle = ? AND kind = 'McpProxy'", a.org, proxyHandle).Scan(&proxyID).Error)
+	require.NotEmpty(t, proxyID)
+	cfgID := uuid.NewString()
+	now := time.Now()
+	require.NoError(t, a.db.Exec(`INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at)
+		VALUES (?, ?, ?, 'pending', 'mcp', ?, ?)`, cfgID, a.org, a.agent(project, agent).String(), now, now).Error)
+	require.NoError(t, a.db.Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp (config_id, org_id, mcp_proxy_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)`, cfgID, a.org, proxyID, now, now).Error)
+}
+
+// A connection with the proxy reference but no environment mapping yet still blocks deleting an issuer its agent
+// uses and adding an external issuer beside platform-identity agents.
+func TestAGRoutesPendingMCPConnectionGuardsIssuers(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance")
+	agCreateToolProxy(t, a, "other", true, "get_balance")
+	agTrustIssuer(t, a, "corp", issuerOne)
+
+	// An agent without an external identity, connected to "other" only through its pending connection.
+	agPendingMCPConnection(t, a, agProject, agAgent, "other")
+	rec := a.do(http.MethodPost, "/mcp-proxies/other/issuers", agIssuerDoc("x", map[string]any{"issuer": issuerOne}))
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, errorMessage(t, rec), "platform identity")
+
+	// An agent with an external identity, connected to "ledger" only through its pending connection.
+	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
+	agSetAgentIdentity(t, a, agProject, agAgent, issuerOne)
+	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_agent_model_configs WHERE org_id = ?", a.org).Error)
+	agPendingMCPConnection(t, a, agProject, agAgent, "ledger")
+	rec = a.do(http.MethodDelete, issuersBase+"/"+created.Metadata.Name, nil)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, errorMessage(t, rec), "1 connected agents")
+}

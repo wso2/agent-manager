@@ -36,6 +36,9 @@ import (
 //			ListByProxyFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 //				panic("mock out the ListByProxy method")
 //			},
+//			ProxyVersionFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error) {
+//				panic("mock out the ProxyVersion method")
+//			},
 //			PruneRulesForServerFunc: func(ctx context.Context, orgID string, serverID string, keep []string, notAfter time.Time) (int64, error) {
 //				panic("mock out the PruneRulesForServer method")
 //			},
@@ -69,6 +72,9 @@ type MCPProxyIssuerRepositoryMock struct {
 
 	// ListByProxyFunc mocks the ListByProxy method.
 	ListByProxyFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error)
+
+	// ProxyVersionFunc mocks the ProxyVersion method.
+	ProxyVersionFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error)
 
 	// PruneRulesForServerFunc mocks the PruneRulesForServer method.
 	PruneRulesForServerFunc func(ctx context.Context, orgID string, serverID string, keep []string, notAfter time.Time) (int64, error)
@@ -139,6 +145,15 @@ type MCPProxyIssuerRepositoryMock struct {
 			// ProxyUUID is the proxyUUID argument value.
 			ProxyUUID uuid.UUID
 		}
+		// ProxyVersion holds details about calls to the ProxyVersion method.
+		ProxyVersion []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+		}
 		// PruneRulesForServer holds details about calls to the PruneRulesForServer method.
 		PruneRulesForServer []struct {
 			// Ctx is the ctx argument value.
@@ -177,6 +192,7 @@ type MCPProxyIssuerRepositoryMock struct {
 	lockGet                 sync.RWMutex
 	lockIssuerConfigured    sync.RWMutex
 	lockListByProxy         sync.RWMutex
+	lockProxyVersion        sync.RWMutex
 	lockPruneRulesForServer sync.RWMutex
 	lockReplace             sync.RWMutex
 	lockWithProxyLock       sync.RWMutex
@@ -427,6 +443,46 @@ func (mock *MCPProxyIssuerRepositoryMock) ListByProxyCalls() []struct {
 	mock.lockListByProxy.RLock()
 	calls = mock.calls.ListByProxy
 	mock.lockListByProxy.RUnlock()
+	return calls
+}
+
+// ProxyVersion calls ProxyVersionFunc.
+func (mock *MCPProxyIssuerRepositoryMock) ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error) {
+	if mock.ProxyVersionFunc == nil {
+		panic("MCPProxyIssuerRepositoryMock.ProxyVersionFunc: method is nil but MCPProxyIssuerRepository.ProxyVersion was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+	}{
+		Ctx:       ctx,
+		OrgID:     orgID,
+		ProxyUUID: proxyUUID,
+	}
+	mock.lockProxyVersion.Lock()
+	mock.calls.ProxyVersion = append(mock.calls.ProxyVersion, callInfo)
+	mock.lockProxyVersion.Unlock()
+	return mock.ProxyVersionFunc(ctx, orgID, proxyUUID)
+}
+
+// ProxyVersionCalls gets all the calls that were made to ProxyVersion.
+// Check the length with:
+//
+//	len(mockedMCPProxyIssuerRepository.ProxyVersionCalls())
+func (mock *MCPProxyIssuerRepositoryMock) ProxyVersionCalls() []struct {
+	Ctx       context.Context
+	OrgID     string
+	ProxyUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+	}
+	mock.lockProxyVersion.RLock()
+	calls = mock.calls.ProxyVersion
+	mock.lockProxyVersion.RUnlock()
 	return calls
 }
 

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
@@ -222,4 +224,39 @@ func TestIssuerLogsCarryOrganizationAndCorrelation(t *testing.T) {
 	for _, want := range []string{"op=create", "ouID=" + testOrg, "correlationID=corr-42", "proxyId=", "issuerId=", "toolRuleCount=0", "audienceOverridden=false"} {
 		assert.Contains(t, out, want)
 	}
+}
+
+// The default audiences are read before the lock, so a proxy that changed since it was resolved refuses the write.
+func TestIssuerWriteRefusedWhenProxyChangedBeforeTheLock(t *testing.T) {
+	ctx := context.Background()
+	f := trustedFixture(t)
+	in := gwmodels.MCPProxyIssuerInput{Issuer: testIssuer}
+	view, err := f.svc.Create(ctx, testOrg, "ledger", in)
+	require.NoError(t, err, "an unchanged proxy saves")
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
+	require.NoError(t, err)
+
+	f.beforeLock = func() { f.version = f.version.Add(time.Second) }
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
+	require.ErrorIs(t, err, httpx.ErrConflict)
+	assert.Contains(t, err.Error(), "retry")
+	f.stored = nil
+	f.beforeLock = func() { f.version = f.version.Add(time.Second) }
+	_, err = f.svc.Create(ctx, testOrg, "ledger", in)
+	require.ErrorIs(t, err, httpx.ErrConflict)
+	assert.Empty(t, f.stored, "nothing is written")
+}
+
+// The version deleted and audited is the one under the lock, not the one loaded before an update committed.
+func TestIssuerDeleteAuditsTheVersionDeleted(t *testing.T) {
+	f := trustedFixture(t)
+	view, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
+	require.NoError(t, err)
+	f.beforeLock = func() { // an update commits between the load and the lock
+		f.stored[0].Rules = f.stored[0].Rules[:1]
+	}
+	ctx, rec := auditedCtx()
+	require.NoError(t, f.svc.Delete(ctx, testOrg, "ledger", view.Issuer.UUID.String()))
+	assert.Equal(t, 1, rec.details["toolRuleCount"], "audited from the version deleted")
+	assert.Empty(t, f.stored)
 }

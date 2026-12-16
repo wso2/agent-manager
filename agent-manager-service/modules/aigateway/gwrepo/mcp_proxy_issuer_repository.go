@@ -50,12 +50,14 @@ type MCPProxyIssuerRepository interface {
 	Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error
 	// IssuerConfigured reports whether the proxy accepts tokens from the exact issuer.
 	IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error)
+	// ProxyVersion is the proxy's version stamp (its artifact's updated_at), bumped by every proxy update.
+	ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
 	// and returns how many it deleted. A rule saved after notAfter is kept: it may name a tool the caller's tool
 	// list predates.
 	PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error)
 	// ConnectedAgentIDs returns the distinct agents whose MCP configuration uses the proxy in an environment
-	// that is not excluded.
+	// that is not excluded, or holds the proxy reference with no environment mapping yet.
 	ConnectedAgentIDs(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]string, error)
 }
 
@@ -225,29 +227,68 @@ func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID s
 	return count > 0, nil
 }
 
+// ConnectedAgentIDs also counts a connection that holds the proxy reference but has no environment mapping yet
+// (mod_ai_gateway_agent_model_config_mcp), unless every environment row of it is excluded.
 func (r *mcpProxyIssuerRepository) ConnectedAgentIDs(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]string, error) {
 	var ids []string
-	err := r.conn(ctx).
-		Table("mod_ai_gateway_agent_model_config_mcp_envs AS e").
-		Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.org_id = e.org_id AND c.id = e.config_id").
-		Where("e.org_id = ? AND e.mcp_proxy_id = ? AND e.excluded = ?", orgID, proxyUUID, false).
-		Distinct().Pluck("c.agent_id", &ids).Error
+	err := r.conn(ctx).Raw(`SELECT c.agent_id FROM mod_ai_gateway_agent_model_config_mcp_envs e
+		JOIN mod_ai_gateway_agent_model_configs c ON c.org_id = e.org_id AND c.id = e.config_id
+		WHERE e.org_id = ? AND e.mcp_proxy_id = ? AND e.excluded = ?
+		UNION
+		SELECT c.agent_id FROM mod_ai_gateway_agent_model_config_mcp m
+		JOIN mod_ai_gateway_agent_model_configs c ON c.org_id = m.org_id AND c.id = m.config_id
+		WHERE m.org_id = ? AND m.mcp_proxy_id = ?
+		AND (NOT EXISTS (SELECT 1 FROM mod_ai_gateway_agent_model_config_mcp_envs x
+				WHERE x.org_id = m.org_id AND x.config_id = m.config_id AND x.excluded = ?)
+			OR EXISTS (SELECT 1 FROM mod_ai_gateway_agent_model_config_mcp_envs x
+				WHERE x.org_id = m.org_id AND x.config_id = m.config_id AND x.excluded = ?))`,
+		orgID, proxyUUID, false, orgID, proxyUUID, true, false).Scan(&ids).Error
 	if err != nil {
 		return nil, fmt.Errorf("failed to list agents connected to the mcp proxy: %w", err)
 	}
 	return ids, nil
 }
 
+// ProxyVersion is the proxy's artifact updated_at, which every proxy update bumps. Read inside WithProxyLock it is
+// the version the writes under the lock see: a proxy update writes the locked row, so it waits for the lock.
+func (r *mcpProxyIssuerRepository) ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error) {
+	var artifact gwmodels.Artifact
+	if err := r.conn(ctx).Select("updated_at").Where("org_id = ? AND id = ?", orgID, proxyUUID).First(&artifact).Error; err != nil {
+		return time.Time{}, err
+	}
+	return artifact.UpdatedAt, nil
+}
+
 func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error) {
-	q := r.conn(ctx).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
-		JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
-		WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at <= ?`, orgID, orgID, serverID, notAfter)
-	if len(keep) > 0 {
-		q = q.Where("tool_name NOT IN ?", keep)
+	// The rules in scope: the server's proxies' issuers, saved no later than notAfter.
+	scoped := func() *gorm.DB {
+		return r.conn(ctx).Model(&gwmodels.MCPProxyToolRule{}).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
+			JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
+			WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at <= ?`, orgID, orgID, serverID, notAfter)
 	}
-	res := q.Delete(&gwmodels.MCPProxyToolRule{})
-	if res.Error != nil {
-		return 0, fmt.Errorf("failed to prune mcp proxy tool rules: %w", res.Error)
+	var names []string
+	if err := scoped().Distinct().Pluck("tool_name", &names).Error; err != nil {
+		return 0, fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
 	}
-	return res.RowsAffected, nil
+	kept := make(map[string]struct{}, len(keep))
+	for _, k := range keep {
+		kept[k] = struct{}{}
+	}
+	stale := make([]string, 0, len(names))
+	for _, n := range names {
+		if _, ok := kept[n]; !ok {
+			stale = append(stale, n)
+		}
+	}
+	// Chunks are disjoint sets of names, so the retained set is the same as one NOT IN (keep) delete, without a
+	// parameter list that outgrows SQL Server's limit.
+	var deleted int64
+	for _, chunk := range dbx.Chunks(stale) {
+		res := scoped().Where("tool_name IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
+		if res.Error != nil {
+			return deleted, fmt.Errorf("failed to prune mcp proxy tool rules: %w", res.Error)
+		}
+		deleted += res.RowsAffected
+	}
+	return deleted, nil
 }

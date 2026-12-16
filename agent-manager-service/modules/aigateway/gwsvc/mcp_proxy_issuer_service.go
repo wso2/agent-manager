@@ -26,6 +26,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -185,7 +186,9 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	if err != nil {
 		return nil, err
 	}
-	// Read before the lock: no other database connection or core call runs while it is held.
+	// Read before the lock: no other database connection or core call runs while it is held. The proxy's version
+	// is checked again under the lock, as a proxy update in between makes these defaults stale.
+	seen := proxyVersion(proxy)
 	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
 	if err != nil {
 		return nil, err
@@ -197,6 +200,9 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	}
 	issuer.Issuer = issuerURL
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		if err := s.requireProxyUnchanged(ctx, ouID, proxy, seen); err != nil {
+			return err
+		}
 		if ok, err := s.repo.IssuerConfigured(ctx, ouID, proxy.UUID, issuerURL); err != nil {
 			return err
 		} else if ok {
@@ -225,6 +231,28 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	return s.afterWrite(ctx, ouID, proxy, issuer)
 }
 
+// proxyVersion is the version stamp of the proxy as resolved: its artifact's updated_at.
+func proxyVersion(proxy *gwmodels.MCPProxy) time.Time {
+	if proxy.Artifact == nil {
+		return time.Time{}
+	}
+	return proxy.Artifact.UpdatedAt
+}
+
+// requireProxyUnchanged runs inside the proxy lock: it refuses the write when the proxy changed since it was
+// resolved, as the default audiences read before the lock may then be stale. A proxy update writes the locked row,
+// so none can commit between this check and the end of the lock.
+func (s *mcpProxyIssuerService) requireProxyUnchanged(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, seen time.Time) error {
+	now, err := s.repo.ProxyVersion(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	if !now.Equal(seen) {
+		return fmt.Errorf("%w: the MCP proxy changed while saving, retry", httpx.ErrConflict)
+	}
+	return nil
+}
+
 // lockedWriteError maps what WithProxyLock returns: a record-not-found that escapes it is the proxy's, as the write
 // maps its own issuer-not-found inside.
 func lockedWriteError(err error) error {
@@ -250,13 +278,18 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 	if err != nil {
 		return nil, err
 	}
-	// Read before the lock: no other database connection or core call runs while it is held.
+	// Read before the lock: no other database connection or core call runs while it is held. The proxy's version
+	// is checked again under the lock, as a proxy update in between makes these defaults stale.
+	seen := proxyVersion(proxy)
 	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
 	if err != nil {
 		return nil, err
 	}
 	var before *string
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		if err := s.requireProxyUnchanged(ctx, ouID, proxy, seen); err != nil {
+			return err
+		}
 		issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
 		if err != nil {
 			return err
@@ -300,22 +333,40 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 	if err != nil {
 		return err
 	}
-	issuer, err := s.load(ctx, ouID, proxy, issuerID)
+	loaded, err := s.load(ctx, ouID, proxy, issuerID)
 	if err != nil {
 		return err
 	}
-	agents, err := s.connectedAgents(ctx, ouID, proxy, issuer.Issuer)
+	// The connected-agents check reads the core, so it runs before the lock; the issuer URL it depends on never
+	// changes, whatever an update does to the rest.
+	agents, err := s.connectedAgents(ctx, ouID, proxy, loaded.Issuer)
 	if err != nil {
 		return err
 	}
 	if len(agents) > 0 {
 		return fmt.Errorf("%w: %d connected agents use this issuer; disconnect them first", httpx.ErrConflict, len(agents))
 	}
-	if err := s.repo.Delete(ctx, ouID, proxy.UUID, issuer.UUID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return gwerr.ErrMCPProxyIssuerNotFound
+	// Loaded again under the lock, so the version removed (and audited) is the one deleted, not one an update
+	// replaced meanwhile.
+	var issuer *gwmodels.MCPProxyIssuer
+	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		var err error
+		if issuer, err = s.repo.Get(ctx, ouID, proxy.UUID, loaded.UUID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyIssuerNotFound
+			}
+			return err
 		}
-		return err
+		if err := s.repo.Delete(ctx, ouID, proxy.UUID, issuer.UUID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyIssuerNotFound
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return lockedWriteError(err)
 	}
 	auditIssuerChange(ctx, issuer, nil)
 	s.logChange(ctx, ouID, "delete", proxy, issuer)

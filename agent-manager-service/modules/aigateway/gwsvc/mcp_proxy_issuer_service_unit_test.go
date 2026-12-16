@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -209,17 +210,25 @@ type issuerFixture struct {
 	agents  map[string]modkit.Agent
 	stored  []gwmodels.MCPProxyIssuer
 	locked  int // WithProxyLock calls
+	// version is the stored version stamp of the proxy; beforeLock runs as the lock is taken.
+	version    time.Time
+	beforeLock func()
 }
 
 func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFixture {
 	t.Helper()
 	f := &issuerFixture{proxies: &fakeProxies{}, logs: &bytes.Buffer{}, agents: map[string]modkit.Agent{}}
-	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New()}
+	f.version = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New(), Artifact: &gwmodels.Artifact{UpdatedAt: f.version}}
 	f.repo = &gwrepomocks.MCPProxyIssuerRepositoryMock{
 		WithProxyLockFunc: func(ctx context.Context, _ string, _ uuid.UUID, fn func(context.Context) error) error {
 			f.locked++
+			if f.beforeLock != nil {
+				f.beforeLock() // a concurrent write that commits before the lock is taken
+			}
 			return fn(ctx)
 		},
+		ProxyVersionFunc: func(context.Context, string, uuid.UUID) (time.Time, error) { return f.version, nil },
 		ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 			return f.stored, nil
 		},

@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"sync"
@@ -194,4 +195,95 @@ func TestWithProxyLockSerializesAndRollsBack(t *testing.T) {
 
 	err = repo.WithProxyLock(ctx, ou, uuid.New(), func(context.Context) error { return nil })
 	require.True(t, errors.Is(err, gorm.ErrRecordNotFound), "a missing proxy is gorm.ErrRecordNotFound")
+}
+
+// ConnectedAgentIDs counts a bound environment, and a connection with the proxy reference but no environment
+// mapping yet, once per agent; it does not count excluded environments.
+func TestConnectedAgentIDsIncludesPendingConnections(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-agents")
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	env := envOf(t, ou, "dev")
+	now := time.Now().UTC()
+	config := func(agent string) string {
+		id := uuid.NewString()
+		require.NoError(t, db.GetDB().Exec(`INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'mcp', ?, ?)`, id, ou, agent, uuid.NewString(), now, now).Error)
+		return id
+	}
+	ref := func(cfg string) {
+		require.NoError(t, db.GetDB().Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp (config_id, org_id, mcp_proxy_id, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?)`, cfg, ou, proxy.UUID, now, now).Error)
+	}
+	envRow := func(cfg string, excluded bool) {
+		require.NoError(t, db.GetDB().Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp_envs (config_id, environment_id, org_id, mcp_proxy_id, excluded, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, cfg, env, ou, proxy.UUID, excluded, now).Error)
+	}
+	bound, pending, excluded, both := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	c := config(bound)
+	ref(c)
+	envRow(c, false)
+	ref(config(pending))
+	c = config(excluded)
+	ref(c)
+	envRow(c, true)
+	c = config(both) // bound and also pending through a second configuration: one agent
+	ref(c)
+	envRow(c, false)
+	ref(config(both))
+
+	got, err := repo.ConnectedAgentIDs(ctx, ou, proxy.UUID)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{bound, pending, both}, got)
+}
+
+// Pruning with more names than a database accepts in one list keeps the same rules.
+func TestPruneRulesForServerWithManyKeepNames(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune-many")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	keep := make([]string, 0, 2500)
+	for i := range 2500 {
+		keep = append(keep, fmt.Sprintf("tool_%d", i))
+	}
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("tool_1"), issuerRule("tool_2499"), issuerRule("gone_a"), issuerRule("gone_b")},
+	}
+	require.NoError(t, repo.Create(ctx, issuer))
+
+	n, err := repo.PruneRulesForServer(ctx, ou, serverID, keep, time.Now().UTC().Add(time.Minute))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	var tools []string
+	for _, r := range got.Rules {
+		tools = append(tools, r.ToolName)
+	}
+	assert.Equal(t, []string{"tool_1", "tool_2499"}, tools)
+
+	// An empty keep list removes every rule in scope.
+	n, err = repo.PruneRulesForServer(ctx, ou, serverID, nil, time.Now().UTC().Add(time.Minute))
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, n)
+}
+
+// ProxyVersion changes when the proxy's artifact is updated.
+func TestProxyVersionFollowsTheProxyUpdate(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-version")
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	v1, err := repo.ProxyVersion(ctx, ou, proxy.UUID)
+	require.NoError(t, err)
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_artifacts SET updated_at = ? WHERE org_id = ? AND id = ?",
+		v1.Add(time.Second), ou, proxy.UUID).Error)
+	v2, err := repo.ProxyVersion(ctx, ou, proxy.UUID)
+	require.NoError(t, err)
+	assert.True(t, v2.After(v1))
+	_, err = repo.ProxyVersion(ctx, ou, uuid.New())
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
 }
