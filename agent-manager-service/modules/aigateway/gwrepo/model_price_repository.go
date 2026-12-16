@@ -72,7 +72,6 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, orgID string, rows []
 	if len(rows) == 0 {
 		return PriceChanges{}, nil
 	}
-	now := dbx.Now()
 	var changes PriceChanges
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Most pushes find every price stored as it is: read what is stored, so those cost no write.
@@ -105,6 +104,8 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, orgID string, rows []
 		for _, h := range held {
 			stored[h.Model] = h
 		}
+		// Read under the lock, so a push that waited is not stamped earlier than the one it waited for.
+		now := dbx.Now()
 		for _, row := range rows {
 			row.OrgID, row.UpdatedAt = orgID, now
 			current, exists := stored[row.Model]
@@ -158,14 +159,10 @@ func equalPtr(a, b *string) bool {
 	return *a == *b
 }
 
-// likeEscape is the escape character of a search's LIKE pattern.
-const likeEscape = "!"
-
 func (r *modelPriceRepository) filtered(ctx context.Context, orgID string, f ModelPriceFilter) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&gwmodels.ModelPrice{}).Where("org_id = ?", orgID)
 	if search := strings.ToLower(strings.TrimSpace(f.Search)); search != "" {
-		escaped := strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_").Replace(search)
-		q = q.Where("LOWER(model) LIKE ? ESCAPE '"+likeEscape+"'", "%"+escaped+"%")
+		q = q.Where("LOWER(model) LIKE ? "+dbx.LikeEscape, dbx.LikePattern(search))
 	}
 	if provider := strings.TrimSpace(f.Provider); provider != "" {
 		q = q.Where("provider = ?", provider)

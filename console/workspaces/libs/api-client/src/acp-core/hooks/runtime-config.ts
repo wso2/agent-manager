@@ -28,3 +28,8 @@ export function useRuntimeConfig() {
     retry: 1,
   });
 }
+
+export function useCostManagementEnabled(): boolean {
+  const { data } = useRuntimeConfig();
+  return data?.costManagementEnabled !== false;
+}

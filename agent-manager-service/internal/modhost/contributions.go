@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
 // ---- manifest checks ----
@@ -268,6 +269,30 @@ func (s moduleSecrets) check(ctx context.Context, orgID, path string, write bool
 	}
 	tx, err := s.conn(ctx, write)
 	return st, tx, kind, owner, err
+}
+
+func (s moduleSecrets) Prepare(ctx context.Context, orgID, path, value string) (context.Context, error) {
+	st, tx, kind, owner, err := s.check(ctx, orgID, path, true)
+	if err != nil {
+		return ctx, err
+	}
+	preparer, ok := st.(interface {
+		Prepare(context.Context, string, string, uuid.UUID, string) (context.Context, error)
+	})
+	if !ok {
+		return ctx, nil
+	}
+	if tx != nil {
+		return ctx, errors.New("module secret preparation requires a context outside the transaction")
+	}
+	return preparer.Prepare(ctx, orgID, kind, owner, value)
+}
+
+func (s moduleSecrets) WithCredentialTransaction(ctx context.Context, db *gorm.DB, fn func(context.Context, *gorm.DB) error) error {
+	if _, isHook := hookTx(ctx); isHook || s.tx != nil {
+		return errors.New("module secret staging requires a context outside the transaction")
+	}
+	return repositories.WithCredentialStaging(ctx, db, fn)
 }
 
 func (s moduleSecrets) Put(ctx context.Context, orgID, path, value string) error {

@@ -89,7 +89,7 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Hub",
-		Description: "AI Hub: subscriptions from developer portals, and publishing MCP servers to API portals",
+		Description: "AI Hub: subscriptions from developer portals, and publishing MCP servers and agents to API portals",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    append(append([]modkit.Setting{}, settings...), publishingManifestSettings...),
 		Permissions: append([]modkit.Permission{
@@ -168,11 +168,15 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks keeps a plan with subscriptions from changing what its subscribers get while the module is off: the
+// DeleteHooks removes a deleted agent's drafts and listing records, in the delete's transaction, whether the
+// module is on or off; the portals are not called, so its listings stay there, as Platform API. It also keeps a plan with subscriptions from changing what its subscribers get while the module is off: the
 // core then has no subscription counter (subplanv1.Subscriptions), and asks this hook instead. Subscriptions belong
-// to the organization, not to a project, agent or environment, so no delete is hooked.
+// to the organization, not to a project, agent or environment, so no other delete is hooked.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceSubscriptionPlan, modkit.Validate, planLockHook(h.DB))
+	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return RemoveAgentListings(req.Tx, req.OrgID, req.ID)
+	})
 }
 
 // planLockHook refuses, with 409, an update of a plan's name, conditions or expiry while subscriptions are on it.

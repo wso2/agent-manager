@@ -20,22 +20,24 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
 - Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
-- Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
+- Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
 
 ## Database rules
 
 ### Column types
 
-| Logical type | SQLite | PostgreSQL 18 | SQL Server 2025 | Oracle 19c |
-|---|---|---|---|---|
-| ID (UUID v7 from the app) | TEXT | UUID | CHAR(36) | CHAR(36) |
-| Short text | TEXT | VARCHAR(n) | NVARCHAR(n) | VARCHAR2(n CHAR) |
-| Long text | TEXT | TEXT | NVARCHAR(MAX) | CLOB |
-| JSON | TEXT + json_valid check | JSONB | JSON | CLOB + IS JSON check |
-| Yes/no | INTEGER 0/1 | BOOLEAN | BIT | NUMBER(1) 0/1 |
-| Whole number | INTEGER | INTEGER / BIGINT | INT / BIGINT | NUMBER(10) / NUMBER(19) |
-| Time (UTC) | TIMESTAMP (stored as ISO 8601 text) | TIMESTAMPTZ | DATETIME2(6) | TIMESTAMP(6) |
-| Binary | BLOB | BYTEA | VARBINARY(MAX) | BLOB |
+| Logical type | SQLite | PostgreSQL 18 | SQL Server 2022 and later |
+|---|---|---|---|
+| ID (UUID v7 from the app) | TEXT | UUID | NCHAR(36) |
+| Short text (n characters) | TEXT | VARCHAR(n) | NVARCHAR(2n) (MAX over 4000) with a check of n characters; NVARCHAR(n) in a key that would not fit SQL Server's key limit widened |
+| Long text | TEXT | TEXT | NVARCHAR(MAX) |
+| JSON | TEXT + json_valid check | JSONB | NVARCHAR(MAX) + `ISJSON(col, VALUE)` check |
+| Yes/no | INTEGER 0/1 | BOOLEAN | BIT |
+| Whole number | INTEGER | INTEGER / BIGINT | INT / BIGINT |
+| Time (UTC) | TIMESTAMP (stored as ISO 8601 text) | TIMESTAMPTZ | DATETIMEOFFSET(6) |
+| Binary | BLOB | BYTEA | VARBINARY(MAX) |
+
+On SQL Server, IDs and text are `NCHAR`/`NVARCHAR` and times `DATETIMEOFFSET`, because the driver sends Go strings as `NVARCHAR` and times as `DATETIMEOFFSET`: a column of another type is converted to compare, which loses its index seek. Every text column there is `COLLATE Latin1_General_100_BIN2` (rule 9). `NVARCHAR(n)` holds n UTF-16 units, and a character outside the Basic Multilingual Plane (an emoji) takes two, so a text column has room for two a character and a check, `LEN(CONCAT(CAST(col AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= n`, keeps the limit in characters as on PostgreSQL (the `_SC` collation counts such a character as one, the appended character makes trailing spaces count, and the `MAX` cast keeps `CONCAT` from cutting that character off a full `NVARCHAR(4000)`). A key or index column is widened too when every key it is in still fits the 1,700-byte limit that way; otherwise it keeps `NVARCHAR(n)`, and a value at its full length there must stay within the Basic Multilingual Plane. A primary key over 900 bytes is nonclustered. A nullable column is declared `NULL`, so a session's `ANSI_NULL_DFLT_OFF` can't make it `NOT NULL`. The validator refuses a Transact-SQL reserved word as a table or column name, and a text foreign key whose SQL Server width would differ from the column it references (one of them in a key too wide to widen). JSON is checked with `ISJSON(col, VALUE)`, which accepts any JSON value, scalars included, as JSONB does; the native `json` type is SQL Server 2025 only, so the schema doesn't use it. JSON is sent to the database as text, never as bytes: SQL Server would take bytes as binary (model fields holding `json.RawMessage` use GORM's `serializer:json`).
 
 ### Rules
 
@@ -43,13 +45,13 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 2. The app generates IDs (time-ordered UUID v7) and sets `created_at` / `updated_at`. No database UUID functions, auto-increment columns or triggers.
 3. "Not set" is always NULL. No empty-string defaults (Oracle stores `''` as NULL).
 4. Hard deletes. No soft-delete columns. The audit log keeps history.
-5. Names of tables, columns, indexes and constraints: lowercase snake_case, at most 63 characters. Text that is unique or indexed stays within 4,000 bytes; long text and JSON are never unique or indexed.
+5. Names of tables, columns, indexes and constraints: lowercase snake_case, at most 63 characters. Text that is unique or indexed stays within 4,000 bytes; long text and JSON are never unique or indexed. A key or index is at most 1,700 bytes on SQL Server, counting `NVARCHAR(n)` as 2n bytes; a primary key over 900 bytes is rendered nonclustered there. `make schema` refuses a wider key.
 6. Every tenant-owned table has `org_id`: the organization's id, which is the `ouId` of its callers' tokens. No table references an organization, as none stores one, so core and module tables alike hold the id with no foreign key. A child points at its parent through a composite key that includes `org_id` (for example (`org_id`, `project_id`) → `projects(org_id, id)`, or (`org_id`, `gateway_id`) → `mod_ai_gateway_gateways` in a module), so a row can never point at another org's data. A few module keys use the parent's key alone (for example (`gateway_id`, `environment_id`) → `gateway_environments` from `environment_default_gateways`), so the service keeps those in one organization.
-7. One cascade path per table (SQL Server rejects more). Cascades follow project › agent; anything else is deleted by the service.
+7. One cascade path per table (SQL Server rejects more), and no cascade from a table to itself (SQL Server rejects it). Cascades follow project › agent; anything else is deleted by the service.
 8. No unique keys on nullable columns (SQL Server allows only one NULL in a unique key).
-9. Comparisons are case-sensitive on all four databases. On SQL Server, key text columns use a case-sensitive collation.
-10. No database-specific SQL in queries: every query is written once and runs unchanged on all four databases, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Only connection setup, DDL (rule 11) and the mapping of Oracle errors differ per database. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, SQLite silently drops row locks, and the Oracle dialect has no `FOR SHARE` and doesn't translate duplicate-key errors.
-11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` (core, then modules in name order, with their history rows), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
+9. Comparisons are case-sensitive on every database. On SQL Server every text column uses the binary collation `Latin1_General_100_BIN2`, whatever the database's default; case-insensitive searches lower both sides (`LOWER(col) LIKE LOWER(?)`).
+10. No database-specific SQL in queries: every query is written once and runs unchanged on every database, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Paging is GORM's `Limit` and `Offset`, never raw `LIMIT` (SQL Server has `OFFSET … FETCH`), and search patterns come from `dbx.LikePattern` with `dbx.LikeEscape`, which also escape `[` (a character class in SQL Server's `LIKE`). Only connection setup, DDL (rule 11), error mapping (`pkg/dberr`) and the steps in `pkg/dbx` differ per database: `ReadSnapshot` (one snapshot for several reads; on SQL Server on a connection of its own, as SQL Server keeps a session's isolation level after its transaction), `BoundStatements` (PostgreSQL's `statement_timeout`; SQL Server's `LOCK_TIMEOUT`, which bounds only a lock wait, so a module statement stuck any other way fails the whole operation there), and the savepoint steps (`ReleaseSavepoint`, and `RollbackToSavepoint`, which reports `ErrTxEnded` when SQL Server ended the transaction, as it does for a deadlock victim). `db/portability_test.go` refuses new database-specific SQL. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, and SQLite silently drops row locks.
+11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` and SQL Server's into `deployments/compose/db/sqlserver/schema.sql` (core, then modules in name order, with their history rows, in one transaction), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
 12. Time on SQLite: columns are declared `TIMESTAMP` because the pure-Go driver only parses stored text back into a time for columns declared DATE, DATETIME or TIMESTAMP (a TEXT column fails to scan). Values stay ISO 8601 text, always UTC, in the driver's layout `2006-01-02 15:04:05.999999999-07:00` (pinned with `_time_format=sqlite` in the connection string). UTC values end in `+00:00`, and because `+` sorts before `.`, text order is time order even with mixed fractional seconds; a `Z` suffix would break that. Times computed in SQL (`MAX(created_at)`, `COALESCE(...)`) lose the declared type on SQLite and come back as strings: compute them in the app or scan them as text. Reading a TIMESTAMP column into a Go string does not return the stored text (the driver parses it and database/sql formats it as RFC 3339), so never compare times as strings in Go; use `CAST(col AS TEXT)` when the raw stored text is needed.
 
 ### locks
@@ -344,7 +346,95 @@ Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_V
 
 During an upgrade or rollback involving a pre-vault binary, keep the local vault, use the same `ENCRYPTION_KEY` on all replicas, and leave `SECRET_VAULT_BIND_LOCAL_ROWS=false` (the default). The local vault writes the legacy AES-GCM format in this mode. After all replicas support the vault and the rollback window has closed, set `SECRET_VAULT_BIND_LOCAL_ROWS=true` to bind newly written local ciphertext to its organization and secret ID. Existing values remain readable and are resealed on update. Enabling row binding, switching to an external vault, or rotating the encryption key can make newly written credentials unreadable by pre-vault replicas. Turning row binding off changes future writes only.
 
-An external vault is never written inside a request's transaction. A write seals the value into the row with `local`, so it is readable at once, and queues a `promote` job; a delete, or a write that replaces an external value, queues a `destroy` job for it. Both commit or roll back with the change. After the commit a worker writes the value to the external vault as a new entry or version, points the row at it, and removes the value it replaced. A rolled-back change has therefore written nothing to the external vault, and the value a committed row points to stays readable until a later commit replaces it.
+### Standalone OpenBao
+
+Run OpenBao independently of AMP and enable a dedicated KV v2 mount. Follow the [Compose setup](../../deployments/compose/README.md#store-secrets-in-openbao) to install the policy, create an AppRole and provision its secret ID file. For a custom mount, replace the `secret/` prefix on all three KV policy paths with the mount name followed by `/`. Leave the auth and system paths unchanged.
+
+Use AppRole for production. Set `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR`, `OPENBAO_AUTH_METHOD=approle`, `OPENBAO_APPROLE_ROLE_ID` and `OPENBAO_APPROLE_SECRET_ID_FILE`. Leave `OPENBAO_TOKEN` unset. The [configuration reference](configuration.md#secrets-and-state) distinguishes the auth mount (`OPENBAO_APPROLE_MOUNT`) from the KV mount (`OPENBAO_KV_MOUNT`). In Compose, set these in `amp.yaml`.
+
+```yaml
+secret:
+  vault_provider: openbao
+openbao:
+  addr: https://openbao.example.com:8200
+  auth_method: approle
+  approle_mount: approle
+  approle_role_id: YOUR_ROLE_ID
+  approle_secret_id_file: /run/secrets/openbao-secret-id
+  kv_mount: secret
+```
+
+For development with a fixed token, omit `auth_method` and all `approle_*` keys and use `token: "${file:/run/secrets/openbao-token}"` instead.
+
+For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The separate `GET /healthz/vault` check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+
+For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz/vault` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
+
+```hcl
+path "secret/data/amp/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/destroy/amp/*" {
+  capabilities = ["update"]
+}
+path "secret/metadata/amp/*" {
+  capabilities = ["delete"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
+  capabilities = ["update"]
+}
+```
+
+The API writes each credential to its own immutable OpenBao path and commits only its reference in SQL. The `ciphertext` and `key_id` columns are null for OpenBao rows, and no promotion job stages the value in SQL. Old locally encrypted credentials stay readable and move to OpenBao when rewritten. Keep `OPENBAO_ADDR` and `OPENBAO_KV_MOUNT` pointed at the original mount while it holds referenced values. If you switch back to local writes, set `SECRET_VAULT_READERS=openbao` to keep existing references readable and allow cleanup.
+
+The API reserves a cleanup job before staging a credential in OpenBao, outside the owning SQL transaction. Committing the reference cancels the cleanup job atomically. If the write fails, SQL rolls back, or the API exits before commit, the previous committed credential remains readable and the worker permanently destroys the abandoned value after the staging window. OpenBao retains a metadata tombstone to prevent delayed writes from recreating the value. Replaced and deleted committed credentials are reclaimed by the normal job worker. A failed vault check returns 503 from `/healthz/vault`. The database readiness endpoint `/healthz` remains independent of vault availability.
+
+Module code writes through `rt.Secrets()`. Under OpenBao, a `Put` inside a transaction (`In(tx)`) needs the context returned by `Prepare` for the same path and value, called before the transaction opens. Hooks run inside the core's transaction, so they can read and delete module secrets but cannot write them under OpenBao.
+
+To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `agent-manager-service`. The suite runs `TestStandaloneOpenBaoReferenceOnly` and `TestStandaloneOpenBaoAppRole` when the address is set.
+
+
+### HashiCorp Vault
+
+HashiCorp Vault serves the same KV v2, token and AppRole API as OpenBao, so the `hcvault` provider is the same vault (`agent-manager-service/vault/kvv2`) under its own name: everything above applies, with `SECRET_VAULT_PROVIDER=hcvault`, `HCVAULT_*` settings in place of `OPENBAO_*`, and an `hcvault:` block in `amp.yaml`. Rows it writes record `hcvault` in `provider`, so values written to OpenBao stay readable only while `openbao` is loaded as a reader. On Vault Enterprise or HCP Vault Dedicated, set `HCVAULT_NAMESPACE` (for example `admin`); AMP sends it as `X-Vault-Namespace` on every request, logins included, and the paths below stay relative to it.
+
+For a mount named `secret`, the API token needs this Vault policy, the same as OpenBao's. It is kept in `agent-manager-service/vault/hashicorp/policy.hcl`, and the standalone bundle ships a copy as `hcvault-policy.hcl`; CI runs the Vault tests with tokens limited to it:
+
+```hcl
+path "secret/data/amp/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/destroy/amp/*" {
+  capabilities = ["update"]
+}
+path "secret/metadata/amp/*" {
+  capabilities = ["delete"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
+  capabilities = ["update"]
+}
+```
+
+To test against a disposable server, start `vault server -dev -dev-listen-address=127.0.0.1:8200` and export `HCVAULT_ADDR=http://127.0.0.1:8200` and the dev token as `HCVAULT_TOKEN` before `make test-integration`. The suite then runs `TestStandaloneHashiCorpVaultReferenceOnly` and `TestStandaloneHashiCorpVaultAppRole`. Both servers can be tested in one run on different ports.
+
+An external vault is never written inside a request's transaction. External vaults use one of two workflows:
+
+- **Reference-only staging (OpenBao, HashiCorp Vault).** Before the owning SQL transaction opens, the API queues an `abandon` job for a reserved reference and writes the value to that reference in the external vault. The transaction then commits only the reference in the row, with `ciphertext` and `key_id` null, and deletes the `abandon` job in the same commit. If the write fails, SQL rolls back, or the API exits before commit, the `abandon` job outlives the staging window and the worker destroys the staged value. The value a committed row points to stays readable until a later commit replaces it.
+- **SQL-first promotion (legacy external vaults).** A write seals the value into the row with `local`, so it is readable at once, and queues a `promote` job in the same transaction. After the commit a worker writes the value to the external vault as a new entry or version, points the row at it, and removes the value it replaced. A rolled-back change has written nothing to the external vault.
+
+In both workflows a delete, or a write that replaces an external value, queues a `destroy` job for the old value, which commits or rolls back with the change.
 
 ### secret_jobs
 
@@ -353,8 +443,8 @@ An external vault is never written inside a request's transaction. A write seals
 |---|---|---|---|
 | id | ID | no | PK |
 | org_id, secret_id, owner_kind | ID, ID, short text (32) | no | The secret the job is for, kept so the job outlives it. No foreign keys. |
-| action | short text (16) | no | `promote` or `destroy` |
-| provider, external_ref | short text (16), short text (512) | yes | `destroy`: the value to remove. `promote`: the external value the promoted version replaces, removed once the row points at the new one. Cleared on a promotion a later write or delete took over. |
+| action | short text (16) | no | `promote`, `destroy` or `abandon` |
+| provider, external_ref | short text (16), short text (512) | yes | `destroy`: the value to remove. `abandon`: the reference staged before the owning transaction, destroyed if that transaction never commits it. `promote`: the external value the promoted version replaces, removed once the row points at the new one. Cleared on a promotion a later write or delete took over. |
 | staged_provider, staged_ref | short text (16), short text (512) | yes | `promote`: reserved provider and reference persisted before the external write. Retries reuse the reference. A superseded promotion queues it for cleanup. |
 | version | whole number | yes | `promote`: the secrets.version it promotes. NULL once superseded. |
 | attempts, last_error | whole number, long text | no, yes | Failures so far; the job is retried with backoff (15 s doubling to an hour) until it succeeds. |
@@ -362,7 +452,7 @@ An external vault is never written inside a request's transaction. A write seals
 | claimed_by, claimed_until | short text (255), time | yes | Renewed during vault calls. Publication and cleanup handoff verify the current claim in the same transaction. |
 | created_at | time | no | |
 
-Indexes (available_at, id), (secret_id), (provider, external_ref). A `destroy` job removes nothing a committed row, or a pending promotion, still refers to; it is dropped instead. Every step is safe to repeat.
+Indexes (available_at, id), (secret_id), (provider, external_ref). A `destroy` job removes nothing a committed row, or a pending promotion, still refers to; it is dropped instead. An `abandon` job is deleted by the commit that adopts its reference, so one that runs destroys a value no row refers to. Every step is safe to repeat.
 
 ## Gateways, LLM, MCP and A2A
 
@@ -525,7 +615,7 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
+Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres,sqlserver}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
 ### schema_migrations
 
@@ -649,7 +739,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies and A2A agents to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -681,10 +771,10 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | display_name | short text (255) | no | |
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
-| endpoint_url | short text (2048) | no | The gateway URL |
+| endpoint_url | short text (2048) | no | The gateway URL; for an agent, the URL it was reached on when the listing was saved (the gateway's, or its own when the gateway doesn't serve it), empty when neither was known |
 | production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
-| card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
+| card_url | short text (2048) | yes | Agents: where A2A clients read the card, as the console saved it (it offers the gateway's); null for none |
 | definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
 | synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
 | agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |

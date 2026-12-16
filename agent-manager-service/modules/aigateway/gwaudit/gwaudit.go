@@ -191,7 +191,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
 		"budget:delete":        {"budgetName": "name"},
 		// An import: the budgets it created and the ones it updated.
-		"budget:import":           {"createdCount": "count", "updatedCount": "count"},
+		"budget:import": {
+			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
+		},
 		"mcp_proxy_issuer:create": issuerFields,
 		"mcp_proxy_issuer:update": issuerFields,
 

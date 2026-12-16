@@ -303,6 +303,123 @@ func (e AgentProvisioningKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentPublicationDraftRequestAgentVisibility.
+const (
+	AgentPublicationDraftRequestAgentVisibilityHIDDEN  AgentPublicationDraftRequestAgentVisibility = "HIDDEN"
+	AgentPublicationDraftRequestAgentVisibilityVISIBLE AgentPublicationDraftRequestAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationDraftRequestAgentVisibility enum.
+func (e AgentPublicationDraftRequestAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationDraftRequestAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationDraftRequestAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationDraftResponseAgentVisibility.
+const (
+	AgentPublicationDraftResponseAgentVisibilityHIDDEN  AgentPublicationDraftResponseAgentVisibility = "HIDDEN"
+	AgentPublicationDraftResponseAgentVisibilityVISIBLE AgentPublicationDraftResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationDraftResponseAgentVisibility enum.
+func (e AgentPublicationDraftResponseAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationDraftResponseAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationDraftResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationListResponseCardStatus.
+const (
+	AgentPublicationListResponseCardStatusFAILED     AgentPublicationListResponseCardStatus = "FAILED"
+	AgentPublicationListResponseCardStatusNOTEXPOSED AgentPublicationListResponseCardStatus = "NOT_EXPOSED"
+	AgentPublicationListResponseCardStatusNOTREADY   AgentPublicationListResponseCardStatus = "NOT_READY"
+	AgentPublicationListResponseCardStatusREADY      AgentPublicationListResponseCardStatus = "READY"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationListResponseCardStatus enum.
+func (e AgentPublicationListResponseCardStatus) Valid() bool {
+	switch e {
+	case AgentPublicationListResponseCardStatusFAILED:
+		return true
+	case AgentPublicationListResponseCardStatusNOTEXPOSED:
+		return true
+	case AgentPublicationListResponseCardStatusNOTREADY:
+		return true
+	case AgentPublicationListResponseCardStatusREADY:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationResponseAgentVisibility.
+const (
+	AgentPublicationResponseAgentVisibilityHIDDEN  AgentPublicationResponseAgentVisibility = "HIDDEN"
+	AgentPublicationResponseAgentVisibilityVISIBLE AgentPublicationResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationResponseAgentVisibility enum.
+func (e AgentPublicationResponseAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationResponseAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationResponseStatus.
+const (
+	AgentPublicationResponseStatusDEPRECATED AgentPublicationResponseStatus = "DEPRECATED"
+	AgentPublicationResponseStatusPUBLISHED  AgentPublicationResponseStatus = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationResponseStatus enum.
+func (e AgentPublicationResponseStatus) Valid() bool {
+	switch e {
+	case AgentPublicationResponseStatusDEPRECATED:
+		return true
+	case AgentPublicationResponseStatusPUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationSummaryState.
+const (
+	AgentPublicationSummaryStateDEPRECATED AgentPublicationSummaryState = "DEPRECATED"
+	AgentPublicationSummaryStateDRAFT      AgentPublicationSummaryState = "DRAFT"
+	AgentPublicationSummaryStatePUBLISHED  AgentPublicationSummaryState = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationSummaryState enum.
+func (e AgentPublicationSummaryState) Valid() bool {
+	switch e {
+	case AgentPublicationSummaryStateDEPRECATED:
+		return true
+	case AgentPublicationSummaryStateDRAFT:
+		return true
+	case AgentPublicationSummaryStatePUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentThunderStatus.
 const (
 	AgentThunderStatusCompleted  AgentThunderStatus = "completed"
@@ -1457,16 +1574,16 @@ func (e MCPProxyPublicationDraftResponseAgentVisibility) Valid() bool {
 
 // Defines values for MCPProxyPublicationResponseAgentVisibility.
 const (
-	HIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
-	VISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
+	MCPProxyPublicationResponseAgentVisibilityHIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
+	MCPProxyPublicationResponseAgentVisibilityVISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
 )
 
 // Valid indicates whether the value is a known member of the MCPProxyPublicationResponseAgentVisibility enum.
 func (e MCPProxyPublicationResponseAgentVisibility) Valid() bool {
 	switch e {
-	case HIDDEN:
+	case MCPProxyPublicationResponseAgentVisibilityHIDDEN:
 		return true
-	case VISIBLE:
+	case MCPProxyPublicationResponseAgentVisibilityVISIBLE:
 		return true
 	default:
 		return false
@@ -2108,28 +2225,28 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 
 // Defines values for GetLLMProxyDeploymentsParamsStatus.
 const (
-	GetLLMProxyDeploymentsParamsStatusARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
-	GetLLMProxyDeploymentsParamsStatusFAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
+	ARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
+	DEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
+	DEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
+	FAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
+	UNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
+	UNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
 )
 
 // Valid indicates whether the value is a known member of the GetLLMProxyDeploymentsParamsStatus enum.
 func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	switch e {
-	case GetLLMProxyDeploymentsParamsStatusARCHIVED:
+	case ARCHIVED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYED:
+	case DEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYING:
+	case DEPLOYING:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusFAILED:
+	case FAILED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
+	case UNDEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYING:
+	case UNDEPLOYING:
 		return true
 	default:
 		return false
@@ -2297,6 +2414,9 @@ type APIPortalConnectionCheckResponse struct {
 // APIPortalConnectionCheckResponseFailure Why the call failed; absent when ok.
 type APIPortalConnectionCheckResponseFailure string
 
+// AgentCard An A2A Agent Card, as the agent or the gateway serves it.
+type AgentCard map[string]interface{}
+
 // AgentCardCORSConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 type AgentCardCORSConfig struct {
 	// AllowCredentials Whether credentials are allowed. Cannot be true when allowOrigin contains "*".
@@ -2341,6 +2461,21 @@ type AgentCardResponseSource string
 
 // AgentCardResponseStatus pending while a fetch is due or retrying; failed once the retry budget ran out.
 type AgentCardResponseStatus string
+
+// AgentCardSkill defines model for AgentCardSkill.
+type AgentCardSkill struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+	Name        string `json:"name"`
+}
+
+// AgentCardSummary What a listing's Agent Card offers; empty values when it has none.
+type AgentCardSummary struct {
+	Description string           `json:"description"`
+	Name        string           `json:"name"`
+	Skills      []AgentCardSkill `json:"skills"`
+	Version     string           `json:"version"`
+}
 
 // AgentConfigEnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 type AgentConfigEnvironmentVariables = []EnvironmentVariableConfig
@@ -2740,6 +2875,181 @@ type AgentProvisioningKind string
 // AgentProvisioningType Whether the agent runs on the platform (`internal`) or outside it (`external`)
 type AgentProvisioningType = string
 
+// AgentPublicationDraftRequest defines model for AgentPublicationDraftRequest.
+type AgentPublicationDraftRequest struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility *AgentPublicationDraftRequestAgentVisibility `json:"agentVisibility,omitempty"`
+
+	// CardUrl Where A2A clients read the agent's card, an absolute http(s) URL the portal shows (it never fetches it); empty for none. cardUrl in the agent's publications is the URL to offer.
+	CardUrl     *string `json:"cardUrl,omitempty"`
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels *[]string `json:"labels,omitempty"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners *ListingOwners `json:"owners,omitempty"`
+
+	// ProductionUrl The A2A endpoint the listing shows: an absolute http(s) URL, kept as saved. Publishing needs it (the portal lists an A2A agent only with its endpoint); agentUrl in the agent's publications is the URL to offer.
+	ProductionUrl *string `json:"productionUrl,omitempty"`
+
+	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+	SandboxUrl *string   `json:"sandboxUrl,omitempty"`
+	Tags       *[]string `json:"tags,omitempty"`
+	Version    string    `json:"version"`
+}
+
+// AgentPublicationDraftRequestAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationDraftRequestAgentVisibility string
+
+// AgentPublicationDraftResponse defines model for AgentPublicationDraftResponse.
+type AgentPublicationDraftResponse struct {
+	// AgentCard What a listing's Agent Card offers; empty values when it has none.
+	AgentCard AgentCardSummary `json:"agentCard"`
+	AgentName string           `json:"agentName"`
+
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility AgentPublicationDraftResponseAgentVisibility `json:"agentVisibility"`
+
+	// CardUrl Where A2A clients read the agent's card, as saved; empty for none.
+	CardUrl     string `json:"cardUrl"`
+	Description string `json:"description"`
+	DisplayName string `json:"displayName"`
+
+	// EndpointUrl The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the gateway doesn't serve it; empty when neither was known.
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+
+	// ProductionUrl The A2A endpoint the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProjectName   string `json:"projectName"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string    `json:"sandboxUrl"`
+	Tags       []string  `json:"tags"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	UpdatedBy  string    `json:"updatedBy"`
+	Version    string    `json:"version"`
+}
+
+// AgentPublicationDraftResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationDraftResponseAgentVisibility string
+
+// AgentPublicationListResponse The agent's listings, one per portal, and what a new listing starts from. Not paginated.
+type AgentPublicationListResponse struct {
+	// AgentCard An A2A Agent Card, as the agent or the gateway serves it.
+	AgentCard *AgentCard `json:"agentCard,omitempty"`
+
+	// AgentUrl The A2A endpoint the agent is reached on now, to offer as a draft's production URL. Left out when unknown.
+	AgentUrl *string `json:"agentUrl,omitempty"`
+
+	// CardStatus READY when the agent's Agent Card can be listed (agentCard is set); NOT_READY while it is being fetched (through the gateway when the gateway serves the agent, else from its registered card URL); FAILED when fetching it failed for good, so the card URL or the agent needs fixing; NOT_EXPOSED when the gateway doesn't serve the agent and it has no card URL registered.
+	CardStatus AgentPublicationListResponseCardStatus `json:"cardStatus"`
+
+	// CardUrl Where A2A clients read the agent's card now, to offer as a draft's card URL. Left out when unknown.
+	CardUrl *string `json:"cardUrl,omitempty"`
+
+	// Count Number of items.
+	Count int32 `json:"count"`
+
+	// Direct True when the gateway doesn't serve the agent, so agentUrl, cardUrl and agentCard are the agent's own.
+	Direct *bool                     `json:"direct,omitempty"`
+	List   []AgentPublicationSummary `json:"list"`
+}
+
+// AgentPublicationListResponseCardStatus READY when the agent's Agent Card can be listed (agentCard is set); NOT_READY while it is being fetched (through the gateway when the gateway serves the agent, else from its registered card URL); FAILED when fetching it failed for good, so the card URL or the agent needs fixing; NOT_EXPOSED when the gateway doesn't serve the agent and it has no card URL registered.
+type AgentPublicationListResponseCardStatus string
+
+// AgentPublicationResponse defines model for AgentPublicationResponse.
+type AgentPublicationResponse struct {
+	// AgentCard What a listing's Agent Card offers; empty values when it has none.
+	AgentCard AgentCardSummary `json:"agentCard"`
+	AgentName string           `json:"agentName"`
+
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility AgentPublicationResponseAgentVisibility `json:"agentVisibility"`
+
+	// CardUrl Where A2A clients read the agent's card, as published; empty for none.
+	CardUrl     string `json:"cardUrl"`
+	Description string `json:"description"`
+	DisplayName string `json:"displayName"`
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+	PortalName   string        `json:"portalName"`
+
+	// ProductionUrl The A2A endpoint the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProjectName   string `json:"projectName"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string                         `json:"sandboxUrl"`
+	Status     AgentPublicationResponseStatus `json:"status"`
+	Tags       []string                       `json:"tags"`
+
+	// UpdatedAt When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// UpdatedBy Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	Version   string `json:"version"`
+
+	// ViewUrl The listing's page on the portal.
+	ViewUrl string `json:"viewUrl"`
+}
+
+// AgentPublicationResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationResponseAgentVisibility string
+
+// AgentPublicationResponseStatus defines model for AgentPublicationResponse.Status.
+type AgentPublicationResponseStatus string
+
+// AgentPublicationSummary defines model for AgentPublicationSummary.
+type AgentPublicationSummary struct {
+	// DisplayName The published listing's, or the draft's when not published.
+	DisplayName string `json:"displayName"`
+
+	// HasDraft A draft exists; for a published agent, it holds changes not yet published.
+	HasDraft     bool   `json:"hasDraft"`
+	PortalHandle string `json:"portalHandle"`
+	PortalName   string `json:"portalName"`
+
+	// State PUBLISHED or DEPRECATED when the portal lists the agent (as its status there); DRAFT when only a draft exists.
+	State AgentPublicationSummaryState `json:"state"`
+
+	// UpdatedAt When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
+	ViewUrl   *string    `json:"viewUrl,omitempty"`
+}
+
+// AgentPublicationSummaryState PUBLISHED or DEPRECATED when the portal lists the agent (as its status there); DRAFT when only a draft exists.
+type AgentPublicationSummaryState string
+
 // AgentRegenerateSecretResponse Response for rotating an AgentID secret
 type AgentRegenerateSecretResponse struct {
 	ClientId string `json:"clientId"`
@@ -3081,7 +3391,7 @@ type BudgetLimit struct {
 	// Period UTC calendar periods; a week starts on Monday
 	Period BudgetLimitPeriod `json:"period"`
 
-	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
 }
 
@@ -3136,7 +3446,7 @@ type BudgetSpec struct {
 	// Exemptions Traffic not counted or blocked by this budget
 	Exemptions *[]BudgetExemption `json:"exemptions,omitempty"`
 
-	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. An llmProvider, project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
+	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. A project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
 	Filters *[]BudgetFilter `json:"filters,omitempty"`
 	Limit   BudgetLimit     `json:"limit"`
 
@@ -3150,7 +3460,7 @@ type BudgetSpec struct {
 // BudgetSpecStatus An inactive budget is stored and listed but not enforced
 type BudgetSpecStatus string
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	// Expression attribute only, required: CEL returning a string or list(string)
 	Expression *string         `json:"expression,omitempty"`
@@ -3367,6 +3677,11 @@ type ConfigResponse struct {
 	// on the service is the single switch for the whole path rather than
 	// one half of it. Absent is treated as false.
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
+
+	// CostManagementEnabled Whether cost management is on (the AI gateway module's
+	// COST_MANAGEMENT_ENABLED). The console hides the Cost pages when
+	// false. Absent is treated as true.
+	CostManagementEnabled *bool `json:"costManagementEnabled,omitempty"`
 
 	// EventsEnabled Whether this deployment delivers platform events to event
 	// destinations, that is, whether it runs an event bus (EVENTS_MODE is
@@ -7057,6 +7372,12 @@ type RotateLLMConfigAPIKeyParams struct {
 	Project string `form:"project" json:"project"`
 }
 
+// ListAgentPublicationsParams defines parameters for ListAgentPublications.
+type ListAgentPublicationsParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // GetAgentRolesParams defines parameters for GetAgentRoles.
 type GetAgentRolesParams struct {
 	// Environment Environment name to read the agent's roles for
@@ -7098,6 +7419,143 @@ type ListAPIPortalsParamsSortBy string
 
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
+
+// DeprecateAgentParams defines parameters for DeprecateAgent.
+type DeprecateAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftParams defines parameters for GetAgentPublicationDraft.
+type GetAgentPublicationDraftParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftParams defines parameters for SaveAgentPublicationDraft.
+type SaveAgentPublicationDraftParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+
+	// IfNoneMatch * makes the draft only while there is neither a draft nor a published listing.
+	IfNoneMatch *ListingIfNoneMatch `json:"If-None-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftDefinitionParams defines parameters for GetAgentPublicationDraftDefinition.
+type GetAgentPublicationDraftDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// ReplaceAgentPublicationDraftDefinitionParams defines parameters for ReplaceAgentPublicationDraftDefinition.
+type ReplaceAgentPublicationDraftDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteAgentPublicationDraftLandingPageParams defines parameters for DeleteAgentPublicationDraftLandingPage.
+type DeleteAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftLandingPageParams defines parameters for GetAgentPublicationDraftLandingPage.
+type GetAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftLandingPageParams defines parameters for SaveAgentPublicationDraftLandingPage.
+type SaveAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteAgentPublicationDraftThumbnailParams defines parameters for DeleteAgentPublicationDraftThumbnail.
+type DeleteAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftThumbnailParams defines parameters for GetAgentPublicationDraftThumbnail.
+type GetAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftThumbnailMultipartBody defines parameters for SaveAgentPublicationDraftThumbnail.
+type SaveAgentPublicationDraftThumbnailMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// SaveAgentPublicationDraftThumbnailParams defines parameters for SaveAgentPublicationDraftThumbnail.
+type SaveAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationParams defines parameters for GetAgentPublication.
+type GetAgentPublicationParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationDefinitionParams defines parameters for GetAgentPublicationDefinition.
+type GetAgentPublicationDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationLandingPageParams defines parameters for GetAgentPublicationLandingPage.
+type GetAgentPublicationLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationThumbnailParams defines parameters for GetAgentPublicationThumbnail.
+type GetAgentPublicationThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// PublishAgentParams defines parameters for PublishAgent.
+type PublishAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// UnpublishAgentParams defines parameters for UnpublishAgent.
+type UnpublishAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
 
 // DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
 type DeprecateMCPProxyParams struct {
@@ -7169,7 +7627,7 @@ type UnpublishMCPProxyParams struct {
 
 // ListBudgetsParams defines parameters for ListBudgets.
 type ListBudgetsParams struct {
-	// Filter type:id, with type project, agent, apiKey or llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	// Filter type:id, with type project, agent, apiKey or llmProvider. For project, apiKey and llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Search Budgets whose name, display name or a label contains this text, ignoring case.
@@ -7689,6 +8147,15 @@ type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 
 // UpdateAPIPortalJSONRequestBody defines body for UpdateAPIPortal for application/json ContentType.
 type UpdateAPIPortalJSONRequestBody = ApiPortalDocument
+
+// SaveAgentPublicationDraftJSONRequestBody defines body for SaveAgentPublicationDraft for application/json ContentType.
+type SaveAgentPublicationDraftJSONRequestBody = AgentPublicationDraftRequest
+
+// ReplaceAgentPublicationDraftDefinitionJSONRequestBody defines body for ReplaceAgentPublicationDraftDefinition for application/json ContentType.
+type ReplaceAgentPublicationDraftDefinitionJSONRequestBody = AgentCard
+
+// SaveAgentPublicationDraftThumbnailMultipartRequestBody defines body for SaveAgentPublicationDraftThumbnail for multipart/form-data ContentType.
+type SaveAgentPublicationDraftThumbnailMultipartRequestBody SaveAgentPublicationDraftThumbnailMultipartBody
 
 // SaveMCPProxyPublicationDraftJSONRequestBody defines body for SaveMCPProxyPublicationDraft for application/json ContentType.
 type SaveMCPProxyPublicationDraftJSONRequestBody = MCPProxyPublicationDraftRequest

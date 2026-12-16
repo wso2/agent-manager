@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -82,4 +83,15 @@ func TestEventsController_SavedSubscriptionSurvivesDescribeFailure(t *testing.T)
 	w = httptest.NewRecorder()
 	h.GetSubscription(w, r)
 	assert.Equal(t, http.StatusInternalServerError, w.Code, "a read with nothing saved still reports the failure")
+}
+
+// A module that refuses a change to a channel is answered with its status and its words.
+func TestWriteEventsErrorKeepsAModuleRefusal(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodDelete, "/event-destinations/x", nil)
+
+	writeEventsError(w, r, modkit.Reject("remove its policy first"), "Failed to delete event destination")
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "remove its policy first")
 }

@@ -324,3 +324,18 @@ func TestListEnvironmentScopesExcludesProjectProxies(t *testing.T) {
 	assert.False(t, f.AllProjects, "the user-facing scope catalog must not sweep project proxies")
 	assert.Nil(t, f.ProjectUUID)
 }
+
+// An update of a missing proxy returns the lookup error before resolving its upstream server.
+func TestUpdateMissingProxyReturnsNotFound(t *testing.T) {
+	for name, missing := range map[string]error{"record": gorm.ErrRecordNotFound, "proxy": gwerr.ErrMCPProxyNotFound} {
+		svc := &MCPProxyService{
+			repo: &gwrepomocks.MCPProxyRepositoryMock{
+				GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return nil, missing },
+			},
+		}
+		_, err := svc.Update(context.Background(), "org", "missing-mcp", &gwmodels.MCPProxyDTO{
+			ID: "missing-mcp", Name: "x", Version: "v1",
+		})
+		require.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound, name)
+	}
+}

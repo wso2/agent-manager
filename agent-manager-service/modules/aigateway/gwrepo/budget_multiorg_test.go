@@ -162,10 +162,12 @@ func TestMultiOrg_BudgetUsageStaysWithItsBudget(t *testing.T) {
 		}
 	}
 	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{rep(idA, a, "10"), rep(idB, b, "99")}, nil, nil))
-	rowsA, _ := repo.ForBudgets(ctx, a, []uuid.UUID{idA, idB})
+	rowsA, err := repo.ForBudgets(ctx, a, []uuid.UUID{idA, idB})
+	require.NoError(t, err)
 	require.Len(t, rowsA, 1, "asking A for B's id too returns only A's usage")
 	assert.Equal(t, "10", rowsA[0].Spent)
-	rowsB, _ := repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	rowsB, err := repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Empty(t, rowsB, "B asking for A's budget id gets nothing")
 
 	// A lower report for A does not lower B, a higher one does not raise it.
@@ -178,9 +180,11 @@ func TestMultiOrg_BudgetUsageStaysWithItsBudget(t *testing.T) {
 	forged := rep(idA, b, "1")
 	forged.BudgetUsageID = uuid.New()
 	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{forged}, nil, nil))
-	rowsA, _ = repo.ForBudgets(ctx, a, []uuid.UUID{idA})
+	rowsA, err = repo.ForBudgets(ctx, a, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Len(t, rowsA, 1, "usage of org A's budget filed under org B must not be stored")
-	rowsB, _ = repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	rowsB, err = repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Empty(t, rowsB)
 
 	// Deleting A's budget removes only A's usage.

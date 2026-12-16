@@ -94,6 +94,9 @@ func (e *BudgetKeyTakenError) Error() string { return fmt.Sprintf("budget key %q
 func (e *BudgetKeyTakenError) Unwrap() error { return gwerr.ErrBudgetAlreadyExists }
 
 func (r *budgetRepository) CreateForControlPlane(ctx context.Context, budget *gwmodels.Budget, name string) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return createControlPlaneBudget(tx, budget, name)
 	})
@@ -102,6 +105,11 @@ func (r *budgetRepository) CreateForControlPlane(ctx context.Context, budget *gw
 func (r *budgetRepository) CreateManyForControlPlane(ctx context.Context, budgets []*gwmodels.Budget, names []string, updates []*gwmodels.Budget) error {
 	if len(budgets) != len(names) {
 		return fmt.Errorf("got %d budgets and %d names", len(budgets), len(names))
+	}
+	for _, b := range slices.Concat(budgets, updates) {
+		if b.OrgID == "" {
+			return errNoOrganization
+		}
 	}
 	// In name order, so two bulk creates of the same new names cannot each hold one the other waits for.
 	order := make([]int, len(names))
@@ -164,6 +172,9 @@ func budgetConflict(tx *gorm.DB, budget *gwmodels.Budget, name string) error {
 }
 
 func (r *budgetRepository) TakenNames(ctx context.Context, ouID string, names []string) ([]string, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	taken := []string{}
 	for _, chunk := range dbx.Chunks(names) {
 		var found []string
@@ -219,6 +230,9 @@ func (r *budgetRepository) withOwners(ctx context.Context, ouID string, budgets 
 }
 
 func (r *budgetRepository) Get(ctx context.Context, ouID, name string) (*gwmodels.Budget, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	var row budgetRow
 	err := r.db.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -235,6 +249,9 @@ func (r *budgetRepository) Get(ctx context.Context, ouID, name string) (*gwmodel
 }
 
 func (r *budgetRepository) Update(ctx context.Context, budget *gwmodels.Budget) error {
+	if budget.OrgID == "" {
+		return errNoOrganization
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return updateBudget(tx, budget)
 	})
@@ -273,6 +290,9 @@ func updateBudget(tx *gorm.DB, budget *gwmodels.Budget) error {
 }
 
 func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error {
+	if ouID == "" {
+		return errNoOrganization
+	}
 	res := r.db.WithContext(ctx).Where("org_id = ? AND name = ?", ouID, name).Delete(&budgetRow{})
 	if res.Error != nil {
 		return fmt.Errorf("failed to delete budget %q: %w", name, res.Error)
@@ -284,6 +304,9 @@ func (r *budgetRepository) Delete(ctx context.Context, ouID, name string) error 
 }
 
 func (r *budgetRepository) List(ctx context.Context, ouID string) ([]gwmodels.Budget, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	rows := []budgetRow{}
 	if err := r.db.WithContext(ctx).Where("org_id = ?", ouID).Order("name").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("failed to list budgets: %w", err)

@@ -48,7 +48,7 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
 | Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes); its data plane runs outside the binary |
-| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies to portals |
+| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:
@@ -160,7 +160,7 @@ tables:
   ```
 
 - On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is on or off, with one runner (`internal/migrate`). Each applied file is recorded in `schema_migrations` (component, version, checksum) with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `schema_migrations` rows, into `deployments/compose/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
-- Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
+- Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite, PostgreSQL and SQL Server, no `ON CONFLICT`, no row-lock clauses, no raw `LIMIT`, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database
 
@@ -295,7 +295,7 @@ func (module) DeleteHooks(h modkit.Hooks) {
 }
 ```
 
-`OnDelete` takes `Validate` (not for projects) or `Finalize`:
+`OnDelete` takes `Validate` (not for projects) or `Finalize` (not for notification channels):
 
 | Phase | When | Can refuse? |
 |---|---|---|
@@ -515,7 +515,7 @@ Everything else under `agent-manager-service/` is the core (`services`, `reposit
 | `pkg/httpx` | JSON success and error responses, `ValidationError`, the classification errors (`ErrInvalidInput`, `ErrNotFound`, ...), the generic error codes, and `ClientIP` (the caller's address, leftmost `X-Forwarded-For` hop). |
 | `pkg/aesgcm` | `Encrypt` and `Decrypt` bytes with AES-256-GCM under a 32-byte key you pass in. |
 | `pkg/dbx` | Portable SQL helpers on a `*gorm.DB` you pass in: `InsertIfAbsent`, `Upsert`, `ClaimRows`, `TryLock` (a lease row in a table you name, such as your module's own `mod_<module>_locks`), `LockRow(s)`, keyset pages (`After`), `Chunks`, `JSON`, `Now`. |
-| `pkg/dberr` | Classifies driver errors (duplicate key, foreign key, ...) the same way on SQLite and PostgreSQL. |
+| `pkg/dberr` | Classifies driver errors (duplicate key, foreign key, ...) the same way on SQLite, PostgreSQL and SQL Server. |
 | `pkg/sqlitedialect` | The GORM SQLite dialect the core opens databases with. |
 | `pkg/ssrf` | Checks that an outbound URL points at a public host, and `ErrInvalidURL`. |
 | `pkg/oidc` | Fetches an OpenID Connect discovery document (issuer, JWKS, token and registration endpoints) through `pkg/ssrf`. |
@@ -552,6 +552,7 @@ Capabilities today:
 | `subscription.plan-offers/v1` (`modkit/contracts/subplanv1`, `Offers`) | 1 | `ai-gateway` | An `OfferCounter`: how many MCP proxies of an organization offer a plan | The core: reports it as the plan's usage; with the gateway off, nothing offers plans |
 | `subscription.plan-subscriptions/v1` (`modkit/contracts/subplanv1`, `Subscriptions`) | 1 | `ai-hub` | A `SubscriptionCounter`: how many subscriptions are on a plan, read in the caller's transaction when it passes one | The core: reports it as the plan's usage, and keeps a plan with subscriptions from changing its name, conditions or expiry; with the AI Hub off, no subscriptions are counted |
 | `mcp.catalog/v1` (`modkit/contracts/mcpcatalogv1`) | 1 | `ai-gateway` | `Describe(org, handle)`: an organization MCP proxy as it is served: its name, version, description, gateway URL and offered plans. `ErrNotDeployed` comes with the proxy, without a URL, when it is not deployed. The contract also declares the topic `ProxyDeleted` (`ai-gateway.mcp_proxy_deleted`), published in the transaction that deletes a proxy | `ai-hub`: publishes MCP proxies to API portals (501 `module_disabled`, naming `ai-gateway`, while the gateway is off) and, on `ProxyDeleted`, removes the proxy's drafts and listing records |
+| `agent.catalog/v1` (`modkit/contracts/agentcatalogv1`) | 1 | `ai-gateway` | `Describe(org, project, name)`: an A2A agent as developers reach it: through the gateway when it serves the agent (its gateway URL, card URL and the card as the gateway serves it), else directly (`Direct`, its own card URL and card; its URL is the first interface URL the card lists, else an A2A 0.x card's top-level `url`, and empty when the card has neither). `ErrNotA2A` for an agent that isn't external (only external agents for now); `ErrCardNotReady` (card URL, and the URL through the gateway; no card) while the card is being fetched; `ErrCardFailed` (the same) when fetching it failed for good; `ErrNotExposed` (no URLs, no card) when no one can reach it: the gateway doesn't serve it and it has no card URL, or it has an A2A proxy but the environment has no ingress gateway with a host yet | `ai-hub`: offers the agent's URLs and card to the console, which fills a new listing and saves the card it shows (`GET /agents/{agentName}/publications`, `cardStatus` `READY`, `NOT_READY`, `FAILED` or `NOT_EXPOSED`), and publishes A2A agents to API portals (501 `module_disabled`, naming `ai-gateway`, while the gateway is off). It removes a deleted agent's drafts and listing records in a delete hook (`Finalize` on `ResourceAgent`) |
 
 ## Testing
 
@@ -678,7 +679,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`modkit.Principal`](#routes) has `User` and `ClientID` and no `Role` | AMP 2.x grants scopes, not one role; `rt.Can` answers permission questions. |
 | [`WorkloadSpec`](#workloads) has no `Isolation` or `Egress` | No AMP 2.x workload needs them yet. |
 | The PoC's `Workload`/`Service`/`Job` are `WorkloadSpec`/`WorkloadService`/`WorkloadJob`; its `Claims`/`ClaimsFrom` are `modkit.Workload`/`WorkloadFrom` (`Name`, `Instance`, `OrgID`) | The workload a token belongs to is what handlers need; scopes are checked by the host. |
-| [`Runtime.DB()`](#data) is a `*gorm.DB` on SQLite and PostgreSQL, with migrations written as YAML and rendered per database ([Migrations](#migrations)) | AMP 2.x runs on both databases; the PoC is PostgreSQL only (`*pgxpool.Pool`). |
+| [`Runtime.DB()`](#data) is a `*gorm.DB` on SQLite, PostgreSQL and SQL Server, with migrations written as YAML and rendered per database ([Migrations](#migrations)) | AMP 2.x runs on all three databases; the PoC is PostgreSQL only (`*pgxpool.Pool`). |
 | `modkit.Agent` adds `OrgID`, `ProjectID`, `ProjectName` and `Provisioning`, and drops `Description` | Hooks and lookups need the agent's place and how it is provisioned. |
 | The PoC's `DevWorkloads`/`DevEnv` and `WriteJSON`/`WriteError` are not carried over | There is no dev workload runner; handlers use `pkg/httpx`. |
 | [Workload tokens](#heartbeat) are RS256 with the core's agent-token key, not EdDSA | The runtimes already trust that key. |

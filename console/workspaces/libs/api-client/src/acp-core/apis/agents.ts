@@ -137,6 +137,9 @@ export async function listOrgAgents(
       displayName: doc.spec.displayName,
       projectName: projectOf(doc.metadata),
       projectDisplayName: projectNames.get(projectOf(doc.metadata)) ?? projectOf(doc.metadata),
+      createdAt: doc.metadata.creationTimestamp,
+      updatedAt: doc.status?.updateTimestamp,
+      provisioningType: doc.spec.provisioning?.type,
     })),
   };
 }

@@ -461,7 +461,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:artifact:check_exists` | read | 1 info | — |
 | `ai_gateway:budget:create` | config | 1 info | — |
 | `ai_gateway:budget:delete` | config | 2 notice | `budgetName` |
-| `ai_gateway:budget:import` | config | 2 notice | — |
+| `ai_gateway:budget:import` | config | 2 notice | `createdCount`, `createdNames`, `updatedCount`, `updatedNames` |
 | `ai_gateway:budget:update` | config | 1 info | — |
 | `ai_gateway:deployment:read` | read | 1 info | — |
 | `ai_gateway:deployment:sync` | read | 2 notice | — |
