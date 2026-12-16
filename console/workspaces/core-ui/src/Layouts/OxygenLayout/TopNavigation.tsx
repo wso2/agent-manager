@@ -21,7 +21,7 @@ import {
   useListOrganizations,
   useListProjects,
 } from "@agent-management-platform/api-client";
-import { absoluteRouteMap } from "@agent-management-platform/types";
+import { absoluteRouteMap, relativeRouteMap } from "@agent-management-platform/types";
 import {
   Header,
   HeaderBreadcrumbs,
@@ -56,6 +56,11 @@ const RouterLink = forwardRef<
 >(function RouterLink({ href, ...rest }, ref) {
   return <Link ref={ref} to={href} {...rest} />;
 });
+
+// The "All projects" entry of the project switcher. Underscores can't appear in a project
+// name, so it never collides with a real project.
+const ALL_PROJECTS_ID = "__all-projects__";
+const AGENTS_PAGE = relativeRouteMap.children.org.children.projects.children.agentListing.path;
 
 const withSuffix = (path: string, suffix?: string | null) =>
   suffix ? `${path}/${suffix}` : path;
@@ -136,6 +141,14 @@ export function TopNavigation() {
       };
 
     if (projects?.list && orgId) {
+      // Agents also has an org-level page listing every project's agents: there the
+      // switcher reads "All projects", and inside a project it offers the way back.
+      const onAgentsPage = commonProjectPages === AGENTS_PAGE;
+      const allProjectsItem: HeaderBreadcrumbsItem = {
+        id: ALL_PROJECTS_ID,
+        name: "All projects",
+        href: generatePath(absoluteRouteMap.children.org.children.orgAgents.path, { orgId }),
+      };
       const newProjectPath = generatePath(
         absoluteRouteMap.children.org.children.newProject.path,
         { orgId },
@@ -144,18 +157,23 @@ export function TopNavigation() {
         id: "project",
         label: "Project",
         icon: <Box size={20} />,
-        items: projects.list.map((project) => ({
-          id: project.metadata.name,
-          name: project.spec.displayName,
-          href: withSuffix(
-            generatePath(absoluteRouteMap.children.org.children.projects.path, {
-              orgId,
-              projectId: project.metadata.name,
-            }),
-            commonProjectPages,
-          ),
-        })),
-        selectedId: selectedProject?.metadata.name,
+        items: [
+          ...(onAgentsPage ? [allProjectsItem] : []),
+          ...projects.list.map((project) => ({
+            id: project.metadata.name,
+            name: project.spec.displayName,
+            href: withSuffix(
+              generatePath(absoluteRouteMap.children.org.children.projects.path, {
+                orgId,
+                projectId: project.metadata.name,
+              }),
+              commonProjectPages,
+            ),
+          })),
+        ],
+        selectedId:
+          selectedProject?.metadata.name ??
+          (onAgentsPage && !projectId ? ALL_PROJECTS_ID : undefined),
         openLabel: "Select or create a project",
         createAction: {
           label: "Create a Project",
@@ -175,6 +193,7 @@ export function TopNavigation() {
     projects,
     selectedProject,
     orgId,
+    projectId,
     commonOrgPages,
     commonProjectPages,
     navigate,

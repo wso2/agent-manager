@@ -65,7 +65,7 @@ func (s *LLMProxyDeploymentService) WithImportGuard(g *ImportGuard) *LLMProxyDep
 	return s
 }
 
-// requireEditable is gwerr.ErrArtifactReadOnly while a gateway manages the proxy. It may clean up a released import,
+// requireEditable is gwerr.ErrArtifactReadOnly while a gateway manages the proxy. It may clean up a detached import,
 // so callers run it before they open a transaction and before they read the placement they act on.
 func (s *LLMProxyDeploymentService) requireEditable(ctx context.Context, ouID string, proxyID uuid.UUID) error {
 	if s.guard == nil {

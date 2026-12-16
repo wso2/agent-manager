@@ -15,14 +15,14 @@ tables:
     foreign_keys:
       - {columns: [org_id, artifact_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
     checks: ["core_kind IN ('llm_provider', 'mcp_server')"]
-  # A core row the module applied. released keeps later pushes answering "released".
+  # A core row the module applied. detached keeps later pushes answering "detached".
   - name: mod_ai_gateway_import_claims
     columns:
       - {name: org_id, type: id}
       - {name: kind, type: text, size: 30}
       - {name: handle, type: text, size: 255}
       - {name: core_id, type: id}
-      - {name: released, type: bool}
+      - {name: detached, type: bool}
       - {name: updated_at, type: time}
     primary_key: [org_id, kind, handle]
     indexes: [[org_id, kind, core_id]]

@@ -19,7 +19,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Box, Typography, Button, CircularProgress } from "@wso2/oxygen-ui";
 import { KeyRound } from "@wso2/oxygen-ui-icons-react";
-import { CodeBlock, StepNumberBadge, useConfirmationDialog } from "@agent-management-platform/shared-component";
+import { CommandBlock, StepNumberBadge, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { TokenExpirySelector, DEFAULT_TOKEN_EXPIRY } from "@agent-management-platform/views";
 import { useGenerateAgentToken } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
@@ -157,7 +157,12 @@ export const TokenGenerationStep = ({
           </Typography>
         ) : null}
 
-        <CodeBlock code={displayToken} language="bash" fieldId="api-key" />
+        <CommandBlock
+          display={displayToken}
+          copyLabel="API key"
+          language="text"
+          analyticsId="api-key"
+        />
 
         <Typography variant="body2" color="textSecondary">
           {token

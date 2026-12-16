@@ -42,7 +42,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
-  CodeBlock,
+  CommandBlock,
   formatRelativeTime,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -314,7 +314,7 @@ export function PortalEvents({
         {issued && (
           <>
             <Alert severity="warning">Copy it now. It won&apos;t be shown again.</Alert>
-            <CodeBlock code={issued.value} language="text" fieldId="webhook-secret" />
+            <CommandBlock display={issued.value} language="text" copyLabel="webhook secret" analyticsId="webhook-secret" />
           </>
         )}
         {secretStep}
@@ -324,7 +324,7 @@ export function PortalEvents({
           Settings → Webhooks → Add webhook. Use this target URL and the secret, with the
           subscription plan and subscription events.
         </Typography>
-        <CodeBlock code={targetUrl} language="text" fieldId="webhook-target-url" />
+        <CommandBlock display={targetUrl} language="text" copyLabel="target URL" analyticsId="webhook-target-url" />
         {!internalUrl && (
           <Typography variant="caption" color="text.secondary">
             Replace <code>{AGENT_MANAGER_PLACEHOLDER}</code> with this control plane&apos;s

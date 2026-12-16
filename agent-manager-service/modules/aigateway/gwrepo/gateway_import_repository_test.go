@@ -104,16 +104,16 @@ func TestForgetCoreDropsClaimAndMarks(t *testing.T) {
 	claim, err := repo.Claim(ctx, nil, ouID, gwmodels.CoreKindMCPServer, "srv")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.False(t, claim.Released)
+	assert.False(t, claim.Detached)
 
 	// A second put updates the claim in place.
 	require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{
-		OUID: ouID, Kind: gwmodels.CoreKindMCPServer, Handle: "srv", CoreID: coreID, Released: true,
+		OUID: ouID, Kind: gwmodels.CoreKindMCPServer, Handle: "srv", CoreID: coreID, Detached: true,
 	}))
 	claim, err = repo.ClaimOfCore(ctx, nil, ouID, gwmodels.CoreKindMCPServer, coreID)
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 
 	require.NoError(t, repo.ForgetCore(ctx, nil, ouID, gwmodels.CoreKindMCPServer, coreID))
 	claim, err = repo.ClaimOfCore(ctx, nil, ouID, gwmodels.CoreKindMCPServer, coreID)
@@ -124,35 +124,35 @@ func TestForgetCoreDropsClaimAndMarks(t *testing.T) {
 	assert.Empty(t, marks)
 }
 
-func TestReleaseCoreLeavesAClaimGivenToAnotherRow(t *testing.T) {
+func TestDetachCoreLeavesAClaimGivenToAnotherRow(t *testing.T) {
 	repo := NewGatewayImportRepo(db.GetDB())
 	ctx := context.Background()
 	ouID := testOrg(t)
-	artifact, released, reimported := importedArtifact(t, ouID), uuid.NewString(), uuid.NewString()
+	artifact, detached, reimported := importedArtifact(t, ouID), uuid.NewString(), uuid.NewString()
 	require.NoError(t, repo.MarkImported(ctx, nil, gwmodels.ImportedArtifact{
-		ArtifactUUID: artifact, OUID: ouID, CoreKind: ptr(gwmodels.CoreKindProvider), CoreID: &released, SourceLabel: "gw",
+		ArtifactUUID: artifact, OUID: ouID, CoreKind: ptr(gwmodels.CoreKindProvider), CoreID: &detached, SourceLabel: "gw",
 	}))
-	// The handle was imported again as another row before the clean-up of the released one ran.
+	// The handle was imported again as another row before the clean-up of the detached one ran.
 	require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{
 		OUID: ouID, Kind: gwmodels.CoreKindProvider, Handle: "openai", CoreID: reimported,
 	}))
 
-	require.NoError(t, repo.ReleaseCore(ctx, nil, ouID, gwmodels.CoreKindProvider, released))
+	require.NoError(t, repo.DetachCore(ctx, nil, ouID, gwmodels.CoreKindProvider, detached))
 
 	claim, err := repo.Claim(ctx, nil, ouID, gwmodels.CoreKindProvider, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
 	assert.Equal(t, reimported, claim.CoreID)
-	assert.False(t, claim.Released, "the other row's claim stays active")
-	marks, err := repo.MarksOfCore(ctx, nil, ouID, gwmodels.CoreKindProvider, released)
+	assert.False(t, claim.Detached, "the other row's claim stays active")
+	marks, err := repo.MarksOfCore(ctx, nil, ouID, gwmodels.CoreKindProvider, detached)
 	require.NoError(t, err)
-	assert.Empty(t, marks, "the released row's marks go")
+	assert.Empty(t, marks, "the detached row's marks go")
 
-	require.NoError(t, repo.ReleaseCore(ctx, nil, ouID, gwmodels.CoreKindProvider, reimported))
+	require.NoError(t, repo.DetachCore(ctx, nil, ouID, gwmodels.CoreKindProvider, reimported))
 	claim, err = repo.Claim(ctx, nil, ouID, gwmodels.CoreKindProvider, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released, "releasing the row the claim names marks it released")
+	assert.True(t, claim.Detached, "detaching the row the claim names marks it detached")
 }
 
 func TestRefusedTemplateLifecycle(t *testing.T) {
@@ -210,12 +210,12 @@ func TestImportRepoWritesUseNoSavepoint(t *testing.T) {
 			func() error { return repo.MarkImported(ctx, rec, m) },
 			func() error { m.SourceLabel = "b"; return repo.MarkImported(ctx, rec, m) },
 			func() error { return repo.PutClaim(ctx, rec, claim) },
-			func() error { claim.Released = true; return repo.PutClaim(ctx, rec, claim) },
+			func() error { claim.Detached = true; return repo.PutClaim(ctx, rec, claim) },
 			func() error { return repo.RefuseTemplate(ctx, rec, ouID, gw.UUID, "t") },
 			func() error { return repo.RefuseTemplate(ctx, rec, ouID, gw.UUID, "t") },
 			func() error { return repo.ClearRefusedTemplate(ctx, rec, ouID, gw.UUID, "t") },
 			func() error { return repo.ForgetTemplate(ctx, rec, ouID, "t") },
-			func() error { return repo.ReleaseCore(ctx, rec, ouID, gwmodels.CoreKindProvider, coreID) },
+			func() error { return repo.DetachCore(ctx, rec, ouID, gwmodels.CoreKindProvider, coreID) },
 			func() error { return repo.ForgetCore(ctx, rec, ouID, gwmodels.CoreKindProvider, coreID) },
 		} {
 			require.NoError(t, step())

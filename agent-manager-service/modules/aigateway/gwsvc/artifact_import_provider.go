@@ -276,7 +276,7 @@ func (i *providerImporter) removedSince(ctx context.Context, tx *gorm.DB, in imp
 	if err != nil {
 		return "", fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return "", nil
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)
@@ -353,7 +353,7 @@ func (i *providerImporter) remove(ctx context.Context, in importInput) importOut
 	if err != nil {
 		return importOutcome{Err: fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)}
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return importOutcome{}
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)

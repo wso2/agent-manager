@@ -41,8 +41,8 @@ An importer implements `kindImporter` in `gwsvc/artifact_import.go`. The framewo
 
 - Write only through `u.Tx()`, after `managedv1.Apply`. No `Transaction`, `dbx.Upsert`, `dbx.InsertIfAbsent`, `CreateWithLimitEnforcement` or savepoints inside the unit; read, then `Create` or `Updates`.
 - `fn` must be safe to repeat, because the core reruns it on a deadlock or a busy database: reset what it captures at the top, start no goroutines, and do after-commit work once `Do` returns.
-- A released clash returns `nil` from `fn`, so its clean-up commits, and the item reports its message afterwards (`refusedClash`).
-- The module never deletes or releases a core row.
+- A detached clash returns `nil` from `fn`, so its clean-up commits, and the item reports its message afterwards (`refusedClash`).
+- The module never deletes or detaches a core row.
 
 **Module-only kinds** write their own rows, in the importer's own transaction:
 
@@ -76,7 +76,7 @@ A miss here is silent: the platform never hears of the artifact, or of its delet
 - **Registration:** `s.register(...)` in `NewArtifactImportService` and `importKindOrder`, both in `gwsvc/artifact_import.go`. New constructor arguments go in `gwwire/wire.go`; run `make wire` for `wire_gen.go`.
 - **Model:** a kind with its own table needs the migrations (`migrations/postgres`, `migrations/sqlite`), `schema/001_init.yaml`, the standalone `schema.sql` and `docs/platform/database-schema.md`.
 - **Guard** (`gwsvc/import_guard.go`), in the kind's service:
-  - Call the guard at service entry, before any transaction, lock or placement read: it may clean up a released import in its own transaction, which would deadlock inside another write.
+  - Call the guard at service entry, before any transaction, lock or placement read: it may clean up a detached import in its own transaction, which would deadlock inside another write.
   - A save writes only what answer 4 allows; anything else returns `gwerr.ErrArtifactReadOnly` (403 `ARTIFACT_READ_ONLY`). A field the request leaves out counts as unchanged.
   - Deploy, undeploy, restore and placement or scope changes return the same 403.
   - A delete calls `requireImportUndeployed`: 409 `ARTIFACT_DEPLOYED` while a gateway runs it.
@@ -104,6 +104,6 @@ A miss here is silent: the platform never hears of the artifact, or of its delet
   - A missing project fails the item.
   - A handle created in Agent Control Plane is refused and left untouched.
 - **Guards:** 403 on edit of a locked field, deploy and scope changes; 409 on delete while deployed, and success after the gateway removes it, with no delete event to the gateway.
-- **Release** (managed kinds): the guard learns of a release lazily, and the next push reports `released in Agent Control Plane; no longer imported`.
+- **Detach** (managed kinds): the guard learns of a detach lazily, and the next push reports `detached in Agent Control Plane; no longer imported`.
 - **Console:** tests for the locked fields and the disabled Delete.
 - **Live:** create the kind on a local stack's gateway with the user-guide sample, and check that it shows as managed in the console and that deleting it on the gateway reaches Agent Control Plane.

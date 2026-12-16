@@ -52,15 +52,15 @@ type FakeManaged struct {
 	DoCalls   int
 	ListCalls int
 	Applied   []AppliedItem
-	Released  []string
+	Detached  []string
 	rows      map[string]map[string]modkit.ManagedRow // by kind, then handle
-	user      map[string]map[string]string            // released rows now owned by users: id by kind, then handle
+	user      map[string]map[string]string            // detached rows now owned by users: id by kind, then handle
 }
 
 var _ modkit.ManagedResources = (*FakeManaged)(nil)
 
 // Do runs fn in a transaction of DB, or with no transaction when DB is nil. When fn fails, the rows and records
-// Apply and Release kept go back to what they were, as the core rolls its unit back.
+// Apply and Detach kept go back to what they were, as the core rolls its unit back.
 func (f *FakeManaged) Do(ctx context.Context, fn func(ctx context.Context, u modkit.ManagedTx) error) error {
 	f.mu.Lock()
 	f.DoCalls++
@@ -86,18 +86,18 @@ type managedState struct {
 	rows     map[string]map[string]modkit.ManagedRow
 	user     map[string]map[string]string
 	applied  int
-	released int
+	detached int
 }
 
 func (f *FakeManaged) snapshot() managedState {
 	return managedState{
-		rows: cloneNested(f.rows), user: cloneNested(f.user), applied: len(f.Applied), released: len(f.Released),
+		rows: cloneNested(f.rows), user: cloneNested(f.user), applied: len(f.Applied), detached: len(f.Detached),
 	}
 }
 
 func (f *FakeManaged) restore(s managedState) {
 	f.rows, f.user = s.rows, s.user
-	f.Applied, f.Released = f.Applied[:s.applied], f.Released[:s.released]
+	f.Applied, f.Detached = f.Applied[:s.applied], f.Detached[:s.detached]
 }
 
 func cloneNested[V any](m map[string]map[string]V) map[string]map[string]V {
@@ -184,8 +184,8 @@ func (u *fakeManagedTx) Apply(kind string, spec any, revision int64, sourceLabel
 	return res, nil
 }
 
-// Release hands the row to users, who then own the handle: an unknown handle is modkit.ErrNotFound.
-func (u *fakeManagedTx) Release(kind, handle string) error {
+// Detach hands the row to users, who then own the handle: an unknown handle is modkit.ErrNotFound.
+func (u *fakeManagedTx) Detach(kind, handle string) error {
 	f := u.fake
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -204,7 +204,7 @@ func (u *fakeManagedTx) Release(kind, handle string) error {
 		f.user[kind] = map[string]string{}
 	}
 	f.user[kind][handle] = row.ID
-	f.Released = append(f.Released, kind+"/"+handle)
+	f.Detached = append(f.Detached, kind+"/"+handle)
 	return nil
 }
 

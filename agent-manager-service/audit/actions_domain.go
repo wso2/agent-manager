@@ -57,12 +57,18 @@ const (
 	ActionMCPServerCreate           Action = "mcp_server:create"
 	ActionMCPServerUpdate           Action = "mcp_server:update"
 	// A module, or an administrator, ended a module's management of a core resource; the row stays.
-	ActionManagedResourceRelease Action = "managed_resource:release"
+	ActionManagedResourceDetach Action = "managed_resource:detach"
 
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
 	ActionAgentIdentityRetryProvisioning Action = "agent-identity:retry-provisioning"
+
+	// An agent's identity from a trusted identity provider was set, changed or
+	// removed. It decides which tokens the gateway takes as the agent, so it is
+	// an identity event, recorded alongside the agent:create or agent:update
+	// record of the request.
+	ActionAgentExternalIdentityUpdate Action = "agent-external-identity:update"
 
 	// An event destination decides where event data leaves the platform and
 	// may hold a secret (a webhook's signing secret, a service URL's token).
@@ -182,8 +188,8 @@ func init() {
 	} {
 		RegisterDetailSchema(a, managed)
 	}
-	Register(ActionManagedResourceRelease, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionManagedResourceRelease, map[string]FieldKind{"module": KindName, "kind": KindEnum})
+	Register(ActionManagedResourceDetach, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionManagedResourceDetach, map[string]FieldKind{"module": KindName, "kind": KindEnum})
 
 	// Credential lifecycle. All critical: these grant or withdraw access.
 	// An identity provider decides where the platform registers OAuth2 clients and with which credential.
@@ -411,6 +417,16 @@ func init() {
 	registerIdentity(ActionUserUpdate, userFields)
 	registerIdentity(ActionUserDelete, map[string]FieldKind{
 		"username": KindIdentifier,
+	})
+
+	// Claim names only: the values name the agent in its IdP (often a user or
+	// tenant id), so they stay out of the trail.
+	registerIdentity(ActionAgentExternalIdentityUpdate, map[string]FieldKind{
+		"agentName":       KindName,
+		"identityChanged": KindFlag,
+		"change":          KindEnum,
+		"source":          KindEnum,
+		"claimKeys":       KindNameList,
 	})
 
 	// Agent lifecycle.

@@ -118,8 +118,9 @@ func buildProvisioning(opts *CreateOptions) amsvc.Provisioning {
 			Branch:  opts.RepoBranch,
 			AppPath: ensureLeadingSlash(opts.RepoPath),
 		}
+		repo.SecretRef.SetNull()
 		if opts.RepoSecret != "" {
-			repo.SecretRef = &opts.RepoSecret
+			repo.SecretRef.Set(opts.RepoSecret)
 		}
 		return amsvc.Provisioning{
 			Type:       amsvc.Internal,

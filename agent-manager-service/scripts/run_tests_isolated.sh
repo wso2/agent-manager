@@ -2,10 +2,10 @@
 
 # Run tests with isolated test database
 # This script sets up test database, creates its tables, and executes tests.
-# The database is a fresh SQLite file unless DB_DRIVER=postgres, which uses the
-# server named in .env.test. On PostgreSQL the tables come from schema.sql,
-# applied by an owner role, and the tests connect as a role that can only
-# read and write data, as a production install does.
+# The database is a fresh SQLite file unless DB_DRIVER is postgres or
+# sqlserver, which use the server named in .env.test. There the tables come
+# from schema.sql, applied by an owner, and the tests connect as a user that
+# can only read and write data, as a production install does.
 
 set -e
 
@@ -61,6 +61,36 @@ OWNER_ROLE="${TEST_DB_NAME}_owner"
 OWNER_PASSWORD="owner-test-password"
 APP_ROLE="${TEST_DB_NAME}_app"
 APP_PASSWORD="app-test-password"
+
+# SQL Server: provisioned by scripts/sqlserver_provision.sh as an operator would
+# (deployments/compose/db/sqlserver/README.md), then the tests run as the app
+# user. The .env.test user is the admin.
+if [ "${DB_DRIVER:-}" = "sqlserver" ]; then
+    mkdir -p localdata
+    LOG_FILE="$PROJECT_ROOT/localdata/test_output_isolated.log"
+    : > "$LOG_FILE"
+    exec > >(tee -a "$LOG_FILE") 2>&1
+    echo "Running integration tests on SQL Server ($TEST_DB_HOST:$TEST_DB_PORT/$TEST_DB_NAME)"
+    bash scripts/gen_keys.sh
+    TEST_DB_HOST="$TEST_DB_HOST" TEST_DB_PORT="$TEST_DB_PORT" TEST_DB_NAME="$TEST_DB_NAME" \
+        TEST_DB_USER="$TEST_DB_USER" TEST_DB_PASSWORD="$TEST_DB_PASSWORD" \
+        OWNER_USER="$OWNER_ROLE" OWNER_PASSWORD="Owner-$OWNER_PASSWORD-1" \
+        APP_USER="$APP_ROLE" APP_PASSWORD="App-$APP_PASSWORD-1" \
+        bash scripts/sqlserver_provision.sh "$PROJECT_ROOT/../deployments/compose/db/sqlserver/schema.sql"
+    export JWT_SIGNING_PRIVATE_KEY_PATH="$PROJECT_ROOT/keys/private.pem"
+    export JWT_SIGNING_PUBLIC_KEYS_CONFIG="$PROJECT_ROOT/keys/public-keys-config.json"
+    export TEST_DB_ADMIN_USER="$TEST_DB_USER"
+    export TEST_DB_ADMIN_PASSWORD="$TEST_DB_PASSWORD"
+    export DB_USER="$APP_ROLE"
+    export DB_PASSWORD="App-$APP_PASSWORD-1"
+    COVERAGE_OUT="${COVERAGE_OUT:-$PROJECT_ROOT/localdata/coverage-integration.out}"
+    go test -v --race -p 1 -count=1 -tags=integration \
+        -covermode=atomic \
+        -coverpkg=./... \
+        -coverprofile="$COVERAGE_OUT" \
+        ./...
+    exit $?
+fi
 
 # psql_exec runs a one-off SQL command against the server. It prefers a psql
 # binary on the host; if none exists (common on dev machines that only run

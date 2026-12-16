@@ -242,7 +242,7 @@ func (i *mcpImporter) removedSince(ctx context.Context, tx *gorm.DB, in importIn
 	if err != nil {
 		return "", fmt.Errorf("failed to read the claim on MCP server %q: %w", in.Handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return "", nil
 	}
 	proxy, err := i.svc.mcp.readImportedProxyRow(ctx, tx, in.OUID, in.Handle)

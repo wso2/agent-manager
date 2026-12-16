@@ -40,10 +40,15 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/vault"
+
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp" // Register the HashiCorp Vault provider.
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"   // Register the standalone vault provider.
 )
 
 // AppParams contains all wired application dependencies
 type AppParams struct {
+	// SecretVaults are checked by the health probe.
+	SecretVaults *vault.Vaults
 	// Middleware
 	AuthMiddleware jwtassertion.Middleware
 	Logger         *slog.Logger
@@ -130,7 +135,10 @@ func ProvideConfigFromPtr(config *config.Config) config.Config {
 
 func ProvideAuthMiddleware(config config.Config) jwtassertion.Middleware {
 	var apiResourceMetadataURL, mcpResourceMetadataURL string
-	if config.ServerPublicURL != "" {
+	// The metadata document answers 503 without an authorization server to
+	// name (file sign-in has none), so a 401 that pointed at it would send the
+	// client to a dead end. resource_metadata is optional (RFC 9728 §5.1).
+	if config.ServerPublicURL != "" && len(config.OAuthAuthorizationServers) > 0 {
 		baseURL := strings.TrimRight(config.ServerPublicURL, "/")
 		apiResourceMetadataURL = baseURL + "/.well-known/oauth-protected-resource"
 		mcpResourceMetadataURL = apiResourceMetadataURL + "/mcp"

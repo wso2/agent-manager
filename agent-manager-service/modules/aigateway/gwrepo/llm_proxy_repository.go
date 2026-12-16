@@ -57,7 +57,7 @@ type LLMProxyRepository interface {
 	Count(ouID string) (int, error)
 	CountByProject(ouID, projectUUID string) (int, error)
 	CountByProvider(ouID, providerUUID string) (int, error)
-	Update(p *gwmodels.LLMProxy, handle string, ouID string) error
+	Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
 	// UpdateDescription writes only the proxy's description. It is gorm.ErrRecordNotFound when the proxy is gone.
 	UpdateDescription(handle, ouID, description string) error
 	Delete(proxyID, ouID string) error
@@ -139,6 +139,13 @@ func (r *LLMProxyRepo) getProxyUUIDByHandle(tx *gorm.DB, handle string, ouID str
 // Create inserts a new LLM proxy. Its provider is the core's: the provider's delete hooks refuse while proxies use
 // it.
 func (r *LLMProxyRepo) Create(ctx context.Context, p *gwmodels.LLMProxy, handle, name, version string, ouID string) error {
+	if p.UUID == uuid.Nil {
+		p.UUID = uuid.Must(uuid.NewV7())
+	}
+	ctx, err := gwsecret.Prepare(ctx, r.secrets, ouID, gwsecret.LLMProxy(p.UUID), p.Configuration.UpstreamAuth)
+	if err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return r.CreateInTx(ctx, tx, p, handle, name, version, ouID)
 	})
@@ -326,12 +333,22 @@ func (r *LLMProxyRepo) CountByProvider(ouID, providerUUID string) (int, error) {
 }
 
 // Update modifies an existing LLM proxy
-func (r *LLMProxyRepo) Update(p *gwmodels.LLMProxy, handle string, ouID string) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		// Get the proxy UUID from handle
-		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
+func (r *LLMProxyRepo) Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
+	proxyUUID, err := r.getProxyUUIDByHandle(r.db.WithContext(ctx), handle, ouID)
+	if err != nil {
+		return err
+	}
+	ctx, err = gwsecret.Prepare(ctx, r.secrets, ouID, gwsecret.LLMProxy(proxyUUID), p.Configuration.UpstreamAuth)
+	if err != nil {
+		return err
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := r.getProxyUUIDByHandle(tx, handle, ouID)
 		if err != nil {
 			return err
+		}
+		if current != proxyUUID {
+			return gorm.ErrRecordNotFound
 		}
 		return r.update(tx.Statement.Context, tx, proxyUUID, p, ouID)
 	})

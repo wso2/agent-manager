@@ -57,6 +57,15 @@ var (
 	// ErrStateConflict means a listing is not in the state the call needs, e.g. deprecating one
 	// that is already deprecated (409).
 	ErrStateConflict = errors.New("the listing is not in a state that allows this")
+	// ErrAgentNotFound means the project has no agent with that name (404).
+	ErrAgentNotFound = errors.New("agent not found")
+	// ErrAgentCatalogUnavailable means agents can't be read, as the AI Gateway module
+	// (agent.catalog/v1) is not on (501 module_disabled).
+	ErrAgentCatalogUnavailable = errors.New("agents are not available, as the AI Gateway module (agent.catalog/v1) is not on")
+	// ErrListingHandleTaken means another agent's published listing on the portal holds the draft's handle (409).
+	ErrListingHandleTaken = errors.New("another agent's listing on this API portal has this handle: save the draft again to get a new one")
+	// ErrAgentsNotEnabled means the portal answered that it takes no agents (its /agents API is off) (409).
+	ErrAgentsNotEnabled = errors.New("the API portal does not take agents: turn on agents in the portal first")
 	// ErrContentNotFound means a listing has no thumbnail or landing page (404).
 	ErrContentNotFound = errors.New("the listing has no such content")
 	// ErrContentInvalid means a thumbnail or landing page is not what the portal takes (400).
@@ -79,6 +88,9 @@ const (
 	CodeDefinitionInvalid  = "DEFINITION_INVALID"
 	CodeDefinitionTooLarge = "DEFINITION_TOO_LARGE"
 	CodeMCPProxyNotFound   = "MCP_PROXY_NOT_FOUND"
+	CodeAgentNotFound      = "AGENT_NOT_FOUND"
+	CodeAgentsNotEnabled   = "API_PORTAL_AGENTS_NOT_ENABLED"
+	CodeListingHandleTaken = "API_PORTAL_LISTING_HANDLE_TAKEN"
 	CodeStateConflict      = "PUBLICATION_STATE_CONFLICT"
 	CodeContentNotFound    = "PUBLICATION_CONTENT_NOT_FOUND"
 	CodeContentInvalid     = "CONTENT_INVALID"

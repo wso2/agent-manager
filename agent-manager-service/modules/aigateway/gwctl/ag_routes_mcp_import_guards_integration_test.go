@@ -250,18 +250,18 @@ func TestImportedMCPProxyDeleteAfterRemovalSendsNoEvent(t *testing.T) {
 	assert.Equal(t, before, after, "the importing gateway gets no delete event")
 }
 
-// Once the core server is released the proxy is the organization's. The first guarded call learns of the release and
+// Once the core server is detached the proxy is the organization's. The first guarded call learns of the detach and
 // drops the import's placement, so the edit that follows cannot send the proxy back to the gateway that created it.
-func TestOrgMCPProxyUnlockedAfterServerRelease(t *testing.T) {
+func TestOrgMCPProxyUnlockedAfterServerDetach(t *testing.T) {
 	a, handle := importedOrgMCP(t)
 	status, deployments := gatewayRows(t, a)
 	require.NotZero(t, status, "the gateway holds the import")
 	require.NotZero(t, deployments)
-	expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/release", nil), http.StatusOK)
+	expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
 
 	doc := expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
 	st, _ := doc["status"].(map[string]any)
-	assert.Nil(t, st["managed"], "a released server's proxy is no longer managed")
+	assert.Nil(t, st["managed"], "a detached server's proxy is no longer managed")
 
 	body := agMCPProxyBody(handle, []string{}...)
 	body["spec"].(map[string]any)["description"] = "now ours"
@@ -302,9 +302,9 @@ func TestImportedMCPProxyDeleteSendsNoEventToAnyGateway(t *testing.T) {
 	assert.Equal(t, before, eventsTo(t, a, a.gateway, other), "no gateway is told to delete the imported proxy")
 }
 
-// After the server is released the proxy is the organization's, but the gateway that created it still owns its own
+// After the server is detached the proxy is the organization's, but the gateway that created it still owns its own
 // copy, so deleting the proxy tells it nothing.
-func TestOrgMCPProxyDeleteAfterReleaseSendsNoEvent(t *testing.T) {
+func TestOrgMCPProxyDeleteAfterDetachSendsNoEvent(t *testing.T) {
 	for _, guardedEditFirst := range []bool{true, false} {
 		name := "delete first"
 		if guardedEditFirst {
@@ -313,7 +313,7 @@ func TestOrgMCPProxyDeleteAfterReleaseSendsNoEvent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, handle := importedOrgMCP(t)
 			other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
-			expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/release", nil), http.StatusOK)
+			expect(t, a.raw(http.MethodPost, "/api/v1/mcp-servers/"+handle+"/detach", nil), http.StatusOK)
 			if guardedEditFirst {
 				body := agMCPProxyBody(handle, []string{}...)
 				body["spec"].(map[string]any)["description"] = "now ours"

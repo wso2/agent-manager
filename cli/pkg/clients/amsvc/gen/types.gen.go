@@ -11,6 +11,7 @@ import (
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	nullable "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/nullable"
 )
 
 const (
@@ -158,6 +159,21 @@ func (e AgentDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentIdentitySource.
+const (
+	TrustedIdp AgentIdentitySource = "trusted_idp"
+)
+
+// Valid indicates whether the value is a known member of the AgentIdentitySource enum.
+func (e AgentIdentitySource) Valid() bool {
+	switch e {
+	case TrustedIdp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentIdentityAssignmentEntryType.
 const (
 	AgentIdentityAssignmentEntryTypeAgent AgentIdentityAssignmentEntryType = "agent"
@@ -281,6 +297,123 @@ const (
 func (e AgentProvisioningKind) Valid() bool {
 	switch e {
 	case AgentProvisioningKindExternal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationDraftRequestAgentVisibility.
+const (
+	AgentPublicationDraftRequestAgentVisibilityHIDDEN  AgentPublicationDraftRequestAgentVisibility = "HIDDEN"
+	AgentPublicationDraftRequestAgentVisibilityVISIBLE AgentPublicationDraftRequestAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationDraftRequestAgentVisibility enum.
+func (e AgentPublicationDraftRequestAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationDraftRequestAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationDraftRequestAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationDraftResponseAgentVisibility.
+const (
+	AgentPublicationDraftResponseAgentVisibilityHIDDEN  AgentPublicationDraftResponseAgentVisibility = "HIDDEN"
+	AgentPublicationDraftResponseAgentVisibilityVISIBLE AgentPublicationDraftResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationDraftResponseAgentVisibility enum.
+func (e AgentPublicationDraftResponseAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationDraftResponseAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationDraftResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationListResponseCardStatus.
+const (
+	AgentPublicationListResponseCardStatusFAILED     AgentPublicationListResponseCardStatus = "FAILED"
+	AgentPublicationListResponseCardStatusNOTEXPOSED AgentPublicationListResponseCardStatus = "NOT_EXPOSED"
+	AgentPublicationListResponseCardStatusNOTREADY   AgentPublicationListResponseCardStatus = "NOT_READY"
+	AgentPublicationListResponseCardStatusREADY      AgentPublicationListResponseCardStatus = "READY"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationListResponseCardStatus enum.
+func (e AgentPublicationListResponseCardStatus) Valid() bool {
+	switch e {
+	case AgentPublicationListResponseCardStatusFAILED:
+		return true
+	case AgentPublicationListResponseCardStatusNOTEXPOSED:
+		return true
+	case AgentPublicationListResponseCardStatusNOTREADY:
+		return true
+	case AgentPublicationListResponseCardStatusREADY:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationResponseAgentVisibility.
+const (
+	AgentPublicationResponseAgentVisibilityHIDDEN  AgentPublicationResponseAgentVisibility = "HIDDEN"
+	AgentPublicationResponseAgentVisibilityVISIBLE AgentPublicationResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationResponseAgentVisibility enum.
+func (e AgentPublicationResponseAgentVisibility) Valid() bool {
+	switch e {
+	case AgentPublicationResponseAgentVisibilityHIDDEN:
+		return true
+	case AgentPublicationResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationResponseStatus.
+const (
+	AgentPublicationResponseStatusDEPRECATED AgentPublicationResponseStatus = "DEPRECATED"
+	AgentPublicationResponseStatusPUBLISHED  AgentPublicationResponseStatus = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationResponseStatus enum.
+func (e AgentPublicationResponseStatus) Valid() bool {
+	switch e {
+	case AgentPublicationResponseStatusDEPRECATED:
+		return true
+	case AgentPublicationResponseStatusPUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentPublicationSummaryState.
+const (
+	AgentPublicationSummaryStateDEPRECATED AgentPublicationSummaryState = "DEPRECATED"
+	AgentPublicationSummaryStateDRAFT      AgentPublicationSummaryState = "DRAFT"
+	AgentPublicationSummaryStatePUBLISHED  AgentPublicationSummaryState = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the AgentPublicationSummaryState enum.
+func (e AgentPublicationSummaryState) Valid() bool {
+	switch e {
+	case AgentPublicationSummaryStateDEPRECATED:
+		return true
+	case AgentPublicationSummaryStateDRAFT:
+		return true
+	case AgentPublicationSummaryStatePUBLISHED:
 		return true
 	default:
 		return false
@@ -629,6 +762,63 @@ func (e CatalogLLMProviderEntryKind) Valid() bool {
 	}
 }
 
+// Defines values for CreateEvaluatorRequestLevel.
+const (
+	CreateEvaluatorRequestLevelAgent CreateEvaluatorRequestLevel = "agent"
+	CreateEvaluatorRequestLevelLlm   CreateEvaluatorRequestLevel = "llm"
+	CreateEvaluatorRequestLevelTrace CreateEvaluatorRequestLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the CreateEvaluatorRequestLevel enum.
+func (e CreateEvaluatorRequestLevel) Valid() bool {
+	switch e {
+	case CreateEvaluatorRequestLevelAgent:
+		return true
+	case CreateEvaluatorRequestLevelLlm:
+		return true
+	case CreateEvaluatorRequestLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateEvaluatorRequestType.
+const (
+	CreateEvaluatorRequestTypeCode     CreateEvaluatorRequestType = "code"
+	CreateEvaluatorRequestTypeLlmJudge CreateEvaluatorRequestType = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the CreateEvaluatorRequestType enum.
+func (e CreateEvaluatorRequestType) Valid() bool {
+	switch e {
+	case CreateEvaluatorRequestTypeCode:
+		return true
+	case CreateEvaluatorRequestTypeLlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMonitorRequestType.
+const (
+	CreateMonitorRequestTypeFuture CreateMonitorRequestType = "future"
+	CreateMonitorRequestTypePast   CreateMonitorRequestType = "past"
+)
+
+// Valid indicates whether the value is a known member of the CreateMonitorRequestType enum.
+func (e CreateMonitorRequestType) Valid() bool {
+	switch e {
+	case CreateMonitorRequestTypeFuture:
+		return true
+	case CreateMonitorRequestTypePast:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeploymentDetailsResponseGatewayStatus.
 const (
 	DeploymentDetailsResponseGatewayStatusDEPLOYED    DeploymentDetailsResponseGatewayStatus = "DEPLOYED"
@@ -713,6 +903,75 @@ const (
 func (e DockerBuildType) Valid() bool {
 	switch e {
 	case Docker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorConfigParamType.
+const (
+	EvaluatorConfigParamTypeArray   EvaluatorConfigParamType = "array"
+	EvaluatorConfigParamTypeBoolean EvaluatorConfigParamType = "boolean"
+	EvaluatorConfigParamTypeEnum    EvaluatorConfigParamType = "enum"
+	EvaluatorConfigParamTypeFloat   EvaluatorConfigParamType = "float"
+	EvaluatorConfigParamTypeInteger EvaluatorConfigParamType = "integer"
+	EvaluatorConfigParamTypeString  EvaluatorConfigParamType = "string"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorConfigParamType enum.
+func (e EvaluatorConfigParamType) Valid() bool {
+	switch e {
+	case EvaluatorConfigParamTypeArray:
+		return true
+	case EvaluatorConfigParamTypeBoolean:
+		return true
+	case EvaluatorConfigParamTypeEnum:
+		return true
+	case EvaluatorConfigParamTypeFloat:
+		return true
+	case EvaluatorConfigParamTypeInteger:
+		return true
+	case EvaluatorConfigParamTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorResponseLevel.
+const (
+	EvaluatorResponseLevelAgent EvaluatorResponseLevel = "agent"
+	EvaluatorResponseLevelLlm   EvaluatorResponseLevel = "llm"
+	EvaluatorResponseLevelTrace EvaluatorResponseLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorResponseLevel enum.
+func (e EvaluatorResponseLevel) Valid() bool {
+	switch e {
+	case EvaluatorResponseLevelAgent:
+		return true
+	case EvaluatorResponseLevelLlm:
+		return true
+	case EvaluatorResponseLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorResponseType.
+const (
+	EvaluatorResponseTypeCode     EvaluatorResponseType = "code"
+	EvaluatorResponseTypeLlmJudge EvaluatorResponseType = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorResponseType enum.
+func (e EvaluatorResponseType) Valid() bool {
+	switch e {
+	case EvaluatorResponseTypeCode:
+		return true
+	case EvaluatorResponseTypeLlmJudge:
 		return true
 	default:
 		return false
@@ -1441,16 +1700,16 @@ func (e MCPProxyPublicationDraftResponseAgentVisibility) Valid() bool {
 
 // Defines values for MCPProxyPublicationResponseAgentVisibility.
 const (
-	HIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
-	VISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
+	MCPProxyPublicationResponseAgentVisibilityHIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
+	MCPProxyPublicationResponseAgentVisibilityVISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
 )
 
 // Valid indicates whether the value is a known member of the MCPProxyPublicationResponseAgentVisibility enum.
 func (e MCPProxyPublicationResponseAgentVisibility) Valid() bool {
 	switch e {
-	case HIDDEN:
+	case MCPProxyPublicationResponseAgentVisibilityHIDDEN:
 		return true
-	case VISIBLE:
+	case MCPProxyPublicationResponseAgentVisibilityVISIBLE:
 		return true
 	default:
 		return false
@@ -1595,6 +1854,48 @@ const (
 func (e ModuleDisabledResponseCode) Valid() bool {
 	switch e {
 	case ModuleDisabledResponseCodeModuleDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorResponseStatus.
+const (
+	MonitorResponseStatusActive    MonitorResponseStatus = "Active"
+	MonitorResponseStatusFailed    MonitorResponseStatus = "Failed"
+	MonitorResponseStatusSuspended MonitorResponseStatus = "Suspended"
+	MonitorResponseStatusUnknown   MonitorResponseStatus = "Unknown"
+)
+
+// Valid indicates whether the value is a known member of the MonitorResponseStatus enum.
+func (e MonitorResponseStatus) Valid() bool {
+	switch e {
+	case MonitorResponseStatusActive:
+		return true
+	case MonitorResponseStatusFailed:
+		return true
+	case MonitorResponseStatusSuspended:
+		return true
+	case MonitorResponseStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorResponseType.
+const (
+	MonitorResponseTypeFuture MonitorResponseType = "future"
+	MonitorResponseTypePast   MonitorResponseType = "past"
+)
+
+// Valid indicates whether the value is a known member of the MonitorResponseType enum.
+func (e MonitorResponseType) Valid() bool {
+	switch e {
+	case MonitorResponseTypeFuture:
+		return true
+	case MonitorResponseTypePast:
 		return true
 	default:
 		return false
@@ -2044,28 +2345,49 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 
 // Defines values for GetLLMProxyDeploymentsParamsStatus.
 const (
-	GetLLMProxyDeploymentsParamsStatusARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
-	GetLLMProxyDeploymentsParamsStatusFAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
+	ARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
+	DEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
+	DEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
+	FAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
+	UNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
+	UNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
 )
 
 // Valid indicates whether the value is a known member of the GetLLMProxyDeploymentsParamsStatus enum.
 func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	switch e {
-	case GetLLMProxyDeploymentsParamsStatusARCHIVED:
+	case ARCHIVED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYED:
+	case DEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYING:
+	case DEPLOYING:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusFAILED:
+	case FAILED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
+	case UNDEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYING:
+	case UNDEPLOYING:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListEvaluatorsParamsSource.
+const (
+	ListEvaluatorsParamsSourceAll     ListEvaluatorsParamsSource = "all"
+	ListEvaluatorsParamsSourceBuiltin ListEvaluatorsParamsSource = "builtin"
+	ListEvaluatorsParamsSourceCustom  ListEvaluatorsParamsSource = "custom"
+)
+
+// Valid indicates whether the value is a known member of the ListEvaluatorsParamsSource enum.
+func (e ListEvaluatorsParamsSource) Valid() bool {
+	switch e {
+	case ListEvaluatorsParamsSourceAll:
+		return true
+	case ListEvaluatorsParamsSourceBuiltin:
+		return true
+	case ListEvaluatorsParamsSourceCustom:
 		return true
 	default:
 		return false
@@ -2193,7 +2515,7 @@ type APIKeyInfo struct {
 	DisplayName string `json:"displayName"`
 
 	// ExpiresAt Optional expiration timestamp if set.
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expiresAt,omitempty"`
 
 	// MaskedApiKey Masked representation of the API key (full value is shown only once at creation).
 	MaskedApiKey string `json:"maskedApiKey"`
@@ -2232,6 +2554,9 @@ type APIPortalConnectionCheckResponse struct {
 
 // APIPortalConnectionCheckResponseFailure Why the call failed; absent when ok.
 type APIPortalConnectionCheckResponseFailure string
+
+// AgentCard An A2A Agent Card, as the agent or the gateway serves it.
+type AgentCard map[string]interface{}
 
 // AgentCardCORSConfig CORS for the public Agent Card route (/.well-known/agent-card.json) of an A2A agent. The card route sits outside the agent-wide policy chain, so it has its own CORS. Methods are always GET and OPTIONS. Applies only to A2A agents.
 type AgentCardCORSConfig struct {
@@ -2277,6 +2602,21 @@ type AgentCardResponseSource string
 
 // AgentCardResponseStatus pending while a fetch is due or retrying; failed once the retry budget ran out.
 type AgentCardResponseStatus string
+
+// AgentCardSkill defines model for AgentCardSkill.
+type AgentCardSkill struct {
+	Description string `json:"description"`
+	Id          string `json:"id"`
+	Name        string `json:"name"`
+}
+
+// AgentCardSummary What a listing's Agent Card offers; empty values when it has none.
+type AgentCardSummary struct {
+	Description string           `json:"description"`
+	Name        string           `json:"name"`
+	Skills      []AgentCardSkill `json:"skills"`
+	Version     string           `json:"version"`
+}
 
 // AgentConfigEnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 type AgentConfigEnvironmentVariables = []EnvironmentVariableConfig
@@ -2357,6 +2697,21 @@ type AgentDocumentApiVersion string
 // AgentDocumentKind Must match the route; never ignored.
 type AgentDocumentKind string
 
+// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+type AgentIdentity struct {
+	// Claims The claims that identify the agent in tokens from the issuer, all of which must match. Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups, permissions) cannot be used, and a claim can appear once.
+	Claims []AgentIdentityClaim `json:"claims"`
+
+	// Issuer Exact issuer (iss) of the agent's tokens, kept as given (a trailing slash matters): an absolute https URL with no user info, query, fragment, quotes, backslashes, spaces or control characters.
+	Issuer string `json:"issuer"`
+
+	// Source The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
+	Source AgentIdentitySource `json:"source"`
+}
+
+// AgentIdentitySource The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
+type AgentIdentitySource string
+
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
 	// Environment Environment name; omitted means the organization's only environment
@@ -2390,6 +2745,15 @@ type AgentIdentityAssignmentEntryType string
 // AgentIdentityAssignmentsRequest defines model for AgentIdentityAssignmentsRequest.
 type AgentIdentityAssignmentsRequest struct {
 	Assignments []AgentIdentityAssignmentEntry `json:"assignments"`
+}
+
+// AgentIdentityClaim defines model for AgentIdentityClaim.
+type AgentIdentityClaim struct {
+	// Claim Name of the claim, for example sub or tid.
+	Claim string `json:"claim"`
+
+	// Value Value the claim must have; surrounding spaces are removed.
+	Value string `json:"value"`
 }
 
 // AgentIdentityEnvironmentView One environment's AgentID binding. This is a safe view that never
@@ -2475,7 +2839,7 @@ type AgentIdentityScopeListResponse struct {
 // AgentKindConfigSchemaItem defines model for AgentKindConfigSchemaItem.
 type AgentKindConfigSchemaItem struct {
 	// DefaultValue Default value if not provided by the user (plain text for input; for a secret item, responses never carry the real value, only a masked placeholder if a default exists, or nothing if it doesn't)
-	DefaultValue *string `json:"defaultValue,omitempty"`
+	DefaultValue nullable.Nullable[string] `json:"defaultValue,omitempty"`
 
 	// Description Description of the configuration item
 	Description *string `json:"description,omitempty"`
@@ -2533,7 +2897,7 @@ type AgentKindVersionResponse struct {
 	ImageId string `json:"imageId"`
 
 	// Metadata Optional interface metadata for this version (e.g. OpenAPI spec). Only returned on single-version fetch.
-	Metadata *map[string]interface{} `json:"metadata,omitempty"`
+	Metadata nullable.Nullable[map[string]interface{}] `json:"metadata,omitempty"`
 
 	// SourceAgentName Name of the agent this version was published from
 	SourceAgentName string `json:"sourceAgentName"`
@@ -2652,6 +3016,181 @@ type AgentProvisioningKind string
 // AgentProvisioningType Whether the agent runs on the platform (`internal`) or outside it (`external`)
 type AgentProvisioningType = string
 
+// AgentPublicationDraftRequest defines model for AgentPublicationDraftRequest.
+type AgentPublicationDraftRequest struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility *AgentPublicationDraftRequestAgentVisibility `json:"agentVisibility,omitempty"`
+
+	// CardUrl Where A2A clients read the agent's card, an absolute http(s) URL the portal shows (it never fetches it); empty for none. cardUrl in the agent's publications is the URL to offer.
+	CardUrl     *string `json:"cardUrl,omitempty"`
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels *[]string `json:"labels,omitempty"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners *ListingOwners `json:"owners,omitempty"`
+
+	// ProductionUrl The A2A endpoint the listing shows: an absolute http(s) URL, kept as saved. Publishing needs it (the portal lists an A2A agent only with its endpoint); agentUrl in the agent's publications is the URL to offer.
+	ProductionUrl *string `json:"productionUrl,omitempty"`
+
+	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+	SandboxUrl *string   `json:"sandboxUrl,omitempty"`
+	Tags       *[]string `json:"tags,omitempty"`
+	Version    string    `json:"version"`
+}
+
+// AgentPublicationDraftRequestAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationDraftRequestAgentVisibility string
+
+// AgentPublicationDraftResponse defines model for AgentPublicationDraftResponse.
+type AgentPublicationDraftResponse struct {
+	// AgentCard What a listing's Agent Card offers; empty values when it has none.
+	AgentCard AgentCardSummary `json:"agentCard"`
+	AgentName string           `json:"agentName"`
+
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility AgentPublicationDraftResponseAgentVisibility `json:"agentVisibility"`
+
+	// CardUrl Where A2A clients read the agent's card, as saved; empty for none.
+	CardUrl     string `json:"cardUrl"`
+	Description string `json:"description"`
+	DisplayName string `json:"displayName"`
+
+	// EndpointUrl The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the gateway doesn't serve it; empty when neither was known.
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+
+	// ProductionUrl The A2A endpoint the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProjectName   string `json:"projectName"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string    `json:"sandboxUrl"`
+	Tags       []string  `json:"tags"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	UpdatedBy  string    `json:"updatedBy"`
+	Version    string    `json:"version"`
+}
+
+// AgentPublicationDraftResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationDraftResponseAgentVisibility string
+
+// AgentPublicationListResponse The agent's listings, one per portal, and what a new listing starts from. Not paginated.
+type AgentPublicationListResponse struct {
+	// AgentCard An A2A Agent Card, as the agent or the gateway serves it.
+	AgentCard *AgentCard `json:"agentCard,omitempty"`
+
+	// AgentUrl The A2A endpoint the agent is reached on now, to offer as a draft's production URL. Left out when unknown.
+	AgentUrl *string `json:"agentUrl,omitempty"`
+
+	// CardStatus READY when the agent's Agent Card can be listed (agentCard is set); NOT_READY while it is being fetched (through the gateway when the gateway serves the agent, else from its registered card URL); FAILED when fetching it failed for good, so the card URL or the agent needs fixing; NOT_EXPOSED when the gateway doesn't serve the agent and it has no card URL registered.
+	CardStatus AgentPublicationListResponseCardStatus `json:"cardStatus"`
+
+	// CardUrl Where A2A clients read the agent's card now, to offer as a draft's card URL. Left out when unknown.
+	CardUrl *string `json:"cardUrl,omitempty"`
+
+	// Count Number of items.
+	Count int32 `json:"count"`
+
+	// Direct True when the gateway doesn't serve the agent, so agentUrl, cardUrl and agentCard are the agent's own.
+	Direct *bool                     `json:"direct,omitempty"`
+	List   []AgentPublicationSummary `json:"list"`
+}
+
+// AgentPublicationListResponseCardStatus READY when the agent's Agent Card can be listed (agentCard is set); NOT_READY while it is being fetched (through the gateway when the gateway serves the agent, else from its registered card URL); FAILED when fetching it failed for good, so the card URL or the agent needs fixing; NOT_EXPOSED when the gateway doesn't serve the agent and it has no card URL registered.
+type AgentPublicationListResponseCardStatus string
+
+// AgentPublicationResponse defines model for AgentPublicationResponse.
+type AgentPublicationResponse struct {
+	// AgentCard What a listing's Agent Card offers; empty values when it has none.
+	AgentCard AgentCardSummary `json:"agentCard"`
+	AgentName string           `json:"agentName"`
+
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility AgentPublicationResponseAgentVisibility `json:"agentVisibility"`
+
+	// CardUrl Where A2A clients read the agent's card, as published; empty for none.
+	CardUrl     string `json:"cardUrl"`
+	Description string `json:"description"`
+	DisplayName string `json:"displayName"`
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+	PortalName   string        `json:"portalName"`
+
+	// ProductionUrl The A2A endpoint the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProjectName   string `json:"projectName"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string                         `json:"sandboxUrl"`
+	Status     AgentPublicationResponseStatus `json:"status"`
+	Tags       []string                       `json:"tags"`
+
+	// UpdatedAt When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// UpdatedBy Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	Version   string `json:"version"`
+
+	// ViewUrl The listing's page on the portal.
+	ViewUrl string `json:"viewUrl"`
+}
+
+// AgentPublicationResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type AgentPublicationResponseAgentVisibility string
+
+// AgentPublicationResponseStatus defines model for AgentPublicationResponse.Status.
+type AgentPublicationResponseStatus string
+
+// AgentPublicationSummary defines model for AgentPublicationSummary.
+type AgentPublicationSummary struct {
+	// DisplayName The published listing's, or the draft's when not published.
+	DisplayName string `json:"displayName"`
+
+	// HasDraft A draft exists; for a published agent, it holds changes not yet published.
+	HasDraft     bool   `json:"hasDraft"`
+	PortalHandle string `json:"portalHandle"`
+	PortalName   string `json:"portalName"`
+
+	// State PUBLISHED or DEPRECATED when the portal lists the agent (as its status there); DRAFT when only a draft exists.
+	State AgentPublicationSummaryState `json:"state"`
+
+	// UpdatedAt When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
+	ViewUrl   *string    `json:"viewUrl,omitempty"`
+}
+
+// AgentPublicationSummaryState PUBLISHED or DEPRECATED when the portal lists the agent (as its status there); DRAFT when only a draft exists.
+type AgentPublicationSummaryState string
+
 // AgentRegenerateSecretResponse Response for rotating an AgentID secret
 type AgentRegenerateSecretResponse struct {
 	ClientId string `json:"clientId"`
@@ -2740,6 +3279,9 @@ type AgentSpec struct {
 
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
+
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
 
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`
@@ -3351,7 +3893,7 @@ type CostByGroup struct {
 	Cost string `json:"cost"`
 
 	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
-	Id *string `json:"id"`
+	Id nullable.Nullable[string] `json:"id"`
 
 	// Monthly The 3 kept months, oldest first; the last is the current month so far
 	Monthly []MonthlyCost `json:"monthly"`
@@ -3396,6 +3938,9 @@ type CreateAgentRequest struct {
 	// HealthChecks Startup, readiness and liveness checks for the agent's container. A check that is not set uses the default: startup and readiness are TCP checks on the agent's port, and there is no liveness check.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
 
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
+
 	// InputInterface Endpoint configurations
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
 
@@ -3406,6 +3951,28 @@ type CreateAgentRequest struct {
 	Name         string       `json:"name"`
 	Provisioning Provisioning `json:"provisioning"`
 }
+
+// CreateEvaluatorRequest defines model for CreateEvaluatorRequest.
+type CreateEvaluatorRequest struct {
+	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
+	Description  *string                 `json:"description,omitempty"`
+	DisplayName  string                  `json:"displayName"`
+
+	// Identifier The identifier; made from the display name when left out.
+	Identifier *string                     `json:"identifier,omitempty"`
+	Level      CreateEvaluatorRequestLevel `json:"level"`
+
+	// Source The Python code or the prompt, at most 64 KiB.
+	Source string                     `json:"source"`
+	Tags   *[]string                  `json:"tags,omitempty"`
+	Type   CreateEvaluatorRequestType `json:"type"`
+}
+
+// CreateEvaluatorRequestLevel defines model for CreateEvaluatorRequest.Level.
+type CreateEvaluatorRequestLevel string
+
+// CreateEvaluatorRequestType defines model for CreateEvaluatorRequest.Type.
+type CreateEvaluatorRequestType string
 
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
@@ -3462,6 +4029,34 @@ type CreateLLMProxyRequest struct {
 	// ProviderUuid UUID of the LLM provider
 	ProviderUuid openapi_types.UUID `json:"providerUuid"`
 }
+
+// CreateMonitorRequest defines model for CreateMonitorRequest.
+type CreateMonitorRequest struct {
+	Description *string            `json:"description,omitempty"`
+	DisplayName string             `json:"displayName"`
+	Evaluators  []MonitorEvaluator `json:"evaluators"`
+
+	// IntervalMinutes A future monitor's interval; 60 when left out.
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// Name A DNS label, unique among the agent's monitors.
+	Name string `json:"name"`
+
+	// SamplingRate The share of traces scored, above 0 and at most 1; 1 when left out.
+	SamplingRate *float64 `json:"samplingRate,omitempty"`
+
+	// TraceEnd The end of a past monitor's window, not in the future.
+	TraceEnd *time.Time `json:"traceEnd,omitempty"`
+
+	// TraceStart The start of a past monitor's window, within the last 30 days.
+	TraceStart *time.Time `json:"traceStart,omitempty"`
+
+	// Type `future` runs every interval from now on; `past` runs once over a past window.
+	Type CreateMonitorRequestType `json:"type"`
+}
+
+// CreateMonitorRequestType `future` runs every interval from now on; `past` runs once over a past window.
+type CreateMonitorRequestType string
 
 // CreateProjectRequest The create input a Project document maps to.
 type CreateProjectRequest struct {
@@ -3675,6 +4270,77 @@ type ErrorResponse struct {
 	// Reason Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
 	Reason *string `json:"reason,omitempty"`
 }
+
+// EvaluatorConfigParam One setting an evaluator takes.
+type EvaluatorConfigParam struct {
+	// Default The value a monitor gets when it sets none.
+	Default     interface{} `json:"default,omitempty"`
+	Description string      `json:"description"`
+
+	// EnumValues The values an enum, or a string, may take.
+	EnumValues *[]string `json:"enumValues,omitempty"`
+
+	// Key The setting's name, a Python identifier.
+	Key string `json:"key"`
+
+	// Max The greatest value of a number.
+	Max *float64 `json:"max,omitempty"`
+
+	// Min The least value of a number.
+	Min      *float64                 `json:"min,omitempty"`
+	Required bool                     `json:"required"`
+	Type     EvaluatorConfigParamType `json:"type"`
+}
+
+// EvaluatorConfigParamType defines model for EvaluatorConfigParam.Type.
+type EvaluatorConfigParamType string
+
+// EvaluatorListResponse defines model for EvaluatorListResponse.
+type EvaluatorListResponse struct {
+	Evaluators []EvaluatorResponse `json:"evaluators"`
+	Limit      int                 `json:"limit"`
+	Offset     int                 `json:"offset"`
+
+	// Total How many evaluators match the filters.
+	Total int `json:"total"`
+}
+
+// EvaluatorResponse defines model for EvaluatorResponse.
+type EvaluatorResponse struct {
+	// ConfigSchema The settings a monitor may give the evaluator. A judge's starts with the settings
+	// every judge takes.
+	ConfigSchema []EvaluatorConfigParam `json:"configSchema"`
+	Description  string                 `json:"description"`
+	DisplayName  string                 `json:"displayName"`
+
+	// Id The evaluator's ID; a built-in evaluator's is the same in every organization.
+	Id string `json:"id"`
+
+	// Identifier The name monitors use for the evaluator.
+	Identifier string `json:"identifier"`
+	IsBuiltin  bool   `json:"isBuiltin"`
+
+	// Level What one score is for.
+	Level EvaluatorResponseLevel `json:"level"`
+
+	// Provider `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
+	// `custom_llm_judge` for a custom one.
+	Provider string `json:"provider"`
+
+	// Source The Python code or the prompt.
+	Source *string  `json:"source,omitempty"`
+	Tags   []string `json:"tags"`
+
+	// Type Python code, or a prompt an LLM judge answers.
+	Type    *EvaluatorResponseType `json:"type,omitempty"`
+	Version string                 `json:"version"`
+}
+
+// EvaluatorResponseLevel What one score is for.
+type EvaluatorResponseLevel string
+
+// EvaluatorResponseType Python code, or a prompt an LLM judge answers.
+type EvaluatorResponseType string
 
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
@@ -4214,7 +4880,7 @@ type GatewayTokenInfo struct {
 	Prefix string `json:"prefix"`
 
 	// RevokedAt Timestamp when the token was revoked (null if still active)
-	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	RevokedAt nullable.Nullable[time.Time] `json:"revokedAt,omitempty"`
 
 	// Status Current token status
 	Status GatewayTokenInfoStatus `json:"status"`
@@ -4650,6 +5316,31 @@ type JWK struct {
 type JWKS struct {
 	// Keys Array of JSON Web Keys
 	Keys []JWK `json:"keys"`
+}
+
+// JudgeConnectionRequest defines model for JudgeConnectionRequest.
+type JudgeConnectionRequest struct {
+	// ApiKey The key the judge sends. Left out, the stored key is kept; it must be sent again when
+	// the address moves to another scheme, host or port.
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// BaseUrl The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
+	// with no login, query or fragment.
+	BaseUrl string `json:"baseUrl"`
+
+	// Model The model an LLM judge uses when its monitor leaves `model` empty.
+	Model string `json:"model"`
+}
+
+// JudgeConnectionResponse defines model for JudgeConnectionResponse.
+type JudgeConnectionResponse struct {
+	BaseUrl string `json:"baseUrl"`
+
+	// HasApiKey Whether a key is stored. The key itself is never returned.
+	HasApiKey bool      `json:"hasApiKey"`
+	Model     string    `json:"model"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy string    `json:"updatedBy"`
 }
 
 // LLMAccessControl defines model for LLMAccessControl.
@@ -5374,14 +6065,14 @@ type ManagedDocumentStatus struct {
 	// CreatedBy Subject that created the resource, when known.
 	CreatedBy *string `json:"createdBy,omitempty"`
 
-	// Managed Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+	// Managed Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
 	Managed *ManagedStatus `json:"managed,omitempty"`
 
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
-// ManagedStatus Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+// ManagedStatus Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
 type ManagedStatus struct {
 	// EditableFields The spec fields users may change, e.g. description.
 	EditableFields []string `json:"editableFields"`
@@ -5550,11 +6241,11 @@ type McpServerUpstream struct {
 
 // ModelPrice One model's price. Prices are USD per 1M tokens as exact decimal strings; null where the price file had none.
 type ModelPrice struct {
-	CachedInputPer1M *string `json:"cachedInputPer1M,omitempty"`
-	InputPer1M       *string `json:"inputPer1M,omitempty"`
-	Model            string  `json:"model"`
-	OutputPer1M      *string `json:"outputPer1M,omitempty"`
-	Provider         *string `json:"provider,omitempty"`
+	CachedInputPer1M nullable.Nullable[string] `json:"cachedInputPer1M,omitempty"`
+	InputPer1M       nullable.Nullable[string] `json:"inputPer1M,omitempty"`
+	Model            string                    `json:"model"`
+	OutputPer1M      nullable.Nullable[string] `json:"outputPer1M,omitempty"`
+	Provider         nullable.Nullable[string] `json:"provider,omitempty"`
 }
 
 // ModelPriceList A page of the model price catalog
@@ -5570,7 +6261,7 @@ type ModelPriceList struct {
 	Total int `json:"total"`
 
 	// UpdatedAt When a price was last added or changed; null with no prices
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	UpdatedAt nullable.Nullable[time.Time] `json:"updatedAt,omitempty"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -5584,6 +6275,55 @@ type ModuleDisabledResponse struct {
 
 // ModuleDisabledResponseCode defines model for ModuleDisabledResponse.Code.
 type ModuleDisabledResponseCode string
+
+// MonitorEvaluator defines model for MonitorEvaluator.
+type MonitorEvaluator struct {
+	// Config The evaluator's settings.
+	Config *map[string]interface{} `json:"config,omitempty"`
+
+	// DisplayName The name the evaluator's scores go under, unique in the monitor.
+	DisplayName string `json:"displayName"`
+
+	// Identifier A built-in evaluator's or one of the organization's custom evaluators.
+	Identifier string `json:"identifier"`
+}
+
+// MonitorListResponse defines model for MonitorListResponse.
+type MonitorListResponse struct {
+	Monitors []MonitorResponse `json:"monitors"`
+	Total    int               `json:"total"`
+}
+
+// MonitorResponse defines model for MonitorResponse.
+type MonitorResponse struct {
+	AgentId     string             `json:"agentId"`
+	AgentName   string             `json:"agentName"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	Description string             `json:"description"`
+	DisplayName string             `json:"displayName"`
+	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	Id          string             `json:"id"`
+
+	// IntervalMinutes A future monitor's interval.
+	IntervalMinutes *int    `json:"intervalMinutes,omitempty"`
+	Name            string  `json:"name"`
+	ProjectName     string  `json:"projectName"`
+	SamplingRate    float64 `json:"samplingRate"`
+
+	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
+	// is Active.
+	Status     MonitorResponseStatus `json:"status"`
+	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
+	TraceStart *time.Time            `json:"traceStart,omitempty"`
+	Type       MonitorResponseType   `json:"type"`
+}
+
+// MonitorResponseStatus A future monitor is Active while started and Suspended while stopped. A past monitor
+// is Active.
+type MonitorResponseStatus string
+
+// MonitorResponseType defines model for MonitorResponse.Type.
+type MonitorResponseType string
 
 // MonthlyCost defines model for MonthlyCost.
 type MonthlyCost struct {
@@ -5929,7 +6669,7 @@ type RepositoryConfig struct {
 	Branch string `json:"branch"`
 
 	// SecretRef Name of the git secret to use for authentication. Set to null for public repositories.
-	SecretRef *string `json:"secretRef"`
+	SecretRef nullable.Nullable[string] `json:"secretRef"`
 
 	// Url URL of the git repository
 	Url string `json:"url"`
@@ -6141,7 +6881,7 @@ type StoredAPIKey struct {
 	DisplayName string `json:"displayName"`
 
 	// ExpiresAt Expiration timestamp if set.
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expiresAt,omitempty"`
 
 	// MaskedApiKey Masked representation of the API key (full value is shown only once at creation).
 	MaskedApiKey string `json:"maskedApiKey"`
@@ -6249,7 +6989,7 @@ type SubscriptionPlanSpec struct {
 	Conditions  *[]SubscriptionPlanCondition `json:"conditions,omitempty"`
 	Description *string                      `json:"description,omitempty"`
 	DisplayName string                       `json:"displayName"`
-	ExpiryTime  *time.Time                   `json:"expiryTime,omitempty"`
+	ExpiryTime  nullable.Nullable[time.Time] `json:"expiryTime,omitempty"`
 
 	// Limits The older single-limit form, read as a request-count condition. Send conditions or limits, not both.
 	Limits *[]SubscriptionPlanLimit `json:"limits,omitempty"`
@@ -6346,13 +7086,22 @@ type UpdateAgentDeploySettingsRequest struct {
 	// with auto-instrumentation enabled. Omit (or send null) to keep the
 	// currently-pinned version. Must be one of the versions supported by
 	// the deployment; unknown or python-incompatible values are rejected.
-	InstrumentationVersion *string `json:"instrumentationVersion,omitempty"`
+	InstrumentationVersion nullable.Nullable[string] `json:"instrumentationVersion,omitempty"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig *OAuthConfig `json:"oauthConfig,omitempty"`
 
 	// ResilienceTimeoutSeconds Max duration (seconds) the gateway keeps a response open between the agent and the client before cutting it off, for this agent's endpoint in this environment. Omit to keep the current value.
 	ResilienceTimeoutSeconds *int `json:"resilienceTimeoutSeconds,omitempty"`
+}
+
+// UpdateEvaluatorRequest defines model for UpdateEvaluatorRequest.
+type UpdateEvaluatorRequest struct {
+	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
+	Description  *string                 `json:"description,omitempty"`
+	DisplayName  *string                 `json:"displayName,omitempty"`
+	Source       *string                 `json:"source,omitempty"`
+	Tags         *[]string               `json:"tags,omitempty"`
 }
 
 // UpdateGroupRequest defines model for UpdateGroupRequest.
@@ -6376,6 +7125,17 @@ type UpdateLLMProxyRequest struct {
 
 	// ProviderUuid Updated provider UUID
 	ProviderUuid *openapi_types.UUID `json:"providerUuid,omitempty"`
+}
+
+// UpdateMonitorRequest defines model for UpdateMonitorRequest.
+type UpdateMonitorRequest struct {
+	Description     *string             `json:"description,omitempty"`
+	DisplayName     *string             `json:"displayName,omitempty"`
+	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
+	IntervalMinutes *int                `json:"intervalMinutes,omitempty"`
+	SamplingRate    *float64            `json:"samplingRate,omitempty"`
+	TraceEnd        *time.Time          `json:"traceEnd,omitempty"`
+	TraceStart      *time.Time          `json:"traceStart,omitempty"`
 }
 
 // UpdateProjectRequest The update input a Project document maps to.
@@ -6543,6 +7303,24 @@ type ListingIfNoneMatch = string
 // LiveListingIfMatch defines model for LiveListingIfMatch.
 type LiveListingIfMatch = string
 
+// ObservabilityAgentName defines model for ObservabilityAgentName.
+type ObservabilityAgentName = string
+
+// ObservabilityEvaluatorIdentifier defines model for ObservabilityEvaluatorIdentifier.
+type ObservabilityEvaluatorIdentifier = string
+
+// ObservabilityLimit defines model for ObservabilityLimit.
+type ObservabilityLimit = int
+
+// ObservabilityMonitorName defines model for ObservabilityMonitorName.
+type ObservabilityMonitorName = string
+
+// ObservabilityOffset defines model for ObservabilityOffset.
+type ObservabilityOffset = int
+
+// ObservabilityProject defines model for ObservabilityProject.
+type ObservabilityProject = string
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
@@ -6552,8 +7330,23 @@ type ListingChanged = PortalErrorResponse
 // ModuleDisabled defines model for ModuleDisabled.
 type ModuleDisabled = ModuleDisabledResponse
 
+// ObservabilityBadRequest defines model for ObservabilityBadRequest.
+type ObservabilityBadRequest = ObservabilityErrorResponse
+
+// ObservabilityConflict defines model for ObservabilityConflict.
+type ObservabilityConflict = ObservabilityErrorResponse
+
+// ObservabilityForbidden defines model for ObservabilityForbidden.
+type ObservabilityForbidden = ObservabilityErrorResponse
+
 // ObservabilityNotFound defines model for ObservabilityNotFound.
 type ObservabilityNotFound = ObservabilityErrorResponse
+
+// ObservabilityResourceNotFound defines model for ObservabilityResourceNotFound.
+type ObservabilityResourceNotFound = ObservabilityErrorResponse
+
+// ObservabilityTooLarge defines model for ObservabilityTooLarge.
+type ObservabilityTooLarge = ObservabilityErrorResponse
 
 // ObservabilityUnauthorized defines model for ObservabilityUnauthorized.
 type ObservabilityUnauthorized = ObservabilityErrorResponse
@@ -6885,6 +7678,12 @@ type RotateLLMConfigAPIKeyParams struct {
 	Project string `form:"project" json:"project"`
 }
 
+// ListAgentPublicationsParams defines parameters for ListAgentPublications.
+type ListAgentPublicationsParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // GetAgentRolesParams defines parameters for GetAgentRoles.
 type GetAgentRolesParams struct {
 	// Environment Environment name to read the agent's roles for
@@ -6926,6 +7725,143 @@ type ListAPIPortalsParamsSortBy string
 
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
+
+// DeprecateAgentParams defines parameters for DeprecateAgent.
+type DeprecateAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftParams defines parameters for GetAgentPublicationDraft.
+type GetAgentPublicationDraftParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftParams defines parameters for SaveAgentPublicationDraft.
+type SaveAgentPublicationDraftParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+
+	// IfNoneMatch * makes the draft only while there is neither a draft nor a published listing.
+	IfNoneMatch *ListingIfNoneMatch `json:"If-None-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftDefinitionParams defines parameters for GetAgentPublicationDraftDefinition.
+type GetAgentPublicationDraftDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// ReplaceAgentPublicationDraftDefinitionParams defines parameters for ReplaceAgentPublicationDraftDefinition.
+type ReplaceAgentPublicationDraftDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteAgentPublicationDraftLandingPageParams defines parameters for DeleteAgentPublicationDraftLandingPage.
+type DeleteAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftLandingPageParams defines parameters for GetAgentPublicationDraftLandingPage.
+type GetAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftLandingPageParams defines parameters for SaveAgentPublicationDraftLandingPage.
+type SaveAgentPublicationDraftLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteAgentPublicationDraftThumbnailParams defines parameters for DeleteAgentPublicationDraftThumbnail.
+type DeleteAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationDraftThumbnailParams defines parameters for GetAgentPublicationDraftThumbnail.
+type GetAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// SaveAgentPublicationDraftThumbnailMultipartBody defines parameters for SaveAgentPublicationDraftThumbnail.
+type SaveAgentPublicationDraftThumbnailMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// SaveAgentPublicationDraftThumbnailParams defines parameters for SaveAgentPublicationDraftThumbnail.
+type SaveAgentPublicationDraftThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// GetAgentPublicationParams defines parameters for GetAgentPublication.
+type GetAgentPublicationParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationDefinitionParams defines parameters for GetAgentPublicationDefinition.
+type GetAgentPublicationDefinitionParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationLandingPageParams defines parameters for GetAgentPublicationLandingPage.
+type GetAgentPublicationLandingPageParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// GetAgentPublicationThumbnailParams defines parameters for GetAgentPublicationThumbnail.
+type GetAgentPublicationThumbnailParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
+// PublishAgentParams defines parameters for PublishAgent.
+type PublishAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// UnpublishAgentParams defines parameters for UnpublishAgent.
+type UnpublishAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
 
 // DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
 type DeprecateMCPProxyParams struct {
@@ -7342,6 +8278,73 @@ type DeleteOAuth2KeyParams struct {
 	KeepClient *bool `form:"keepClient,omitempty" json:"keepClient,omitempty"`
 }
 
+// ListMonitorsParams defines parameters for ListMonitors.
+type ListMonitorsParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// CreateMonitorParams defines parameters for CreateMonitor.
+type CreateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// DeleteMonitorParams defines parameters for DeleteMonitor.
+type DeleteMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// GetMonitorParams defines parameters for GetMonitor.
+type GetMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// UpdateMonitorParams defines parameters for UpdateMonitor.
+type UpdateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// StartMonitorParams defines parameters for StartMonitor.
+type StartMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// StopMonitorParams defines parameters for StopMonitor.
+type StopMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// ListEvaluatorsParams defines parameters for ListEvaluators.
+type ListEvaluatorsParams struct {
+	// Limit How many to return, at most 100.
+	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many to skip.
+	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Tags Comma-separated tags; an evaluator must have all of them.
+	Tags *string `form:"tags,omitempty" json:"tags,omitempty"`
+
+	// Search Text the display name or description contains, ignoring case.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Provider `standard` or `llm_judge` for built-in evaluators, `custom_code` or
+	// `custom_llm_judge` for custom ones.
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+
+	// Source Which evaluators to list.
+	Source *ListEvaluatorsParamsSource `form:"source,omitempty" json:"source,omitempty"`
+}
+
+// ListEvaluatorsParamsSource defines parameters for ListEvaluators.
+type ListEvaluatorsParamsSource string
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -7518,6 +8521,15 @@ type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 // UpdateAPIPortalJSONRequestBody defines body for UpdateAPIPortal for application/json ContentType.
 type UpdateAPIPortalJSONRequestBody = ApiPortalDocument
 
+// SaveAgentPublicationDraftJSONRequestBody defines body for SaveAgentPublicationDraft for application/json ContentType.
+type SaveAgentPublicationDraftJSONRequestBody = AgentPublicationDraftRequest
+
+// ReplaceAgentPublicationDraftDefinitionJSONRequestBody defines body for ReplaceAgentPublicationDraftDefinition for application/json ContentType.
+type ReplaceAgentPublicationDraftDefinitionJSONRequestBody = AgentCard
+
+// SaveAgentPublicationDraftThumbnailMultipartRequestBody defines body for SaveAgentPublicationDraftThumbnail for multipart/form-data ContentType.
+type SaveAgentPublicationDraftThumbnailMultipartRequestBody SaveAgentPublicationDraftThumbnailMultipartBody
+
 // SaveMCPProxyPublicationDraftJSONRequestBody defines body for SaveMCPProxyPublicationDraft for application/json ContentType.
 type SaveMCPProxyPublicationDraftJSONRequestBody = MCPProxyPublicationDraftRequest
 
@@ -7655,6 +8667,21 @@ type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
 
 // GenerateOAuth2KeyTokenJSONRequestBody defines body for GenerateOAuth2KeyToken for application/json ContentType.
 type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
+
+// CreateMonitorJSONRequestBody defines body for CreateMonitor for application/json ContentType.
+type CreateMonitorJSONRequestBody = CreateMonitorRequest
+
+// UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
+type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+
+// CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
+type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest
+
+// UpdateEvaluatorJSONRequestBody defines body for UpdateEvaluator for application/json ContentType.
+type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
+
+// SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
+type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

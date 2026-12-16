@@ -49,11 +49,11 @@ export const resourceListingPlugin: PluginManifest = {
       type: "route",
       id: "org-agents-page",
       level: "org",
-      // Agents outside a project: pick the project first.
+      // Agents outside a project: every project's, with a Project column.
       path: orgNav.orgAgents.path,
       load: () =>
         import("./index").then((m) => ({
-          default: m.AgentProjectPicker as ComponentType,
+          default: m.AgentListing as ComponentType,
         })),
     },
     {
@@ -88,7 +88,7 @@ export const resourceListingPlugin: PluginManifest = {
       type: "nav-item",
       id: "agents-nav",
       // In the fixed org menu: the agents of the project in scope; outside any project,
-      // a page that asks which project.
+      // every project's agents.
       level: "org",
       section: "resources",
       order: 10,

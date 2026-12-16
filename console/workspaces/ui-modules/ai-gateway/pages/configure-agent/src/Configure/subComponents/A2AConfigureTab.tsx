@@ -54,22 +54,31 @@ export function A2AConfigureTab({ orgId, projectId, agentId, external }: A2AConf
       return next;
     }, { replace: true });
 
+  // With a single environment there is nothing to switch between, so no tabs.
+  const multipleEnvs = environments.length > 1;
+
   return (
     <>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: multipleEnvs ? 1 : 2 }}>
         {external
-          ? "If this agent speaks A2A, register its agent card URL in each environment it serves A2A from."
-          : "The platform fetches this agent's card from its gateway in each environment."}
+          ? `If this agent speaks A2A, register its agent card URL${
+            multipleEnvs ? " in each environment it serves A2A from" : ""
+          }.`
+          : `The platform fetches this agent's card from its gateway${
+            multipleEnvs ? " in each environment" : ""
+          }.`}
       </Typography>
-      <Tabs
-        value={envIndex}
-        onChange={(_, index: number) => selectEnv(index)}
-        sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}
-      >
-        {environments.map((env) => (
-          <Tab key={env.name} label={env.displayName ?? env.name} />
-        ))}
-      </Tabs>
+      {multipleEnvs && (
+        <Tabs
+          value={envIndex}
+          onChange={(_, index: number) => selectEnv(index)}
+          sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}
+        >
+          {environments.map((env) => (
+            <Tab key={env.name} label={env.displayName ?? env.name} />
+          ))}
+        </Tabs>
+      )}
       <A2AAgentCardPanel
         key={envName}
         orgId={orgId}

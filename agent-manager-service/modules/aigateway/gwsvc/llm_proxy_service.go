@@ -47,7 +47,7 @@ func (s *LLMProxyService) WithImportGuard(g *ImportGuard) *LLMProxyService {
 	return s
 }
 
-// Imported reports whether a gateway still manages the proxy. It may clean up a released import, so a caller runs it
+// Imported reports whether a gateway still manages the proxy. It may clean up a detached import, so a caller runs it
 // before it opens a transaction or reads the placement it acts on.
 func (s *LLMProxyService) Imported(ctx context.Context, ouID string, proxyID uuid.UUID) (bool, error) {
 	return s.imported(ctx, ouID, proxyID)
@@ -268,7 +268,7 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	}
 
 	// Update proxy; the repository stores a new upstream auth value in the secret store.
-	if err := s.proxyRepo.Update(updates, proxyID, ouID); err != nil {
+	if err := s.proxyRepo.Update(ctx, updates, proxyID, ouID); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}

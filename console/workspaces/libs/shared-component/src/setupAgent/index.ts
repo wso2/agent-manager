@@ -19,5 +19,6 @@
 // The Set up agent drawer's steps: acp-core's key step and the steps modules
 // contribute after it (PLUGIN_MOUNT_POINTS.setupAgentSteps) share them.
 export * from "./panelProps";
+export * from "./setupAgentDrawerParam";
 export * from "./SetupStep";
 export * from "./StepNumberBadge";

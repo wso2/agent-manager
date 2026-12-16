@@ -89,6 +89,7 @@ var serviceProviderSet = wire.NewSet(
 	ProvideLLMProxyDeploymentService,
 	gwsvc.NewProjectNamer,
 	ProvideMCPProxyService,
+	gwsvc.NewAgentCatalog,
 	gwsvc.NewIdentityDirectory,
 	gwsvc.NewSubscriptionPlans,
 	gwsvc.NewSubscriptionArtifacts,

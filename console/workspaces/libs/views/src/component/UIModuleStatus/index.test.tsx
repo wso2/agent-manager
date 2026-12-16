@@ -35,7 +35,6 @@ describe('useIsUIModuleInstalled', () => {
   it.each<[string, boolean | undefined]>([
     ['installed', true],
     ['checking', undefined],
-    ['installing', false],
     ['not-installed', false],
     ['unknown-module', false],
   ])('module %s -> %s', (moduleId, expected) => {
@@ -43,7 +42,6 @@ describe('useIsUIModuleInstalled', () => {
       wrapper: withPhases({
         installed: 'installed',
         checking: 'checking',
-        installing: 'installing',
         'not-installed': 'not-installed',
       }),
     });

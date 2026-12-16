@@ -519,7 +519,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	modkit.AuditResource(ctx, proxyAuditResource, existing.UUID.String(), existing.Handle)
 
-	// The guard comes before any placement read: it may drop a released import's placement.
+	// The guard comes before any placement read: it may drop a detached import's placement.
 	imported, err := c.proxyService.Imported(ctx, ouID, existing.UUID)
 	if err != nil {
 		log.Error("UpdateLLMProxy: failed to check the proxy's origin", "ouID", ouID, "proxyID", proxyID, "error", err)

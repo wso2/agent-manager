@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -454,7 +455,7 @@ func bindingLockKey(ouID, projectName, agentName, envName string) string {
 func (s *agentThunderProvisioningService) ProvisionForAgent(
 	ctx context.Context, ouID, projectName, agentName string, ownership models.AgentProvisioningType, envNames []string, requestedBy, awaitEnv string,
 ) {
-	bindings := s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, envNames, requestedBy)
+	bindings, _ := s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, envNames, requestedBy)
 
 	s.startProvisioningAttempts(ctx, bindings, awaitEnv)
 }
@@ -462,8 +463,9 @@ func (s *agentThunderProvisioningService) ProvisionForAgent(
 func (s *agentThunderProvisioningService) writeAheadBindings(
 	ctx context.Context, ouID, projectName, agentName string, ownership models.AgentProvisioningType,
 	envNames []string, requestedBy string,
-) []models.AgentThunderClient {
+) ([]models.AgentThunderClient, error) {
 	bindings := make([]models.AgentThunderClient, 0, len(envNames))
+	var refused error
 	for _, env := range envNames {
 		b := models.AgentThunderClient{
 			OUID:             ouID,
@@ -479,10 +481,19 @@ func (s *agentThunderProvisioningService) writeAheadBindings(
 		// not permanently drop the environment with no path to provisioning.
 		var err error
 		for attempt := 0; attempt < writeAheadUpsertAttempts; attempt++ {
-			if err = s.repo.Upsert(ctx, &b); err == nil {
+			if err = s.repo.Upsert(ctx, &b); err == nil || errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
 				break
 			}
 			time.Sleep(writeAheadUpsertRetryDelay)
+		}
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			// The agent's identity was set from a trusted identity provider
+			// meanwhile (the repository checks it under the agent's row lock):
+			// it gets no Thunder identity. Expected, so not an error.
+			logger.GetLogger(ctx).Info("Agent thunder binding skipped: the agent's access is decided by its identity provider",
+				"ouID", ouID, "projectName", projectName, "agentName", agentName, "env", env)
+			refused = err
+			continue
 		}
 		if err != nil {
 			s.logger.Error("Failed to write-ahead agent thunder binding after retries", "agentName", agentName, "env", env, "error", err)
@@ -490,7 +501,7 @@ func (s *agentThunderProvisioningService) writeAheadBindings(
 		}
 		bindings = append(bindings, b)
 	}
-	return bindings
+	return bindings, refused
 }
 
 func (s *agentThunderProvisioningService) startProvisioningAttempts(
@@ -549,7 +560,11 @@ func (s *agentThunderProvisioningService) ProvisionForEnvironmentIfMissing(
 		return false, fmt.Errorf("check existing agent thunder binding: %w", err)
 	}
 
-	s.ProvisionForAgent(ctx, ouID, projectName, agentName, ownership, []string{envName}, requestedBy, "")
+	bindings, refused := s.writeAheadBindings(ctx, ouID, projectName, agentName, ownership, []string{envName}, requestedBy)
+	if refused != nil {
+		return false, refused
+	}
+	s.startProvisioningAttempts(ctx, bindings, "")
 	return false, nil
 }
 

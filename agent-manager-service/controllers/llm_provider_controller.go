@@ -33,7 +33,7 @@ import (
 
 // LLMProviderController serves /llm-providers.
 type LLMProviderController interface {
-	ReleaseLLMProvider(w http.ResponseWriter, r *http.Request)
+	DetachLLMProvider(w http.ResponseWriter, r *http.Request)
 	ListLLMProviders(w http.ResponseWriter, r *http.Request)
 	GetLLMProvider(w http.ResponseWriter, r *http.Request)
 	CreateLLMProvider(w http.ResponseWriter, r *http.Request)
@@ -44,12 +44,12 @@ type LLMProviderController interface {
 type llmProviderController struct {
 	providers services.LLMProviderService
 	managed   services.ManagedLookup
-	releaser  services.ManagedReleaser
+	detacher  services.ManagedDetacher
 }
 
 // NewLLMProviderController returns the provider controller.
-func NewLLMProviderController(providers services.LLMProviderService, managed services.ManagedLookup, releaser services.ManagedReleaser) LLMProviderController {
-	return &llmProviderController{providers: providers, managed: managed, releaser: releaser}
+func NewLLMProviderController(providers services.LLMProviderService, managed services.ManagedLookup, detacher services.ManagedDetacher) LLMProviderController {
+	return &llmProviderController{providers: providers, managed: managed, detacher: detacher}
 }
 
 // writeProviderError answers a provider service error.
@@ -192,19 +192,19 @@ func (c *llmProviderController) DeleteLLMProvider(w http.ResponseWriter, r *http
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, "")
 }
 
-// ReleaseLLMProvider ends a module's management of the LLM provider; it stays, as one users may change or delete.
-func (c *llmProviderController) ReleaseLLMProvider(w http.ResponseWriter, r *http.Request) {
+// DetachLLMProvider ends a module's management of the LLM provider; it stays, as one users may change or delete.
+func (c *llmProviderController) DetachLLMProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID, handle := middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamProviderID)
-	// Read before releasing, so nothing that can fail runs after the release commits. Released, the row is no
+	// Read before detaching, so nothing that can fail runs after the detach commits. Detached, the row is no
 	// longer managed.
 	p, err := c.providers.Get(ctx, ouID, handle)
 	if err != nil {
 		writeProviderError(w, err, "Failed to read the LLM provider")
 		return
 	}
-	if err := c.releaser.AdminRelease(ctx, ouID, models.ManagedKindLLMProvider, handle); err != nil {
-		writeProviderError(w, err, "Failed to release the LLM provider")
+	if err := c.detacher.AdminDetach(ctx, ouID, models.ManagedKindLLMProvider, handle); err != nil {
+		writeProviderError(w, err, "Failed to detach the LLM provider")
 		return
 	}
 	managed := map[string]*models.ManagedStatus{}

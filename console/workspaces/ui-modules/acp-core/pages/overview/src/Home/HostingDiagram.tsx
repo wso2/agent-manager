@@ -18,9 +18,12 @@
 
 import type { ReactNode } from "react";
 import { alpha, Box, Stack, Typography, type Theme } from "@wso2/oxygen-ui";
-import { Bot, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
+import { Bot, Plug, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
 
 export type HostingVariant = "external" | "platform";
+
+/** What runs: an agent or an MCP server. */
+export type HostingSubject = "agent" | "mcp";
 
 type TileLook = "dashed" | "accent" | "plain";
 
@@ -68,7 +71,10 @@ function Tile({
   );
 }
 
-const agentIcon = <Bot size={16} />;
+const subjects = {
+  agent: { icon: <Bot size={16} />, label: "Agent" },
+  mcp: { icon: <Plug size={16} />, label: "MCP server" },
+} as const;
 const controlPlaneIcon = <ShieldCheck size={16} />;
 
 /**
@@ -76,7 +82,14 @@ const controlPlaneIcon = <ShieldCheck size={16} />;
  * (dashed) and connects to the control plane. Platform: the platform runs it, so the
  * agent sits inside the control plane's boundary with it.
  */
-export function HostingDiagram({ variant }: { variant: HostingVariant }) {
+export function HostingDiagram({
+  variant,
+  subject = "agent",
+}: {
+  variant: HostingVariant;
+  subject?: HostingSubject;
+}) {
+  const { icon, label } = subjects[subject];
   return (
     <Box
       aria-hidden
@@ -90,7 +103,7 @@ export function HostingDiagram({ variant }: { variant: HostingVariant }) {
     >
       {variant === "external" ? (
         <Stack direction="row" alignItems="center">
-          <Tile icon={agentIcon} label="Agent" look="dashed" />
+          <Tile icon={icon} label={label} look="dashed" />
           <Box
             sx={(theme) => ({
               width: 24,
@@ -110,7 +123,7 @@ export function HostingDiagram({ variant }: { variant: HostingVariant }) {
             border: `1px solid ${alpha(theme.palette.primary.main, 0.45)}`,
           })}
         >
-          <Tile icon={agentIcon} label="Agent" look="plain" orangeIcon />
+          <Tile icon={icon} label={label} look="plain" orangeIcon />
           <Tile icon={controlPlaneIcon} label="Control plane" look="plain" orangeIcon />
         </Stack>
       )}

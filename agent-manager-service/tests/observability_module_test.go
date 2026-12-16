@@ -19,6 +19,7 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -82,12 +84,41 @@ type obsWorld struct {
 	// restart stops this world's host and boots a new one with the modules in
 	// on, on the same database and organizations.
 	restart func(on ...string) obsWorld
+	// as signs in to o with exactly scopes.
+	as func(o obsOrg, scopes ...string) http.Handler
+	// audit keeps the audit records of the module's routes.
+	audit *auditCapture
+	// logs keeps what the module host and the default logger write.
+	logs *logBuffer
+}
+
+// logBuffer is a log destination tests read back.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
+	logs := &logBuffer{}
+	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	prev := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
@@ -103,6 +134,9 @@ func newObsWorld(t *testing.T) obsWorld {
 	}
 	a, b := newOrg(), newOrg()
 	full := params(moduleAuth(a.id, a.handle, tracesReadScope))
+	// The module's routes are mounted with this recorder.
+	records := &auditCapture{}
+	full.AuditRecorder = records
 
 	var stopCurrent func()
 	var start func(on ...string) obsWorld
@@ -111,7 +145,7 @@ func newObsWorld(t *testing.T) obsWorld {
 			stopCurrent()
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
+		host := modhost.NewWith(database, config.GetConfig().Database.Driver, logger, mods)
 		host.EventRetryBase = 200 * time.Millisecond
 		stop, err := app.StartModules(ctx, host, on, database, full)
 		require.NoError(t, err)
@@ -121,10 +155,13 @@ func newObsWorld(t *testing.T) obsWorld {
 			coreext.Set(nil)
 			rbac.SetCurrent(rbac.NewRegistry())
 		}
-		w := obsWorld{host: host, db: database, a: a, b: b, restart: start}
+		w := obsWorld{host: host, db: database, a: a, b: b, restart: start, audit: records, logs: logs}
 		for _, o := range []*obsOrg{&w.a, &w.b} {
 			o.full = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle, tracesReadScope)), nil, nil, host)
 			o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
+		}
+		w.as = func(o obsOrg, scopes ...string) http.Handler {
+			return api.MakeHTTPHandlerWithModules(params(onlyScopes(o.id, o.handle, scopes...)), nil, nil, host)
 		}
 		w.internal = api.MakeInternalHTTPHandlerWithModules(full, host)
 		w.signer = full.AgentTokenManagerService.(services.WorkloadTokenSigner)
@@ -133,10 +170,12 @@ func newObsWorld(t *testing.T) obsWorld {
 	w := start()
 	t.Cleanup(func() {
 		stopCurrent()
-		// Emptied, so the next test finds no queued deletes, reports or live
-		// credentials of this one.
+		// Emptied, so the next test finds none of this one's rows or live credentials.
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
-		for _, table := range []string{"mod_observability_span_deletes", "mod_observability_reports"} {
+		for _, table := range []string{
+			"mod_observability_span_deletes", "mod_observability_reports", "mod_observability_monitor_evaluators",
+			"mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
+		} {
 			_ = database.Exec("DELETE FROM " + table).Error
 		}
 	})
@@ -151,20 +190,26 @@ const obsProject, obsAgent = "obsproj", "obsagent"
 func (w *obsWorld) withAgents(t *testing.T) {
 	t.Helper()
 	for _, o := range []*obsOrg{&w.a, &w.b} {
-		code, body := w.call(t, o.full, http.MethodPost, "/api/v1/projects", projectDocument(obsProject, obsProject, nil))
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		code, body = w.call(t, o.full, http.MethodPost, "/api/v1/agents", map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
-			"metadata": map[string]any{"name": obsAgent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": obsProject}},
-			"spec": map[string]any{
-				"displayName":  obsAgent,
-				"provisioning": map[string]any{"type": "external"},
-				"agentType":    map[string]any{"type": "external-agent-api"},
-			},
-		})
-		require.Equal(t, http.StatusAccepted, code, string(body))
-		o.projectID, o.agentID = resolveIDs(t, w.db, o.id, obsProject, obsAgent)
+		o.projectID, o.agentID = w.addAgent(t, *o, obsProject, obsAgent)
 	}
+}
+
+// addAgent gives an organization a project holding an external agent, and returns their IDs.
+func (w obsWorld) addAgent(t *testing.T, o obsOrg, project, agent string) (string, string) {
+	t.Helper()
+	code, body := w.call(t, o.full, http.MethodPost, "/api/v1/projects", projectDocument(project, project, nil))
+	require.Equal(t, http.StatusAccepted, code, string(body))
+	code, body = w.call(t, o.full, http.MethodPost, "/api/v1/agents", map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "Agent",
+		"metadata": map[string]any{"name": agent, "annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project}},
+		"spec": map[string]any{
+			"displayName":  agent,
+			"provisioning": map[string]any{"type": "external"},
+			"agentType":    map[string]any{"type": "external-agent-api"},
+		},
+	})
+	require.Equal(t, http.StatusAccepted, code, string(body))
+	return resolveIDs(t, w.db, o.id, project, agent)
 }
 
 // resolveIDs returns the IDs of the named project and agent in an organization.

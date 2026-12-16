@@ -121,7 +121,7 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	if err != nil {
 		return nil, err
 	}
-	// A gateway's proxy is read-only whichever level it is at; the guard may clean up a released import.
+	// A gateway's proxy is read-only whichever level it is at; the guard may clean up a detached import.
 	if s.guard != nil {
 		if err := s.guard.RequireEditable(ctx, ouID, proxy.UUID); err != nil {
 			return nil, err

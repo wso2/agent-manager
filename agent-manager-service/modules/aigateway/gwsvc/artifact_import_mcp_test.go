@@ -350,7 +350,7 @@ func TestImportOrgMCPSecondGatewayAddsBinding(t *testing.T) {
 	assert.NotNil(t, f.mark(t, bound[env2]), "the second binding is marked too")
 }
 
-func TestImportOrgMCPReleasedDropsProxyPlacement(t *testing.T) {
+func TestImportOrgMCPDetachedDropsProxyPlacement(t *testing.T) {
 	f := newMCPImportFixture(t)
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := f.item(t, "deepwiki", "", at)
@@ -364,7 +364,7 @@ func TestImportOrgMCPReleasedDropsProxyPlacement(t *testing.T) {
 	resp := f.run(newer)
 
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
-	assert.Equal(t, msgReleased, resp.Artifacts[newer.DPID].Error)
+	assert.Equal(t, msgDetached, resp.Artifacts[newer.DPID].Error)
 	assert.NotNil(t, f.proxy(t, "deepwiki"), "the proxy stays")
 	assert.Nil(t, f.mark(t, proxy.UUID))
 	assert.Nil(t, f.mark(t, binding))
@@ -373,7 +373,7 @@ func TestImportOrgMCPReleasedDropsProxyPlacement(t *testing.T) {
 	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindMCPServer, "deepwiki")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 }
 
 func TestImportOrgMCPUserTwinAndOtherModule(t *testing.T) {

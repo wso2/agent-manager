@@ -27,6 +27,9 @@ import (
 //			ClearRefusedTemplateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
 //				panic("mock out the ClearRefusedTemplate method")
 //			},
+//			DetachCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error {
+//				panic("mock out the DetachCore method")
+//			},
 //			ForgetCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error {
 //				panic("mock out the ForgetCore method")
 //			},
@@ -51,9 +54,6 @@ import (
 //			RefuseTemplateFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
 //				panic("mock out the RefuseTemplate method")
 //			},
-//			ReleaseCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error {
-//				panic("mock out the ReleaseCore method")
-//			},
 //			TemplateRefusedFunc: func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error) {
 //				panic("mock out the TemplateRefused method")
 //			},
@@ -72,6 +72,9 @@ type GatewayImportRepositoryMock struct {
 
 	// ClearRefusedTemplateFunc mocks the ClearRefusedTemplate method.
 	ClearRefusedTemplateFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
+
+	// DetachCoreFunc mocks the DetachCore method.
+	DetachCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error
 
 	// ForgetCoreFunc mocks the ForgetCore method.
 	ForgetCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error
@@ -96,9 +99,6 @@ type GatewayImportRepositoryMock struct {
 
 	// RefuseTemplateFunc mocks the RefuseTemplate method.
 	RefuseTemplateFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
-
-	// ReleaseCoreFunc mocks the ReleaseCore method.
-	ReleaseCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error
 
 	// TemplateRefusedFunc mocks the TemplateRefused method.
 	TemplateRefusedFunc func(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error)
@@ -143,6 +143,19 @@ type GatewayImportRepositoryMock struct {
 			GatewayID uuid.UUID
 			// Handle is the handle argument value.
 			Handle string
+		}
+		// DetachCore holds details about calls to the DetachCore method.
+		DetachCore []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// Kind is the kind argument value.
+			Kind string
+			// CoreID is the coreID argument value.
+			CoreID string
 		}
 		// ForgetCore holds details about calls to the ForgetCore method.
 		ForgetCore []struct {
@@ -232,19 +245,6 @@ type GatewayImportRepositoryMock struct {
 			// Handle is the handle argument value.
 			Handle string
 		}
-		// ReleaseCore holds details about calls to the ReleaseCore method.
-		ReleaseCore []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Tx is the tx argument value.
-			Tx *gorm.DB
-			// OuID is the ouID argument value.
-			OuID string
-			// Kind is the kind argument value.
-			Kind string
-			// CoreID is the coreID argument value.
-			CoreID string
-		}
 		// TemplateRefused holds details about calls to the TemplateRefused method.
 		TemplateRefused []struct {
 			// Ctx is the ctx argument value.
@@ -262,6 +262,7 @@ type GatewayImportRepositoryMock struct {
 	lockClaim                sync.RWMutex
 	lockClaimOfCore          sync.RWMutex
 	lockClearRefusedTemplate sync.RWMutex
+	lockDetachCore           sync.RWMutex
 	lockForgetCore           sync.RWMutex
 	lockForgetTemplate       sync.RWMutex
 	lockMark                 sync.RWMutex
@@ -270,7 +271,6 @@ type GatewayImportRepositoryMock struct {
 	lockMarksOfCore          sync.RWMutex
 	lockPutClaim             sync.RWMutex
 	lockRefuseTemplate       sync.RWMutex
-	lockReleaseCore          sync.RWMutex
 	lockTemplateRefused      sync.RWMutex
 }
 
@@ -415,6 +415,54 @@ func (mock *GatewayImportRepositoryMock) ClearRefusedTemplateCalls() []struct {
 	mock.lockClearRefusedTemplate.RLock()
 	calls = mock.calls.ClearRefusedTemplate
 	mock.lockClearRefusedTemplate.RUnlock()
+	return calls
+}
+
+// DetachCore calls DetachCoreFunc.
+func (mock *GatewayImportRepositoryMock) DetachCore(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error {
+	if mock.DetachCoreFunc == nil {
+		panic("GatewayImportRepositoryMock.DetachCoreFunc: method is nil but GatewayImportRepository.DetachCore was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OuID   string
+		Kind   string
+		CoreID string
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		OuID:   ouID,
+		Kind:   kind,
+		CoreID: coreID,
+	}
+	mock.lockDetachCore.Lock()
+	mock.calls.DetachCore = append(mock.calls.DetachCore, callInfo)
+	mock.lockDetachCore.Unlock()
+	return mock.DetachCoreFunc(ctx, tx, ouID, kind, coreID)
+}
+
+// DetachCoreCalls gets all the calls that were made to DetachCore.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.DetachCoreCalls())
+func (mock *GatewayImportRepositoryMock) DetachCoreCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	OuID   string
+	Kind   string
+	CoreID string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		OuID   string
+		Kind   string
+		CoreID string
+	}
+	mock.lockDetachCore.RLock()
+	calls = mock.calls.DetachCore
+	mock.lockDetachCore.RUnlock()
 	return calls
 }
 
@@ -767,54 +815,6 @@ func (mock *GatewayImportRepositoryMock) RefuseTemplateCalls() []struct {
 	mock.lockRefuseTemplate.RLock()
 	calls = mock.calls.RefuseTemplate
 	mock.lockRefuseTemplate.RUnlock()
-	return calls
-}
-
-// ReleaseCore calls ReleaseCoreFunc.
-func (mock *GatewayImportRepositoryMock) ReleaseCore(ctx context.Context, tx *gorm.DB, ouID string, kind string, coreID string) error {
-	if mock.ReleaseCoreFunc == nil {
-		panic("GatewayImportRepositoryMock.ReleaseCoreFunc: method is nil but GatewayImportRepository.ReleaseCore was just called")
-	}
-	callInfo := struct {
-		Ctx    context.Context
-		Tx     *gorm.DB
-		OuID   string
-		Kind   string
-		CoreID string
-	}{
-		Ctx:    ctx,
-		Tx:     tx,
-		OuID:   ouID,
-		Kind:   kind,
-		CoreID: coreID,
-	}
-	mock.lockReleaseCore.Lock()
-	mock.calls.ReleaseCore = append(mock.calls.ReleaseCore, callInfo)
-	mock.lockReleaseCore.Unlock()
-	return mock.ReleaseCoreFunc(ctx, tx, ouID, kind, coreID)
-}
-
-// ReleaseCoreCalls gets all the calls that were made to ReleaseCore.
-// Check the length with:
-//
-//	len(mockedGatewayImportRepository.ReleaseCoreCalls())
-func (mock *GatewayImportRepositoryMock) ReleaseCoreCalls() []struct {
-	Ctx    context.Context
-	Tx     *gorm.DB
-	OuID   string
-	Kind   string
-	CoreID string
-} {
-	var calls []struct {
-		Ctx    context.Context
-		Tx     *gorm.DB
-		OuID   string
-		Kind   string
-		CoreID string
-	}
-	mock.lockReleaseCore.RLock()
-	calls = mock.calls.ReleaseCore
-	mock.lockReleaseCore.RUnlock()
 	return calls
 }
 

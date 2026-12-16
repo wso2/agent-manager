@@ -64,7 +64,7 @@ func TestImportedOfLooksUpOncePerList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, imports.MarksOfCalls(), 1, "one mark lookup for the whole list")
 	assert.Equal(t, 1, lister.calls, "one core listing for the whole list")
-	assert.Len(t, got, 3, "the released row and the unmarked one are left out")
+	assert.Len(t, got, 3, "the detached row and the unmarked one are left out")
 	assert.Contains(t, got, ids[0])
 	assert.Contains(t, got, ids[3])
 	assert.NotContains(t, got, ids[2])

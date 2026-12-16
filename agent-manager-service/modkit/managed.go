@@ -74,7 +74,7 @@ func (e *ClashError) Error() string {
 // Is makes errors.Is(err, ErrManagedClash) true for a *ClashError.
 func (e *ClashError) Is(target error) bool { return target == ErrManagedClash }
 
-// ManagedTx is one unit of work that the core opens and commits. Apply and Release each run in a savepoint of
+// ManagedTx is one unit of work that the core opens and commits. Apply and Detach each run in a savepoint of
 // their own: an error means nothing of that call was written, and the unit stays usable.
 type ManagedTx interface {
 	// Tx is the unit's transaction, for the module's own rows: guarded, bound by the unit's deadline, and usable
@@ -83,16 +83,17 @@ type ManagedTx interface {
 	// Apply creates or updates the row of kind that spec names (by its handle), as revision, labelled with
 	// sourceLabel. spec is the kind's type from modkit/contracts/managedv1.
 	Apply(kind string, spec any, revision int64, sourceLabel string) (ApplyResult, error)
-	// Release ends the module's management of the row: it stays, as a row users may change or delete.
-	Release(kind, handle string) error
+	// Detach ends the module's management of the row: it stays, as a row users may change or delete.
+	Detach(kind, handle string) error
 }
 
 // ManagedResources writes the calling module's managed resources. The host binds it to the module; the
 // organization comes from the context (WithOrgID).
 type ManagedResources interface {
-	// Do runs fn in one unit of work and commits it if fn returns nil. On a deadlock or a busy database it runs
-	// the whole unit again, fn included, so fn's own writes must be safe to repeat. Do refuses a context with no
-	// organization and one inside a delete hook. Audit records are written after the commit.
+	// Do runs fn in one unit of work. If the database is busy or a credential must be staged in an external
+	// vault, Do can roll back and run the whole unit again, fn included. The callback must be safe to repeat
+	// and use the same resource handles and credential values on each run.
+	// Do refuses a context with no organization and one inside a delete hook. Audit records follow the commit.
 	Do(ctx context.Context, fn func(ctx context.Context, u ManagedTx) error) error
 	// List is the module's rows of kind in the context's organization, outside any unit.
 	List(ctx context.Context, kind string) ([]ManagedRow, error)

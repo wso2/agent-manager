@@ -114,7 +114,7 @@ func TestGuardRefusesImportedProvider(t *testing.T) {
 	assert.True(t, imported)
 }
 
-func TestGuardReleasedProviderCleansUp(t *testing.T) {
+func TestGuardDetachedProviderCleansUp(t *testing.T) {
 	f := newGuardFixture(t)
 	id, coreID, p := f.importedProvider(t, "openai", false)
 
@@ -127,7 +127,7 @@ func TestGuardReleasedProviderCleansUp(t *testing.T) {
 	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindProvider, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 	assert.Equal(t, coreID, claim.CoreID)
 }
 
@@ -160,17 +160,17 @@ func TestGuardTemplate(t *testing.T) {
 	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "unclaimed"), "a template the module never imported")
 
 	require.NoError(t, f.managed.Do(ctx, func(_ context.Context, u modkit.ManagedTx) error {
-		return u.Release(guardTemplateKind, "custom")
+		return u.Detach(guardTemplateKind, "custom")
 	}))
 	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "custom"))
 	claim, err := f.imports.Claim(ctx, nil, f.ouID, gwmodels.CoreKindTemplate, "custom")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
-	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "custom"), "a released claim stays editable")
+	assert.True(t, claim.Detached)
+	require.NoError(t, f.guard.RequireTemplateEditable(ctx, f.ouID, "custom"), "a detached claim stays editable")
 }
 
-func TestStillImportedDropsReleasedWithoutWriting(t *testing.T) {
+func TestStillImportedDropsDetachedWithoutWriting(t *testing.T) {
 	f := newGuardFixture(t)
 	ctx := context.Background()
 	live, _, _ := f.importedProvider(t, "live", true)
@@ -218,18 +218,18 @@ func TestGuardListFailureLeavesTheImport(t *testing.T) {
 	claim, err := f.imports.Claim(ctx, nil, f.ouID, gwmodels.CoreKindProvider, "openai")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.False(t, claim.Released)
+	assert.False(t, claim.Detached)
 }
 
 func TestRequireEditableLoaded(t *testing.T) {
 	f := newGuardFixture(t)
 	svc := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil).WithImportGuard(f.guard)
 	imported, _, _ := f.importedProvider(t, "imported", true)
-	released, _, p := f.importedProvider(t, "released", false)
+	detached, _, p := f.importedProvider(t, "detached", false)
 	ctx := context.Background()
 
 	require.ErrorIs(t, svc.RequireEditableLoaded(ctx, f.ouID, &gwmodels.LLMProvider{UUID: imported}), gwerr.ErrArtifactReadOnly)
-	require.NoError(t, svc.RequireEditableLoaded(ctx, f.ouID, &gwmodels.LLMProvider{UUID: released}))
-	assert.Zero(t, statusRows(t, p), "the released import's placement is gone before the caller reads placements")
+	require.NoError(t, svc.RequireEditableLoaded(ctx, f.ouID, &gwmodels.LLMProvider{UUID: detached}))
+	assert.Zero(t, statusRows(t, p), "the detached import's placement is gone before the caller reads placements")
 	require.NoError(t, svc.RequireEditableLoaded(ctx, f.ouID, nil))
 }

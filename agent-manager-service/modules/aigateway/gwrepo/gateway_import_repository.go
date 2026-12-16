@@ -46,9 +46,9 @@ type GatewayImportRepository interface {
 	PutClaim(ctx context.Context, tx *gorm.DB, c gwmodels.ImportClaim) error
 	// ForgetCore drops the claim and the marks of a core row.
 	ForgetCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error
-	// ReleaseCore marks the claim of a released core row released and drops its marks. It touches only rows that still
+	// DetachCore marks the claim of a detached core row detached and drops its marks. It touches only rows that still
 	// name that core row, so a claim the handle has since given to another row stays.
-	ReleaseCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error
+	DetachCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error
 	// ForgetTemplate drops the claim and the refused rows of a template handle.
 	ForgetTemplate(ctx context.Context, tx *gorm.DB, ouID, handle string) error
 	RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
@@ -179,7 +179,7 @@ func (r *GatewayImportRepo) PutClaim(ctx context.Context, tx *gorm.DB, c gwmodel
 	}
 	err = conn.Model(&gwmodels.ImportClaim{}).
 		Where("org_id = ? AND kind = ? AND handle = ?", c.OUID, c.Kind, c.Handle).
-		Updates(map[string]any{"core_id": c.CoreID, "released": c.Released, "updated_at": c.UpdatedAt}).Error
+		Updates(map[string]any{"core_id": c.CoreID, "detached": c.Detached, "updated_at": c.UpdatedAt}).Error
 	if err != nil {
 		return fmt.Errorf("failed to update the import claim: %w", err)
 	}
@@ -195,12 +195,12 @@ func (r *GatewayImportRepo) ForgetCore(ctx context.Context, tx *gorm.DB, ouID, k
 	return r.dropMarksOfCore(conn, ouID, kind, coreID)
 }
 
-func (r *GatewayImportRepo) ReleaseCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error {
+func (r *GatewayImportRepo) DetachCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error {
 	conn := r.on(ctx, tx)
 	err := conn.Model(&gwmodels.ImportClaim{}).Where("org_id = ? AND kind = ? AND core_id = ?", ouID, kind, coreID).
-		Updates(map[string]any{"released": true, "updated_at": time.Now().UTC()}).Error
+		Updates(map[string]any{"detached": true, "updated_at": time.Now().UTC()}).Error
 	if err != nil {
-		return fmt.Errorf("failed to release the import claim: %w", err)
+		return fmt.Errorf("failed to detach the import claim: %w", err)
 	}
 	return r.dropMarksOfCore(conn, ouID, kind, coreID)
 }
