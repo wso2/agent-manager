@@ -209,7 +209,7 @@ CreateMCPProxyIssuer Add a token issuer to an MCP proxy
 Accepts tokens from the issuer of one of the organization's identity providers (not the platform's own, whose tools stay on the proxy's scopes). spec.issuer is the exact issuer URL; spec.audience (null for the proxy public URL) and the tool claim rules are optional. A tool without a rule is open to any valid token from the issuer. Needs ai_gateway:mcp_proxy:update.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param proxyId MCP proxy UUID or handle
+	@param proxyId MCP proxy handle
 	@return ApiCreateMCPProxyIssuerRequest
 */
 func (a *MCPProxiesAPIService) CreateMCPProxyIssuer(ctx context.Context, proxyId string) ApiCreateMCPProxyIssuerRequest {
@@ -530,7 +530,7 @@ DeleteMCPProxyIssuer Remove a token issuer from an MCP proxy
 Removes the issuer and its rules. Refused (409) while connected agents use the issuer. Needs ai_gateway:mcp_proxy:update.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param proxyId MCP proxy UUID or handle
+	@param proxyId MCP proxy handle
 	@param issuerId The issuer id, which is metadata.name of its document
 	@return ApiDeleteMCPProxyIssuerRequest
 */
@@ -827,7 +827,7 @@ GetMCPProxyIssuer Get a token issuer of an MCP proxy
 Returns one issuer with its rules and derived status.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param proxyId MCP proxy UUID or handle
+	@param proxyId MCP proxy handle
 	@param issuerId The issuer id, which is metadata.name of its document
 	@return ApiGetMCPProxyIssuerRequest
 */
@@ -1273,7 +1273,7 @@ ListMCPProxyIssuers List the token issuers an MCP proxy accepts
 Lists the external issuers the proxy owner configured, each with the agents connected through it, the audience tokens must carry per environment and who may call each tool. The platform identity provider is not listed: its rules are the proxy scopes.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param proxyId MCP proxy UUID or handle
+	@param proxyId MCP proxy handle
 	@return ApiListMCPProxyIssuersRequest
 */
 func (a *MCPProxiesAPIService) ListMCPProxyIssuers(ctx context.Context, proxyId string) ApiListMCPProxyIssuersRequest {
@@ -1585,7 +1585,7 @@ UpdateMCPProxyIssuer Replace the audience and tool rules of a token issuer
 Replaces the audience and every tool rule of the issuer in one step; spec.issuer is fixed and metadata.name must be the issuer id of the path. Tools not listed become open. Needs ai_gateway:mcp_proxy:update.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param proxyId MCP proxy UUID or handle
+	@param proxyId MCP proxy handle
 	@param issuerId The issuer id, which is metadata.name of its document
 	@return ApiUpdateMCPProxyIssuerRequest
 */
