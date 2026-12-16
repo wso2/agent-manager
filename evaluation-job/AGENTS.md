@@ -12,7 +12,7 @@ evaluators, and sends the result back. See [README.md](README.md) for the settin
 | `main.py` | The front: the work loop (ask for a job, renew it, send the result), the start-up check, one scorer process per batch, cleanup after it, `/healthz`. |
 | `scorer.py` | Scores one batch in its own process: checks the request, runs built-ins and judges with `amp-evaluation`, sends custom code to the sandbox. |
 | `sandbox.py` | `Sandbox`: runs custom code as the sandbox user and reads its results; `clean()` and `check()`. |
-| `sandbox_child.py` | The child's code: locks itself down, loads the custom code as main's job did, writes one JSON line per item. |
+| `sandbox_child.py` | The child's code: locks itself down, loads the custom code, writes one JSON line per item. |
 | `prompts.py` | Fills custom judge prompts from a fixed list of fields. |
 | `settings.py` | `EVALUATION_RUNNER_*` settings, the server address and token, and JSON logging. |
 | `PROTOCOL.md` | The calls between the runner and observability-query. Change it with `main.py`, and the server's side with both. |

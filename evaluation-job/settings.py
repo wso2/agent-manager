@@ -34,6 +34,7 @@ TOKEN_FILE = TOKEN + "_FILE"
 RUNNER_ID = PREFIX + "ID"
 TOKEN_LIMIT = 4096
 RUNNER_ID_LIMIT = 128
+LOG_LEVELS = ("DEBUG", "INFO", "WARN", "WARNING", "ERROR")
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,11 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
     defaults = Settings()
     runner = {key: _positive(env, name, getattr(defaults, key)) for key, name in _RUNNER_NAMES.items()}
     limits = {key: _positive(env, name, getattr(defaults.limits, key)) for key, name in _LIMIT_NAMES.items()}
+    if runner["port"] > 65535:
+        raise ValueError(f"{PREFIX}PORT must be at most 65535")
+    level = env.get("LOG_LEVEL", "").strip().upper()
+    if level and level not in LOG_LEVELS:
+        raise ValueError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}, not {level[:40]!r}")
     switch = env.get(PREFIX + "CUSTOM_CODE", "on").strip().lower()
     if switch not in ("on", "off"):
         raise ValueError(f"{PREFIX}CUSTOM_CODE must be on or off, not {switch[:40]!r}")
@@ -142,8 +148,10 @@ def load_connection(env: Optional[Mapping[str, str]] = None) -> Connection:
         (parts.hostname or "").encode("idna")
     except ValueError:
         bad = True
+    # http.client refuses a space or a control character in the address, and sends the path as ASCII.
+    bad = bad or any(c <= " " or c == "\x7f" for c in url) or not parts.path.isascii()
     if bad or "@" in parts.netloc or parts.query or parts.fragment:
-        raise ValueError(f"{CONTROLLER_URL} must be an http or https address with no user, query or fragment")
+        raise ValueError(f"{CONTROLLER_URL} must be an http or https address with no space, user, query or fragment")
     token = _token(env)
     if not token or len(token) > TOKEN_LIMIT or not all("!" <= c <= "~" for c in token):
         raise ValueError(f"{TOKEN} must be set, with no spaces and at most {TOKEN_LIMIT} characters")
@@ -185,5 +193,7 @@ def configure_logging(stream: Optional[TextIO] = None) -> logging.Logger:
     root.setLevel(logging.WARNING)
     logging.captureWarnings(True)
     logger = logging.getLogger(LOGGER_NAME)
-    logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    # A bad level logs at INFO here; load() then stops the runner for it.
+    level = os.environ.get("LOG_LEVEL", "").strip().upper()
+    logger.setLevel(level if level in LOG_LEVELS else "INFO")
     return logger

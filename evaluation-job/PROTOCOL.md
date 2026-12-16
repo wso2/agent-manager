@@ -153,6 +153,9 @@ A row has exactly one of `score`, `skipReason` and `error`. Text is cut to 10,00
   scored has `EVALUATION_RUNNER_STOP_SECONDS` (8) to finish and send its result. After that the
   runner kills it and sends nothing, and the job comes back when its lease ends.
 - A job request whose connection was closed while the server held it should be given no job.
+- A result can come twice: the runner sends it again when the first answer was lost. The server
+  should answer `409` to a result for a job that is no longer on lease, and change nothing. The
+  runner then drops it.
 
 ## How long the runner waits before it asks again
 

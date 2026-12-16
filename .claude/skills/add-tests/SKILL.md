@@ -58,4 +58,4 @@ A stack takes minutes to start. If none is running and the change needs e2e, smo
 
 ## Not run on the PR
 
-Say so in the report when the change touches one of these: the evaluation library (manual only), the instrumentation matrix's heavy tier (off), sample platform smokes other than manual-instrumentation (run only when their sample changes), the console as served by the API (`compose-smoke` builds without it).
+Say so in the report when the change touches one of these: the evaluation library's lint and type check (manual only), the instrumentation matrix's heavy tier (off), sample platform smokes other than manual-instrumentation (run only when their sample changes), the console as served by the API (`compose-smoke` builds without it).

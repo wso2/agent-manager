@@ -69,6 +69,10 @@ class OutOfTime(Exception):
     """The batch has no time left for another judge call."""
 
 
+class Failed(str):
+    """A skip reason that is one item's error."""
+
+
 @dataclass
 class Spec:
     """One evaluator of the request."""
@@ -220,7 +224,7 @@ def _llm_keys() -> frozenset:
 
 
 def build(spec: Spec, judge: Optional[Judge]) -> Any:
-    """The library evaluator for a built-in or a custom judge, set up as main's job did."""
+    """The library evaluator for a built-in or a custom judge."""
     from amp_evaluation import builtin
     from amp_evaluation.evaluators.base import FunctionLLMJudge, LLMAsJudgeEvaluator
 
@@ -282,6 +286,8 @@ def _probe(level: str) -> Any:
 
 
 def _result(score: Any) -> Dict[str, Any]:
+    if isinstance(score.skip_reason, Failed):
+        return {"error": str(score.skip_reason)}
     if score.skip_reason is not None:
         return {"skipReason": score.skip_reason}
     value = score.score
@@ -339,6 +345,7 @@ class Scorer:
         return batch
 
     def in_process(self, spec: Spec, judge: Optional[Judge], traces: List[Tuple[str, Any]], batch: Batch) -> None:
+        from amp_evaluation import EvalResult
         from amp_evaluation.evaluators.base import LLMAsJudgeEvaluator
 
         try:
@@ -349,6 +356,19 @@ class Scorer:
             return
         if isinstance(instance, LLMAsJudgeEvaluator):
             instance._gateway_kwargs = self.judge_call(instance.max_retries + 1)  # type: ignore[assignment]
+            late = f"the batch ran out of time before this {'trace' if level == 'trace' else 'span'}"
+            evaluate = instance.evaluate
+
+            def one_item(*args: Any) -> Any:
+                """Judges one item; what stops it is that item's error, so the items scored before it are kept."""
+                try:
+                    return evaluate(*args)
+                except OutOfTime:
+                    return EvalResult.skip(Failed(late))
+                except Exception as e:
+                    return EvalResult.skip(Failed(f"{type(e).__name__}: {e}"))
+
+            instance.evaluate = one_item  # type: ignore[method-assign]
         for trace_id, trace in traces:
             if isinstance(trace, str):
                 batch.add(spec, level, trace_id, None, {"error": trace})
@@ -358,8 +378,6 @@ class Scorer:
                 try:
                     for s in instance.run(trace):
                         batch.add(spec, level, trace_id, s.span_context, _result(s))
-                except OutOfTime:
-                    batch.add(spec, level, trace_id, None, {"error": "the batch ran out of time before this trace"})
                 except Exception as e:
                     batch.add(spec, level, trace_id, None, {"error": f"{type(e).__name__}: {e}"})
 

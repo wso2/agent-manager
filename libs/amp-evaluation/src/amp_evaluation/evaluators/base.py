@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 MAX_UNTRUSTED_CHARS = 10_000
 MAX_UNTRUSTED_BLOCK_CHARS = 30_000
 
-_UNTRUSTED_TAG = re.compile(r"<(\s*/?\s*untrusted)", re.IGNORECASE)
+_UNTRUSTED_TAG = re.compile(r"<(\s*(?:/\s*)?untrusted)", re.IGNORECASE)
 
 
 def fence_untrusted(value: Any, limit: int = MAX_UNTRUSTED_CHARS) -> str:

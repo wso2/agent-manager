@@ -16,7 +16,7 @@
 
 """
 The sandbox child. The harness runs this file's text with `python3 -I -c` as the sandbox user,
-with an empty environment and its temp folder as the working directory.
+with none of the runner's environment and its temp folder as the working directory.
 
 It locks itself down before it reads anything: rlimits, oom_score_adj 1000, PR_SET_DUMPABLE 0 (so
 its /proc files are root's and it can't lower oom_score_adj), PR_SET_NO_NEW_PRIVS and a seccomp
@@ -224,8 +224,18 @@ def _writable_mounts() -> list:
     return found
 
 
+def _takes_a_trace(func: Any) -> bool:
+    from amp_evaluation.evaluators.base import _detect_level_from_callable
+
+    try:
+        _detect_level_from_callable(func)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 def load_evaluator(identifier: str, source: str, config: dict):
-    """Builds the evaluator from custom code as main's evaluation job did: a function or a BaseEvaluator class."""
+    """Builds the evaluator from custom code: a function or a BaseEvaluator class."""
     from amp_evaluation import BaseEvaluator
     from amp_evaluation.evaluators.base import FunctionEvaluator
 
@@ -236,14 +246,25 @@ def load_evaluator(identifier: str, source: str, config: dict):
 
     found_func: Any = None
     found_cls: Any = None
+    helper: Any = None
     for obj in namespace.values():
         if isinstance(obj, FunctionEvaluator):
             found_func = obj
             break
-        if callable(obj) and not isinstance(obj, type) and not isinstance(obj, BaseEvaluator):
-            found_func = obj
-        elif isinstance(obj, type) and issubclass(obj, BaseEvaluator) and obj is not BaseEvaluator:
-            found_cls = obj
+        # What the code imports is not its evaluator.
+        if getattr(obj, "__module__", None) != namespace["__name__"]:
+            continue
+        if isinstance(obj, type):
+            if issubclass(obj, BaseEvaluator):
+                found_cls = obj
+        elif callable(obj) and not isinstance(obj, BaseEvaluator):
+            # The evaluator is the function that takes a trace; any other function is a helper.
+            if _takes_a_trace(obj):
+                found_func = obj
+            else:
+                helper = obj
+    if found_func is None and found_cls is None:
+        found_func = helper
 
     if found_func is not None:
         instance = (

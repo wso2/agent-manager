@@ -58,6 +58,12 @@ def test_any_bad_setting_stops_the_runner(name, value):
         settings.load({f"EVALUATION_RUNNER_{name}": value})
 
 
+def test_a_port_above_65535_stops_the_runner():
+    assert settings.load({"EVALUATION_RUNNER_PORT": "65535"}).port == 65535
+    with pytest.raises(ValueError, match="EVALUATION_RUNNER_PORT must be"):
+        settings.load({"EVALUATION_RUNNER_PORT": "65536"})
+
+
 def test_custom_code_switch():
     assert not settings.load({"EVALUATION_RUNNER_CUSTOM_CODE": "off"}).custom_code
     assert settings.load({"EVALUATION_RUNNER_CUSTOM_CODE": "ON"}).custom_code
@@ -88,6 +94,10 @@ def test_the_server_address_the_token_and_the_runner_name_are_read():
         "http://query?a=1",
         "http://query#a",
         "http://query:port",
+        "http://query/a b",
+        "http://query/a\tb",
+        "http://query/\u00e9vals",
+        "http://[::1",
         "http://bad..host:9",
         "http://" + "a" * 64 + ".example:9",
     ],
@@ -168,9 +178,17 @@ def test_a_runner_name_that_is_too_long_stops_the_runner():
         settings.load_connection({**env, "EVALUATION_RUNNER_ID": "r" * 129})
 
 
-def test_logs_keep_only_runner_records(capsys):
+@pytest.mark.parametrize("level", ["INF0", "verbose", "basic_format"])
+def test_a_bad_log_level_stops_the_runner(level):
+    with pytest.raises(ValueError, match="LOG_LEVEL must be one of"):
+        settings.load({"LOG_LEVEL": level})
+    assert settings.load({"LOG_LEVEL": " warn "}) == settings.load({})
+
+
+def test_logs_keep_only_runner_records(capsys, monkeypatch):
     import logging
 
+    monkeypatch.setenv("LOG_LEVEL", "INFO")
     logger = settings.configure_logging()
     logging.getLogger("amp_evaluation").warning("a library line with trace content")
     logger.info("scored a batch", extra={"fields": {"scores": 3}})

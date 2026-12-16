@@ -44,7 +44,7 @@ cli (amctl) ──HTTP──▶ agent-manager-service   (same API as the console
 
 - **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/platform/modules.md)).
 - **Traces** are the `observability` module's: with its data plane on (`COMPOSE_PROFILES=observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/platform/observability.md)).
-- **Not in the AMP 2.x stack:** no deployment builds or runs the evaluation runner (`evaluation-job`) or `amp-evaluation`; evaluation is not part of AMP 2.x. CI checks the runner on pull requests; the library's own checks run by hand.
+- **Not in the AMP 2.x stack:** no deployment builds or runs the evaluation runner (`evaluation-job`) or `amp-evaluation`; evaluation is not part of AMP 2.x. CI checks the runner and runs the library's tests on pull requests; the library's lint and type check run by hand.
 
 ## Local dev environment (from repo root)
 

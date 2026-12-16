@@ -15,9 +15,9 @@
 # under the License.
 
 """
-Fills in custom judge prompts. A prompt is text with {field} placeholders from a fixed list, as
-main's prompt guide names them: {trace.output}, {agent_trace.format_steps()}, {len(llm_span.input)},
-or a setting of the evaluator such as {domain}. {{ and }} stand for { and }.
+Fills in custom judge prompts. A prompt is text with {field} placeholders from a fixed list:
+{trace.output}, {agent_trace.format_steps()}, {len(llm_span.input)}, or a setting of the evaluator
+such as {domain}. {{ and }} stand for { and }.
 
 Nothing in a prompt is evaluated. A placeholder that isn't on the list is refused. Trace content is
 fenced as untrusted; numbers and the evaluator's own settings are not.
@@ -41,14 +41,16 @@ _FIELDS = {
     ),
     "agent": (
         "input output steps agent_name model system_prompt available_tools metrics",
-        "format_steps get_error_steps get_llm_steps get_sub_agents get_tool_steps",
+        "format_steps format_tools get_error_steps get_llm_steps get_sub_agents get_tool_steps",
     ),
     "llm": (
         "input output available_tools model vendor temperature metrics",
-        "format_messages get_assistant_messages get_system_messages get_tool_messages get_user_messages",
+        "format_messages format_tools get_assistant_messages get_system_messages get_tool_messages get_user_messages",
     ),
 }
 _BLOCKS = {"format_evidence", "format_spans", "format_steps", "format_messages"}
+# The most characters a filled-in prompt may have.
+MAX_PROMPT_CHARS = 500_000
 
 
 class PromptError(ValueError):
@@ -143,23 +145,25 @@ def compile_prompt(template: str, level: str, settings: Mapping[str, Any]) -> Ca
             raise PromptError(f"{{{text[:80]}}} is not a field a {level} prompt can use. Fields: {known}")
 
     def fill(obj: Any) -> str:
-        out = []
+        out, size = [], 0
         for getter, text in pieces:
-            if getter is None:
-                out.append(text)
-                continue
-            get, limit = getter
-            try:
-                out.append(_show(get(obj), limit))
-            except Exception as e:
-                raise PromptError(f"{{{text}}} could not be read: {type(e).__name__}") from None
+            if getter is not None:
+                get, limit = getter
+                try:
+                    text = _show(get(obj), limit)
+                except Exception as e:
+                    raise PromptError(f"{{{text}}} could not be read: {type(e).__name__}") from None
+            size += len(text)
+            if size > MAX_PROMPT_CHARS:
+                raise PromptError(f"the filled-in prompt is longer than {MAX_PROMPT_CHARS} characters")
+            out.append(text)
         return "".join(out)
 
     return fill
 
 
 def judge_function(fill: Callable[[Any], str], level: str) -> Callable[..., str]:
-    """A prompt function whose first parameter's type tells the library the level, as main's job made it."""
+    """A prompt function whose first parameter's type tells the library the level."""
     if level == "agent":
 
         def build_agent(agent_trace: AgentTrace, task=None) -> str:
