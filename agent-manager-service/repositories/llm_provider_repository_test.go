@@ -323,3 +323,62 @@ func TestLLMProviderRepo_LockProviderSync_HolderCanUseCappedPool(t *testing.T) {
 		t.Fatal("the holder must still reach the database through a capped pool")
 	}
 }
+
+// A page of an organization's providers that take API keys comes in name order, ignoring case, with
+// every such provider counted; the API keys of chosen providers come only from that organization.
+func TestLLMProviderRepo_ListTakingAPIKeysAndTheirKeys(t *testing.T) {
+	ctx := context.Background()
+	gdb := db.GetDB()
+	providers, keys := NewLLMProviderRepo(gdb), NewAPIKeyRepo(gdb)
+	orgUUID, otherOrg := uuid.New().String(), uuid.New().String()
+	on, off := true, false
+	takesKeys := &models.SecurityConfig{APIKey: &models.APIKeySecurity{Enabled: &on}}
+	create := func(org, handle, name string, security *models.SecurityConfig) *models.LLMProvider {
+		provider := &models.LLMProvider{
+			TemplateHandle: "openai", Status: "CREATED",
+			Configuration: models.LLMProviderConfig{Name: name, Handle: handle, Version: "v1.0", Template: "openai", Security: security},
+		}
+		require.NoError(t, providers.Create(gdb, provider, handle, name, "v1.0", org))
+		t.Cleanup(func() {
+			gdb.Exec("DELETE FROM api_keys WHERE artifact_uuid = ?", provider.UUID)
+			gdb.Exec("DELETE FROM llm_providers WHERE uuid = ?", provider.UUID)
+			gdb.Exec("DELETE FROM artifacts WHERE uuid = ?", provider.UUID)
+		})
+		return provider
+	}
+	zeta := create(orgUUID, "zeta", "Zeta", takesKeys)
+	alpha := create(orgUUID, "alpha", "alpha", takesKeys)
+	beta := create(orgUUID, "beta", "Beta", takesKeys)
+	create(orgUUID, "no-keys", "Aaa no keys", &models.SecurityConfig{APIKey: &models.APIKeySecurity{Enabled: &off}})
+	create(orgUUID, "security-off", "Aaa security off", &models.SecurityConfig{Enabled: &off, APIKey: &models.APIKeySecurity{Enabled: &on}})
+	create(orgUUID, "unsecured", "Aaa unsecured", nil)
+	foreign := create(otherOrg, "foreign", "Foreign", takesKeys)
+
+	page, total, err := providers.ListTakingAPIKeys(ctx, orgUUID, 2, 0)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), total, "only the organization's providers that take API keys")
+	require.Equal(t, []string{"alpha", "Beta"}, []string{page[0].Artifact.Name, page[1].Artifact.Name})
+	page, _, err = providers.ListTakingAPIKeys(ctx, orgUUID, 2, 2)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, zeta.UUID, page[0].UUID)
+
+	require.NoError(t, keys.Upsert(newTestStoredKey(alpha.UUID, orgUUID, "hash-alpha")))
+	require.NoError(t, keys.Upsert(newTestStoredKey(beta.UUID, orgUUID, "hash-beta")))
+	require.NoError(t, keys.Upsert(newTestStoredKey(foreign.UUID, otherOrg, "hash-foreign")))
+	test := newTestStoredKey(alpha.UUID, orgUUID, "hash-alpha-test")
+	test.Name, test.Purpose = "try-it", models.APIKeyPurposeTest
+	require.NoError(t, keys.Upsert(test))
+	got, err := keys.ListByArtifacts(ctx, orgUUID, []uuid.UUID{alpha.UUID, foreign.UUID})
+	require.NoError(t, err)
+	require.Len(t, got, 1, "only the chosen providers' user-managed keys, and none of another organization")
+	require.Equal(t, alpha.UUID, got[0].ArtifactUUID)
+	none, err := keys.ListByArtifacts(ctx, orgUUID, nil)
+	require.NoError(t, err)
+	require.Empty(t, none)
+
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, _, err = providers.ListTakingAPIKeys(cancelled, orgUUID, 2, 0)
+	require.ErrorIs(t, err, context.Canceled)
+}
