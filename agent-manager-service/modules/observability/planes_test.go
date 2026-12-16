@@ -840,10 +840,16 @@ func TestAPlaneHasAtMostConnsPerPlaneConnectionsToACopy(t *testing.T) {
 	core := &fakeCore{}
 	a := planesOn(t, db, core, true)
 	shared := core.newCredential(QueryWorkload, "")
+	// given back: no connection is still holding a place while it opens.
+	givenBack := func() bool {
+		a.hub.mu.Lock()
+		defer a.hub.mu.Unlock()
+		return len(a.opening) == 0
+	}
 	for i := range connsPerPlane {
 		a.open(t, shared, fmt.Sprintf("q-%d", i))
 	}
-	require.Eventually(t, func() bool { return a.connected() == connsPerPlane }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return a.connected() == connsPerPlane && givenBack() }, 5*time.Second, 10*time.Millisecond)
 
 	status, code, _ := refusal(t, a.url, planeHeaders(shared, "q-extra"))
 	assert.Equal(t, http.StatusTooManyRequests, status)
@@ -853,13 +859,11 @@ func TestAPlaneHasAtMostConnsPerPlaneConnectionsToACopy(t *testing.T) {
 	assert.NotContains(t, a.logs.String(), shared)
 
 	a.open(t, shared, "q-0")
-	require.Eventually(t, func() bool { return a.connected() == connsPerPlane }, 5*time.Second, 10*time.Millisecond, "a reconnect replaces its old connection")
+	require.Eventually(t, func() bool { return a.connected() == connsPerPlane && givenBack() }, 5*time.Second, 10*time.Millisecond, "a reconnect replaces its old connection")
 	_, credential := addPlane(t, db, core, orgA)
 	a.open(t, credential, "q-0")
 	require.Eventually(t, func() bool { return a.connected() == connsPerPlane+1 }, 5*time.Second, 10*time.Millisecond, "another plane has its own cap")
-	a.mu.Lock()
-	assert.Empty(t, a.opening, "every place reserved was given back")
-	a.mu.Unlock()
+	require.Eventually(t, givenBack, 5*time.Second, 10*time.Millisecond, "every place reserved was given back")
 }
 
 // TestEveryConnectionOfAPlaneGetsItsOrganizations: each copy of a plane keeps its own list, so a join reaches every
