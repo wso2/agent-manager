@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
+// DeleteOptions holds the dependencies and resolved inputs for "agent llm delete".
 type DeleteOptions struct {
 	IO           *iostreams.IOStreams
 	Prompter     prompter.Prompter
@@ -56,6 +57,8 @@ type UnsetResult struct {
 	Deleted bool   `json:"deleted"`
 }
 
+// NewDeleteCmd builds "agent llm delete", which removes an agent's LLM
+// config. It is also registered as the deprecated "agent llm unset".
 func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &DeleteOptions{
 		IO:           f.IOStreams,

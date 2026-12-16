@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
+// DeleteOptions holds the dependencies and inputs for "context instance delete".
 type DeleteOptions struct {
 	IO       *iostreams.IOStreams
 	Prompter prompter.Prompter
@@ -38,11 +39,15 @@ type DeleteOptions struct {
 	Yes  bool
 }
 
+// RemoveResult is the --json payload of "context instance delete". Its name
+// and fields predate the rename and stay, since scripts read them.
 type RemoveResult struct {
 	Instance string `json:"instance"`
 	Removed  bool   `json:"removed"`
 }
 
+// NewDeleteCmd builds "context instance delete", which drops an instance from
+// the CLI config. It is also registered as the deprecated "context instance remove".
 func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &DeleteOptions{
 		IO:       f.IOStreams,

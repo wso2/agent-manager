@@ -42,9 +42,14 @@ func providerBody() map[string]any {
 	}
 }
 
-func gatewayDoc(name, uid string) stubResp {
-	return stubResp{200, map[string]any{"apiVersion": v1, "kind": "Gateway", "metadata": map[string]any{"name": name, "uid": uid},
-		"spec": map[string]any{"displayName": name}}}
+func gatewayDoc(name, uid string) map[string]any {
+	return map[string]any{"apiVersion": v1, "kind": "Gateway", "metadata": map[string]any{"name": name, "uid": uid},
+		"spec": map[string]any{"displayName": name}}
+}
+
+func gatewayList() stubResp {
+	return stubResp{200, map[string]any{"list": []any{
+		gatewayDoc("default", gwDefault), gatewayDoc("edge", gwEdge), gatewayDoc("spare", gwSpare)}}}
 }
 
 func showRoutes() map[string]stubResp {
@@ -64,10 +69,7 @@ func showRoutes() map[string]stubResp {
 			{"deploymentId": gwSpare, "artifactId": gwSpare, "gatewayId": gwSpare, "name": "d", "organizationId": gwSpare,
 				"status": "ARCHIVED", "createdAt": "2026-12-15T04:00:00Z"},
 		}},
-		"GET /gateways/default": gatewayDoc("default", gwDefault),
-		"GET /gateways/edge":    gatewayDoc("edge", gwEdge),
-		"GET /gateways/spare":   gatewayDoc("spare", gwSpare),
-		"GET /gateways/gone":    {404, map[string]any{"code": "NOT_FOUND", "message": "no gateway"}},
+		"GET /gateways": gatewayList(),
 	}
 }
 
@@ -151,6 +153,7 @@ func TestShowModuleOffStillShowsProvider(t *testing.T) {
 func TestShowNoGateways(t *testing.T) {
 	routes := showRoutes()
 	routes["GET /llm-providers/openai-main/gateway-config"] = stubResp{200, map[string]any{"context": "/openai"}}
+	routes["GET /llm-providers/openai-main/deployments"] = stubResp{200, []map[string]any{}}
 	out, _, err := runShowWith(t, routes, false)
 	if err != nil || !strings.Contains(out, "gateways:      none") || !strings.Contains(out, "in catalog:    yes") {
 		t.Fatalf("err=%v out=%q", err, out)
@@ -161,5 +164,47 @@ func TestShowNotFound(t *testing.T) {
 	routes := map[string]stubResp{"GET /llm-providers/openai-main": {404, map[string]any{"code": "NOT_FOUND", "message": "no provider"}}}
 	if _, _, err := runShowWith(t, routes, false); err == nil {
 		t.Fatal("want an error for a missing provider")
+	}
+}
+
+// A gateway the provider was removed from stays listed while its deployment
+// is undeploying, or failed to undeploy; a finished removal does not.
+func TestShowListsGatewaysBeingRemoved(t *testing.T) {
+	routes := showRoutes()
+	routes["GET /llm-providers/openai-main/gateway-config"] = stubResp{200, map[string]any{"context": "/openai", "gateways": []string{}}}
+	routes["GET /llm-providers/openai-main/deployments"] = stubResp{200, []map[string]any{
+		{"deploymentId": gwEdge, "artifactId": gwEdge, "gatewayId": gwEdge, "name": "a", "organizationId": gwEdge,
+			"status": "FAILED", "statusDesired": "UNDEPLOYED", "statusReason": "GATEWAY_PROCESSING_ERROR", "createdAt": "2026-12-15T03:00:00Z"},
+		{"deploymentId": gwDefault, "artifactId": gwDefault, "gatewayId": gwDefault, "name": "b", "organizationId": gwDefault,
+			"status": "UNDEPLOYING", "statusDesired": "UNDEPLOYED", "createdAt": "2026-12-15T03:00:00Z"},
+		{"deploymentId": gwSpare, "artifactId": gwSpare, "gatewayId": gwSpare, "name": "c", "organizationId": gwSpare,
+			"status": "UNDEPLOYED", "statusDesired": "UNDEPLOYED", "createdAt": "2026-12-15T03:00:00Z"},
+	}}
+	out, _, err := runShowWith(t, routes, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"default\tUNDEPLOYING\tremoving", "edge\tFAILED\tremoving: GATEWAY_PROCESSING_ERROR"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "spare") {
+		t.Errorf("a finished removal is listed:\n%s", out)
+	}
+	if !strings.Contains(out, "default\tUNDEPLOYING") || strings.Index(out, "default") > strings.Index(out, "edge") {
+		t.Errorf("rows not sorted by gateway:\n%s", out)
+	}
+}
+
+// With no placement and no deployment, no gateway call is made.
+func TestShowNoGatewaysSkipsGatewayList(t *testing.T) {
+	routes := showRoutes()
+	routes["GET /llm-providers/openai-main/gateway-config"] = stubResp{200, map[string]any{"context": "/openai"}}
+	routes["GET /llm-providers/openai-main/deployments"] = stubResp{200, []map[string]any{}}
+	delete(routes, "GET /gateways")
+	out, _, err := runShowWith(t, routes, false)
+	if err != nil || !strings.Contains(out, "gateways:      none") {
+		t.Fatalf("err=%v out=%q", err, out)
 	}
 }

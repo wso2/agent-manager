@@ -332,7 +332,8 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil, DryRun: rep.DryRun}
 		for _, r := range rep.Rows {
 			j := rowJSON{Kind: r.Kind, Name: r.Name, Project: r.Project, Owner: r.Owner, Action: string(r.Action), Detail: r.Detail}
-			if hints {
+			// As in the text output, a failed run gets no hints.
+			if hints && failure == nil {
 				j.Next = nextCommand(r, rep.DryRun)
 			}
 			if r.Err != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
+// ShowOptions holds the dependencies and resolved inputs for "project show".
 type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -40,6 +41,8 @@ type ShowOptions struct {
 	ProjectName string
 }
 
+// NewShowCmd builds "project show", which prints a project. It is also
+// registered as the deprecated "project get".
 func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &ShowOptions{
 		IO:           f.IOStreams,

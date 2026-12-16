@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/spf13/cobra"
 
@@ -45,6 +46,9 @@ type GatewayState struct {
 	Gateway string `json:"gateway"`
 	Status  string `json:"status"`
 	Reason  string `json:"reason,omitempty"`
+	// Removing marks a gateway the provider is no longer placed on whose
+	// deployment is still being removed, or failed to be removed.
+	Removing bool `json:"removing,omitempty"`
 }
 
 // ShowResult is the --json payload of show.
@@ -122,10 +126,11 @@ func loadShow(ctx context.Context, c *amsvc.ClientWithResponses, name string) (S
 		return ShowResult{}, e
 	}
 	res.GatewayConfig = gc.JSON200
-	if gc.JSON200.Gateways == nil || len(*gc.JSON200.Gateways) == 0 {
-		return res, nil
+	var placed []string
+	if gc.JSON200.Gateways != nil {
+		placed = *gc.JSON200.Gateways
 	}
-	res.Gateways, err = gatewayStates(ctx, c, name, *gc.JSON200.Gateways)
+	res.Gateways, err = gatewayStates(ctx, c, name, placed)
 	if err != nil {
 		var ce clierr.CLIError
 		if errors.As(err, &ce) && ce.Code == clierr.FeatureUnavailable {
@@ -137,10 +142,12 @@ func loadShow(ctx context.Context, c *amsvc.ClientWithResponses, name string) (S
 	return res, nil
 }
 
-// gatewayStates reports, per placed gateway handle, the status of the
-// provider's latest deployment there. Deployments name their gateway by
-// UUID, the placement by handle, so each handle is looked up.
-func gatewayStates(ctx context.Context, c *amsvc.ClientWithResponses, name string, handles []string) ([]GatewayState, error) {
+// gatewayStates reports the status of the provider's latest deployment on
+// each placed gateway, then on each gateway it is still being removed from:
+// a removal leaves the placement at once, but the deployment stays until the
+// gateway confirms, and stays FAILED if it never does. Deployments name their
+// gateway by UUID and the placement by handle, so one gateway list maps them.
+func gatewayStates(ctx context.Context, c *amsvc.ClientWithResponses, name string, placed []string) ([]GatewayState, error) {
 	d, err := c.GetLLMProviderDeploymentsWithResponse(ctx, name, &amsvc.GetLLMProviderDeploymentsParams{})
 	if err != nil {
 		return nil, clierr.Newf(clierr.Transport, "%v", err)
@@ -158,29 +165,73 @@ func gatewayStates(ctx context.Context, c *amsvc.ClientWithResponses, name strin
 			latest[id] = dep
 		}
 	}
-	out := make([]GatewayState, 0, len(handles))
-	for _, h := range handles {
+	out := make([]GatewayState, 0, len(placed))
+	if len(placed) == 0 && len(latest) == 0 {
+		return out, nil
+	}
+	uidOf, handleOf, err := gatewayNames(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, h := range placed {
 		st := GatewayState{Gateway: h, Status: statusNotDeployed}
-		gw, err := c.GetGatewayWithResponse(ctx, h)
-		if err != nil {
-			return nil, clierr.Newf(clierr.Transport, "%v", err)
-		}
-		switch {
-		case gw.JSON404 != nil || (gw.HTTPResponse != nil && gw.HTTPResponse.StatusCode == 404):
+		uid, ok := uidOf[h]
+		if !ok {
 			st.Status = statusGatewayNotFound
-		case gw.JSON200 == nil:
-			return nil, cmdutil.ErrorFromServer(gw.HTTPResponse, cmdutil.FirstNonNil(gw.JSON401, gw.JSON500))
-		case gw.JSON200.Metadata.Uid != nil:
-			if dep, ok := latest[gw.JSON200.Metadata.Uid.String()]; ok {
-				st.Status = string(dep.Status)
-				if dep.StatusReason != nil {
-					st.Reason = *dep.StatusReason
-				}
-			}
+		} else if dep, ok := latest[uid]; ok {
+			seen[uid] = true
+			st.Status, st.Reason = string(dep.Status), deref(dep.StatusReason)
 		}
 		out = append(out, st)
 	}
-	return out, nil
+	var removing []GatewayState
+	for uid, dep := range latest {
+		if seen[uid] || dep.Status == amsvc.LLMDeploymentResponseStatusUNDEPLOYED {
+			continue
+		}
+		gw := handleOf[uid]
+		if gw == "" {
+			gw = uid
+		}
+		removing = append(removing, GatewayState{Gateway: gw, Status: string(dep.Status), Reason: deref(dep.StatusReason),
+			Removing: dep.StatusDesired != nil && *dep.StatusDesired == amsvc.LLMDeploymentResponseStatusDesiredUNDEPLOYED})
+	}
+	sort.Slice(removing, func(i, j int) bool { return removing[i].Gateway < removing[j].Gateway })
+	return append(out, removing...), nil
+}
+
+// gatewayNames lists the org's gateways, across pages, as handle → UUID and
+// UUID → handle.
+func gatewayNames(ctx context.Context, c *amsvc.ClientWithResponses) (map[string]string, map[string]string, error) {
+	uidOf, handleOf := map[string]string{}, map[string]string{}
+	limit := int32(100)
+	for offset := int32(0); ; offset += limit {
+		off := offset
+		resp, err := c.ListGatewaysWithResponse(ctx, &amsvc.ListGatewaysParams{Limit: &limit, Offset: &off})
+		if err != nil {
+			return nil, nil, clierr.Newf(clierr.Transport, "%v", err)
+		}
+		if resp.JSON200 == nil {
+			return nil, nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON500))
+		}
+		for _, g := range resp.JSON200.List {
+			if g.Metadata.Uid != nil {
+				uidOf[g.Metadata.Name] = g.Metadata.Uid.String()
+				handleOf[g.Metadata.Uid.String()] = g.Metadata.Name
+			}
+		}
+		if int32(len(resp.JSON200.List)) < limit {
+			return uidOf, handleOf, nil
+		}
+	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 func printShow(ios *iostreams.IOStreams, r ShowResult) error {
@@ -227,8 +278,20 @@ func printShow(ios *iostreams.IOStreams, r ShowResult) error {
 	for _, g := range r.Gateways {
 		tp.AddField(g.Gateway)
 		tp.AddField(g.Status)
-		tp.AddField(g.Reason)
+		tp.AddField(detailOf(g))
 		tp.EndRow()
 	}
 	return tp.Render()
+}
+
+// detailOf is a gateway row's DETAIL: the status reason, marked when the
+// provider is being removed from that gateway.
+func detailOf(g GatewayState) string {
+	switch {
+	case g.Removing && g.Reason != "":
+		return "removing: " + g.Reason
+	case g.Removing:
+		return "removing"
+	}
+	return g.Reason
 }

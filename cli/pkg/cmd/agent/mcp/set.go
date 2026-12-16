@@ -42,6 +42,8 @@ const (
 	modeUpdate
 )
 
+// SetOptions holds the dependencies and inputs shared by "agent mcp create",
+// "agent mcp update" and the deprecated "agent mcp set"; Mode tells them apart.
 type SetOptions struct {
 	Mode         setMode
 	IO           *iostreams.IOStreams

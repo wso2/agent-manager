@@ -30,6 +30,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
+// ShowOptions holds the dependencies and resolved inputs for "agent llm show".
 type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -44,6 +45,8 @@ type ShowOptions struct {
 	Name      string
 }
 
+// NewShowCmd builds "agent llm show", which prints one of an agent's LLM
+// configs. It is also registered as the deprecated "agent llm get".
 func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &ShowOptions{
 		IO:           f.IOStreams,

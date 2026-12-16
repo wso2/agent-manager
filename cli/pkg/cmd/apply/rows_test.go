@@ -118,3 +118,24 @@ func TestNextInJSONRows(t *testing.T) {
 		t.Fatalf("rows = %+v", env.Data.Rows)
 	}
 }
+
+// A failed run carries no next field in JSON either.
+func TestNoNextInJSONOnFailedRun(t *testing.T) {
+	rep := applypkg.Report{Rows: []applypkg.Row{
+		{Kind: applypkg.KindMcpServer, Name: "github", Action: applypkg.Created},
+		{Kind: applypkg.KindMcpProxy, Name: "p", Action: applypkg.Failed, Err: errors.New("boom")},
+	}}
+	out, _, err := renderWith(t, rep, true, true)
+	if err == nil {
+		t.Fatal("want the row failure as the error")
+	}
+	var env struct {
+		Data reportJSON `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatal(err)
+	}
+	if !env.Data.Failed || env.Data.Rows[0].Next != "" {
+		t.Fatalf("data = %+v, want failed and no next", env.Data)
+	}
+}
