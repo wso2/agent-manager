@@ -225,7 +225,7 @@ describe("unified OAuth draft", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
     addClaim("roles", "reader", ["read", "write"]);
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    click("Edit roles: reader");
     fireEvent.change(screen.getByLabelText("Claim key"), { target: { value: "team" } });
     fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value: "finance" } });
     click("Save claim");
@@ -293,10 +293,11 @@ describe("unified OAuth draft", () => {
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.update).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /^Partner\s*Tools with claims: 1/ }));
+    // Open the Partner panel by its header chip (Corp comes first).
+    fireEvent.click(screen.getAllByText("Tools with claims: 1", { selector: "span" })[1]);
     expect((await screen.findAllByText("scope: read")).length).toBeGreaterThan(0);
     expect(screen.queryAllByText("roles: reader")).toHaveLength(0);
-    click("Edit");
+    click("Edit scope: read");
     fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value: "write" } });
     click("Save claim");
     click("Save");

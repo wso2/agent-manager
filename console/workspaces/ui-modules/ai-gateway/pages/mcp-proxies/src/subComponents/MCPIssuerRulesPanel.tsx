@@ -25,14 +25,18 @@ import {
   Autocomplete,
   Box,
   Button,
+  Checkbox,
   Chip,
   Drawer,
+  FormControlLabel,
+  IconButton,
   ListingTable,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
+import { ChevronDown, Edit, Plus } from "@wso2/oxygen-ui-icons-react";
 import { TextInput, useFormValidation } from "@agent-management-platform/views";
 import { mcpIssuerSpecSchema } from "@agent-management-platform/shared-component";
 import type { MCPProxyIssuerTool } from "@agent-management-platform/types";
@@ -51,6 +55,9 @@ const grouped = (pairs: ClaimOption[]) => {
 
 export interface MCPIssuerRulesPanelProps {
   title: string;
+  /** Whether the proxy accepts tokens from this issuer; claims are shown only when it does. */
+  selected: boolean;
+  onSelectedChange: (selected: boolean) => void;
   /** Tools of the selected endpoint; rules for other tools are kept as they are. */
   tools: string[];
   rules: MCPProxyIssuerTool[];
@@ -60,9 +67,11 @@ export interface MCPIssuerRulesPanelProps {
   disabled: boolean;
 }
 
-/** One issuer's tool claim rules, shown as a collapsible panel. */
+/** One issuer: its selection checkbox and, once selected, its tool claim rules. */
 export function MCPIssuerRulesPanel({
   title,
+  selected,
+  onSelectedChange,
   tools,
   rules,
   onChange,
@@ -140,57 +149,96 @@ export function MCPIssuerRulesPanel({
   return (
     <>
       <Accordion
-        expanded={expanded}
-        onChange={(_, next) => onExpandedChange(next)}
+        expanded={selected && expanded}
+        onChange={(_, next) => selected && onExpandedChange(next)}
         disableGutters
         variant="outlined"
       >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+        <AccordionSummary
+          expandIcon={selected ? <ChevronDown size={18} /> : undefined}
+          sx={{ cursor: selected ? "pointer" : "default" }}
+        >
           <Stack direction="row" spacing={1} alignItems="center">
-            <Typography variant="subtitle1" fontWeight={600}>
-              {title}
-            </Typography>
-            <Chip
-              label={`Tools with claims: ${visible.length}`}
-              size="small"
-              variant="outlined"
+            <FormControlLabel
+              label={title}
+              // Ticking the issuer must not also open or close its panel.
+              onClick={(e) => e.stopPropagation()}
+              onFocus={(e) => e.stopPropagation()}
+              control={
+                <Checkbox
+                  checked={selected}
+                  disabled={disabled}
+                  onChange={(_, checked) => onSelectedChange(checked)}
+                />
+              }
             />
+            {selected && (
+              <Chip
+                label={`Tools with claims: ${visible.length}`}
+                size="small"
+                variant="outlined"
+              />
+            )}
           </Stack>
         </AccordionSummary>
-        <AccordionDetails>
-          {expanded && (
-            <Stack spacing={2}>
-              <Button
-                variant="outlined"
-                sx={{ alignSelf: "flex-start" }}
-                disabled={disabled}
-                onClick={() => openClaim()}
+        <AccordionDetails sx={{ pt: 0 }}>
+          {selected && expanded && (
+            <Stack spacing={1.5}>
+              <Stack
+                direction="row"
+                spacing={1}
+                alignItems="center"
+                justifyContent="space-between"
               >
-                Create claim
-              </Button>
-              {!!options.length && (
-                <Stack spacing={1}>
-                  {options.map((option) => (
-                    <Stack
-                      key={optionKey(option)}
-                      direction="row"
-                      spacing={1}
-                      alignItems="center"
-                    >
-                      <Typography variant="body2">
-                        {option.claim}: {option.value}
-                      </Typography>
-                      <Button
-                        size="small"
-                        disabled={disabled}
-                        onClick={() => openClaim(option)}
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  alignItems="center"
+                  flexWrap="wrap"
+                  useFlexGap
+                >
+                  {options.length ? (
+                    options.map((option) => (
+                      <Stack
+                        key={optionKey(option)}
+                        direction="row"
+                        alignItems="center"
                       >
-                        Edit
-                      </Button>
-                    </Stack>
-                  ))}
+                        <Typography variant="body2">
+                          {option.claim}: {option.value}
+                        </Typography>
+                        <Tooltip title="Edit claim">
+                          <span>
+                            <IconButton
+                              size="small"
+                              aria-label={`Edit ${option.claim}: ${option.value}`}
+                              disabled={disabled}
+                              onClick={() => openClaim(option)}
+                            >
+                              <Edit size={14} />
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </Stack>
+                    ))
+                  ) : (
+                    <Typography variant="body2" color="text.secondary">
+                      No claims yet. Tools without claims accept any valid token
+                      from this issuer.
+                    </Typography>
+                  )}
                 </Stack>
-              )}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Plus size={16} />}
+                  sx={{ flexShrink: 0 }}
+                  disabled={disabled}
+                  onClick={() => openClaim()}
+                >
+                  Create claim
+                </Button>
+              </Stack>
               <ListingTable.Container>
                 <ListingTable density="compact">
                   <ListingTable.Head>
