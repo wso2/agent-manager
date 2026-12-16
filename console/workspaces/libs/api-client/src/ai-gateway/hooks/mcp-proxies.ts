@@ -48,6 +48,9 @@ import { useApiMutation, useApiQuery } from "../../shared/react-query-notificati
 import { readAllPages } from "../../shared/pagination";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
+/** The code the API answers deleting an imported proxy that its gateway still runs. */
+const ARTIFACT_DEPLOYED = "ARTIFACT_DEPLOYED";
+
 export function useListMCPProxies(
   params: ListMCPProxiesPathParams,
   query?: ListMCPProxiesQuery,
@@ -156,6 +159,11 @@ export function useDeleteMCPProxy() {
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteMCPProxyPathParams>({
     action: { verb: "delete", target: "mcp proxy" },
+    // The server's reason is too long for the one-line snackbar, so say what to do instead.
+    errorMessage: (error) =>
+      (error as { body?: { code?: unknown } } | null)?.body?.code === ARTIFACT_DEPLOYED
+        ? "Deployed on its gateway: remove it there first"
+        : undefined,
     mutationFn: (params) => deleteMCPProxy(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });

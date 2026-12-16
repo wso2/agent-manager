@@ -20341,6 +20341,7 @@ components:
           description: >-
             The groupBy value (a project, agent, LLM provider or organization handle, an API
             key name, a user id or a model); null when requests carried none (e.g. no user).
+            "Other keys" sums the API keys the caller is not shown.
           example: support-prod
         project:
           type: string
@@ -20462,7 +20463,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: LLM provider, project or agent handle, or API key name
+          description: LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
         project:
           type: string
           description: The agent's project; agent only
@@ -20537,7 +20538,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute"
+          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change"
         project:
           type: string
           description: "agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)"
@@ -20611,7 +20612,7 @@ components:
       properties:
         usage:
           type: object
-          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
           additionalProperties:
             type: string
         spent:

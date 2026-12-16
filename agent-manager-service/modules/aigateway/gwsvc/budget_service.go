@@ -469,6 +469,11 @@ func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv1.Budg
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
+	if err != nil {
+		return nil, err
+	}
+	b.Configuration = hideKeys(b.Configuration, shown)
 	return s.response(ctx, ouID, b)
 }
 
@@ -502,8 +507,14 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
+	if err != nil {
+		return nil, err
+	}
 	matched := make([]*gwmodels.Budget, 0, len(all))
 	for i := range all {
+		// Before filtering, so that a filter cannot find a hidden name.
+		all[i].Configuration = hideKeys(all[i].Configuration, shown)
 		if !budgetMatches(&all[i].Configuration, matchers) || !budgetHasLabels(&all[i].Configuration, labels) ||
 			!budgetSearchMatches(&all[i], search) {
 			continue
@@ -669,6 +680,10 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
+	if err != nil {
+		return nil, err
+	}
 	start := budgetPeriodStart(b.Configuration.Limit.Period, s.now())
 	type usage struct {
 		row   gwmodels.BudgetUsage
@@ -676,9 +691,19 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		label string
 	}
 	all := make([]usage, 0, len(rows))
+	others := -1 // the one entry that sums the keys the caller is not shown
 	for _, r := range rows {
 		spent, unpriced := spendIn(r, start)
 		r.UnpricedRequests = unpriced
+		if name, ok := r.Usage[budgetTypeAPIKey]; ok && shown.hides(name) {
+			if others >= 0 {
+				all[others].spent.Add(all[others].spent, spent)
+				all[others].row.UnpricedRequests += unpriced
+				continue
+			}
+			r.Usage = map[string]string{budgetTypeAPIKey: otherKeys}
+			others = len(all)
+		}
 		all = append(all, usage{row: r, spent: spent, label: usageLabel(r.Usage)})
 	}
 	// Highest spend first; equal spend by usage, so pages are stable.
@@ -725,6 +750,15 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 	if err := sameKey(req.Key, b.Key); err != nil {
 		return nil, err
 	}
+	// Looked up before the write, so a failure cannot make a stored update look like it failed.
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
+	if err != nil {
+		return nil, err
+	}
+	// A budget read back from a view that hid some keys carries "Other keys" for them.
+	if hasOtherKeys(req.Filters, req.Exemptions) {
+		req.Filters, req.Exemptions = restoreKeys(req.Filters, req.Exemptions, b.Configuration, shown)
+	}
 	if err := fixedFieldsUnchanged(b, req); err != nil {
 		return nil, err
 	}
@@ -735,7 +769,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 		DisplayName: req.DisplayName, Description: req.Description, Status: req.Status,
 		Limit:      budgetUpdateLimit{Amount: req.Limit.Amount, Action: req.Limit.Action, BlockAt: req.Limit.BlockAt},
 		Exemptions: req.Exemptions, Warnings: req.Warnings, Labels: req.Labels,
-	})
+	}, shown)
 }
 
 // sameBudgetFilters reports whether two filter lists hold the same filters. Their order does not
@@ -781,7 +815,9 @@ func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 }
 
 // update changes a budget's editable fields; Update and Import share it.
-func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Budget, req budgetUpdateRequest) (*apiv1.Budget, error) {
+func (s *budgetService) update(
+	ctx context.Context, ouID string, b *gwmodels.Budget, req budgetUpdateRequest, shown shownKeys,
+) (*apiv1.Budget, error) {
 	name := b.Name
 	cfg := b.Configuration
 	displayName, err := budgetDisplayName(req.DisplayName, name)
@@ -832,7 +868,10 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	modkit.AuditResource(ctx, gwaudit.ResourceBudget, b.ID.String(), name)
 	// After the commit, and not retried: see create.
 	s.gateways.SendBudget(ctx, b, false)
-	return s.committed(ctx, ouID, b), nil
+	// The answer reads as a read does: keys the caller is not shown are "Other keys".
+	view := *b
+	view.Configuration = hideKeys(b.Configuration, shown)
+	return s.committed(ctx, ouID, &view), nil
 }
 
 func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
@@ -1544,6 +1583,9 @@ func budgetAPIKeyKinds() []string {
 // checkAPIKey checks a key of that name exists on one of the organization's artifacts. API
 // keys are named per artifact and gateways match the name, so the name alone identifies any.
 func (s *budgetService) checkAPIKey(ouID, name, field string) error {
+	if name == otherKeys {
+		return budgetReferenceNotFound(field, "API key") // the aggregate of keys not shown, never a key
+	}
 	keys, err := s.apiKeyRepo.ListPermanentByArtifactKinds(ouID, budgetAPIKeyKinds())
 	if err != nil {
 		return fmt.Errorf("failed to list API keys: %w", err)

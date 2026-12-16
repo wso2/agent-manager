@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
+import type { ManagedStatus, MCPEndpointConfig } from "@agent-management-platform/types";
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
@@ -41,6 +41,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
 }));
 
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 
 const onUpdate = vi.fn();
@@ -82,13 +83,17 @@ const configWithRewrite = {
   ],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (
+  tabConfig: MCPEndpointConfig | undefined = config,
+  managed?: ManagedStatus,
+) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <MCPProxyRewriteTab
         config={tabConfig}
         selectedEndpointId="primary"
         orgName="acme"
+        managed={managed}
         onUpdate={onUpdate}
         isUpdating={false}
       />
@@ -277,5 +282,31 @@ describe("MCPProxyRewriteTab", () => {
     renderTab(configWithRewrite);
 
     expect(screen.queryByText("Rewrite")).not.toBeInTheDocument();
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxyRewriteTab of a managed proxy", () => {
+  it("is read only, hides Save and says why", () => {
+    renderTab(configWithRewrite, managedByGateway);
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(toggle()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(configWithRewrite);
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(toggle()).toBeEnabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

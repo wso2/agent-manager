@@ -22,7 +22,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteProvider: vi.fn(),
-  detachProvider: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -30,7 +29,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
-  useDetachLLMProvider: () => ({ mutate: hoisted.detachProvider }),
   useListLLMProviderTemplates: () => ({
     data: {
       templates: [
@@ -127,7 +125,7 @@ describe("LLMProvidersOrganization", () => {
     );
   });
 
-  it("marks a managed provider, keeps it from being deleted and offers detach", async () => {
+  it("marks a managed provider and keeps it from being deleted, without Detach", () => {
     hoisted.list = {
       data: {
         providers: [
@@ -148,37 +146,12 @@ describe("LLMProvidersOrganization", () => {
       error: null,
     };
     renderPage();
-    expect(within(row("Provider 1")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
-    expect(within(row("Provider 2")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("Provider 1")).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row("Provider 2")).queryByText("Gateway import")).not.toBeInTheDocument();
 
     fireEvent.mouseEnter(row("Provider 1"));
     expect(within(row("Provider 1")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Provider 2")).getByRole("button", { name: "Delete" })).toBeEnabled();
-    expect(within(row("Provider 2")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
-
-    fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Detach" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Detach LLM Provider")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Detach" }));
-    await waitFor(() =>
-      expect(hoisted.detachProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
-    );
-  });
-
-  it("offers detach only to users who may delete providers", () => {
-    hoisted.list = {
-      data: { providers: [{ ...provider(1), managed: {
-        manager: "ai-gateway",
-        managerDisplayName: "AI Gateway",
-        managerActive: true,
-        sourceLabel: "prod-eu",
-        editableFields: ["description"],
-      } }] },
-      isLoading: false,
-      error: null,
-    };
-    renderPage("/org/acme/llm-providers", { llm_provider_delete: false });
-    fireEvent.mouseEnter(row("Provider 1"));
     expect(within(row("Provider 1")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
   });
 
