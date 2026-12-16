@@ -186,6 +186,11 @@ type Config struct {
 	// organization may start in an hour, in one server process
 	// (SHADOW_AGENTS_SCANS_PER_HOUR, default 10). One more is answered 429.
 	ShadowAgentsScansPerHour int
+	// ShadowAgentsScansKeptPerSource is how many finished scans of each
+	// source are kept (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE, default 50). When
+	// a scan of a source finishes, its older finished scans past this many
+	// are deleted, except those that still say something about its agents.
+	ShadowAgentsScansKeptPerSource int
 	// ShadowAgentsMaxStoredAgents is how many discovered agents (finding
 	// rows, one for each source that found an agent, present or not) an
 	// organization may store before an inventory upload or a scan results

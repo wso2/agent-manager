@@ -77,6 +77,7 @@ func shadowRepoWith(conn models.ShadowConnection) *repomocks.ShadowAgentReposito
 			c := conn
 			return &c, nil
 		},
+		PruneScansFunc: func(context.Context, string, []uuid.UUID, int) (int64, error) { return 0, nil },
 	}
 }
 

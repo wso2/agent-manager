@@ -356,6 +356,7 @@ func (s *shadowAgentService) cancelPendingScan(ctx context.Context, ouID string,
 		}
 		return nil, fmt.Errorf("failed to cancel the scan %s: it is still pending", scanID)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 
@@ -376,6 +377,7 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, ouID string, 
 		// It finished in the meantime.
 		return nil, shadowScanFinishedError(scan)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 

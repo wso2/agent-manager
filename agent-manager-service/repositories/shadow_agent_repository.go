@@ -214,6 +214,15 @@ type ShadowAgentRepository interface {
 	// fails with gorm.ErrRecordNotFound when the org has no scan id, and with
 	// utils.ErrShadowScanActive when the scan is pending, queued or running.
 	DeleteScan(ctx context.Context, ouID string, id uuid.UUID) error
+	// PruneScans deletes old finished scans of the org's connections
+	// connectionIDs, with their per-scan agent lists and parts, and returns
+	// how many it deleted. A finished scan is deleted only when, for every
+	// connection it lists, at least keep finished scans of that connection
+	// finished after it and it is not the connection's newest complete scan
+	// (outcome ok), and no agent was last seen in it. Pending, queued and
+	// running scans are never deleted, and agents and their evidence are not
+	// changed. One call deletes at most shadowPruneBatch scans.
+	PruneScans(ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int) (int64, error)
 	// CancelPendingScan fails the org's pending scan id: no results were
 	// published or uploaded for it. Each connection of the scan gets a failed
 	// result saying so. It returns false when the org has no pending scan id.
@@ -674,6 +683,88 @@ func (r *shadowAgentRepository) DeleteScan(ctx context.Context, ouID string, id 
 		}
 		return nil
 	})
+}
+
+// shadowPruneBatch is the most scans one PruneScans call deletes, so one
+// call stays short: each scan can take up to 5000 per-scan agent rows with
+// it. A later scan's call deletes more.
+const shadowPruneBatch = 20
+
+func (r *shadowAgentRepository) PruneScans(
+	ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int,
+) (int64, error) {
+	if len(connectionIDs) == 0 || keep < 1 {
+		return 0, nil
+	}
+	conns := make([]string, len(connectionIDs))
+	for i, id := range connectionIDs {
+		conns[i] = id.String()
+	}
+	var deleted int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Each finished scan is ranked per connection it lists, newest
+		// finished first. finished_at is set by every path that finishes a
+		// scan; created_at stands in for an older row without it.
+		var ids []string
+		if err := tx.Raw(`
+			WITH finished AS (
+				SELECT s.id, c.conn, COALESCE(s.finished_at, s.created_at) AS done, s.created_at,
+					s.results @> jsonb_build_array(jsonb_build_object('connectionId', c.conn, 'outcome', ?::text))
+						AS complete
+				FROM shadow_scans s CROSS JOIN LATERAL jsonb_array_elements_text(s.connection_ids) AS c(conn)
+				WHERE s.ou_id = ? AND s.status NOT IN (?, ?, ?)
+			), ranked AS (
+				SELECT id, conn,
+					ROW_NUMBER() OVER (PARTITION BY conn ORDER BY done DESC, created_at DESC, id DESC) AS rn,
+					complete AND ROW_NUMBER() OVER (PARTITION BY conn, complete
+						ORDER BY done DESC, created_at DESC, id DESC) = 1 AS newest_complete
+				FROM finished
+			)
+			SELECT id::text FROM ranked
+			GROUP BY id
+			HAVING bool_or(conn IN ?) AND bool_and(rn > ? AND NOT newest_complete)
+				AND NOT EXISTS (SELECT 1 FROM shadow_findings f WHERE f.ou_id = ? AND f.last_scan_id = ranked.id)
+			ORDER BY id
+			LIMIT ?`,
+			models.ShadowCallOK, ouID, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning,
+			conns, keep, ouID, shadowPruneBatch,
+		).Scan(&ids).Error; err != nil {
+			return fmt.Errorf("finding the scans past those kept: %w", err)
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		idList := strings.Join(ids, ",")
+		// Locked in ID order, as the scan deletes do, so they never wait on
+		// each other. A finished scan never becomes active again.
+		var locked []uuid.UUID
+		if err := tx.Raw(`SELECT id FROM shadow_scans
+			WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[]) AND status NOT IN (?, ?, ?)
+			ORDER BY id FOR UPDATE`,
+			ouID, idList, models.ShadowScanPending, models.ShadowScanQueued, models.ShadowScanRunning,
+		).Scan(&locked).Error; err != nil {
+			return fmt.Errorf("locking the scans past those kept: %w", err)
+		}
+		if len(locked) == 0 {
+			return nil
+		}
+		lockedIDs := make([]string, len(locked))
+		for i, id := range locked {
+			lockedIDs[i] = id.String()
+		}
+		// No agent points at these scans (last_scan_id); a piece of evidence
+		// may keep one's ID in scan_id, which nothing reads. Their
+		// shadow_scan_findings and shadow_scan_parts rows go with them
+		// (ON DELETE CASCADE).
+		res := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[])`,
+			ouID, strings.Join(lockedIDs, ","))
+		if res.Error != nil {
+			return fmt.Errorf("deleting the scans past those kept: %w", res.Error)
+		}
+		deleted = res.RowsAffected
+		return nil
+	})
+	return deleted, err
 }
 
 func (r *shadowAgentRepository) LatestScan(ctx context.Context, ouID string) (*models.ShadowScan, error) {

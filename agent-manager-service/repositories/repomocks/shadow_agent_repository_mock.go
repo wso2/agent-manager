@@ -97,6 +97,9 @@ import (
 //			OnboardFindingFunc: func(ctx context.Context, ouID string, id uuid.UUID, project string, agent string, by string, at time.Time) error {
 //				panic("mock out the OnboardFinding method")
 //			},
+//			PruneScansFunc: func(ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int) (int64, error) {
+//				panic("mock out the PruneScans method")
+//			},
 //			PublishScanResultsFunc: func(ctx context.Context, in repositories.ShadowScanPublish) (int, error) {
 //				panic("mock out the PublishScanResults method")
 //			},
@@ -208,6 +211,9 @@ type ShadowAgentRepositoryMock struct {
 
 	// OnboardFindingFunc mocks the OnboardFinding method.
 	OnboardFindingFunc func(ctx context.Context, ouID string, id uuid.UUID, project string, agent string, by string, at time.Time) error
+
+	// PruneScansFunc mocks the PruneScans method.
+	PruneScansFunc func(ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int) (int64, error)
 
 	// PublishScanResultsFunc mocks the PublishScanResults method.
 	PublishScanResultsFunc func(ctx context.Context, in repositories.ShadowScanPublish) (int, error)
@@ -470,6 +476,17 @@ type ShadowAgentRepositoryMock struct {
 			// At is the at argument value.
 			At time.Time
 		}
+		// PruneScans holds details about calls to the PruneScans method.
+		PruneScans []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ConnectionIDs is the connectionIDs argument value.
+			ConnectionIDs []uuid.UUID
+			// Keep is the keep argument value.
+			Keep int
+		}
 		// PublishScanResults holds details about calls to the PublishScanResults method.
 		PublishScanResults []struct {
 			// Ctx is the ctx argument value.
@@ -584,6 +601,7 @@ type ShadowAgentRepositoryMock struct {
 	lockListScans             sync.RWMutex
 	lockListSignals           sync.RWMutex
 	lockOnboardFinding        sync.RWMutex
+	lockPruneScans            sync.RWMutex
 	lockPublishScanResults    sync.RWMutex
 	lockRenewScanLease        sync.RWMutex
 	lockSaveConnectionTest    sync.RWMutex
@@ -1628,6 +1646,50 @@ func (mock *ShadowAgentRepositoryMock) OnboardFindingCalls() []struct {
 	mock.lockOnboardFinding.RLock()
 	calls = mock.calls.OnboardFinding
 	mock.lockOnboardFinding.RUnlock()
+	return calls
+}
+
+// PruneScans calls PruneScansFunc.
+func (mock *ShadowAgentRepositoryMock) PruneScans(ctx context.Context, ouID string, connectionIDs []uuid.UUID, keep int) (int64, error) {
+	if mock.PruneScansFunc == nil {
+		panic("ShadowAgentRepositoryMock.PruneScansFunc: method is nil but ShadowAgentRepository.PruneScans was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		OuID          string
+		ConnectionIDs []uuid.UUID
+		Keep          int
+	}{
+		Ctx:           ctx,
+		OuID:          ouID,
+		ConnectionIDs: connectionIDs,
+		Keep:          keep,
+	}
+	mock.lockPruneScans.Lock()
+	mock.calls.PruneScans = append(mock.calls.PruneScans, callInfo)
+	mock.lockPruneScans.Unlock()
+	return mock.PruneScansFunc(ctx, ouID, connectionIDs, keep)
+}
+
+// PruneScansCalls gets all the calls that were made to PruneScans.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.PruneScansCalls())
+func (mock *ShadowAgentRepositoryMock) PruneScansCalls() []struct {
+	Ctx           context.Context
+	OuID          string
+	ConnectionIDs []uuid.UUID
+	Keep          int
+} {
+	var calls []struct {
+		Ctx           context.Context
+		OuID          string
+		ConnectionIDs []uuid.UUID
+		Keep          int
+	}
+	mock.lockPruneScans.RLock()
+	calls = mock.calls.PruneScans
+	mock.lockPruneScans.RUnlock()
 	return calls
 }
 
