@@ -91,6 +91,9 @@ services:
       MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
       MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
+      # Agent Manager's certificate is checked against the system store plus
+      # the CA in OBSERVABILITY_CORE_CA_DIR (a folder with the CA's PEM file).
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/observability/core-ca
     ports:
       - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
     cap_drop: [ALL]
@@ -111,6 +114,7 @@ services:
       - observability-data:/amp/data
       # Its state folder, which the image makes the same way.
       - observability-state:/amp/state
+      - ${OBSERVABILITY_CORE_CA_DIR:-core-ca}:/etc/observability/core-ca:ro
     depends_on:
       observability-migrate:
         condition: service_completed_successfully
@@ -159,6 +163,8 @@ volumes:
   observability-signing:
   observability-data:
   observability-state:
+  # Empty unless OBSERVABILITY_CORE_CA_DIR names a folder.
+  core-ca:
 
 networks:
   # Each container on a network of its own, for its route out to your
