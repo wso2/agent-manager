@@ -165,7 +165,8 @@ type Config struct {
 	// publishes, results uploads and inventory uploads one server process
 	// reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS, default
 	// 2). Each holds its decoded agents in memory until they are saved; one
-	// more is answered 503 with Retry-After.
+	// more is answered 503 with Retry-After. An organization has at most one
+	// in flight, on top of these slots.
 	ShadowAgentsMaxConcurrentUploads int
 	// ShadowAgentsInventoryUploadsPerHour is how many inventory file uploads
 	// an organization may make in an hour, in one server process

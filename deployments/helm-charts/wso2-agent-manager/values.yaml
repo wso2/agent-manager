@@ -308,8 +308,8 @@ agentManagerService:
       # uploads each agent-manager-service pod reads and saves at once
       # (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS). Each holds its agents in
       # memory until they are saved; one more is answered 503 with
-      # Retry-After, and the scan command tries again. Raise it only with
-      # the pod's memory limit.
+      # Retry-After, and the scan command tries again. An organization has
+      # at most one in flight. Raise it only with the pod's memory limit.
       maxConcurrentUploads: 2
       # How many inventory file uploads an organization can make in an hour
       # (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429
