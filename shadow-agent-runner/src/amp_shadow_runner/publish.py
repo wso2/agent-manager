@@ -439,7 +439,7 @@ class Publisher:
             raise PublishError("The scan token has expired.", ExitCode.AUTH_ERROR, console_can_upload=True)
         url = self._amp_url + path.format(scan_id=quote(scan_id, safe=""))
         try:
-            # Retried on 5xx and network errors: a repeat of the same body after a lost answer gets the saved
+            # Retried on 408, 5xx and network errors: a repeat of the same body after a lost answer gets the saved
             # outcome (200), never saved twice (an older Agent Manager refuses it, 409).
             response = self._http.post_json(url, body, headers={"Authorization": f"Bearer {self._token}"}, retry=True)
         except HttpError as exc:

@@ -437,6 +437,20 @@ def test_server_errors_are_retried(amp: _Server) -> None:
     assert len(amp.seen) == 2
 
 
+def test_an_upload_sent_too_slowly_is_retried(amp: _Server) -> None:
+    amp.replies = [(408, {}), (200, {"scanId": SCAN_ID, "status": "partial", "findingsCount": 0})]
+    assert _publisher(amp).publish(_report()).status == "partial"
+    assert len(amp.seen) == 2
+
+
+def test_an_upload_sent_too_slowly_is_tried_4_times_then_points_to_the_console(amp: _Server) -> None:
+    amp.replies = [(408, {"message": "The upload was sent too slowly"})]
+    with pytest.raises(PublishError, match="Could not upload the results .*HTTP 408") as raised:
+        _publisher(amp).publish(_report())
+    assert raised.value.console_can_upload is True
+    assert len(amp.seen) == 4
+
+
 def test_an_unexpected_answer_is_an_error(amp: _Server) -> None:
     amp.replies = [(200, {"ok": True})]
     with pytest.raises(PublishError, match="unexpected answer"):
