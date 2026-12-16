@@ -206,7 +206,8 @@ def _run_cell(
     deployed = DeployedAgent(client.org, name, name, client.environment)
     log_path = reports_dir / f"{name}.agent.log"
     _log(f"      registering external agent {name}…")
-    token = client.register_external_agent(client.org, name)
+    client.register_external_agent(client.org, name)
+    token = client.span_key(name)
     try:
         scope = TraceScope(query_url, *client.resource_ids(name, name))
         _log(f"      running locally (instr {cell.instrumentation_version}, py{cell.python})…")

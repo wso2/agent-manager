@@ -8,9 +8,9 @@ The platform smoke uses `external_agent.py`:
 
 1. installs the sample's requirements and `libs/amp-instrumentation` from this
    checkout into a fresh virtualenv,
-2. registers a project and an external agent and mints the agent's API key,
+2. registers a project and an external agent,
 3. starts the model stub (and any services the sample needs) and runs the sample
-   under `amp-instrument`, with `AMP_AGENT_API_KEY` set to the key and
+   under `amp-instrument`, with `AMP_AGENT_API_KEY` set to a made-up key and
    `AMP_OTEL_ENDPOINT` pointing at a local sink that counts the exports carrying
    that key in `x-amp-api-key` and drops the spans (Agent Manager stores no
    traces),
@@ -18,7 +18,7 @@ The platform smoke uses `external_agent.py`:
    for that invocation, then deletes the agent and project. Most samples must
    complete a tool round trip; the A2A sample instead sends its two skill
    requests and checks the returned artifacts and both model calls. After the
-   sample stops, at least one span export must have carried the agent's key.
+   sample stops, at least one span export must have carried that key.
 
 The smoke signs in with client credentials against ThunderID, so the stack
 must run in idp mode. Set both lines in `deployments/compose/.env` before

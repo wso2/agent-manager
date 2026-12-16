@@ -314,7 +314,8 @@ and the project and agent IDs observability-query reads by.
 ### Per-cell flow
 
 ```
-register_external_agent()   # create project → external agent → mint its trace token
+register_external_agent()   # create project → external agent
+span_key()                  # the agent's span key
 resource_ids()              # the project's and agent's IDs
 run_local_agent(cell)       # venv on python<X.Y>: sample requirements +
                             #   amp-instrumentation==<cell version>; start under

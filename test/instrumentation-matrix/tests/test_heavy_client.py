@@ -92,14 +92,13 @@ def test_access_token_raises_on_failure():
 
 
 @responses.activate
-def test_register_external_agent_creates_project_agent_and_token():
+def test_register_external_agent_creates_project_and_agent():
     _mock_token()
     name = "traceloop-0-60-0-langchain"
     responses.add(responses.POST, f"{BASE}/api/v1/projects", json={"name": name}, status=202)
     responses.add(responses.POST, f"{BASE}/api/v1/agents", json={"metadata": {"name": name}}, status=202)
-    responses.add(responses.POST, f"{BASE}/api/v1/observability/agents/{name}/span-key", json={"token": "agent-tok"}, status=200)
 
-    assert _client().register_external_agent("default", name) == "agent-tok"
+    _client().register_external_agent("default", name)
 
     import json as _json
     agent_body = _json.loads([c for c in responses.calls if c.request.url == f"{BASE}/api/v1/agents"][0].request.body)
@@ -109,8 +108,17 @@ def test_register_external_agent_creates_project_agent_and_token():
         "annotations": {"ai-control-plane.choreolabs.com/project-id": name},
     }
     assert agent_body["spec"]["provisioning"] == {"type": "external"}
-    token_call = [c for c in responses.calls if "/agents/" in c.request.url][0]
-    assert token_call.request.url.endswith(f"?project={name}")
+    assert not [c for c in responses.calls if "/span-key" in c.request.url], "registering asks for no span key"
+
+
+@responses.activate
+def test_span_key_asks_the_span_key_route():
+    _mock_token()
+    name = "traceloop-0-60-0-langchain"
+    responses.add(responses.POST, f"{BASE}/api/v1/observability/agents/{name}/span-key", json={"token": "agent-tok"}, status=200)
+
+    assert _client().span_key(name) == "agent-tok"
+    assert responses.calls[-1].request.url.endswith(f"?project={name}")
 
 
 @responses.activate
