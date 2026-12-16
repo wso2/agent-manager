@@ -1,0 +1,80 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P12
+title: Alerting deliveries, scoping, retries, events pages
+cases:
+  - id: "12.1"
+    title: Events go out for create/update/delete
+    mode: UI
+    depends: ["12.1-setup"]
+    routes: [org.events]
+    steps:
+      - Create, update, delete a project "<pfx>-evt"; a role and a group (Settings - identities).
+      - Compare events.jsonl with the actions (also check events produced by earlier phases - project, agent, llm_provider, mcp_server, environment, monitor).
+    expect:
+      - All 9 events delivered with correct types and payloads.
+  - id: "12.2"
+    title: Chat destination with project-scoped subscription
+    mode: UI
+    needs: ["alerts.slack_url|alerts.gchat_url"]
+    depends: ["12.1-setup"]
+    routes: [org.projects.events]
+    steps:
+      - Create a Slack or Google Chat destination; in <pfx>-main create a subscription for agent.* only.
+      - Update an agent in <pfx>-main and one in another project.
+    expect:
+      - Only the matching event from <pfx>-main arrives in the channel.
+  - id: "12.3"
+    title: Retries with backoff, then final failure
+    mode: UI
+    needs: [fixture.webhook]
+    depends: ["12.1-setup"]
+    routes: [org.events]
+    steps:
+      - Destination "<pfx>-fail" at <webhook>/fail and "<pfx>-flaky" at <webhook>/flaky, subscribed to project.*.
+      - Create a project; wait for retries.
+      - Delivery Log - filter by status and destination.
+    expect:
+      - fail - several attempts with increasing gaps then Failed; flaky - Delivered after retries (attempts count shown).
+  - id: "N.33"
+    title: Delivery Log details
+    mode: UI
+    depends: ["12.3"]
+    routes: [org.events]
+    steps:
+      - Delivery Log - filter by destination and by status (Delivered / Failed / Pending or retrying / Skipped); Newer/Older paging; Refresh; open an entry (payload, attempts, last error, response).
+    expect:
+      - Details match events.jsonl.
+  - id: "N.29"
+    title: Project-level and agent-level Events pages
+    mode: UI
+    depends: ["N.32"]
+    routes: [org.projects.events, org.projects.agents.events]
+    steps:
+      - Project Events - subscriptions, View deliveries.
+      - Agent Events (agent left nav) - create an agent-scoped subscription; trigger an agent update; view deliveries.
+    expect:
+      - Pages show subscriptions, destinations and deliveries (not an event feed); agent-scoped subscription delivers only that agent's events.
+  - id: "12.5"
+    title: Console edits, in-use deletes, limits
+    mode: UI
+    depends: ["12.3"]
+    routes: [org.events]
+    steps:
+      - Edit and delete a subscription and a destination; try deleting a destination that a subscription uses; create destinations until the limit is reached.
+    expect:
+      - Errors make sense; in-use delete blocked or cascades with a clear message; limit message clear.

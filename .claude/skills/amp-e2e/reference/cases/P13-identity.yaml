@@ -1,0 +1,140 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P13
+title: Users, roles, groups, RBAC, agent identities (ThunderID), Agent ID
+cases:
+  - id: "N.26"
+    title: Users - add, invite, edit, delete
+    mode: UI
+    routes: [org.settings, org.settings.identities, org.settings.identities.users, org.settings.identities.users.detail]
+    steps:
+      - Settings - Users - Add User "<pfx>-dev" (Username, Password - save it to .secrets, First/Last name, Email). R:user_dev.
+      - Invite user "<pfx>-inv" - copy the invitation link (clipboard); "Invite another".
+      - Open <pfx>-dev - edit names; group memberships and roles (after 11.2 groups exist).
+      - Add and delete "<pfx>-tmpuser".
+    expect:
+      - user.* events; the added user can sign in (checked in 11.2).
+  - id: "11.2"
+    title: Roles and groups incl. a custom role; RBAC enforced for that user
+    mode: UI+CLI
+    depends: ["N.26"]
+    routes: [org.settings.identities.roles, org.settings.identities.roles.detail, org.settings.identities.groups, org.settings.identities.groups.detail]
+    steps:
+      - Roles - create "<pfx>-viewer" with a Permissions tree limited to read on projects/agents; assign <pfx>-dev.
+      - Groups - Add Group "<pfx>-grp"; add <pfx>-dev; add a role to the group; remove and re-add the member.
+      - Open a second Chrome tab in a fresh incognito-like profile is not available - instead sign out, sign in as <pfx>-dev.
+      - "As <pfx>-dev - try to create a project, edit an agent, delete an LLM provider; CLI - same with that user's API token (from localStorage session_data-instance_0-amp-console-client)."
+      - Sign back in as admin.
+    expect:
+      - Read works; write actions refused in UI (disabled or 403) and via API.
+  - id: "G.27"
+    title: RBAC UI affordances (RestrictedAction)
+    mode: UI
+    depends: ["11.2"]
+    routes: [org.projects.agents.deployment, org.llmProviders]
+    steps:
+      - As <pfx>-dev - Deploy page (Redeploy/Promote), LLM providers (Add), MCP (Register); hover disabled buttons; open an add/edit URL directly (e.g. <console>/organizations/default/llm-providers/add).
+      - Sign back in as admin.
+    expect:
+      - Buttons disabled with an explanatory tooltip; write routes not mounted (Not Found / no form).
+  - id: "G.19"
+    title: Permissions tree editing and predefined roles read-only
+    mode: UI
+    depends: ["11.2"]
+    routes: [org.settings.identities.roles.detail]
+    steps:
+      - Edit <pfx>-viewer - tick/untick nodes in the Permissions tree; save; reload.
+      - Open a predefined role.
+    expect:
+      - Tree edits persist; predefined role shows the "Read-only" chip and no edit controls.
+  - id: "11.3"
+    title: Predefined roles cannot be changed via API
+    mode: CLI
+    depends: ["G.19"]
+    steps:
+      - "CLI - with the admin token, PATCH/PUT a predefined role through the API (find the roles endpoint in the OpenAPI spec under <run-dir>/ref or from the console's network requests)."
+    expect:
+      - Rejected (4xx) with a clear message.
+  - id: "N.27"
+    title: Agent identities (ThunderID instances) per environment
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.thunderInstances, org.thunderInstances.agents, org.thunderInstances.agents.detail, org.thunderInstances.roles,
+             org.thunderInstances.roles.create, org.thunderInstances.roles.detail, org.thunderInstances.groups,
+             org.thunderInstances.groups.create, org.thunderInstances.groups.detail]
+    steps:
+      - Agent identities - environment selector tabs (default, stg, prd).
+      - Agents tab - search; open the IT Helpdesk agent - assign a role and a group.
+      - Roles - Create Role "<pfx>-agentrole" with Scopes (optional; pick the MCP scope); edit Permissions/Agents/Groups; delete a throwaway role.
+      - Groups - Create Group, edit Agents and Roles, delete a throwaway group.
+    expect:
+      - Correct per environment; all edits persist.
+  - id: "G.20"
+    title: Open in ThunderID console
+    mode: UI
+    depends: ["N.27"]
+    routes: [org.thunderInstances]
+    steps:
+      - Use "Open in ThunderID console" / "Configure in Identity Platform" - a new tab opens the env ThunderID console; close it.
+    expect:
+      - Opens the right environment's console.
+  - id: "9.9"
+    title: SEC-ROLE-001 - no flattened scopes across resource servers
+    mode: UI
+    depends: ["9.2", "N.27"]
+    routes: [org.thunderInstances.roles.detail]
+    steps:
+      - Inspect the roles that carry MCP scopes (from 9.2) in Agent identities - Roles.
+    expect:
+      - Scopes listed per resource server; no duplicates or flattening.
+  - id: "N.28"
+    title: Agent ID page (internal agent)
+    mode: UI
+    depends: ["6.4"]
+    routes: [org.projects.agents.agentId]
+    steps:
+      - IT Helpdesk agent - Agent ID - per env Client ID, Client Secret (masked), OAuth2 endpoints; Overview, Groups, Roles tabs (add group, add role); Delegated Access (OBO) section.
+    expect:
+      - Correct per env; secrets masked.
+  - id: "G.8-agentid"
+    title: Regenerate Agent ID client secret
+    mode: UI+CLI
+    depends: ["N.28"]
+    routes: [org.projects.agents.agentId]
+    steps:
+      - Regenerate the client secret for stg; CLI - client_credentials token with the old secret (fails) and the new (works); redeploy the agent if the page asks.
+    expect:
+      - Old secret rejected; new works; agent keeps working after redeploy.
+  - id: "11.4"
+    title: Agent ID credentials for an external agent
+    mode: UI+CLI
+    depends: ["5.2"]
+    routes: [org.projects.agents.agentId]
+    steps:
+      - "<pfx>-ext-py - Agent ID - get the credentials; CLI - get a token and call an MCP proxy with it."
+      - Make a binding fail (e.g. revoke the role) and retry after fixing.
+    expect:
+      - Token issued and accepted; retry possible after the failure.
+  - id: "11.8"
+    title: Agent identities lists are consistent
+    mode: UI
+    depends: ["N.27"]
+    routes: [org.thunderInstances.agents]
+    steps:
+      - Compare Agent identities - Agents per env with the agents deployed per env.
+    expect:
+      - Every deployed agent has an identity in that env; none missing or stale.

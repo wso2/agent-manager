@@ -1,0 +1,63 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P01
+title: Event destinations and subscriptions first (so later actions are captured)
+cases:
+  - id: "12.1-setup"
+    title: Webhook destination + org subscription to every event
+    mode: UI
+    needs: [fixture.webhook]
+    routes: [org.events]
+    steps:
+      - Events (org level), Destinations, new destination - service Webhook, name "<pfx>-hook", Endpoint URL = <fixtures.webhook.base_url>/ok, Available to "All projects". Save. R:dest_webhook.
+      - Send test event from the destination's actions.
+      - Subscriptions, new - destination <pfx>-hook, select every event type in the picker, All environments, enabled. Save. R:sub_all.
+    expect:
+      - Destination listed as Healthy; the test event reaches the receiver (CLI - tail <run-dir>/events.jsonl shows type destination.test).
+      - Subscription listed and enabled.
+  - id: "N.31"
+    title: Destination kinds and Send test
+    mode: UI
+    depends: ["12.1-setup"]
+    routes: [org.events]
+    steps:
+      - New destination - open the service picker including "More services". Record every service offered (expect 16 - Webhook, Slack, Teams, PagerDuty, Google Chat, Discord, Telegram, Mattermost, Rocket.Chat, Zulip, Email/SMTP, Opsgenie, ntfy, Gotify, Pushover, Twilio).
+      - For each service without a real credential in the inputs, fill an obviously invalid value and try to save; then cancel.
+      - For Slack / Google Chat / Teams / PagerDuty URLs given in inputs.alerts, create the destination and Send test.
+    expect:
+      - All 16 services listed; invalid values rejected with field-level messages; given real destinations deliver the test event.
+  - id: "N.32"
+    title: Subscription event picker and scope
+    mode: UI
+    depends: ["12.1-setup"]
+    routes: [org.events, org.projects.events]
+    steps:
+      - Open the subscription editor; check the event list covers agent.*, agent_kind.*, deployment_pipeline.*, environment.*, evaluator.*, gateway.*, git_secret.*, group.*, llm_provider.*, mcp_server.*, monitor.*, monitor_run.*, project.*, role.*, user.*.
+      - In the main project, Events, create a project-scoped subscription to project.* and agent.* to <pfx>-hook. R:sub_project.
+    expect:
+      - Full catalog selectable; project-scoped subscription saved under the project.
+  - id: "G.18"
+    title: Destination scoping, signing secret, subscription filters
+    mode: UI
+    depends: ["12.1-setup"]
+    routes: [org.events]
+    steps:
+      - Edit <pfx>-hook - switch Available to between All projects / Selected projects / Organization only; save each; set back to All projects.
+      - Copy signing secret (check clipboard with pbpaste, masked), then Rotate signing secret; copy again.
+      - Subscriptions list - use the filters (Inherited, environment All/Selected, enabled status, Last 24h); disable and re-enable <pfx> subscription with its toggle.
+    expect:
+      - Scope saves; rotated secret differs from the old one; webhook deliveries after rotation carry a signature header (check events.jsonl headers); filters narrow the list correctly.

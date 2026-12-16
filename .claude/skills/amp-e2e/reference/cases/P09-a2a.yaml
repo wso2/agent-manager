@@ -1,0 +1,127 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+phase: P09
+title: A2A agents and the A2A proxy
+cases:
+  - id: "7.1"
+    title: Create and deploy an A2A agent from source
+    mode: UI
+    needs: [llm.openai_key]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.create.source]
+    steps:
+      - Source Code agent - Project Path /samples/a2a-agent, Python 3.11, Start Command "python main.py", Agent type A2A (port 9099). Name "<pfx>-a2a". OPENAI_API_KEY sensitive.
+      - Build, deploy to default, promote to stg.
+    expect:
+      - Builds, deploys and promotes. R:agent_a2a.
+  - id: "N.13"
+    title: A2A agent pages
+    mode: UI
+    depends: ["7.1"]
+    routes: [org.projects.agents, org.projects.agents.environment.tryOut]
+    steps:
+      - Overview - Agent Card and Interfaces cards; skills listed.
+      - Try it.
+    expect:
+      - No chat view for A2A (not supported notice); card + interfaces shown.
+  - id: "7.2"
+    title: Agent card via the gateway, per environment
+    mode: UI+CLI
+    depends: ["7.1"]
+    routes: [org.projects.agents]
+    steps:
+      - CLI - curl the agent card URL (/.well-known/agent-card.json) shown for default and for stg.
+    expect:
+      - Card served in each env with that env's gateway URLs.
+  - id: "7.3"
+    title: Agent card CORS
+    mode: UI+CLI
+    depends: ["7.2"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Deploy - Gateway security - Agent Card CORS - Custom, allowed origin https://e2e.example; save.
+      - CLI - GET the card with Origin https://e2e.example and with https://evil.example.
+    expect:
+      - Allowed origin gets CORS headers; other origin does not.
+  - id: "7.6"
+    title: A2A credentials
+    mode: UI+CLI
+    depends: ["7.1"]
+    routes: [org.projects.agents.environment.security]
+    steps:
+      - Check the credentials nav item shows for the A2A agent (and how it differs on a chat agent).
+      - CLI - call the A2A endpoint without credentials.
+    expect:
+      - Unauthenticated call rejected.
+  - id: "7.7"
+    title: A2A message send and stream
+    mode: CLI
+    depends: ["7.6"]
+    steps:
+      - "CLI - with a credential from the console, JSON-RPC message/send to the gateway /rpc endpoint, then message/stream (SSE) - curl -N."
+    expect:
+      - Reply received; stream delivers events to completion.
+  - id: "7.8"
+    title: A2A calls in traces
+    mode: UI
+    depends: ["7.7"]
+    routes: [org.projects.agents.environment.observability.traces]
+    steps:
+      - Open Traces for <pfx>-a2a.
+    expect:
+      - The A2A calls appear.
+  - id: "7.4"
+    title: Promote the A2A agent; card and publication in the next env
+    mode: UI+CLI
+    depends: ["7.2"]
+    routes: [org.projects.agents.deployment]
+    steps:
+      - Promote stg → prd; CLI - fetch the card in prd.
+    expect:
+      - Card correct in prd.
+  - id: "G.10"
+    title: A2A configure tab - card URL, gateway routing, upstream header
+    mode: UI+CLI
+    depends: ["7.1"]
+    routes: [org.projects.agents.configure]
+    steps:
+      - Configure - A2A - Agent card URL - register (Save agent card URL), Edit URL, refetch, view skills and interfaces, remove, register again.
+      - Gateway routing - Route through gateway on; Upstream header Replace with X-E2E=1, then Clear, then Keep; Copy gateway URL.
+      - CLI - call through the copied gateway URL after each upstream-header change.
+    expect:
+      - Card URL lifecycle works; header behaviour matches the setting each time.
+  - id: "7.5"
+    title: A2A proxy for an external A2A agent
+    mode: UI+CLI
+    needs: [llm.openai_key, network.allow_public_tunnels]
+    depends: ["G.11"]
+    routes: [org.projects.newAgent.connect, org.projects.agents.configure]
+    steps:
+      - "CLI - run samples/a2a-agent locally (venv, OPENAI_API_KEY, AGENT_PUBLIC_BASE_URL=<tunnel>) on 9099 and tunnel it (tunnel.sh start a2a 9099)."
+      - Register an external agent "<pfx>-a2a-ext" of type A2A; Configure - A2A - register the tunnelled card URL; route through gateway.
+      - Change the upstream URL to a second tunnel of the same agent; call again.
+    expect:
+      - Calls go through the gateway to the external agent; after the change they reach the new upstream.
+  - id: "5.4-a2a"
+    title: A2A Agent Kind
+    mode: UI+CLI
+    depends: ["7.1", "5.4"]
+    routes: [org.projects.agents.publish.createNewVersion]
+    steps:
+      - Publish <pfx>-a2a as a kind; create an agent from it; CLI - card through the gateway.
+    expect:
+      - Kind-created A2A agent serves its card.
