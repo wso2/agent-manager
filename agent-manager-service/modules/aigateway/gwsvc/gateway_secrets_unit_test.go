@@ -317,7 +317,7 @@ func handleFor(t *testing.T, secrets *trackedSecrets, ref string) string {
 	require.NoError(t, err)
 	key, err := hex.DecodeString(stored)
 	require.NoError(t, err)
-	version, err := secrets.Secrets.Version(ctx, "ou-1", ref)
+	version, err := secrets.Version(ctx, "ou-1", ref)
 	if errors.Is(err, modkit.ErrNotFound) {
 		version = "never-stored"
 	} else {
