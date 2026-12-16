@@ -383,7 +383,8 @@ export function AgentIdentitySection({
             )}
             {error && <Alert severity="error">{error}</Alert>}
             <FillFromTokenDrawer
-              open={drawerOpen && !disabled && available && trusted}
+              open={drawerOpen && !disabled && installed === true && !!value.issuer}
+              canApply={available && trusted}
               issuer={value.issuer}
               onClose={() => setDrawerOpen(false)}
               onApply={(claims) => update({ claims })}
