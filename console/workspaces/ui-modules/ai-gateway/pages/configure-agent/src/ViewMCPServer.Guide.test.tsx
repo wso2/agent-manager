@@ -68,7 +68,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useThunderInstanceForEnv: () => state.thunder,
   useConfirmIfUnsaved: () => (fn: () => void) => fn(),
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
-  CodeBlock: ({ code }: { code: string }) => <pre data-testid="code">{code}</pre>,
+  CommandBlock: ({ display }: { display: string }) => <pre data-testid="code">{display}</pre>,
   copyToClipboard: (text: string) => state.copy(text),
   MCPLogo: () => null,
 }));

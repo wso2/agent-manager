@@ -35,7 +35,7 @@ import (
 
 // MCPServerController serves /mcp-servers.
 type MCPServerController interface {
-	ReleaseMCPServer(w http.ResponseWriter, r *http.Request)
+	DetachMCPServer(w http.ResponseWriter, r *http.Request)
 	ListMCPServers(w http.ResponseWriter, r *http.Request)
 	GetMCPServer(w http.ResponseWriter, r *http.Request)
 	CreateMCPServer(w http.ResponseWriter, r *http.Request)
@@ -47,12 +47,12 @@ type MCPServerController interface {
 type mcpServerController struct {
 	servers  services.MCPServerService
 	managed  services.ManagedLookup
-	releaser services.ManagedReleaser
+	detacher services.ManagedDetacher
 }
 
 // NewMCPServerController returns the MCP server controller.
-func NewMCPServerController(servers services.MCPServerService, managed services.ManagedLookup, releaser services.ManagedReleaser) MCPServerController {
-	return &mcpServerController{servers: servers, managed: managed, releaser: releaser}
+func NewMCPServerController(servers services.MCPServerService, managed services.ManagedLookup, detacher services.ManagedDetacher) MCPServerController {
+	return &mcpServerController{servers: servers, managed: managed, detacher: detacher}
 }
 
 // writeMCPServerError answers an MCP server service error.
@@ -212,19 +212,19 @@ func (c *mcpServerController) FetchMCPServerInfo(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, mcpServerInfoDocument(info))
 }
 
-// ReleaseMCPServer ends a module's management of the MCP server; it stays, as one users may change or delete.
-func (c *mcpServerController) ReleaseMCPServer(w http.ResponseWriter, r *http.Request) {
+// DetachMCPServer ends a module's management of the MCP server; it stays, as one users may change or delete.
+func (c *mcpServerController) DetachMCPServer(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID, handle := middleware.OUIDFromRequest(r), r.PathValue(utils.PathParamMCPServerID)
-	// Read before releasing, so nothing that can fail runs after the release commits. Released, the row is no
+	// Read before detaching, so nothing that can fail runs after the detach commits. Detached, the row is no
 	// longer managed.
 	s, err := c.servers.Get(ctx, ouID, handle)
 	if err != nil {
 		writeMCPServerError(w, err, "Failed to read the MCP server")
 		return
 	}
-	if err := c.releaser.AdminRelease(ctx, ouID, models.ManagedKindMCPServer, handle); err != nil {
-		writeMCPServerError(w, err, "Failed to release the MCP server")
+	if err := c.detacher.AdminDetach(ctx, ouID, models.ManagedKindMCPServer, handle); err != nil {
+		writeMCPServerError(w, err, "Failed to detach the MCP server")
 		return
 	}
 	managed := map[string]*models.ManagedStatus{}

@@ -210,7 +210,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_VALIDATE_ID_TOKEN` | `console.validate_id_token` |  | Validate ID tokens in the console. |
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
-| `CONSOLE_ENABLE_UI_MARKETPLACE` | `console.enable_ui_marketplace` |  | Show the UI module marketplace. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
 | `CONSOLE_GUARDRAILS_CATALOG_URL` | `console.guardrails_catalog_url` |  | Guardrail catalog URL. |
 | `CONSOLE_GUARDRAILS_DEFINITION_BASE_URL` | `console.guardrails_definition_base_url` |  | Guardrail definitions URL. |
@@ -335,5 +334,5 @@ modules:
 
 | Key | Variable | Default | Description |
 |---|---|---|---|
-| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |

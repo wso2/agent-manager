@@ -74,7 +74,7 @@ func (e *ClashError) Error() string {
 // Is makes errors.Is(err, ErrManagedClash) true for a *ClashError.
 func (e *ClashError) Is(target error) bool { return target == ErrManagedClash }
 
-// ManagedTx is one unit of work that the core opens and commits. Apply and Release each run in a savepoint of
+// ManagedTx is one unit of work that the core opens and commits. Apply and Detach each run in a savepoint of
 // their own: an error means nothing of that call was written, and the unit stays usable.
 type ManagedTx interface {
 	// Tx is the unit's transaction, for the module's own rows: guarded, bound by the unit's deadline, and usable
@@ -83,8 +83,8 @@ type ManagedTx interface {
 	// Apply creates or updates the row of kind that spec names (by its handle), as revision, labelled with
 	// sourceLabel. spec is the kind's type from modkit/contracts/managedv1.
 	Apply(kind string, spec any, revision int64, sourceLabel string) (ApplyResult, error)
-	// Release ends the module's management of the row: it stays, as a row users may change or delete.
-	Release(kind, handle string) error
+	// Detach ends the module's management of the row: it stays, as a row users may change or delete.
+	Detach(kind, handle string) error
 }
 
 // ManagedResources writes the calling module's managed resources. The host binds it to the module; the

@@ -27,3 +27,5 @@ export * from "./useAgentTypePicker";
 export * from "./RequireAgentCreateAccess";
 export * from "./components/CreateButtons";
 export * from "./components/AgentHandleField";
+
+export { agentExternalIdentitySchema, isAgentIdentityIssuer } from "./schema";

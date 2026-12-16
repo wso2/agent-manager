@@ -23,6 +23,7 @@ import type {
   ListCatalogLLMProvidersResponse,
 } from "@agent-management-platform/types";
 import { httpGET, SERVICE_BASE } from "../../shared/utils";
+import { readAllPages } from "../../shared/pagination";
 
 export type {
   CatalogLLMProviderEntry,
@@ -60,6 +61,22 @@ export async function listCatalogLLMProviders(
   });
   if (!res.ok) throw await res.json();
   return fromCatalogList(await res.json());
+}
+
+/**
+ * Lists every LLM provider in the catalog, reading it page by page, so that filtering
+ * and search on the client see all of it, not the first page.
+ */
+export async function listAllCatalogLLMProviders(
+  params: ListCatalogLLMProvidersParams,
+  query?: Omit<ListCatalogLLMProvidersQuery, "limit" | "offset">,
+  getToken?: () => Promise<string>,
+): Promise<ListCatalogLLMProvidersResponse> {
+  const entries = await readAllPages(async (limit, offset) => {
+    const page = await listCatalogLLMProviders(params, { ...query, limit, offset }, getToken);
+    return { items: page.entries, total: page.total };
+  });
+  return { entries, total: entries.length, limit: entries.length, offset: 0 };
 }
 
 // The UI reads the flat page shape, so the list envelope is unwrapped here.

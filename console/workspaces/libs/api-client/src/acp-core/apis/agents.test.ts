@@ -45,6 +45,7 @@ import {
   getAgentRoles,
   listAgents,
   listOrgAgents,
+  listAllAgents,
   provisionAgentIdentity,
   regenerateAgentIdentitySecret,
   retryAgentIdentityProvisioning,
@@ -177,6 +178,27 @@ describe("listOrgAgents", () => {
   it("throws the server's error body on a non-OK response", async () => {
     http.httpGET.mockImplementation(async () => json({ code: "FORBIDDEN" }, 403));
     await expect(listOrgAgents({ orgName: "o" }, getToken)).rejects.toEqual({ code: "FORBIDDEN" });
+  });
+});
+
+describe("listAllAgents", () => {
+  it("reads every page of the org-wide list into one", async () => {
+    type Opts = { searchParams: [string, string][] };
+    const agentDoc = (name: string) => ({ metadata: { name }, spec: { displayName: name } });
+    http.httpGET.mockImplementation(async (_path: string, opts: Opts) => {
+      const offset = Number(new Map(opts.searchParams).get("offset"));
+      return json({ list: offset === 0 ? [agentDoc("a1"), agentDoc("a2")] : [agentDoc("a3")], pagination: { total: 3 } });
+    });
+
+    const got = await listAllAgents({ orgName: "o" }, getToken);
+
+    expect(got.list.map((d) => d.metadata.name)).toEqual(["a1", "a2", "a3"]);
+    expect(got.pagination).toEqual({ total: 3, limit: 3, offset: 0 });
+    // No project filter: every project's agents.
+    expect(http.httpGET.mock.calls.map(([, o]) => o.searchParams)).toEqual([
+      [["limit", "500"], ["offset", "0"]],
+      [["limit", "500"], ["offset", "2"]],
+    ]);
   });
 });
 
@@ -324,5 +346,18 @@ describe("document conversions", () => {
       .toMatchObject({ total: 7, limit: 10, offset: 5, agents: [{ name: "support" }] });
     expect(agentListFromDocuments({ list: [] }))
       .toEqual({ agents: [], total: 0, limit: 0, offset: 0 });
+  });
+});
+
+describe("external identity serialization", () => {
+  const identity = { source: "trusted_idp" as const, issuer: "https://idp.example.com/", claims: [{ claim: "sub", value: "agent-42" }] };
+  it("preserves identity through create and read adapters", () => {
+    const document = agentDocumentFromCreateRequest("p", { name: "external", displayName: "External", provisioning: { type: "external" }, identity });
+    expect(document.spec.identity).toEqual(identity);
+    expect(agentFromDocument(document).identity).toEqual(identity);
+  });
+  it("preserves absent and replacement updates", () => {
+    expect(agentDocumentFromUpdateRequest("p", "a", { displayName: "A" }).spec).not.toHaveProperty("identity");
+    expect(agentDocumentFromUpdateRequest("p", "a", { displayName: "A", identity }).spec.identity).toEqual(identity);
   });
 });

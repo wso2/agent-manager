@@ -136,6 +136,57 @@ describe("EnvObservabilitySection without traces", () => {
     expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
   });
 
+  describe("layout around the setup checklist", () => {
+    const renderWithTraces = (status: "loading" | "needed" | "done", isLoading = false) => {
+      vi.mocked(useAgentSetupState).mockReturnValue({ status, isA2A: false });
+      vi.mocked(useTraceList).mockReturnValue({
+        traceList: isLoading ? undefined : { traces: [trace("t1")], totalCount: 1 },
+        isLoading,
+      } as unknown as ReturnType<typeof useTraceList>);
+      const theme = createTheme();
+      const { container } = render(
+        <ThemeProvider theme={theme}>
+          <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+        </ThemeProvider>,
+      );
+      const card = screen.getByRole("heading", { name: "Traces" }).closest(".MuiCard-root");
+      return { container, card, gap: theme.spacing(1.5) };
+    };
+
+    it("keeps its gap to the agent map's placeholder while the setup state loads", () => {
+      const { container, card, gap } = renderWithTraces("loading", true);
+      // No divider under a checklist that isn't there yet.
+      expect(container.firstElementChild?.tagName).not.toBe("HR");
+      expect(card).toHaveStyle({ marginBottom: gap });
+    });
+
+    it("sits under a divider, flush, once the checklist shows", () => {
+      const { container, card } = renderWithTraces("needed");
+      expect(container.firstElementChild?.tagName).toBe("HR");
+      expect(card).toHaveStyle({ marginBottom: "0px" });
+    });
+
+    it("keeps its gap when there is no checklist", () => {
+      const { container, card, gap } = renderWithTraces("done");
+      expect(container.firstElementChild?.tagName).not.toBe("HR");
+      expect(card).toHaveStyle({ marginBottom: gap });
+    });
+  });
+
+  it("holds back the empty notice while the checklist may still show", () => {
+    vi.mocked(useAgentSetupState).mockReturnValueOnce({ status: "loading", isA2A: false });
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: { traces: [], totalCount: 0 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useTraceList>);
+    const { container } = render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("shows nothing while the agent's setup checklist is up", () => {
     vi.mocked(useAgentSetupState).mockReturnValueOnce({ status: "needed", isA2A: false });
     vi.mocked(useTraceList).mockReturnValue({

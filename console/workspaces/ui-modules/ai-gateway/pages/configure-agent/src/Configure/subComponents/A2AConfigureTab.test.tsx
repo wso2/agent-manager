@@ -82,4 +82,15 @@ describe("A2AConfigureTab", () => {
     expect(screen.getByText(/register its agent card URL/)).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Development" })).toHaveAttribute("aria-selected", "true");
   });
+
+  it("shows no environment tabs when there is only one environment", () => {
+    envState.value = {
+      environments: [{ name: "dev", displayName: "Development" }],
+      isLoading: false,
+      isError: false,
+    };
+    renderTab();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getByText("card panel dev")).toBeInTheDocument();
+  });
 });

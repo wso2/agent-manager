@@ -31,6 +31,7 @@ const ui = vi.hoisted(() => ({
 const api = vi.hoisted(() => ({
   listAgents: vi.fn(),
   listOrgAgents: vi.fn(),
+  listAllAgents: vi.fn(),
   getAgent: vi.fn(),
   createAgent: vi.fn(),
   updateAgent: vi.fn(),
@@ -102,6 +103,10 @@ const queries: QueryRow[] = [
     ["agents", { orgName: "o", projName: "p" }, { limit: 5 }],
     { list: [agentDoc("a")], pagination: { total: 1, limit: 5, offset: 0 } },
     { agents: [flatAgent("a")], total: 1, limit: 5, offset: 0 }],
+  ["useListAllAgents", () => hooks.useListAllAgents({ orgName: "o" }), "listAllAgents",
+    [{ orgName: "o" }], ["agents", { orgName: "o" }, "all"],
+    { list: [agentDoc("a")], pagination: { total: 1, limit: 1, offset: 0 } },
+    { agents: [flatAgent("a")], total: 1, limit: 1, offset: 0 }],
   ["useListOrgAgents", () => hooks.useListOrgAgents({ orgName: "o" }), "listOrgAgents",
     [{ orgName: "o" }], ["org-agents", { orgName: "o" }]],
   ["useGetAgent", () => hooks.useGetAgent(p), "getAgent", [p], ["agent", p], agentDoc("a"), flatAgent("a")],
@@ -131,6 +136,7 @@ describe("query gating", () => {
   it.each([
     ["useListAgents without a project", () => hooks.useListAgents({ orgName: "o" } as never), "listAgents"],
     ["useListOrgAgents without an org", () => hooks.useListOrgAgents({} as never), "listOrgAgents"],
+    ["useListAllAgents without an org", () => hooks.useListAllAgents({ orgName: "" }), "listAllAgents"],
     ["useGetAgent without an agent", () => hooks.useGetAgent({ orgName: "o", projName: "p" } as never), "getAgent"],
     ["useGetAgentRoles without an environment",
       () => hooks.useGetAgentRoles(p, { environment: "" }), "getAgentRoles"],

@@ -238,10 +238,10 @@ var sensitiveReadPaths = map[string]bool{
 // Keys are matched against the path with the method prefix stripped, so the
 // same path under different methods maps through methodActionOverrides first.
 var actionOverrides = map[string]Action{
-	// Releasing a managed resource is gated by the resource's delete permission.
-	"POST /llm-provider-templates/{templateId}/release": ActionManagedResourceRelease,
-	"POST /llm-providers/{providerId}/release":          ActionManagedResourceRelease,
-	"POST /mcp-servers/{mcpServerId}/release":           ActionManagedResourceRelease,
+	// Detaching a managed resource is gated by the resource's delete permission.
+	"POST /llm-provider-templates/{templateId}/detach": ActionManagedResourceDetach,
+	"POST /llm-providers/{providerId}/detach":          ActionManagedResourceDetach,
+	"POST /mcp-servers/{mcpServerId}/detach":           ActionManagedResourceDetach,
 	// Discovery is gated by identity-provider create or update, since it fills the form for either; it only
 	// reads a document and stores nothing.
 	"POST /identity-providers/discover": "identity_provider:discover",

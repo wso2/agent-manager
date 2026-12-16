@@ -19,6 +19,8 @@
 // Plugin manifest. The shell imports this module eagerly, so it must not import
 // the page components: they are reached only through the dynamic import() in
 // each `load`, which keeps them in the package's own chunk.
+import { useRouteAgent } from "@agent-management-platform/api-client";
+import { useIsUIModuleInstalled } from "@agent-management-platform/views";
 import type { ComponentType } from "react";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { thunderInstancesMetadata } from "./metadata";
@@ -61,6 +63,14 @@ const useIdentityRolesSummary = (): ResourceSummaryState => {
     actionLabel: "Manage roles",
     to: generatePath(identityRoutes.roles.path, { orgId }),
   };
+};
+
+// Core owns the trusted-IdP view, even when the optional Thunder UI is installed.
+const useLegacyAgentIdentity = () => {
+  const { data: agent, isLoading } = useRouteAgent();
+  const installed = useIsUIModuleInstalled("agent-identity");
+  if (isLoading || installed === undefined) return undefined;
+  return installed && !!agent && agent.identity?.source !== "trusted_idp";
 };
 
 export const agentIdentityPlugin: PluginManifest = {
@@ -116,6 +126,7 @@ export const agentIdentityPlugin: PluginManifest = {
     {
       type: "route",
       id: "agent-id-page",
+      useActivation: useLegacyAgentIdentity,
       level: "agent",
       path: agentNav.agentId.path,
       load: () =>
@@ -159,6 +170,7 @@ export const agentIdentityPlugin: PluginManifest = {
     {
       type: "agent-tab",
       id: "agent-id-nav",
+      useActivation: useLegacyAgentIdentity,
       group: "security",
       // Before Credentials (10).
       order: 0,

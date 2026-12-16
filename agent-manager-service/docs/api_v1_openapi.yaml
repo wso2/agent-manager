@@ -1455,7 +1455,8 @@ paths:
     post:
       summary: Generate authentication token for an agent
       description: |
-        Generates a signed JWT token for an external agent to authenticate API requests.
+        Generates a signed JWT token an external agent publishes its traces with: the
+        observability collector accepts it as the agent's key.
         The token includes claims for component, environment, organization, and project identifiers.
       operationId: generateAgentToken
       parameters:
@@ -5827,7 +5828,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-provider-templates/{templateId}/release:
+  /llm-provider-templates/{templateId}/detach:
     parameters:
       - name: templateId
         in: path
@@ -5838,15 +5839,15 @@ paths:
     post:
       tags:
         - LLM Provider Templates
-      summary: Release a managed template
+      summary: Detach a managed template
       description: >-
         End a module's management of the template: it stays, as a template users may change or delete, and a later
         import of the same name from the module's source is refused as a clash. For when the source can no longer
         remove it. Answers 404 when no module manages it.
-      operationId: releaseLLMProviderTemplate
+      operationId: detachLLMProviderTemplate
       responses:
         "200":
-          description: Released; the template as it now stands
+          description: Detached; the template as it now stands
           content:
             application/json:
               schema:
@@ -9214,7 +9215,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /llm-providers/{providerId}/release:
+  /llm-providers/{providerId}/detach:
     parameters:
       - name: providerId
         in: path
@@ -9225,15 +9226,15 @@ paths:
     post:
       tags:
         - LLM Providers
-      summary: Release a managed provider
+      summary: Detach a managed provider
       description: >-
         End a module's management of the provider: it stays, as a provider users may change or delete, and a later
         import of the same name from the module's source is refused as a clash. For when the source can no longer
         remove it. Answers 404 when no module manages it.
-      operationId: releaseLLMProvider
+      operationId: detachLLMProvider
       responses:
         "200":
-          description: Released; the provider as it now stands
+          description: Detached; the provider as it now stands
           content:
             application/json:
               schema:
@@ -9558,7 +9559,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
-  /mcp-servers/{mcpServerId}/release:
+  /mcp-servers/{mcpServerId}/detach:
     parameters:
       - name: mcpServerId
         in: path
@@ -9569,15 +9570,15 @@ paths:
     post:
       tags:
         - MCP Servers
-      summary: Release a managed MCP server
+      summary: Detach a managed MCP server
       description: >-
         End a module's management of the MCP server: it stays, as a MCP server users may change or delete, and a later
         import of the same name from the module's source is refused as a clash. For when the source can no longer
         remove it. Answers 404 when no module manages it.
-      operationId: releaseMCPServer
+      operationId: detachMCPServer
       responses:
         "200":
-          description: Released; the MCP server as it now stands
+          description: Detached; the MCP server as it now stands
           content:
             application/json:
               schema:
@@ -12431,6 +12432,438 @@ paths:
           $ref: "#/components/responses/ObservabilityUnauthorized"
         "404":
           $ref: "#/components/responses/ObservabilityNotFound"
+  /observability/evaluators:
+    get:
+      x-amp-module: observability
+      tags: [evaluators]
+      summary: List evaluators
+      description: |
+        The organization's custom evaluators, newest first, then the built-in evaluators. The
+        filters are combined; an empty filter matches everything.
+      operationId: listEvaluators
+      parameters:
+        - $ref: "#/components/parameters/ObservabilityLimit"
+        - $ref: "#/components/parameters/ObservabilityOffset"
+        - name: tags
+          in: query
+          description: Comma-separated tags; an evaluator must have all of them.
+          schema:
+            type: string
+        - name: search
+          in: query
+          description: Text the display name or description contains, ignoring case.
+          schema:
+            type: string
+        - name: provider
+          in: query
+          description: |
+            `standard` or `llm_judge` for built-in evaluators, `custom_code` or
+            `custom_llm_judge` for custom ones.
+          schema:
+            type: string
+        - name: source
+          in: query
+          description: Which evaluators to list.
+          schema:
+            type: string
+            enum: [all, builtin, custom]
+            x-enum-varnames: [ListEvaluatorsParamsSourceAll, ListEvaluatorsParamsSourceBuiltin, ListEvaluatorsParamsSourceCustom]
+            default: all
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: A page of evaluators
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluatorListResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+    post:
+      x-amp-module: observability
+      tags: [evaluators]
+      summary: Create a custom evaluator
+      description: |
+        Needs `observability:evaluator:create`. A `code` evaluator also needs
+        `observability:evaluator:write_code`. The identifier can't be a built-in evaluator's.
+      operationId: createEvaluator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEvaluatorRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: The evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluatorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
+  /observability/evaluators/{identifier}:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityEvaluatorIdentifier"
+    get:
+      x-amp-module: observability
+      tags: [evaluators]
+      summary: Get an evaluator
+      description: A built-in evaluator, or one of the organization's custom evaluators.
+      operationId: getEvaluator
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluatorResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+    put:
+      x-amp-module: observability
+      tags: [evaluators]
+      summary: Change a custom evaluator
+      description: |
+        Changes the fields the body names. Needs `observability:evaluator:update`; a `code`
+        evaluator also needs `observability:evaluator:write_code`. Built-in evaluators can't be
+        changed, nor the `configSchema` of an evaluator a monitor uses.
+      operationId: updateEvaluator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEvaluatorRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EvaluatorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
+    delete:
+      x-amp-module: observability
+      tags: [evaluators]
+      summary: Delete a custom evaluator
+      description: |
+        Needs `observability:evaluator:delete`; a `code` evaluator also needs
+        `observability:evaluator:write_code`. Built-in evaluators, and custom ones a monitor
+        names, can't be deleted.
+      operationId: deleteEvaluator
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+  /observability/agents/{agentName}/monitors:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    get:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: List an agent's monitors
+      operationId: listMonitors
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The agent's monitors, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorListResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Create a monitor
+      description: |
+        Every evaluator it names must be a built-in or one of the organization's custom
+        evaluators, and its settings must fit that evaluator's schema; missing settings get
+        their defaults. A future monitor is created started.
+      operationId: createMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMonitorRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
+  /observability/agents/{agentName}/monitors/{monitorName}:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    get:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Get a monitor
+      operationId: getMonitor
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+    patch:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Change a monitor
+      description: |
+        Changes the fields the body names. A field of the other kind of monitor is ignored.
+        A past monitor's window is checked against the last 30 days only when the window
+        changes. A change never starts or stops the monitor.
+      operationId: updateMonitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMonitorRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
+    delete:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Delete a monitor
+      description: Its evaluators' settings are deleted with it.
+      operationId: deleteMonitor
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Deleted
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+  /observability/agents/{agentName}/monitors/{monitorName}/start:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Start a stopped future monitor
+      description: Stores the monitor as started; 409 when it already is.
+      operationId: startMonitor
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+  /observability/agents/{agentName}/monitors/{monitorName}/stop:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Stop a future monitor
+      description: Stores the monitor as stopped, until it is started; 409 when it already is.
+      operationId: stopMonitor
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+  /observability/judge-connection:
+    get:
+      x-amp-module: observability
+      tags: [judge]
+      summary: Get the judge connection
+      description: |
+        The address and model the organization's LLM judges call, and whether a key is stored.
+        The key is never returned. Needs `observability:judge:manage`, which only Agent Manager
+        Admin has.
+      operationId: getJudgeConnection
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The judge connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeConnectionResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          description: No judge connection is set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+    put:
+      x-amp-module: observability
+      tags: [judge]
+      summary: Set the judge connection
+      description: |
+        Sets the address and model the organization's LLM judges call. A body with `apiKey`
+        replaces the stored key; one without it keeps the stored key, and is refused (400) if the
+        address moves to another scheme, host or port. The key is kept in the
+        module's secret store, and is never returned, logged or recorded in the audit trail. Needs
+        `observability:judge:manage`, which only Agent Manager Admin has.
+      operationId: setJudgeConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JudgeConnectionRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The judge connection, without its key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeConnectionResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
   /budgets:
     get:
       x-amp-module: ai-gateway
@@ -13142,6 +13575,51 @@ components:
         default: 20
         minimum: 1
         maximum: 100
+    ObservabilityProject:
+      name: project
+      in: query
+      required: true
+      description: The name of the agent's project.
+      schema:
+        type: string
+    ObservabilityAgentName:
+      name: agentName
+      in: path
+      required: true
+      description: The agent's name.
+      schema:
+        type: string
+    ObservabilityMonitorName:
+      name: monitorName
+      in: path
+      required: true
+      description: The monitor's name.
+      schema:
+        type: string
+    ObservabilityEvaluatorIdentifier:
+      name: identifier
+      in: path
+      required: true
+      description: The evaluator's identifier.
+      schema:
+        type: string
+    ObservabilityLimit:
+      name: limit
+      in: query
+      description: How many to return, at most 100.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    ObservabilityOffset:
+      name: offset
+      in: query
+      description: How many to skip.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
   headers:
     ListingETag:
       description: >-
@@ -13186,6 +13664,36 @@ components:
             $ref: "#/components/schemas/ObservabilityErrorResponse"
     ObservabilityNotFound:
       description: The module is not active
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ObservabilityErrorResponse"
+    ObservabilityBadRequest:
+      description: The request is not valid; the message says why
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ObservabilityErrorResponse"
+    ObservabilityForbidden:
+      description: The caller lacks a permission the route needs
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ObservabilityErrorResponse"
+    ObservabilityResourceNotFound:
+      description: The caller's organization has no such project, agent, monitor or evaluator
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ObservabilityErrorResponse"
+    ObservabilityConflict:
+      description: The change clashes with what exists; the message says how
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ObservabilityErrorResponse"
+    ObservabilityTooLarge:
+      description: The request body is larger than 256 KiB
       content:
         application/json:
           schema:
@@ -18068,7 +18576,7 @@ components:
       readOnly: true
       description: >-
         Present when a module manages the resource, keeping it in sync with an outside system such as a gateway.
-        Only the editable fields may change, the resource cannot be deleted, and an administrator may release it.
+        Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
       required:
         - manager
         - managerDisplayName
@@ -19160,6 +19668,363 @@ components:
           type: string
         message:
           type: string
+    EvaluatorConfigParam:
+      type: object
+      description: One setting an evaluator takes.
+      required: [key, type, description, required]
+      properties:
+        key:
+          type: string
+          description: The setting's name, a Python identifier.
+          example: threshold
+        type:
+          type: string
+          enum: [string, integer, float, boolean, array, enum]
+          x-enum-varnames: [EvaluatorConfigParamTypeString, EvaluatorConfigParamTypeInteger, EvaluatorConfigParamTypeFloat, EvaluatorConfigParamTypeBoolean, EvaluatorConfigParamTypeArray, EvaluatorConfigParamTypeEnum]
+        description:
+          type: string
+          maxLength: 512
+        required:
+          type: boolean
+        default:
+          description: The value a monitor gets when it sets none.
+        min:
+          type: number
+          format: double
+          description: The least value of a number.
+        max:
+          type: number
+          format: double
+          description: The greatest value of a number.
+        enumValues:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+          description: The values an enum, or a string, may take.
+    EvaluatorResponse:
+      type: object
+      required: [id, identifier, displayName, description, version, provider, level, tags, isBuiltin, configSchema]
+      properties:
+        id:
+          type: string
+          description: The evaluator's ID; a built-in evaluator's is the same in every organization.
+        identifier:
+          type: string
+          description: The name monitors use for the evaluator.
+          example: groundedness
+        displayName:
+          type: string
+        description:
+          type: string
+        version:
+          type: string
+          example: "1.0"
+        provider:
+          type: string
+          description: |
+            `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
+            `custom_llm_judge` for a custom one.
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [EvaluatorResponseLevelTrace, EvaluatorResponseLevelAgent, EvaluatorResponseLevelLlm]
+          description: What one score is for.
+        tags:
+          type: array
+          maxItems: 1000
+          items:
+            type: string
+        isBuiltin:
+          type: boolean
+        configSchema:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/EvaluatorConfigParam"
+          description: |
+            The settings a monitor may give the evaluator. A judge's starts with the settings
+            every judge takes.
+        type:
+          type: string
+          enum: [code, llm_judge]
+          x-enum-varnames: [EvaluatorResponseTypeCode, EvaluatorResponseTypeLlmJudge]
+          description: Python code, or a prompt an LLM judge answers.
+        source:
+          type: string
+          description: The Python code or the prompt.
+    EvaluatorListResponse:
+      type: object
+      required: [evaluators, total, limit, offset]
+      properties:
+        evaluators:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/EvaluatorResponse"
+        total:
+          type: integer
+          description: How many evaluators match the filters.
+        limit:
+          type: integer
+        offset:
+          type: integer
+    CreateEvaluatorRequest:
+      type: object
+      required: [displayName, type, level, source]
+      properties:
+        identifier:
+          type: string
+          description: The identifier; made from the display name when left out.
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 128
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 512
+        type:
+          type: string
+          enum: [code, llm_judge]
+          x-enum-varnames: [CreateEvaluatorRequestTypeCode, CreateEvaluatorRequestTypeLlmJudge]
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [CreateEvaluatorRequestLevelTrace, CreateEvaluatorRequestLevelAgent, CreateEvaluatorRequestLevelLlm]
+        source:
+          type: string
+          description: The Python code or the prompt, at most 64 KiB.
+          minLength: 1
+        configSchema:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/EvaluatorConfigParam"
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 64
+    UpdateEvaluatorRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 512
+        source:
+          type: string
+          minLength: 1
+        configSchema:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/EvaluatorConfigParam"
+        tags:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 64
+    MonitorEvaluator:
+      type: object
+      required: [identifier, displayName]
+      properties:
+        identifier:
+          type: string
+          description: A built-in evaluator's or one of the organization's custom evaluators.
+          example: latency_performance
+        displayName:
+          type: string
+          description: The name the evaluator's scores go under, unique in the monitor.
+          minLength: 1
+          maxLength: 128
+        config:
+          type: object
+          additionalProperties: true
+          description: The evaluator's settings.
+    CreateMonitorRequest:
+      type: object
+      required: [name, displayName, type, evaluators]
+      properties:
+        name:
+          type: string
+          description: A DNS label, unique among the agent's monitors.
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          maxLength: 63
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 512
+        type:
+          type: string
+          enum: [future, past]
+          x-enum-varnames: [CreateMonitorRequestTypeFuture, CreateMonitorRequestTypePast]
+          description: "`future` runs every interval from now on; `past` runs once over a past window."
+        evaluators:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MonitorEvaluator"
+        intervalMinutes:
+          type: integer
+          minimum: 5
+          maximum: 43200
+          description: A future monitor's interval; 60 when left out.
+        traceStart:
+          type: string
+          format: date-time
+          description: The start of a past monitor's window, within the last 30 days.
+        traceEnd:
+          type: string
+          format: date-time
+          description: The end of a past monitor's window, not in the future.
+        samplingRate:
+          type: number
+          format: double
+          description: The share of traces scored, above 0 and at most 1; 1 when left out.
+    UpdateMonitorRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 512
+        evaluators:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MonitorEvaluator"
+        intervalMinutes:
+          type: integer
+          minimum: 5
+          maximum: 43200
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        samplingRate:
+          type: number
+          format: double
+    MonitorResponse:
+      type: object
+      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, samplingRate, status, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        displayName:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [future, past]
+          x-enum-varnames: [MonitorResponseTypeFuture, MonitorResponseTypePast]
+        projectName:
+          type: string
+        agentName:
+          type: string
+        agentId:
+          type: string
+        evaluators:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/MonitorEvaluator"
+        intervalMinutes:
+          type: integer
+          description: A future monitor's interval.
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        samplingRate:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [Active, Suspended, Failed, Unknown]
+          x-enum-varnames: [MonitorResponseStatusActive, MonitorResponseStatusSuspended, MonitorResponseStatusFailed, MonitorResponseStatusUnknown]
+          description: |
+            A future monitor is Active while started and Suspended while stopped. A past monitor
+            is Active.
+        createdAt:
+          type: string
+          format: date-time
+    MonitorListResponse:
+      type: object
+      required: [monitors, total]
+      properties:
+        monitors:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/MonitorResponse"
+        total:
+          type: integer
+    JudgeConnectionRequest:
+      type: object
+      required: [baseUrl, model]
+      properties:
+        baseUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
+            with no login, query or fragment.
+          example: https://llm.example.com/v1
+        model:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The model an LLM judge uses when its monitor leaves `model` empty.
+          example: gpt-4o-mini
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          description: |
+            The key the judge sends. Left out, the stored key is kept; it must be sent again when
+            the address moves to another scheme, host or port.
+    JudgeConnectionResponse:
+      type: object
+      required: [baseUrl, model, hasApiKey, updatedBy, updatedAt]
+      properties:
+        baseUrl:
+          type: string
+          format: uri
+        model:
+          type: string
+        hasApiKey:
+          type: boolean
+          description: Whether a key is stored. The key itself is never returned.
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
     Budget:
       type: object
       description: >-
