@@ -352,9 +352,9 @@ agentManagerService:
       # public registry and needs no sign-in: global.ampImageRegistry does not
       # apply. The tag is the runner's own version ("agent-discovery-scanner" in
       # .github/release-config.json), not the release's. A mirror can set
-      # repository and tag. The digest pins the command to the image published
-      # for that tag; a mirror that rebuilds the image sets its own digest, or
-      # "" to use the tag alone.
+      # repository and tag. The digest is required: it pins the command to the
+      # image published for that tag, so a tag pushed again later is never
+      # run. A mirror that rebuilds the image sets the digest it pushed.
       image:
         repository: ghcr.io/wso2/amp-agent-discovery-scanner
         tag: "0.1.1"

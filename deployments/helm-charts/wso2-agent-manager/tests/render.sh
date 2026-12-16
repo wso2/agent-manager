@@ -636,10 +636,23 @@ assert_cm "the runner image tag and digest can be set" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0@sha256:$(printf 'a%.0s' {1..64})" \
   --set agentManagerService.config.shadowRunner.image.tag=0.2.0 \
   --set agentManagerService.config.shadowRunner.image.digest=sha256:$(printf 'a%.0s' {1..64})
-assert_cm "a rebuilt mirror can use the tag alone" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0" \
-  --set agentManagerService.config.shadowRunner.image.tag=0.2.0 \
-  --set-string agentManagerService.config.shadowRunner.image.digest=
+# The digest is required, so a tag pushed again later can never change the
+# image the scan command runs. An empty digest fails the schema, and a removed
+# one fails the template.
+for digest_arg in --set-string=agentManagerService.config.shadowRunner.image.digest= \
+  --set=agentManagerService.config.shadowRunner.image.digest=null; do
+  if rendered="$(helm template test-release "$CHART_DIR" --show-only "$CM_TMPL" \
+    --set agentManagerService.config.shadowRunner.image.tag=0.2.0 "$digest_arg" 2>&1)"; then
+    printf 'FAIL - the chart renders without a runner digest (%s)\n' "$digest_arg"
+    FAILURES=$((FAILURES + 1))
+  elif grep -q 'shadowRunner.*digest' <<<"$rendered"; then
+    printf 'ok   - the chart refuses to render without a runner digest (%s)\n' "$digest_arg"
+  else
+    printf 'FAIL - the chart fails without a runner digest (%s), but not on the digest: %s\n' \
+      "$digest_arg" "$rendered"
+    FAILURES=$((FAILURES + 1))
+  fi
+done
 
 # Source code scans work on a fresh install, and an install can turn them off.
 assert_cm "source code scans are on by default" AMP_SHADOW_RUNNER_ENABLED "true"
