@@ -24,6 +24,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
   useListMonitors: vi.fn(),
+  useListMonitorRuns: vi.fn(),
+  useGetMonitorRun: vi.fn(),
   useDeleteMonitor: () => ({ mutate: vi.fn() }),
   useStartMonitor: () => ({ mutate: vi.fn(), isPending: false }),
   useStopMonitor: () => ({ mutate: vi.fn(), isPending: false }),
@@ -34,9 +36,14 @@ vi.mock("@agent-management-platform/feature-management", () => ({
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   useConfirmationDialog: () => ({ addConfirmation: vi.fn() }),
+  formatRelativeTime: (value: string) => `at ${value}`,
 }));
 
-import { useListMonitors } from "@agent-management-platform/api-client";
+import {
+  useGetMonitorRun,
+  useListMonitorRuns,
+  useListMonitors,
+} from "@agent-management-platform/api-client";
 import {
   useFeatureAccess,
   useResourceAccess,
@@ -112,5 +119,51 @@ describe("MonitorTable permission gates", () => {
     expect(screen.getByRole("button", { name: "Duplicate monitor Quality" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete monitor Quality" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop monitor" })).not.toBeInTheDocument();
+  });
+});
+
+describe("MonitorTable last run", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    grant({ write: false, execute: false });
+  });
+
+  const monitor = (name: string, latestRun?: Record<string, unknown>) => ({
+    id: name,
+    name,
+    displayName: name,
+    type: "future",
+    status: "Active",
+    evaluators: [],
+    latestRun,
+  });
+
+  it("shows each monitor's last run from the monitor list, asking no run route", () => {
+    vi.mocked(useListMonitors).mockReturnValue({
+      data: {
+        monitors: [
+          monitor("Quality", { id: "r-1", status: "success", completedAt: "T1", scores: [] }),
+          monitor("Safety", {
+            id: "r-2",
+            status: "failed",
+            completedAt: "T2",
+            errorMessage: "no runner took the run",
+            scores: [],
+          }),
+          monitor("Tone"),
+        ],
+      },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof useListMonitors>);
+    renderTable();
+    expect(screen.getByText("Last Run")).toBeInTheDocument();
+    expect(screen.getByText("Completed")).toBeInTheDocument();
+    expect(screen.getByText("at T1")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByLabelText("no runner took the run")).toBeInTheDocument();
+    expect(screen.getByText("No runs yet")).toBeInTheDocument();
+    expect(useListMonitorRuns).not.toHaveBeenCalled();
+    expect(useGetMonitorRun).not.toHaveBeenCalled();
   });
 });
