@@ -30,7 +30,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-type GetOptions struct {
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
@@ -44,8 +44,8 @@ type GetOptions struct {
 	Name      string
 }
 
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
 		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
@@ -54,7 +54,7 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "get [agent] --name <config>",
+		Use:   "show [agent] --name <config>",
 		Short: "Show an agent's MCP proxy configuration",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -69,7 +69,7 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.Scope = org, proj, scope
 			opts.AgentName = agent
-			return runGet(cmd.Context(), opts)
+			return runShow(cmd.Context(), opts)
 		},
 	}
 	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the MCP configuration (required)")
@@ -77,7 +77,7 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
+func runShow(ctx context.Context, o *ShowOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}

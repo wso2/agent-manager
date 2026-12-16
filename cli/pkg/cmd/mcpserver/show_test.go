@@ -1,0 +1,129 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/wso2/agent-manager/cli/pkg/iostreams"
+	"github.com/wso2/agent-manager/cli/pkg/render"
+)
+
+func serverDoc(name string) map[string]any {
+	return map[string]any{
+		"apiVersion": v1, "kind": "McpServer",
+		"metadata": map[string]any{"name": name, "creationTimestamp": "2026-12-15T03:12:48Z"},
+		"spec": map[string]any{"displayName": "GitHub MCP", "mcpSpecVersions": []string{"2025-06-18"},
+			"tools": []map[string]any{{"name": "search_repos"}, {"name": "get_issue"}},
+			"upstream": map[string]any{"url": "https://api.githubcopilot.com/mcp",
+				"auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "ghp-SECRET"}}},
+	}
+}
+
+func proxyDoc(name, server string) map[string]any {
+	return map[string]any{"apiVersion": v1, "kind": "McpProxy", "metadata": map[string]any{"name": name},
+		"spec": map[string]any{"displayName": name, "mcpServer": server}}
+}
+
+func run(t *testing.T, routes map[string]stubResp, asJSON bool, fn func(context.Context, *Options) error) (string, string, error) {
+	t.Helper()
+	ios, _, out, errOut := iostreams.Test()
+	ios.SetTerminal(true, true, true)
+	ios.JSON = asJSON
+	err := fn(context.Background(), &Options{IO: ios, Client: serve(t, routes), Scope: render.Scope{Instance: "default"}, Name: "github"})
+	return out.String(), errOut.String(), err
+}
+
+func TestListTable(t *testing.T) {
+	routes := map[string]stubResp{"GET /mcp-servers": {200, map[string]any{"list": []any{serverDoc("github")}}}}
+	out, _, err := run(t, routes, false, runList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"github", "GitHub MCP", "https://api.githubcopilot.com/mcp", "2026-12-15"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+}
+
+func TestListEmpty(t *testing.T) {
+	routes := map[string]stubResp{"GET /mcp-servers": {200, map[string]any{"list": []any{}}}}
+	out, errOut, err := run(t, routes, false, runList)
+	if err != nil || !strings.Contains(out+errOut, "No MCP servers found.") {
+		t.Fatalf("err=%v out=%q errOut=%q", err, out, errOut)
+	}
+}
+
+func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
+	routes := map[string]stubResp{
+		"GET /mcp-servers/github": {200, serverDoc("github")},
+		"GET /mcp-proxies": {200, map[string]any{"list": []any{
+			proxyDoc("gh-b", "github"), proxyDoc("other", "slack"), proxyDoc("gh-a", "github")}}},
+	}
+	out, _, err := run(t, routes, false, runShow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"url:            https://api.githubcopilot.com/mcp",
+		"auth:           api-key in Authorization",
+		"spec versions:  2025-06-18",
+		"tools:          search_repos, get_issue",
+		"used by:        gh-a, gh-b",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "ghp-SECRET") {
+		t.Fatal("the auth value was printed")
+	}
+}
+
+func TestShowJSON(t *testing.T) {
+	routes := map[string]stubResp{
+		"GET /mcp-servers/github": {200, serverDoc("github")},
+		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("gh-a", "github")}}},
+	}
+	out, _, err := run(t, routes, true, runShow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env struct {
+		Data struct {
+			UsedBy []string `json:"usedBy"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || len(env.Data.UsedBy) != 1 || env.Data.UsedBy[0] != "gh-a" {
+		t.Fatalf("err=%v out=%s", err, out)
+	}
+}
+
+func TestShowGatewayOffStillShowsServer(t *testing.T) {
+	routes := map[string]stubResp{
+		"GET /mcp-servers/github": {200, serverDoc("github")},
+		"GET /mcp-proxies":        {501, map[string]any{"code": "module_disabled", "message": "off"}},
+	}
+	out, errOut, err := run(t, routes, false, runShow)
+	if err != nil || !strings.Contains(out, "GitHub MCP") || !strings.Contains(errOut, "AI Gateway is disabled") {
+		t.Fatalf("err=%v out=%q errOut=%q", err, out, errOut)
+	}
+}

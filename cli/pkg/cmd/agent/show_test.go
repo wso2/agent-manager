@@ -35,7 +35,7 @@ import (
 func TestGet_RejectsEmptyName(t *testing.T) {
 	io, out, _ := newTestIO(true)
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: unreachableClient, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "",
 	})
@@ -55,7 +55,7 @@ func TestGet_RejectsEmptyName(t *testing.T) {
 func TestGet_RejectsSlashInName(t *testing.T) {
 	io, out, _ := newTestIO(true)
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: unreachableClient, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "foo/bar",
 	})
@@ -109,7 +109,7 @@ func TestGet_TextOutput(t *testing.T) {
 	io.JSON = false
 	client, project := agentServer(t, http.StatusOK, fullAgent())
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: client, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "order-triage",
 	})
@@ -135,7 +135,7 @@ func TestGet_TextOutputWithoutOptionalFields(t *testing.T) {
 		Spec:     amsvc.AgentSpec{DisplayName: "Bare", AgentType: amsvc.AgentType{Type: "agent-api"}},
 	})
 
-	if err := runGet(context.Background(), &GetOptions{
+	if err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: client, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "bare",
 	}); err != nil {
@@ -154,7 +154,7 @@ func TestGet_JSONOutput(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, _ := agentServer(t, http.StatusOK, fullAgent())
 
-	if err := runGet(context.Background(), &GetOptions{
+	if err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: client, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "order-triage",
 	}); err != nil {
@@ -174,7 +174,7 @@ func TestGet_NotFound(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, _ := agentServer(t, http.StatusNotFound, map[string]string{"code": "NOT_FOUND", "message": "agent not found"})
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: client, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "missing",
 	})
@@ -195,7 +195,7 @@ func TestGet_ClientError(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	failing := func(context.Context) (*amsvc.ClientWithResponses, error) { return nil, errors.New("no credentials") }
 
-	if err := runGet(context.Background(), &GetOptions{
+	if err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: failing, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "order-triage",
 	}); err == nil {
@@ -213,7 +213,7 @@ func TestGet_TransportError(t *testing.T) {
 		t.Fatalf("new client: %v", err)
 	}
 
-	if err := runGet(context.Background(), &GetOptions{
+	if err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "order-triage",
 	}); err == nil {

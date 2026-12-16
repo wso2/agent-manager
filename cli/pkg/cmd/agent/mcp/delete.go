@@ -33,7 +33,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-type UnsetOptions struct {
+type DeleteOptions struct {
 	IO           *iostreams.IOStreams
 	Prompter     prompter.Prompter
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -56,8 +56,8 @@ type UnsetResult struct {
 	Deleted bool   `json:"deleted"`
 }
 
-func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &UnsetOptions{
+func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &DeleteOptions{
 		IO:           f.IOStreams,
 		Prompter:     f.Prompter,
 		Client:       f.AIGateway,
@@ -67,7 +67,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "unset [agent] --name <config>",
+		Use:   "delete [agent] --name <config>",
 		Short: "Remove an MCP proxy binding from an agent",
 		Long:  "Deletes the whole MCP configuration.",
 		Args:  cobra.MaximumNArgs(1),
@@ -83,7 +83,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.Scope = org, proj, scope
 			opts.AgentName = agent
-			return runUnset(cmd.Context(), opts)
+			return runDelete(cmd.Context(), opts)
 		},
 	}
 	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the MCP configuration (required)")
@@ -92,7 +92,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runUnset(ctx context.Context, o *UnsetOptions) error {
+func runDelete(ctx context.Context, o *DeleteOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -118,10 +118,10 @@ func runUnset(ctx context.Context, o *UnsetOptions) error {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no MCP configuration named %q for agent %q", o.Name, o.AgentName))
 	}
 
-	return runUnsetDelete(ctx, o, client, id)
+	return runDeleteConfig(ctx, o, client, id)
 }
 
-func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
+func runDeleteConfig(ctx context.Context, o *DeleteOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
 	resp, err := client.DeleteAgentMCPConfigWithResponse(ctx, o.AgentName, id, &amsvc.DeleteAgentMCPConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))

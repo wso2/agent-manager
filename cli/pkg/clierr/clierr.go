@@ -56,11 +56,13 @@ const (
 	ServerError          = "SERVER_ERROR"
 	ServerInvalid        = "SERVER_RESPONSE_INVALID"
 	NotFound             = "NOT_FOUND"
-	Validation           = "VALIDATION"
-	BuildNotDeployable   = "BUILD_NOT_DEPLOYABLE"
-	SkillInstallFailed   = "SKILL_INSTALL_FAILED"
-	SkillRemoveFailed    = "SKILL_REMOVE_FAILED"
-	SkillListFailed      = "SKILL_LIST_FAILED"
+	// Conflict: the resource to create already exists.
+	Conflict           = "CONFLICT"
+	Validation         = "VALIDATION"
+	BuildNotDeployable = "BUILD_NOT_DEPLOYABLE"
+	SkillInstallFailed = "SKILL_INSTALL_FAILED"
+	SkillRemoveFailed  = "SKILL_REMOVE_FAILED"
+	SkillListFailed    = "SKILL_LIST_FAILED"
 	// FeatureUnavailable: the server does not offer the feature asked for,
 	// such as a trace service, so the request cannot be served there.
 	FeatureUnavailable = "FEATURE_UNAVAILABLE"

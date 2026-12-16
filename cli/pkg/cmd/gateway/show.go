@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package project
+package gateway
 
 import (
 	"context"
@@ -29,27 +29,27 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-type GetOptions struct {
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(org, proj string) render.Scope
 
-	Org         string
-	Scope       render.Scope
-	ProjectName string
+	Org     string
+	Scope   render.Scope
+	Gateway string
 }
 
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
-		Client:       f.AgentManager,
+		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
 		MakeScope:    f.Scope,
 	}
 	cmd := &cobra.Command{
-		Use:   "get <project>",
-		Short: "Get details of a project",
+		Use:   "show <gateway>",
+		Short: "Show details of a gateway by name or UUID",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, _, err := opts.ResolveScope(cmd, true, false)
@@ -58,21 +58,21 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 				return render.Error(opts.IO, scope, err)
 			}
 			opts.Org, opts.Scope = org, scope
-			opts.ProjectName = args[0]
-			return runGet(cmd.Context(), opts)
+			opts.Gateway = args[0]
+			return runShow(cmd.Context(), opts)
 		},
 	}
 	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		return cmdutil.CompleteProjects(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		return cmdutil.CompleteGateways(cmd, f), cobra.ShellCompDirectiveNoFileComp
 	}
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
-	if err := cmdutil.ValidatePathParam("project name", o.ProjectName); err != nil {
+func runShow(ctx context.Context, o *ShowOptions) error {
+	if err := cmdutil.ValidatePathParam("gateway", o.Gateway); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
@@ -81,25 +81,37 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
-	resp, err := client.GetProjectWithResponse(ctx, o.ProjectName)
+	resp, err := client.GetGatewayWithResponse(ctx, o.Gateway)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
 	if resp.JSON200 == nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON404, resp.JSON500)))
+		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse,
+			cmdutil.FirstNonNil(resp.JSON401, resp.JSON404, resp.JSON500)))
 	}
 
 	if o.IO.JSON {
 		return render.JSONSuccess(o.IO, o.Scope, resp.JSON200)
 	}
 
-	p := resp.JSON200
+	g := resp.JSON200
+	v := viewOf(g)
 	w := o.IO.Out
 	cs := o.IO.ColorScheme()
-	fmt.Fprintf(w, "name:          %s\n", cs.Bold(p.Metadata.Name))
-	fmt.Fprintf(w, "display name:  %s\n", p.Spec.DisplayName)
-	fmt.Fprintf(w, "description:   %s\n", deref(p.Spec.Description))
+	fmt.Fprintf(w, "name:          %s\n", cs.Bold(v.name))
+	fmt.Fprintf(w, "display name:  %s\n", v.displayName)
+	fmt.Fprintf(w, "uuid:          %s\n", v.uid)
+	fmt.Fprintf(w, "type:          %s\n", v.gwType)
+	fmt.Fprintf(w, "hosting:       %s\n", v.hosting)
+	fmt.Fprintf(w, "status:        %s\n", v.status)
+	fmt.Fprintf(w, "endpoint:      %s\n", v.endpoint)
+	if g.Spec.RuntimeUrl != nil && *g.Spec.RuntimeUrl != "" {
+		fmt.Fprintf(w, "runtime url:   %s\n", *g.Spec.RuntimeUrl)
+	}
+	fmt.Fprintf(w, "critical:      %t\n", g.Spec.IsCritical != nil && *g.Spec.IsCritical)
 	fmt.Fprintf(w, "org:           %s\n", o.Org)
-	fmt.Fprintf(w, "created:       %s\n", cs.Gray(formatCreated(p.Metadata.CreationTimestamp, "2006-01-02T15:04:05Z07:00")))
+	if g.Metadata.CreationTimestamp != nil {
+		fmt.Fprintf(w, "created:       %s\n", cs.Gray(g.Metadata.CreationTimestamp.Format("2006-01-02T15:04:05Z07:00")))
+	}
 	return nil
 }

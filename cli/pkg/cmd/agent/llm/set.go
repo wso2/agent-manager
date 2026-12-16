@@ -30,7 +30,20 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
+// setMode says what a write may do with the named config.
+type setMode int
+
+const (
+	// modeUpsert is the deprecated "set": create the config, or update it.
+	modeUpsert setMode = iota
+	// modeCreate refuses a config that already exists.
+	modeCreate
+	// modeUpdate refuses a config that does not exist.
+	modeUpdate
+)
+
 type SetOptions struct {
+	Mode         setMode
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
@@ -49,8 +62,26 @@ type SetOptions struct {
 	Description string
 }
 
+// NewCreateCmd builds "agent llm create", which adds a LLM config and
+// fails if one with the name exists.
+func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
+	return newWriteCmd(f, modeCreate, "create [agent] --name <config> --provider <handle>", "Bind an LLM provider to an agent")
+}
+
+// NewUpdateCmd builds "agent llm update", which changes an existing LLM
+// config; flags left out keep their stored values.
+func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
+	return newWriteCmd(f, modeUpdate, "update [agent] --name <config> [--provider <handle>]", "Change an agent's LLM config")
+}
+
+// NewSetCmd builds the deprecated "agent llm set", which creates or updates.
 func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
+	return newWriteCmd(f, modeUpsert, "set [agent] --name <config> --provider <handle>", "Bind an LLM provider to an agent")
+}
+
+func newWriteCmd(f *cmdutil.Factory, mode setMode, use, short string) *cobra.Command {
 	opts := &SetOptions{
+		Mode:         mode,
 		IO:           f.IOStreams,
 		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
@@ -59,8 +90,8 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "set [agent] --name <config> --provider <handle>",
-		Short: "Bind an LLM provider to an agent",
+		Use:   use,
+		Short: short,
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, proj, err := opts.ResolveScope(cmd, true, true)
@@ -78,12 +109,16 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the LLM configuration (required)")
-	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Handle of a configured LLM provider (required)")
+	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Handle of a configured LLM provider (required, except on update)")
 	cmd.Flags().StringVar(&opts.URLEnv, "url-env", "", "Env var name for the provider URL (default: auto-generated)")
-	cmd.Flags().StringVar(&opts.APIKeyEnv, "apikey-env", "", "Env var name for the provider API key (default: auto-generated)")
+	cmd.Flags().StringVar(&opts.APIKeyEnv, "api-key-env", "", "Env var name for the provider API key (default: auto-generated)")
+	cmd.Flags().StringVar(&opts.APIKeyEnv, "apikey-env", "", "Env var name for the provider API key")
+	_ = cmd.Flags().MarkDeprecated("apikey-env", "use --api-key-env instead")
 	cmd.Flags().StringVar(&opts.Description, "description", "", "Optional description for the configuration")
 	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("provider")
+	if mode != modeUpdate {
+		_ = cmd.MarkFlagRequired("provider")
+	}
 	return cmd
 }
 
@@ -97,7 +132,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		}
 	}
 	if o.APIKeyEnv != "" {
-		if err := cmdutil.ValidateEnvVarName("--apikey-env", o.APIKeyEnv); err != nil {
+		if err := cmdutil.ValidateEnvVarName("--api-key-env", o.APIKeyEnv); err != nil {
 			return render.Error(o.IO, o.Scope, err)
 		}
 	}
@@ -109,6 +144,14 @@ func runSet(ctx context.Context, o *SetOptions) error {
 	id, found, err := findLLMConfigByName(ctx, client, o.Org, o.Proj, o.AgentName, o.Name)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
+	}
+	switch {
+	case found && o.Mode == modeCreate:
+		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Conflict,
+			"LLM config %q already exists on agent %q; to change it, use: amctl agent llm update", o.Name, o.AgentName))
+	case !found && o.Mode == modeUpdate:
+		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound,
+			"LLM config %q not found on agent %q; to add it, use: amctl agent llm create", o.Name, o.AgentName))
 	}
 
 	envVars := modelconfig.BuildEnvVars(o.URLEnv, o.APIKeyEnv)
@@ -148,7 +191,9 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body := *current.JSON200
 		body.Status = nil
 		body.Metadata.Annotations = cmdutil.AgentAnnotations(o.Proj, o.AgentName)
-		body.Spec.ProviderName = o.Provider
+		if o.Provider != "" {
+			body.Spec.ProviderName = o.Provider
+		}
 		if envVars != nil {
 			body.Spec.EnvironmentVariables = envVars
 		}
@@ -171,6 +216,6 @@ func runSet(ctx context.Context, o *SetOptions) error {
 	}
 	cs := o.IO.StderrColorScheme()
 	fmt.Fprintf(o.IO.ErrOut, "%s %s LLM config %q: bound provider %q\n",
-		cs.SuccessIcon(), verb, o.Name, o.Provider)
+		cs.SuccessIcon(), verb, o.Name, result.Spec.ProviderName)
 	return nil
 }

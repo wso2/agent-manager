@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package llm
+package agent
 
 import (
 	"context"
@@ -27,10 +27,9 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
-	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-type GetOptions struct {
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
@@ -41,26 +40,25 @@ type GetOptions struct {
 	Proj      string
 	Scope     render.Scope
 	AgentName string
-	Name      string
 }
 
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
-		Client:       f.AIGateway,
+		Client:       f.AgentManager,
 		ResolveScope: f.ResolveOrgProject,
 		MakeScope:    f.AgentScope,
 		ResolveAgent: f.ResolveAgent,
 	}
-
 	cmd := &cobra.Command{
-		Use:   "get [agent] --name <config>",
-		Short: "Show an agent's LLM provider configuration",
+		Use:   "show [agent]",
+		Short: "Show details of an agent",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, proj, err := opts.ResolveScope(cmd, true, true)
 			if err != nil {
-				return render.Error(opts.IO, opts.MakeScope(org, proj, ""), err)
+				scope := opts.MakeScope(org, proj, "")
+				return render.Error(opts.IO, scope, err)
 			}
 			agent, _, agentErr := opts.ResolveAgent(args)
 			scope := opts.MakeScope(org, proj, agent)
@@ -69,15 +67,19 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.Scope = org, proj, scope
 			opts.AgentName = agent
-			return runGet(cmd.Context(), opts)
+			return runShow(cmd.Context(), opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the LLM configuration (required)")
-	_ = cmd.MarkFlagRequired("name")
+	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return cmdutil.CompleteAgents(cmd, f), cobra.ShellCompDirectiveNoFileComp
+	}
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
+func runShow(ctx context.Context, o *ShowOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -85,58 +87,43 @@ func runGet(ctx context.Context, o *GetOptions) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-
-	id, found, err := findLLMConfigByName(ctx, client, o.Org, o.Proj, o.AgentName, o.Name)
-	if err != nil {
-		return render.Error(o.IO, o.Scope, err)
-	}
-	if !found {
-		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no LLM configuration named %q for agent %q", o.Name, o.AgentName))
-	}
-
-	resp, err := client.GetAgentModelConfigWithResponse(ctx, o.AgentName, id, &amsvc.GetAgentModelConfigParams{Project: o.Proj})
+	resp, err := client.GetAgentWithResponse(ctx, o.AgentName, &amsvc.GetAgentParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
 	if resp.JSON200 == nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON404, resp.JSON500)))
+		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON404, resp.JSON500)))
 	}
 
 	if o.IO.JSON {
 		return render.JSONSuccess(o.IO, o.Scope, resp.JSON200)
 	}
 
-	return printConfig(o.IO, resp.JSON200)
-}
-
-func printConfig(io *iostreams.IOStreams, c *amsvc.AgentModelConfigDocument) error {
-	cs := io.ColorScheme()
-	desc := "-"
-	if c.Spec.Description != nil && *c.Spec.Description != "" {
-		desc = *c.Spec.Description
+	a := resp.JSON200
+	w := o.IO.Out
+	cs := o.IO.ColorScheme()
+	description := ""
+	if a.Spec.Description != nil {
+		description = *a.Spec.Description
 	}
-	fmt.Fprintf(io.Out, "name:         %s\n", cs.Bold(c.Metadata.Name))
-	fmt.Fprintf(io.Out, "description:  %s\n", desc)
-
-	url := "-"
-	if c.Status != nil && c.Status.Url != nil && *c.Status.Url != "" {
-		url = *c.Status.Url
+	fmt.Fprintf(w, "name:          %s\n", cs.Bold(a.Metadata.Name))
+	fmt.Fprintf(w, "display name:  %s\n", a.Spec.DisplayName)
+	fmt.Fprintf(w, "description:   %s\n", description)
+	typeStr := a.Spec.AgentType.Type
+	if a.Spec.AgentType.SubType != nil && *a.Spec.AgentType.SubType != "" {
+		typeStr = fmt.Sprintf("%s / %s", a.Spec.AgentType.Type, *a.Spec.AgentType.SubType)
 	}
-	fmt.Fprintf(io.Out, "\nbinding:\n")
-	tp := tableprinter.New(io, "provider", "url")
-	tp.AddField(c.Spec.ProviderName)
-	tp.AddField(url, tableprinter.WithColor(cs.Gray))
-	tp.EndRow()
-	if err := tp.Render(); err != nil {
-		return err
+	fmt.Fprintf(w, "type:          %s\n", typeStr)
+	status := "-"
+	if a.Status != nil && a.Status.State != nil {
+		status = *a.Status.State
 	}
-
-	if c.Spec.EnvironmentVariables != nil && len(*c.Spec.EnvironmentVariables) > 0 {
-		fmt.Fprintf(io.Out, "\nenvironment variables:\n")
-		for _, ev := range *c.Spec.EnvironmentVariables {
-			fmt.Fprintf(io.Out, "  %-8s %s\n", ev.Key, ev.Name)
-		}
+	fmt.Fprintf(w, "status:        %s\n", status)
+	fmt.Fprintf(w, "project:       %s\n", cmdutil.ProjectOf(a.Metadata.Annotations))
+	created := "-"
+	if a.Metadata.CreationTimestamp != nil {
+		created = a.Metadata.CreationTimestamp.Format("2006-01-02T15:04:05Z07:00")
 	}
-
+	fmt.Fprintf(w, "created:       %s\n", cs.Gray(created))
 	return nil
 }
