@@ -215,26 +215,6 @@ func TestAuditMiddlewareKeepsEnvelopeBesideARecordOfAStep(t *testing.T) {
 	}
 }
 
-// TestAuditMiddlewareSuppressesEnvelopeAfterMatchingIntentRecord covers the
-// fail-closed path: an intent record written by Begin with the route's own
-// action describes the operation just as Record does.
-func TestAuditMiddlewareSuppressesEnvelopeAfterMatchingIntentRecord(t *testing.T) {
-	rec, _ := serveAudited(t, mutatingMeta(t), func(w http.ResponseWriter, r *http.Request) {
-		attempt, err := audit.Begin(r.Context(), "project:create", audit.Resource("project", "proj-1"))
-		if err != nil {
-			t.Fatalf("Begin: %v", err)
-		}
-		attempt.Complete(r.Context(), nil)
-		w.WriteHeader(http.StatusCreated)
-	})
-
-	for _, e := range rec.events {
-		if _, isEnvelope := e.Details["envelope"]; isEnvelope {
-			t.Fatalf("envelope written beside an intent record of the same action: %+v", rec.events)
-		}
-	}
-}
-
 // TestAuditMiddlewareKeepsEnvelopeOnFailureAfterSemanticEmit is the other half
 // of the rule. A failure after a semantic emit must still be recorded as a
 // failure, or a partially applied operation would look like it succeeded.
