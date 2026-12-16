@@ -957,15 +957,18 @@ const shadowConnectionFinished = `EXISTS (
 // It also ends the tasks of scans no longer queued or running: an older
 // replica that finished, gave up or cancelled a scan left its tasks as they
 // were. A task another transaction holds is skipped, and ended by a later
-// claim.
+// claim. Only queued and running tasks are read: the two statuses are
+// matched one by one, so each uses its partial index, and the done tasks
+// that stay until their scan is deleted are not read under the claim lock.
 func backfillShadowScanTasks(tx *gorm.DB, now time.Time) error {
 	if err := tx.Exec(`UPDATE shadow_scan_tasks t SET status = 'done', finished_at = ?, claimed_until = NULL
 		FROM shadow_scans s
-		WHERE s.id = t.scan_id AND s.status NOT IN ('queued', 'running') AND t.status <> 'done'
+		WHERE s.id = t.scan_id AND s.status NOT IN ('queued', 'running')
+			AND (t.status = 'queued' OR t.status = 'running')
 			AND t.id IN (
 				SELECT o.id FROM shadow_scan_tasks o
 				JOIN shadow_scans os ON os.id = o.scan_id AND os.status NOT IN ('queued', 'running')
-				WHERE o.status <> 'done'
+				WHERE (o.status = 'queued' OR o.status = 'running')
 				ORDER BY o.id
 				FOR UPDATE OF o SKIP LOCKED
 			)`, now).Error; err != nil {
