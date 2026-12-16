@@ -263,7 +263,7 @@ The scan token is printed in the customer's terminal and is valid for an hour, s
 
 For Shadow Agent Discovery and the Agent Registry, `helm upgrade` applies everything they need:
 
-- The database migrations (060 to 063) run with the chart's migration job. Migration 063 adds the deleted state and trims existing agents that are no longer found: it removes their details and evidence, and removes those that are not onboarded and that no scan lists. This cannot be undone.
+- The database migration 060 creates the Shadow Agent Discovery tables and runs with the chart's migration job.
 - The new Helm values (`shadowRunner`, including `shadowRunner.orgTokenEndpointEnabled`) have defaults.
 - The Thunder sync job (`amp-thunder-sync`) runs after every install and upgrade of the `wso2-agent-manager` chart. Thunder's own setup runs only on a fresh install, so the job adds what an upgraded install lacks: the new scopes on **Agent Manager API** (`amp-resource-server`), their permissions on the **Agent Manager Admin** role, the scopes on the Agent Manager applications, and the scan client `amp-shadow-scan-client` with its role. The Shadow Agent Discovery and Agent Registry scopes and the scan client are added only while `SHADOW_AGENTS_ENABLED` (`shadowAgents.enabled`) is `true`; otherwise the job adds the rest, such as Events, and removes nothing. It adds only what is missing and changes nothing else. On a Thunder the Agent Manager bootstrap did not set up (no `urn:wso2:amp` resource server), it changes nothing and logs a warning, and the upgrade goes on. A refused sign-in, such as a wrong client secret, fails the job at once. `thunderSync.enabled=false` turns it off.
 
