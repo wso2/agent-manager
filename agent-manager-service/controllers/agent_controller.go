@@ -214,7 +214,26 @@ func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
 	// Optional: without a project the list spans every project in the org.
 	projName := r.URL.Query().Get(utils.QueryParamProject)
 
-	// Parse query parameters
+	limit, offset, labelFilter, ok := parseAgentListQuery(w, r, "ListAgents")
+	if !ok {
+		return
+	}
+
+	agents, total, err := c.agentService.ListAgents(ctx, ouID, projName, labelFilter, limit, offset)
+	if err != nil {
+		log.Error("ListAgents: failed to list agents", "error", err)
+		HandleCommonErrors(w, err, "Failed to list agents")
+		return
+	}
+
+	httpx.WriteSuccessResponse(w, http.StatusOK, agentList(agents, limit, offset, total))
+}
+
+// parseAgentListQuery reads the limit, offset and label parameters an agent
+// listing takes. When one is invalid it writes the 400 and returns ok false.
+// op names the operation in the log.
+func parseAgentListQuery(w http.ResponseWriter, r *http.Request, op string) (limit, offset int32, labelFilter map[string]string, ok bool) {
+	log := logger.GetLogger(r.Context())
 	limitStr := r.URL.Query().Get("limit")
 	if limitStr == "" {
 		limitStr = strconv.Itoa(utils.DefaultLimit)
@@ -224,36 +243,27 @@ func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
 		offsetStr = strconv.Itoa(utils.DefaultOffset)
 	}
 
-	// Parse and validate pagination parameters
-	limit, err := strconv.Atoi(limitStr)
-	if err != nil || limit < utils.MinLimit || limit > maxAgentListLimit {
-		log.Error("ListAgents: invalid limit parameter", "limit", limitStr)
+	l, err := strconv.Atoi(limitStr)
+	if err != nil || l < utils.MinLimit || l > maxAgentListLimit {
+		log.Error(op+": invalid limit parameter", "limit", limitStr)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("Invalid limit parameter: must be between %d and %d", utils.MinLimit, maxAgentListLimit))
-		return
+		return 0, 0, nil, false
 	}
 
-	offset, err := strconv.Atoi(offsetStr)
-	if err != nil || offset < utils.MinOffset {
-		log.Error("ListAgents: invalid offset parameter", "offset", offsetStr)
+	o, err := strconv.Atoi(offsetStr)
+	if err != nil || o < utils.MinOffset {
+		log.Error(op+": invalid offset parameter", "offset", offsetStr)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, fmt.Sprintf("Invalid offset parameter: must be %d or greater", utils.MinOffset))
-		return
+		return 0, 0, nil, false
 	}
 
-	labelFilter, err := utils.ParseLabelSelectors(r.URL.Query()["label"])
+	labelFilter, err = utils.ParseLabelSelectors(r.URL.Query()["label"])
 	if err != nil {
-		log.Debug("ListAgents: invalid label parameter", "error", err)
+		log.Debug(op+": invalid label parameter", "error", err)
 		httpx.WriteValidationErrorResponse(w, err)
-		return
+		return 0, 0, nil, false
 	}
-
-	agents, total, err := c.agentService.ListAgents(ctx, ouID, projName, labelFilter, int32(limit), int32(offset))
-	if err != nil {
-		log.Error("ListAgents: failed to list agents", "error", err)
-		HandleCommonErrors(w, err, "Failed to list agents")
-		return
-	}
-
-	httpx.WriteSuccessResponse(w, http.StatusOK, agentList(agents, int32(limit), int32(offset), total))
+	return int32(l), int32(o), labelFilter, true
 }
 
 func (c *agentController) CreateAgent(w http.ResponseWriter, r *http.Request) {

@@ -40,6 +40,12 @@ type AgentResponse struct {
 	// Identity is the identity the agent carries from a trusted identity
 	// provider, or nil when it has none.
 	Identity *AgentIdentity `json:"identity,omitempty"`
+	// UpdatedAt is when the agent row last changed. Only the catalog shows it.
+	UpdatedAt time.Time `json:"-"`
+	// CreatorID is the subject stored on the agent row when it was created
+	// (agents.created_by), empty when unknown. Unlike CreatedBy it needs no
+	// identity provisioning, so the catalog can show it for every agent.
+	CreatorID string `json:"-"`
 }
 
 // AgentCreatedBy identifies the user who created an agent, resolved
