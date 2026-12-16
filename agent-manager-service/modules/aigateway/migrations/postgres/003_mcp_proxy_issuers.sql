@@ -19,10 +19,11 @@ CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
     org_id UUID NOT NULL,
     mcp_proxy_issuer_id UUID NOT NULL,
     tool_name VARCHAR(255) NOT NULL,
+    tool_name_length INTEGER NOT NULL,
     claims JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_fa7bbe3a UNIQUE (mcp_proxy_issuer_id, tool_name),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
     CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE
 );

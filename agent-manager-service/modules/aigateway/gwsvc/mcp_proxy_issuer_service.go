@@ -270,6 +270,7 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 		return nil, err
 	}
 	var before *string
+	var beforeRules []gwmodels.MCPProxyToolRule
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
 		issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
 		if err != nil {
@@ -279,7 +280,7 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 		if i < 0 {
 			return gwerr.ErrMCPProxyIssuerNotFound
 		}
-		before = issuers[i].Audience
+		before, beforeRules = issuers[i].Audience, issuers[i].Rules
 		if err := requireCommonAudience(issuers, existing.UUID, issuer.Audience); err != nil {
 			return err
 		}
@@ -298,6 +299,8 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 	issuer.CreatedAt = existing.CreatedAt
 	changed := !equalAudience(before, issuer.Audience)
 	auditIssuerChange(ctx, issuer, &changed)
+	modkit.AuditDetail(ctx, "removedToolNames", removedToolNames(beforeRules, issuer.Rules))
+	modkit.AuditDetail(ctx, "removedClaimKeys", removedClaimKeys(beforeRules, issuer.Rules))
 	s.logChange(ctx, ouID, "update", proxy, issuer)
 	return s.afterWrite(ctx, ouID, proxy, issuer)
 }
@@ -382,6 +385,55 @@ func (s *mcpProxyIssuerService) afterWrite(ctx context.Context, ouID string, pro
 func (s *mcpProxyIssuerService) logChange(ctx context.Context, ouID, op string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) {
 	s.logger.Info("MCP proxy issuer changed", "op", op, "ouID", ouID, "correlationID", logger.GetCorrelationId(ctx),
 		"proxyId", proxy.UUID, "issuerId", issuer.UUID, "toolRuleCount", len(issuer.Rules), "audienceOverridden", issuer.Audience != nil)
+}
+
+// removedToolNames is the sorted names of the tools that had a rule before and have none after: restrictions removed.
+func removedToolNames(before, after []gwmodels.MCPProxyToolRule) []string {
+	kept := make(map[string]struct{}, len(after))
+	for _, r := range after {
+		kept[r.ToolName] = struct{}{}
+	}
+	removed := []string{}
+	for _, r := range before {
+		if _, ok := kept[r.ToolName]; !ok {
+			removed = append(removed, r.ToolName)
+		}
+	}
+	sort.Strings(removed)
+	return removed
+}
+
+// removedClaimKeys reports claim keys removed from a tool rule, without recording claim values.
+func removedClaimKeys(before, after []gwmodels.MCPProxyToolRule) []string {
+	remaining := make(map[string]map[string]struct{}, len(after))
+	for _, rule := range after {
+		remaining[rule.ToolName] = ruleClaimKeys(rule)
+	}
+	removed := make(map[string]struct{})
+	for _, rule := range before {
+		for key := range ruleClaimKeys(rule) {
+			if _, ok := remaining[rule.ToolName][key]; !ok {
+				removed[key] = struct{}{}
+			}
+		}
+	}
+	keys := make([]string, 0, len(removed))
+	for key := range removed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func ruleClaimKeys(rule gwmodels.MCPProxyToolRule) map[string]struct{} {
+	keys := make(map[string]struct{})
+	var claims []gwmodels.MCPToolClaim
+	if json.Unmarshal([]byte(rule.Claims), &claims) == nil {
+		for _, claim := range claims {
+			keys[claim.Claim] = struct{}{}
+		}
+	}
+	return keys
 }
 
 // auditIssuerChange annotates the request's audit record once the change is committed, before the gateway is
@@ -513,7 +565,7 @@ func validateToolRules(tools []gwmodels.MCPToolRuleInput, known map[string]struc
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode tool rule: %w", err)
 		}
-		rules = append(rules, gwmodels.MCPProxyToolRule{ToolName: name, Claims: string(raw)})
+		rules = append(rules, gwmodels.MCPProxyToolRule{ToolName: name, ToolNameLength: len(name), Claims: string(raw)})
 	}
 	sort.Slice(rules, func(i, j int) bool { return rules[i].ToolName < rules[j].ToolName })
 	return rules, nil
@@ -658,7 +710,9 @@ func (s *mcpProxyIssuerService) views(ctx context.Context, ouID string, proxy *g
 	if err != nil {
 		return nil, err
 	}
-	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
+	// An issuer that sets its audience never reads the derived URLs, so they are only derived when one uses the default.
+	derive := slices.ContainsFunc(issuers, func(i gwmodels.MCPProxyIssuer) bool { return i.Audience == nil })
+	defaults, err := s.defaultAudiences(ctx, ouID, proxy, derive)
 	if err != nil {
 		return nil, err
 	}
@@ -706,8 +760,9 @@ func ruleViews(rules []gwmodels.MCPProxyToolRule, serverTools []string) ([]gwmod
 }
 
 // defaultAudiences is the proxy's public URL per environment it is deployed to, the audience when none is set. An
-// environment the proxy is not deployed to has none; any other failure is returned.
-func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) ([]gwmodels.MCPEnvironmentAudience, error) {
+// environment the proxy is not deployed to has none; any other failure is returned. Without derive, only the
+// environments are listed, for issuers that set their audience.
+func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, derive bool) ([]gwmodels.MCPEnvironmentAudience, error) {
 	envs, err := ListEnvironments(ctx, s.core, ouID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list environments: %w", err)
@@ -716,6 +771,10 @@ func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID strin
 	for _, env := range envs {
 		envID, err := uuid.Parse(env.ID)
 		if err != nil {
+			continue
+		}
+		if !derive {
+			out = append(out, gwmodels.MCPEnvironmentAudience{Environment: env.Name})
 			continue
 		}
 		audience, err := s.proxies.MCPResourceServerIdentifier(ctx, ouID, envID, proxy)

@@ -47,10 +47,11 @@ type MCPToolClaim struct {
 
 // MCPProxyToolRule is the claims a token of one issuer needs to call one tool. A tool without a row is open.
 type MCPProxyToolRule struct {
-	UUID       uuid.UUID `gorm:"column:id;primaryKey"`
-	OrgID      string    `gorm:"column:org_id"`
-	IssuerUUID uuid.UUID `gorm:"column:mcp_proxy_issuer_id"`
-	ToolName   string    `gorm:"column:tool_name"`
+	UUID           uuid.UUID `gorm:"column:id;primaryKey"`
+	OrgID          string    `gorm:"column:org_id"`
+	IssuerUUID     uuid.UUID `gorm:"column:mcp_proxy_issuer_id"`
+	ToolName       string    `gorm:"column:tool_name"`
+	ToolNameLength int       `gorm:"column:tool_name_length"`
 	// Claims is JSON text, written and read as a string so every driver scans it alike.
 	Claims    string    `gorm:"column:claims"`
 	CreatedAt time.Time `gorm:"column:created_at"`
