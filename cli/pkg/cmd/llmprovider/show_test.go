@@ -19,10 +19,15 @@ package llmprovider
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+	"github.com/wso2/agent-manager/cli/pkg/config"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
@@ -69,7 +74,8 @@ func showRoutes() map[string]stubResp {
 			{"deploymentId": gwSpare, "artifactId": gwSpare, "gatewayId": gwSpare, "name": "d", "organizationId": gwSpare,
 				"status": "ARCHIVED", "createdAt": "2026-12-15T04:00:00Z"},
 		}},
-		"GET /gateways": gatewayList(),
+		"GET /gateways":      gatewayList(),
+		"GET /gateways/gone": {404, map[string]any{"code": "NOT_FOUND", "message": "no gateway"}},
 	}
 }
 
@@ -206,5 +212,47 @@ func TestShowNoGatewaysSkipsGatewayList(t *testing.T) {
 	out, _, err := runShowWith(t, routes, false)
 	if err != nil || !strings.Contains(out, "gateways:      none") {
 		t.Fatalf("err=%v out=%q", err, out)
+	}
+}
+
+// show completes a provider for its one argument and nothing after it;
+// without a configured org the completion is empty rather than an error.
+func TestShowCompletesNames(t *testing.T) {
+	io, _, _, _ := iostreams.Test()
+	cfg := &config.Config{Path: filepath.Join(t.TempDir(), "config.yaml"), Instances: map[string]config.Instance{}}
+	cmd := NewShowCmd(cmdutil.NewFactory(cfg, io))
+	cmd.SetContext(context.Background())
+	for _, args := range [][]string{nil, {"x"}} {
+		got, dir := cmd.ValidArgsFunction(cmd, args, "")
+		if got != nil || dir != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("args %v: got %v, %v", args, got, dir)
+		}
+	}
+}
+
+// A placed gateway the paged list missed is looked up by handle before it is
+// reported missing, and keeps its deployment status.
+func TestShowLooksUpGatewayMissingFromList(t *testing.T) {
+	routes := showRoutes()
+	routes["GET /gateways"] = stubResp{200, map[string]any{"list": []any{gatewayDoc("default", gwDefault), gatewayDoc("spare", gwSpare)}}}
+	routes["GET /gateways/edge"] = stubResp{200, gatewayDoc("edge", gwEdge)}
+	out, _, err := runShowWith(t, routes, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "edge\tFAILED\tGATEWAY_PROCESSING_ERROR") || strings.Contains(out, gwEdge) {
+		t.Errorf("edge reported missing or by UUID:\n%s", out)
+	}
+	if !strings.Contains(out, "gone\tGATEWAY NOT FOUND") {
+		t.Errorf("gone not reported missing:\n%s", out)
+	}
+}
+
+// A failed lookup is an error, not a missing gateway.
+func TestShowGatewayLookupError(t *testing.T) {
+	routes := showRoutes()
+	routes["GET /gateways/gone"] = stubResp{500, map[string]any{"code": "INTERNAL", "message": "boom"}}
+	if _, _, err := runShowWith(t, routes, false); err == nil {
+		t.Fatal("want an error")
 	}
 }

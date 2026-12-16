@@ -19,8 +19,14 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
@@ -125,5 +131,35 @@ func TestShowGatewayOffStillShowsServer(t *testing.T) {
 	out, errOut, err := run(t, routes, false, runShow)
 	if err != nil || !strings.Contains(out, "GitHub MCP") || !strings.Contains(errOut, "AI Gateway is disabled") {
 		t.Fatalf("err=%v out=%q errOut=%q", err, out, errOut)
+	}
+}
+
+// list reads every page, so a server past the first page still shows.
+func TestListReadsEveryPage(t *testing.T) {
+	const total = pageSize + 5
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		list := []any{}
+		for i := off; i < total && i < off+lim; i++ {
+			list = append(list, serverDoc(fmt.Sprintf("s%03d", i)))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"list": list})
+	}))
+	t.Cleanup(srv.Close)
+	c, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ios, _, out, _ := iostreams.Test()
+	err = runList(context.Background(), &Options{IO: ios, Scope: render.Scope{Instance: "default"},
+		Client: func(context.Context) (*amsvc.ClientWithResponses, error) { return c, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := fmt.Sprintf("s%03d", total-1)
+	if !strings.Contains(out.String(), last) {
+		t.Errorf("missing %s from the second page", last)
 	}
 }

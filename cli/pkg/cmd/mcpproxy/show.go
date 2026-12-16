@@ -31,8 +31,8 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-// listLimit is the page size `list` requests, as `llm-provider list` does.
-const listLimit = 50
+// pageSize is how many proxies each list request asks for.
+const pageSize = 100
 
 // Options carries the list and show commands' dependencies.
 type Options struct {
@@ -63,23 +63,22 @@ func runList(ctx context.Context, o *Options) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	limit := int32(listLimit)
-	resp, err := client.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit})
+	all, err := listAll(ctx, client)
 	if err != nil {
-		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
-	}
-	if resp.JSON200 == nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500)))
+		return render.Error(o.IO, o.Scope, err)
 	}
 	if o.IO.JSON {
-		return render.JSONSuccess(o.IO, o.Scope, resp.JSON200)
+		n := int32(len(all))
+		zero := int32(0)
+		return render.JSONSuccess(o.IO, o.Scope, amsvc.MCPProxyListResponse{Count: &n, List: all,
+			Pagination: &amsvc.Pagination{Limit: &n, Offset: &zero, Total: &n}})
 	}
-	if len(resp.JSON200.List) == 0 {
+	if len(all) == 0 {
 		return render.EmptyList(o.IO, "No MCP proxies found.")
 	}
 	cs := o.IO.ColorScheme()
 	tp := tableprinter.New(o.IO, "NAME", "DISPLAY NAME", "MCP SERVER", "CONTEXT", "CREATED")
-	for _, p := range resp.JSON200.List {
+	for _, p := range all {
 		tp.AddField(p.Metadata.Name, tableprinter.WithColor(cs.Bold))
 		tp.AddField(p.Spec.DisplayName)
 		tp.AddField(cmdutil.Deref(p.Spec.McpServer))
@@ -88,6 +87,26 @@ func runList(ctx context.Context, o *Options) error {
 		tp.EndRow()
 	}
 	return tp.Render()
+}
+
+// listAll reads every page of the org's MCP proxies.
+func listAll(ctx context.Context, c *amsvc.ClientWithResponses) ([]amsvc.McpProxyDocument, error) {
+	all := []amsvc.McpProxyDocument{}
+	limit := int32(pageSize)
+	for offset := int32(0); ; offset += limit {
+		off := offset
+		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit, Offset: &off})
+		if err != nil {
+			return nil, clierr.Newf(clierr.Transport, "%v", err)
+		}
+		if resp.JSON200 == nil {
+			return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
+		}
+		all = append(all, resp.JSON200.List...)
+		if int32(len(resp.JSON200.List)) < limit {
+			return all, nil
+		}
+	}
 }
 
 // ShowResult is the --json payload of show.
@@ -104,6 +123,12 @@ func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
 		Short:   "Show an MCP proxy, its gateway endpoints and scopes",
 		Example: "  amctl mcp-proxy show github-proxy",
 		Args:    cobra.ExactArgs(1),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return cmdutil.CompleteMCPProxies(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -172,10 +197,39 @@ func printShow(ios *iostreams.IOStreams, r ShowResult) error {
 		tp.AddField(cmdutil.Deref(g.Endpoint))
 		tp.AddField(g.GatewayName)
 		tp.AddField(string(g.Status))
-		tp.AddField(cmdutil.Deref(g.Vhost))
+		tp.AddField(invokeURL(p.Spec.Vhost, g.Vhost, p.Spec.Context))
 		tp.EndRow()
 	}
 	return tp.Render()
+}
+
+// invokeURL is the address clients call the proxy at on a gateway, built the
+// way the server builds it for agents: the proxy's own vhost if set, else the
+// gateway's, with https added when there is no scheme, then the context and
+// the "/mcp" route. It is "-" when neither vhost is known.
+func invokeURL(proxyVhost, gatewayVhost, ctx *string) string {
+	base := trimmed(gatewayVhost)
+	if v := trimmed(proxyVhost); v != "" {
+		base = v
+	}
+	if base == "" {
+		return "-"
+	}
+	if !strings.Contains(base, "://") {
+		base = "https://" + base
+	}
+	path := "/mcp"
+	if c := strings.Trim(trimmed(ctx), "/"); c != "" {
+		path = "/" + c + "/mcp"
+	}
+	return strings.TrimRight(base, "/") + path
+}
+
+func trimmed(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return strings.TrimSpace(*s)
 }
 
 // contextOf prints a proxy context; an absent one is "/".

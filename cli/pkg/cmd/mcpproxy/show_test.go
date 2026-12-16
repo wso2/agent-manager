@@ -19,8 +19,14 @@ package mcpproxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
@@ -85,7 +91,7 @@ func TestShowGatewaysAndScopes(t *testing.T) {
 	for _, want := range []string{
 		"mcp server:    github", "context:       /gh", "version:       v1.0", "in catalog:    yes",
 		"scopes:        repo:read (search_repos, get_issue)",
-		"main\tdefault\tDEPLOYED\thttps://gw.local:8443",
+		"main\tdefault\tDEPLOYED\thttps://gw.local:8443/gh/mcp",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -130,5 +136,64 @@ func TestShowNotFound(t *testing.T) {
 	routes := map[string]stubResp{"GET /mcp-proxies/gh-proxy": {404, map[string]any{"code": "NOT_FOUND", "message": "no proxy"}}}
 	if _, _, err := run(t, routes, false, runShow); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+// The URL column is what a client calls, as the server builds it for agents.
+func TestInvokeURL(t *testing.T) {
+	str := func(s string) *string { return &s }
+	for _, c := range []struct {
+		proxy, gw, ctx *string
+		want           string
+	}{
+		{nil, str("https://gw.local:8443"), str("/gh"), "https://gw.local:8443/gh/mcp"},
+		{nil, str("api.example.com/"), str("gh/"), "https://api.example.com/gh/mcp"},
+		{str("proxy.example.com"), str("https://gw.local"), nil, "https://proxy.example.com/mcp"},
+		{str("  "), str("http://gw.local"), str("/"), "http://gw.local/mcp"},
+		{nil, nil, str("/gh"), "-"},
+	} {
+		if got := invokeURL(c.proxy, c.gw, c.ctx); got != c.want {
+			t.Errorf("invokeURL(%v, %v, %v) = %q, want %q", c.proxy, c.gw, c.ctx, got, c.want)
+		}
+	}
+}
+
+// list reads every page, so a proxy past the first page still shows.
+func TestListReadsEveryPage(t *testing.T) {
+	const total = pageSize + 5
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		list := []any{}
+		for i := off; i < total && i < off+lim; i++ {
+			list = append(list, map[string]any{"apiVersion": v1, "kind": "McpProxy",
+				"metadata": map[string]any{"name": fmt.Sprintf("p%03d", i)}, "spec": map[string]any{"displayName": "x", "version": "v1"}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"list": list})
+	}))
+	t.Cleanup(srv.Close)
+	c, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ios, _, out, _ := iostreams.Test()
+	ios.JSON = true
+	err = runList(context.Background(), &Options{IO: ios, Scope: render.Scope{Instance: "default"},
+		Client: func(context.Context) (*amsvc.ClientWithResponses, error) { return c, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env struct {
+		Data struct {
+			Count int              `json:"count"`
+			List  []map[string]any `json:"list"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &env); err != nil {
+		t.Fatal(err)
+	}
+	if env.Data.Count != total || len(env.Data.List) != total {
+		t.Fatalf("count=%d len=%d, want %d", env.Data.Count, len(env.Data.List), total)
 	}
 }

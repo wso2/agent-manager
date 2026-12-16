@@ -32,8 +32,8 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-// listLimit is the page size `list` requests, as `llm-provider list` does.
-const listLimit = 50
+// pageSize is how many items each list request asks for.
+const pageSize = 100
 
 // Options carries the list and show commands' dependencies.
 type Options struct {
@@ -64,23 +64,22 @@ func runList(ctx context.Context, o *Options) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	limit := int32(listLimit)
-	resp, err := client.ListMCPServersWithResponse(ctx, &amsvc.ListMCPServersParams{Limit: &limit})
+	all, err := listAll(ctx, client)
 	if err != nil {
-		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
-	}
-	if resp.JSON200 == nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON500)))
+		return render.Error(o.IO, o.Scope, err)
 	}
 	if o.IO.JSON {
-		return render.JSONSuccess(o.IO, o.Scope, resp.JSON200)
+		n := int32(len(all))
+		zero := int32(0)
+		return render.JSONSuccess(o.IO, o.Scope, amsvc.MCPServerListResponse{Count: &n, List: all,
+			Pagination: &amsvc.Pagination{Limit: &n, Offset: &zero, Total: &n}})
 	}
-	if len(resp.JSON200.List) == 0 {
+	if len(all) == 0 {
 		return render.EmptyList(o.IO, "No MCP servers found.")
 	}
 	cs := o.IO.ColorScheme()
 	tp := tableprinter.New(o.IO, "NAME", "DISPLAY NAME", "URL", "CREATED")
-	for _, s := range resp.JSON200.List {
+	for _, s := range all {
 		tp.AddField(s.Metadata.Name, tableprinter.WithColor(cs.Bold))
 		tp.AddField(s.Spec.DisplayName)
 		tp.AddField(s.Spec.Upstream.Url)
@@ -88,6 +87,26 @@ func runList(ctx context.Context, o *Options) error {
 		tp.EndRow()
 	}
 	return tp.Render()
+}
+
+// listAll reads every page of the org's MCP servers.
+func listAll(ctx context.Context, c *amsvc.ClientWithResponses) ([]amsvc.McpServerDocument, error) {
+	all := []amsvc.McpServerDocument{}
+	limit := int32(pageSize)
+	for offset := int32(0); ; offset += limit {
+		off := offset
+		resp, err := c.ListMCPServersWithResponse(ctx, &amsvc.ListMCPServersParams{Limit: &limit, Offset: &off})
+		if err != nil {
+			return nil, clierr.Newf(clierr.Transport, "%v", err)
+		}
+		if resp.JSON200 == nil {
+			return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON500))
+		}
+		all = append(all, resp.JSON200.List...)
+		if int32(len(resp.JSON200.List)) < limit {
+			return all, nil
+		}
+	}
 }
 
 // ShowResult is the --json payload of show.
@@ -107,6 +126,12 @@ func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
 		Short:   "Show an MCP server and the proxies that use it",
 		Example: "  amctl mcp-server show github",
 		Args:    cobra.ExactArgs(1),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return cmdutil.CompleteMCPServers(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Scope = f.Scope("", "")
 			opts.Name = args[0]
@@ -150,7 +175,7 @@ func runShow(ctx context.Context, o *Options) error {
 // mcpServer is name, sorted.
 func proxiesUsing(ctx context.Context, c *amsvc.ClientWithResponses, name string) ([]string, error) {
 	out := []string{}
-	limit := int32(100)
+	limit := int32(pageSize)
 	for offset := int32(0); ; offset += limit {
 		off := offset
 		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit, Offset: &off})

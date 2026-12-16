@@ -77,6 +77,12 @@ func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
 		Short:   "Show an LLM provider and where it is deployed",
 		Example: "  amctl llm-provider show openai-main",
 		Args:    cobra.ExactArgs(1),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) > 0 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			return cmdutil.CompleteLLMProviders(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The org comes from the token, so --org is ignored.
 			opts.Scope = f.Scope("", "")
@@ -178,6 +184,14 @@ func gatewayStates(ctx context.Context, c *amsvc.ClientWithResponses, name strin
 		st := GatewayState{Gateway: h, Status: statusNotDeployed}
 		uid, ok := uidOf[h]
 		if !ok {
+			// Offset paging can skip a gateway when another is deleted
+			// between pages, so ask for this one before calling it missing.
+			if uid, err = gatewayUID(ctx, c, h); err != nil {
+				return nil, err
+			}
+			ok = uid != ""
+		}
+		if !ok {
 			st.Status = statusGatewayNotFound
 		} else if dep, ok := latest[uid]; ok {
 			seen[uid] = true
@@ -199,6 +213,24 @@ func gatewayStates(ctx context.Context, c *amsvc.ClientWithResponses, name strin
 	}
 	sort.Slice(removing, func(i, j int) bool { return removing[i].Gateway < removing[j].Gateway })
 	return append(out, removing...), nil
+}
+
+// gatewayUID looks one gateway up by handle; "" means it does not exist.
+func gatewayUID(ctx context.Context, c *amsvc.ClientWithResponses, handle string) (string, error) {
+	g, err := c.GetGatewayWithResponse(ctx, handle)
+	if err != nil {
+		return "", clierr.Newf(clierr.Transport, "%v", err)
+	}
+	if g.JSON404 != nil {
+		return "", nil
+	}
+	if g.JSON200 == nil {
+		return "", cmdutil.ErrorFromServer(g.HTTPResponse, cmdutil.FirstNonNil(g.JSON401, g.JSON500))
+	}
+	if g.JSON200.Metadata.Uid == nil {
+		return "", nil
+	}
+	return g.JSON200.Metadata.Uid.String(), nil
 }
 
 // gatewayNames lists the org's gateways, across pages, as handle → UUID and
