@@ -237,8 +237,12 @@ def test_too_many_repositories_are_refused() -> None:
 @pytest.mark.parametrize(
     ("url", "message"),
     [
-        ("ftp://ghe.acme.test", "must start with http:// or https://."),
-        ("ghe.acme.test/api/v3", "must start with http:// or https://."),
+        ("ftp://ghe.acme.test", "must start with https://."),
+        ("ghe.acme.test/api/v3", "must start with https://."),
+        ("http://ghe.acme.test/api/v3", "must start with https://."),
+        ("HTTP://ghe.acme.test/api/v3", "must start with https://."),
+        ("http://127.0.0.1:8443/api/v3", "must start with https://."),
+        ("http://[::1]:8443/api/v3", "must start with https://."),
         ("https://", "is not a valid URL."),
         ("https://ghe.acme.test:99999", "is not a valid URL."),
         ("https://ghe.acme.test/a b", "is not a valid URL."),
@@ -254,18 +258,24 @@ def test_bad_provider_urls_are_refused(url: str, message: str) -> None:
     assert url not in error
 
 
-def test_plain_http_is_accepted() -> None:
-    # Agent Manager accepts http for a self-hosted server; the runner warns before sending a token (R4).
-    for url in ["http://ghe.acme.test/api/v3", "http://[::1]:8443/api/v3"]:
-        assert _config(_scan("--github-org", "o", "--all-repos", "--github-api-url", url)).api_url == url
+def test_plain_http_github_api_url_is_refused() -> None:
+    # The GitHub token goes to this address, so it must never travel unencrypted, not even to loopback.
+    error = _refuse(_scan("--github-org", "o", "--include-private", "--all-repos", "--github-api-url", "http://g/a"))
+    assert error == "--github-api-url must start with https://."
+
+
+def test_plain_http_amp_url_is_accepted() -> None:
+    # Local Docker Compose uses http://host.docker.internal:9000; the scan warns before it sends the token.
+    config = _config(_scan("--github-org", "o", "--all-repos"), {"AMP_URL": "http://host.docker.internal:9000"})
+    assert config.amp_url == "http://host.docker.internal:9000"
 
 
 def test_url_scheme_is_lowercased() -> None:
     config = _config(
-        _scan("--github-org", "o", "--all-repos", "--github-api-url", "HTTP://GHE.acme.test/API"),
-        {"AMP_URL": "HTTPS://agent-manager.example.com", "AMP_SCAN_TOKEN": TOKEN},
+        _scan("--github-org", "o", "--all-repos", "--github-api-url", "HTTPS://GHE.acme.test/API"),
+        {"AMP_URL": "HTTP://agent-manager.example.com", "AMP_SCAN_TOKEN": TOKEN},
     )
-    assert (config.api_url, config.amp_url) == ("http://GHE.acme.test/API", "https://agent-manager.example.com")
+    assert (config.api_url, config.amp_url) == ("https://GHE.acme.test/API", "http://agent-manager.example.com")
 
 
 def test_owner_slash_name_is_kept_as_the_name() -> None:

@@ -28,15 +28,15 @@ Agent Manager builds the `scan` command, so its options match what the console s
 | `--github-org <org>` | Scan a GitHub organization or user account. Required. |
 | `--all-repos` or `--repos a,b` | GitHub: every repository, or the named ones. |
 | `--include-private` | GitHub: also scan private repositories. |
-| `--github-api-url <url>` | GitHub: the API address of GitHub Enterprise. The default is `https://api.github.com`. |
+| `--github-api-url <url>` | GitHub: the API address of GitHub Enterprise. It must be `https://`. The default is `https://api.github.com`. |
 | `--read-ci` | Also read CI pipeline definitions. |
 | `--ai-review` | Use AI-enhanced detection: an LLM checks the agents the rules are not sure of. The command asks for the LLM settings (see below). |
 | `--max-ai-checks <n>` | The most AI checks in the scan, from 1 to 10,000 (default 1,000; also `AMP_AI_MAX_CHECKS`, which the option wins over). Needs `--ai-review`. |
 | `--yes` | Scan without asking to confirm the repository list, and with a scan token upload without asking (also `AMP_SHADOW_YES=1`; the older `AMP_SCAN_YES=1` still works). Needed without a terminal. |
 
-`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `AMP_URL` and `--github-api-url` accept `http://` or `https://` addresses.
+`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `--github-api-url` accepts only `https://` addresses, so the GitHub token is never sent unencrypted. `AMP_URL` accepts `http://` or `https://` (local Docker Compose uses `http://host.docker.internal:9000`). When it is plain `http://`, `scan` and `upload` warn that the scan token will be sent to it unencrypted, before they use the token.
 
-The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it. When the GitHub address is plain `http://`, the command warns that the token will be sent to it unencrypted.
+The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it.
 
 With `--ai-review`, the command then asks for the LLM it reviews with. In a terminal the provider is chosen from a menu (arrow keys, or `j`/`k`, and Enter); the other settings are typed, and Enter takes the default shown. Agent Manager never receives these settings or the key, and nothing is saved.
 

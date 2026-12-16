@@ -373,7 +373,7 @@ def scan_token(
     a warning mark (the scan then saves the results for the console). Otherwise the token is asked for with
     hidden input; a token that is not a scan token, or has expired, is refused and asked for again. Without
     a terminal it fails closed with ConfigError, saying to pass ``-e AMP_SCAN_TOKEN``. The token is never
-    shown.
+    shown. When ``AMP_URL`` is plain http, a warning that the token will be sent unencrypted comes first.
     """
     ui = Ui() if ui is None else ui
     env = os.environ if env is None else env
@@ -388,6 +388,7 @@ def scan_token(
                 raise ConfigError(str(exc)) from None
     if given and given_expiry is not None:
         ui.section("Agent Manager")
+        _warn_if_plain_http(config.amp_url, "scan token", ui)
         when = given_expiry.astimezone(UTC).strftime("%H:%M UTC")
         if given_expiry.timestamp() <= now():
             ui.row("Scan token", f"{ui.mark(Mark.WARN)} from {SCAN_TOKEN_ENV}, expired at {when}")
@@ -408,6 +409,7 @@ def scan_token(
         return None
 
     ui.section("Agent Manager")
+    _warn_if_plain_http(config.amp_url, "scan token", ui)
     token = ask_secret(
         "Scan token",
         SCAN_TOKEN_ENV,
@@ -438,20 +440,18 @@ def git_token(
     Prints the GitHub section, unless there is no token to show. GitHub asks
     for a token only with ``--include-private``. Without it, a set
     ``GITHUB_TOKEN`` is still used (it raises the API rate limit) but never
-    asked for. Before a token is used over plain http, warn that it will be
-    sent unencrypted.
+    asked for. The GitHub API address is always https (see ``config``).
     """
     ui = Ui() if ui is None else ui
     env = os.environ if env is None else env
     optional = False
-    label, env_var, noun = "GitHub token (fine-grained, Contents read-only)", GITHUB_TOKEN_ENV, "GitHub token"
+    label, env_var = "GitHub token (fine-grained, Contents read-only)", GITHUB_TOKEN_ENV
     need = "A GitHub token is needed for private repositories."
     if not config.include_private:
         if not env.get(env_var, "").strip():
             return None
         optional, is_tty = True, False  # Used when set, never asked for.
     ui.section("GitHub")
-    _warn_if_plain_http(config.api_url, noun, ui)
     return ask_secret(
         label,
         env_var,
@@ -467,7 +467,15 @@ def git_token(
     )
 
 
-def _warn_if_plain_http(url: str, noun: str, ui: Ui) -> None:
-    if url.startswith("http://"):
-        host = clean(urlsplit(url).netloc)
-        ui.warn(f"{host} uses plain http, so the {noun} will be sent to it unencrypted.")
+def plain_http_warning(url: str | None, noun: str) -> str | None:
+    """The warning that ``noun`` will be sent to ``url`` unencrypted, or None when ``url`` is not plain http."""
+    if url is None or not url.startswith("http://"):
+        return None
+    host = clean(urlsplit(url).netloc)
+    return f"{host} uses plain http, so the {noun} will be sent to it unencrypted."
+
+
+def _warn_if_plain_http(url: str | None, noun: str, ui: Ui) -> None:
+    warning = plain_http_warning(url, noun)
+    if warning is not None:
+        ui.warn(warning)
