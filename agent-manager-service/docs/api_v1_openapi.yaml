@@ -1451,65 +1451,6 @@ paths:
   # AI GATEWAY ENDPOINTS
   # ============================================
 
-  /agents/{agentName}/token:
-    post:
-      summary: Generate authentication token for an agent
-      description: |
-        Generates a signed JWT token an external agent publishes its traces with: the
-        observability collector accepts it as the agent's key.
-        The token includes claims for component, environment, organization, and project identifiers.
-      operationId: generateAgentToken
-      parameters:
-        - name: agentName
-          in: path
-          required: true
-          schema:
-            type: string
-          description: Agent name
-        - name: project
-          in: query
-          required: true
-          description: Project handle.
-          schema:
-            type: string
-        - name: environment
-          in: query
-          required: false
-          schema:
-            type: string
-          description: Environment name (defaults to configured default if not provided)
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/TokenRequest"
-      responses:
-        "200":
-          description: Token generated successfully
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TokenResponse"
-        "400":
-          description: Invalid request (e.g., invalid expiry duration)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "404":
-          description: Agent, project, or organization not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "401":
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-
   /agents/{agentName}/identities:
     parameters:
       - name: agentName
@@ -12454,7 +12395,7 @@ paths:
         spans to the OTel collector with, as `Authorization: Bearer`. observability-query
         signs it; amp-api passes the request on and waits up to 10 seconds. The key is
         returned once and stored nowhere. The organization is the caller's; the body names
-        only the lifetime. Needs the same permission as the core's agent key route.
+        only the lifetime, 90 days when not given. Needs `agent:token_manage`.
       operationId: createSpanKey
       parameters:
         - name: agentName
@@ -12491,7 +12432,7 @@ paths:
         "401":
           $ref: "#/components/responses/ObservabilityUnauthorized"
         "404":
-          description: The agent is not in that project of the caller's organization, or the module is not active
+          description: The agent is not in that project of the caller's organization
           content:
             application/json:
               schema:
@@ -14710,7 +14651,7 @@ components:
           type: string
           description: |
             Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-            If not provided, the default expiry from configuration is used.
+            If not provided, the key lasts 90 days.
           example: "720h"
 
     TokenResponse:

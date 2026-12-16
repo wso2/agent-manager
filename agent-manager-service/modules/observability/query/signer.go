@@ -54,7 +54,8 @@ type Signer struct {
 
 // LoadSigner reads the private key at path, or, when there is none, makes a
 // P-256 key pair and saves the private key there, mode 0600. A file others
-// may read is refused.
+// may read, or its group may change, is refused; its group may read it, as
+// with a Kubernetes Secret every copy of observability-query mounts.
 func LoadSigner(path string) (*Signer, error) {
 	key, err := readSigningKey(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -83,8 +84,8 @@ func readSigningKey(path string) (*ecdsa.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("the signing key file %s may be read by others than its owner: make it mode 0600", path)
+	if info.Mode().Perm()&0o037 != 0 {
+		return nil, fmt.Errorf("the signing key file %s may be read by others or changed by its group: make it mode 0600, or 0440", path)
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {
@@ -226,8 +227,8 @@ type AgentKey struct {
 	Agent         string
 }
 
-// agentKeyClaims are an agent span key's claims, named as the core's agent
-// key names them, so the collector's labels stay the same.
+// agentKeyClaims are an agent span key's claims, which the collector labels
+// spans with.
 type agentKeyClaims struct {
 	jwt.RegisteredClaims
 	ComponentUID   string `json:"component_uid"`

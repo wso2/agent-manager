@@ -56,11 +56,4 @@ var _ = Describe("External agent:", Label("agent", "external-agent"), Ordered, f
 		Expect(ag.Metadata.Name).To(Equal(agentName))
 		GinkgoWriter.Printf("Agent: %s (type: %s/%s)\n", agentName, ag.Spec.AgentType.Type, ag.Spec.AgentType.SubType)
 	})
-
-	It("issues an api token for trace publishing for an external agent", func() {
-		By("Generating agent token")
-		tokenResp := agentops.GenerateAgentToken(Default, Client, Cfg.DefaultOrg, framework.E2ESharedProjectName, agentName, Cfg.DefaultEnv, "1h")
-		Expect(tokenResp.Token).NotTo(BeEmpty(), "expected non-empty agent token")
-		GinkgoWriter.Printf("Token type: %s\n", tokenResp.TokenType)
-	})
 })

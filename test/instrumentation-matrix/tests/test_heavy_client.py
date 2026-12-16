@@ -97,7 +97,7 @@ def test_register_external_agent_creates_project_agent_and_token():
     name = "traceloop-0-60-0-langchain"
     responses.add(responses.POST, f"{BASE}/api/v1/projects", json={"name": name}, status=202)
     responses.add(responses.POST, f"{BASE}/api/v1/agents", json={"metadata": {"name": name}}, status=202)
-    responses.add(responses.POST, f"{BASE}/api/v1/agents/{name}/token", json={"token": "agent-tok"}, status=200)
+    responses.add(responses.POST, f"{BASE}/api/v1/observability/agents/{name}/span-key", json={"token": "agent-tok"}, status=200)
 
     assert _client().register_external_agent("default", name) == "agent-tok"
 

@@ -157,7 +157,7 @@ func TestNewRouteMetaSplitsPatternAndParams(t *testing.T) {
 func TestCredentialActionsAreCritical(t *testing.T) {
 	critical := []Action{
 		"api-key:create", "api-key:rotate", "api-key:revoke",
-		"gateway-token:rotate", "agent-token:mint",
+		"gateway-token:rotate",
 		"agent-identity:provision", "agent-identity:revoke-secret",
 		"role:grant-permission", "role:assign",
 		"user:create", "user:delete", "group:add-member",

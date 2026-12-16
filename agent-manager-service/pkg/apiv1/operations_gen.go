@@ -90,7 +90,6 @@ var Operations = []Operation{
 	{Method: "PUT", Path: "/agents/{agentName}/model-configs/{configId}/api-keys/{keyName}", OperationID: "rotateLLMConfigAPIKey", Module: "ai-gateway"},
 	{Method: "GET", Path: "/agents/{agentName}/publications", OperationID: "listAgentPublications", Module: "ai-hub"},
 	{Method: "GET", Path: "/agents/{agentName}/roles", OperationID: "getAgentRoles"},
-	{Method: "POST", Path: "/agents/{agentName}/token", OperationID: "generateAgentToken"},
 	{Method: "GET", Path: "/api-portals", OperationID: "listAPIPortals", Module: "ai-hub"},
 	{Method: "POST", Path: "/api-portals", OperationID: "createAPIPortal", Module: "ai-hub", Event: "ai-hub.api_portal.created"},
 	{Method: "DELETE", Path: "/api-portals/{portalHandle}", OperationID: "deleteAPIPortal", Module: "ai-hub", Event: "ai-hub.api_portal.deleted"},

@@ -29,7 +29,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
-	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
@@ -154,79 +153,13 @@ func TestEnvironmentController(t *testing.T) {
 	}
 }
 
-// --- Agent tokens ---
+// --- Signing keys ---
 
 type stubTokens struct {
-	gen  func(req services.GenerateTokenRequest) (*apiv1.TokenResponse, error)
 	jwks func() (*apiv1.JWKS, error)
 }
 
-func (s *stubTokens) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
-	return s.gen(req)
-}
-
 func (s *stubTokens) GetJWKS(context.Context) (*apiv1.JWKS, error) { return s.jwks() }
-
-func TestAgentTokenController_GenerateToken(t *testing.T) {
-	withClaims := func(r *http.Request, ouID string) *http.Request {
-		return r.WithContext(jwtassertion.ContextWithTokenClaims(r.Context(), &jwtassertion.TokenClaims{OuId: ouID}))
-	}
-
-	t.Run("a token without an org identity is refused", func(t *testing.T) {
-		for name, r := range map[string]*http.Request{
-			"no claims": orgRequest(http.MethodPost, "/x?project=proj", ""),
-			"no OU":     withClaims(orgRequest(http.MethodPost, "/x?project=proj", ""), ""),
-		} {
-			w := httptest.NewRecorder()
-			NewAgentTokenController(&stubTokens{}).GenerateToken(w, r)
-			assert.Equal(t, http.StatusForbidden, w.Code, name)
-		}
-	})
-
-	t.Run("passes the project, agent, environment and expiry through", func(t *testing.T) {
-		ctrl := NewAgentTokenController(&stubTokens{gen: func(req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
-			assert.Equal(t, services.GenerateTokenRequest{
-				OrgName: callerOU, ProjectName: "proj", AgentName: "agent", Environment: "dev", ExpiresIn: "1h", OrgId: callerOU,
-			}, req)
-			return &apiv1.TokenResponse{Token: "signed"}, nil
-		}})
-		w := httptest.NewRecorder()
-		ctrl.GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x?project=proj&environment=dev", `{"expires_in":"1h"}`), callerOU))
-		require.Equal(t, http.StatusOK, w.Code)
-		assert.Equal(t, "signed", decodeMap(t, w)["token"])
-	})
-
-	t.Run("the project query parameter is required", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		NewAgentTokenController(&stubTokens{}).GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x", ""), callerOU))
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-		assert.Equal(t, "project query parameter is required", decodeError(t, w).Message)
-	})
-
-	t.Run("a malformed body", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		NewAgentTokenController(&stubTokens{}).GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x?project=proj", "{"), callerOU))
-		assert.Equal(t, http.StatusBadRequest, w.Code)
-	})
-
-	for err, want := range map[error]struct {
-		status int
-		msg    string
-	}{
-		utils.ErrOrganizationNotFound: {http.StatusNotFound, "Organization not found"},
-		utils.ErrProjectNotFound:      {http.StatusNotFound, "Project not found"},
-		utils.ErrAgentNotFound:        {http.StatusNotFound, "Agent not found"},
-		utils.ErrEnvironmentNotFound:  {http.StatusNotFound, "Environment not found"},
-		fmt.Errorf("%w: expiresIn must be a duration", httpx.ErrInvalidInput): {http.StatusBadRequest, "expiresIn must be a duration"},
-		errThunder: {http.StatusInternalServerError, "Failed to generate token"},
-	} {
-		ctrl := NewAgentTokenController(&stubTokens{gen: func(services.GenerateTokenRequest) (*apiv1.TokenResponse, error) { return nil, err }})
-		w := httptest.NewRecorder()
-		ctrl.GenerateToken(w, withClaims(orgRequest(http.MethodPost, "/x?project=proj", ""), callerOU))
-		assert.Equal(t, want.status, w.Code, err.Error())
-		assert.Contains(t, decodeError(t, w).Message, want.msg)
-	}
-}
 
 func TestAgentTokenController_GetJWKS(t *testing.T) {
 	w := httptest.NewRecorder()

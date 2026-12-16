@@ -351,14 +351,6 @@ func TestObservabilityUserTokens(t *testing.T) {
 	}
 	code, body := list(w.a, w.heartbeat(t))
 	assert.Equal(t, http.StatusUnauthorized, code, "a workload token: "+body)
-	code, raw := w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
-	require.Equal(t, http.StatusOK, code, string(raw))
-	var key struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &key))
-	code, body = list(w.a, key.Token)
-	assert.Equal(t, http.StatusUnauthorized, code, "an agent key: "+body)
 }
 
 // heartbeat exchanges a credential of observability-query at the core for a workload token.
@@ -717,25 +709,16 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, int64(720*3600), key.ExpiresAt-key.IssuedAt)
 	assert.True(t, verifiesAt(t, signer, key.Token), "the span key doesn't verify at the keys URL")
 
-	// Its claims are the core's agent key's for the same agent, but for the issuer and the key's own ID and times; the core's key doesn't verify.
-	code, body = w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
-	require.Equal(t, http.StatusOK, code, string(body))
-	var core struct {
-		Token string `json:"token"`
-	}
-	require.NoError(t, json.Unmarshal(body, &core))
-	assert.False(t, verifiesAt(t, signer, core.Token), "the core's agent key verifies at the keys URL")
-	spanClaims, coreClaims := claimsOf(t, key.Token), claimsOf(t, core.Token)
-	assert.Equal(t, obsproto.AgentKeyIssuer, spanClaims["iss"])
-	assert.NotEqual(t, coreClaims["iss"], spanClaims["iss"])
-	for _, c := range []map[string]any{spanClaims, coreClaims} {
-		for _, k := range []string{"iss", "jti", "iat", "nbf", "exp"} {
-			delete(c, k)
-		}
-	}
-	assert.Equal(t, coreClaims, spanClaims)
-	assert.Equal(t, w.a.id, spanClaims["org_id"])
-	assert.Equal(t, w.a.agentID, spanClaims["component_uid"])
+	// Its claims name the agent, under the plane's issuer.
+	claims := claimsOf(t, key.Token)
+	assert.Equal(t, obsproto.AgentKeyIssuer, claims["iss"])
+	assert.Equal(t, w.a.id, claims["org_id"])
+	assert.Equal(t, w.a.projectID, claims["project_uid"])
+	assert.Equal(t, w.a.agentID, claims["component_uid"])
+	assert.NotEmpty(t, claims["environment_uid"])
+	assert.Equal(t, obsAgent, claims["sub"])
+	assert.Equal(t, obsAgent, claims["agent"])
+	assert.Equal(t, obsProject, claims["project"])
 
 	// The organization is the caller's: another organization's agent isn't found, and the body names nothing but the lifetime.
 	code, body = w.call(t, w.b.full, http.MethodPost, "/api/v1/agents", map[string]any{

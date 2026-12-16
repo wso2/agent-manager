@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -328,8 +328,7 @@ The operations below emit a record describing what actually changed, not just th
 | API keys | `ai_gateway:api_key:issue_test` (console Try-It) | Fail-open |
 | Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
-| Agent tokens | `agent-token:mint` (`POST /agents/{agentName}/token`, and the MCP tool `create_external_agent` for the span key it returns) | Fail-closed |
-| Span keys | `observability:span_key:create` (`POST /observability/agents/{agentName}/span-key`) | Fail-closed |
+| Span keys | `observability:span_key:create` (`POST /observability/agents/{agentName}/span-key`, and the MCP tool `create_external_agent` for the span key it returns) | Fail-closed |
 | Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
 | OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
 | OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
@@ -381,7 +380,6 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `agent-identity:regenerate-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
 | `agent-identity:retry-provisioning` | credential | 4 critical | `agentName`, `environment` |
 | `agent-identity:revoke-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
-| `agent-token:mint` | credential | 4 critical | `agentName`, `expiresIn` |
 | `agent:create` | config | 2 notice | `agentName`, `agentType`, `tool` |
 | `agent:delete` | config | 3 warning | `agentName` |
 | `agent:read` | read | 1 info | — |
@@ -798,49 +796,6 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
       "agentName": "checkout-agent",
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "environment": "production"
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>agent-token:mint</code> — RecordSync · `services/agent_token_manager.go:367`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "agent-token:mint",
-    "actionClass": "credential",
-    "severity": 4,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "POST",
-    "requestPath": "/agents/{agentName}/token",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "agent",
-    "resourceId": "5b1e7c2a-9d4f-4a3b-8e6c-0f2d1a9b7c34",
-    "resourceName": "checkout-agent",
-    "projectName": "payments",
-    "environment": "development",
-    "outcome": "success",
-    "requiredPermission": "amp:agent:token_manage",
-    "details": {
-      "agentName": "checkout-agent",
-      "expiresIn": 3600
     }
   }
 }

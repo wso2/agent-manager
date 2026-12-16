@@ -26,7 +26,6 @@ import {
   listAgents,
   listOrgAgents,
   listAllAgents,
-  generateAgentToken,
   updateAgent,
   getAgentRoles,
   getAgentGroups,
@@ -55,10 +54,6 @@ import type {
   ListOrgAgentsPathParams,
   UpdateAgentPathParams,
   UpdateAgentRequest,
-  GenerateAgentTokenPathParams,
-  GenerateAgentTokenQuery,
-  TokenRequest,
-  TokenResponse,
   GetAgentRolesPathParams,
   GetAgentRolesQuery,
   AgentRolesResponse,
@@ -230,33 +225,6 @@ export function useDeleteAgent() {
             queryClient.invalidateQueries({ queryKey: ['org-agents'] });
         },
     });
-}
-
-
-// Lazy, cache-backed token generation. It mints only when `enabled` is set true (explicit intent)
-// and every automatic refetch trigger is disabled, so it never silently re-mints on
-// mount/refocus/remount (#1140). Caching (staleTime/gcTime Infinity) keeps the minted token visible
-// across the drawer's remounts within a session; callers force a new token with refetch().
-export function useGenerateAgentToken(
-  params: GenerateAgentTokenPathParams,
-  body?: TokenRequest,
-  query?: GenerateAgentTokenQuery,
-  enabled: boolean = false,
-) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<TokenResponse>({
-    // Duration is intentionally NOT in the key: changing it must not auto-mint. refetch() re-runs
-    // queryFn with the latest duration on explicit (re)generate.
-    queryKey: ["agent-token", params.agentName, params.projName, params.orgName, query?.environment],
-    queryFn: () => generateAgentToken(params, body, query, getToken),
-    enabled,
-    retry: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
 }
 
 // --- Agent identity: roles/groups (read-only) ---

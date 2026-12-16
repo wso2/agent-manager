@@ -36,7 +36,6 @@ const api = vi.hoisted(() => ({
   createAgent: vi.fn(),
   updateAgent: vi.fn(),
   deleteAgent: vi.fn(),
-  generateAgentToken: vi.fn(),
   getAgentRoles: vi.fn(),
   getAgentGroups: vi.fn(),
   getAgentIdentity: vi.fn(),
@@ -264,23 +263,6 @@ describe("useRouteAgent", () => {
     const hook = await render(() => hooks.useRouteAgent(), at("/org/o1/catalog"));
     expect(hook.result.current.fetchStatus).toBe("idle");
     expect(api.getAgent).not.toHaveBeenCalled();
-  });
-});
-
-describe("useGenerateAgentToken", () => {
-  it("mints nothing until asked, then mints with the latest body and query", async () => {
-    api.generateAgentToken.mockResolvedValue({ token: "jwt" });
-    const idle = await render(() => hooks.useGenerateAgentToken(p, { expiresIn: "1h" } as never, env));
-    expect(api.generateAgentToken).not.toHaveBeenCalled();
-    idle.unmount();
-
-    const hook = await render(() =>
-      hooks.useGenerateAgentToken(p, { expiresIn: "1h" } as never, env, true),
-    );
-    await waitFor(() => hook.result.current.data !== undefined);
-    expect(hook.result.current.data).toEqual({ token: "jwt" });
-    expect(api.generateAgentToken).toHaveBeenCalledWith(p, { expiresIn: "1h" }, env, ui.getToken);
-    expect(hook.client.getQueryData(["agent-token", "a", "p", "o", "dev"])).toEqual({ token: "jwt" });
   });
 });
 

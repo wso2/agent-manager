@@ -230,7 +230,7 @@ export type UpdateAgentBasicInfoPathParams = AgentPathParams;
 /** `label` entries are `key:value` selectors; repeat for AND semantics. */
 export type ListAgentsQuery = ListQuery & { label?: string[] };
 
-// Agent Token
+// Span key
 export interface TokenRequest {
   expires_in?: string; // Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year)
 }
@@ -240,12 +240,6 @@ export interface TokenResponse {
   expires_at: number; // Unix timestamp
   issued_at: number; // Unix timestamp
   token_type: string; // "Bearer"
-}
-
-export type GenerateAgentTokenPathParams = AgentPathParams;
-
-export interface GenerateAgentTokenQuery {
-  environment?: string;
 }
 
 // --- Agent identity: roles/groups (read-only) ---

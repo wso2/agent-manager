@@ -40,7 +40,6 @@ import (
 // rather than a sample.
 func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) {
 	registerAgentRoutes(rr, params.AgentController)
-	registerAgentTokenRoutes(rr, params.AgentTokenController)
 	registerInfraRoutes(rr, params.InfraResourceController)
 	registerEnvironmentRoutes(rr, params.EnvironmentController)
 	registerLLMProviderTemplateRoutes(rr, params.LLMProviderTemplateController)

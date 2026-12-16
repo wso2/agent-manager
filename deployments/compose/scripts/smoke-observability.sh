@@ -247,14 +247,6 @@ agent_key() {
   : > "$BODY"
   [ -s "$1" ]
 }
-# Issues a key from amp-api's own agent key route: OUT_JWT.
-core_agent_key() {
-  api -X POST "$API/api/v1/agents/$AG/token?project=$P" -d '{}' >/dev/null
-  jq -r '.token // empty' "$BODY" > "$1"
-  cat "$1" >> "$DIR/tokens"
-  : > "$BODY"
-  [ -s "$1" ]
-}
 # An API resource's ID: PATH.
 uid() { api "$API$1" >/dev/null; jq -r '.metadata.uid // empty' "$BODY"; }
 bearer() { printf 'Authorization: Bearer %s\n' "$(cat "$1")" > "$2"; } # JWT HEADER_FILE
@@ -606,18 +598,12 @@ SIG=$(cut -d. -f3 "$DIR/agent.jwt")
 printf 'Authorization: Bearer %s.%s.%s\n' "$(cut -d. -f1 "$DIR/agent.jwt")" \
   "$(jq -c '.org_id = "spoofed-org"' <<<"$CLAIMS" | b64url)" "$SIG" > "$DIR/tampered.h"
 check tampered-key 401 "$(send "$DIR/tampered.h" "$(openssl rand -hex 16)")"
-# amp-api's own agent key, and one claiming the span key's issuer: signed
-# by amp-api, not observability-query.
-if core_agent_key "$DIR/core.jwt"; then
-  bearer "$DIR/core.jwt" "$DIR/core.h"
-  check core-agent-key-refused 401 "$(send "$DIR/core.h" "$(openssl rand -hex 16)")"
-else
-  check core-agent-key-refused 401 "no key from amp-api's agent key route"
-fi
-mint "$DIR/issuer.h" "$(header_of "$DIR/core.jwt")" "$(jq -c '.iss = "amp-obs-plane"' <<<"$(claims_of "$DIR/core.jwt")")"
+# The span key's claims, signed by amp-api (the user token's header names its
+# key), not observability-query.
+mint "$DIR/issuer.h" "$(header_of "$DIR/user.jwt")" "$CLAIMS"
 check plane-issuer-signed-by-api 401 "$(send "$DIR/issuer.h" "$(openssl rand -hex 16)")"
 # A workload token's issuer, signed by the same key (workload tokens are).
-mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$(header_of "$DIR/core.jwt")")" \
+mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$(header_of "$DIR/user.jwt")")" \
   "$(jq -c '.iss = "agent-manager-service/workload" | .aud = ["amp-module:ai-gateway"]' <<<"$CLAIMS")"
 check workload-issuer 401 "$(send "$DIR/workload.h" "$(openssl rand -hex 16)")"
 # A span key that lives a second, sent once it expired.

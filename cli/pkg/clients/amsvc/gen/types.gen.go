@@ -7021,7 +7021,7 @@ type TokenRateLimit struct {
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	// ExpiresIn Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-	// If not provided, the default expiry from configuration is used.
+	// If not provided, the key lasts 90 days.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 }
 
@@ -7688,15 +7688,6 @@ type GetAgentRolesParams struct {
 
 	// Project Project handle.
 	Project string `form:"project" json:"project"`
-}
-
-// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
-type GenerateAgentTokenParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// Environment Environment name (defaults to configured default if not provided)
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
 }
 
 // ListAPIPortalsParams defines parameters for ListAPIPortals.
@@ -8514,9 +8505,6 @@ type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 
 // RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
 type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
-
-// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
-type GenerateAgentTokenJSONRequestBody = TokenRequest
 
 // CreateAPIPortalJSONRequestBody defines body for CreateAPIPortal for application/json ContentType.
 type CreateAPIPortalJSONRequestBody = ApiPortalDocument

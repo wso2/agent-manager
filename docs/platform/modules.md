@@ -48,7 +48,7 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
 | Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents) and the evaluation settings (evaluators, monitors, the judge connection); its data plane runs outside the binary |
-| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
+| Audit log, settings, secrets and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: running evaluation (with the observability data plane), agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:

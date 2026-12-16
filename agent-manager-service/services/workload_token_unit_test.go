@@ -25,12 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 )
 
 func workloadSigner(t *testing.T) *agentTokenManagerService {
 	t.Helper()
-	return newTokenManager(t, &repomocks.PlatformRepositoryMock{}).(*agentTokenManagerService)
+	return newTokenManager(t).(*agentTokenManagerService)
 }
 
 func TestWorkloadTokenRoundTrip(t *testing.T) {

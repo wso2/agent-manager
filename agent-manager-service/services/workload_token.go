@@ -28,10 +28,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// Workload tokens are signed with the agent token key, so the JWKS endpoint
-// already publishes what verifies them. They are told apart from agent and
-// login tokens by their issuer, audience and type header: nothing that
-// trusts agent tokens (such as the gateway) accepts one.
+// Workload tokens are signed with the service's signing key, so the JWKS
+// endpoint already publishes what verifies them. They are told apart from
+// login tokens by their issuer, audience and type header: nothing else that
+// trusts the key (such as the gateway) accepts one.
 const (
 	// WorkloadTokenIssuer is the iss of every workload token.
 	WorkloadTokenIssuer = "agent-manager-service/workload"

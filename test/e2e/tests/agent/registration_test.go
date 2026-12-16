@@ -25,7 +25,6 @@ package agent
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
@@ -67,18 +66,6 @@ var _ = Describe("External agent registration:", Label("agent", "external-agent"
 		framework.Call(Default, Client, http.MethodPut, agentops.AgentPath(proj, agentName), edited, http.StatusOK)
 		Expect(cliagent.GetAgent(Default, H, H.Org(), proj, agentName).Spec.DisplayName).To(Equal("Edited agent"))
 		Expect(cliagent.ListAgents(Default, H, H.Org(), proj).Names()).To(ContainElement(agentName))
-	})
-
-	It("mints a signed token naming the agent", func() {
-		tok := agentops.GenerateAgentToken(Default, Client, Cfg.DefaultOrg, proj, agentName, Cfg.DefaultEnv, "1h")
-		Expect(strings.Count(tok.Token, ".")).To(Equal(2))
-		claims, err := framework.DecodeTokenClaims(tok.Token)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(claims).NotTo(BeEmpty())
-		Expect(tok.ExpiresAt).To(BeNumerically(">", tok.IssuedAt))
-
-		framework.CallError(Default, Client, http.MethodPost,
-			"/api/v1/agents/"+framework.E2EAgentPrefix+"absent00/token?project="+proj, framework.TokenRequest{ExpiresIn: "1h"}, http.StatusNotFound)
 	})
 
 	It("shows where the agent runs and its gateway configuration", func() {

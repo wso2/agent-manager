@@ -9,7 +9,7 @@ endpoints and payloads:
      or file sign-in as a user                                  (POST /auth/login)
   2. POST create project                                        (project/create_project.go)
   3. POST create external agent                                 (agent/create_agent.go)
-  4. POST mint the agent's trace token                          (agent/generate_agent_token.go)
+  4. POST get the agent's span key                              (POST /api/v1/observability/agents/{agent}/span-key)
 """
 from __future__ import annotations
 
@@ -214,7 +214,7 @@ class AmpClient:
             expect=(202,),
         )
         resp = self._request(
-            "POST", f"/api/v1/agents/{name}/token?project={name}",
+            "POST", f"/api/v1/observability/agents/{name}/span-key?project={name}",
             json={"expires_in": "24h"}, expect=(200,),
         )
         return resp.json()["token"]

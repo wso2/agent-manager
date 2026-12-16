@@ -180,7 +180,7 @@ Use `auditableCtx(t)` (`services/audit_testing_test.go`), which installs a disca
 resp, err := svc.RotateAPIKey(auditableCtx(t), ouID, proj, agent, env, keyName, req)
 ```
 
-To assert the refusal itself, pass a bare context and expect `audit.ErrRecorderUnavailable` — see `TestAgentTokenManager_GenerateToken_RefusesWithoutAuditRecorder`.
+To assert the refusal itself, pass a bare context and expect `audit.ErrRecorderUnavailable` — see `TestIdentityProviderServicePassesOnWhatItCannotDo`.
 
 ## Mocks in tests
 

@@ -43,9 +43,7 @@ JWT_SIGNING_ACTIVE_KEY_ID=key-1
 JWT_SIGNING_PUBLIC_KEYS_CONFIG=./keys/public-keys-config.json
 
 # Other settings
-JWT_SIGNING_DEFAULT_EXPIRY=8760h
 JWT_SIGNING_ISSUER=agent-manager-service
-JWT_SIGNING_DEFAULT_ENVIRONMENT=development
 ```
 
 Create `public-keys-config.json`:
