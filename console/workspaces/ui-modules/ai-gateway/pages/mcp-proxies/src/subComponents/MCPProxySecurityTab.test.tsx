@@ -246,7 +246,7 @@ describe("MCPProxySecurityTab with API key security", () => {
     hoisted.identityInstalled = false;
     renderTab(apiKeyConfig, { isOnSelfHostedGateway: true });
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Method" }));
-    expect(screen.getByRole("option", { name: "OAuth" })).not.toHaveAttribute(
+    expect(screen.getByRole("option", { name: "OAuth 2.0" })).not.toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -366,7 +366,7 @@ describe("external OAuth without Thunder", () => {
     expect(screen.queryByRole("button", { name: "Create scope" })).not.toBeInTheDocument();
     expect(hoisted.scopeEnabled.every((enabled) => !enabled)).toBe(true);
     fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
-    expect(within(screen.getByRole("listbox")).getByText("OAuth")).not.toHaveAttribute(
+    expect(within(screen.getByRole("listbox")).getByText("OAuth 2.0")).not.toHaveAttribute(
       "aria-disabled",
       "true",
     );
@@ -387,7 +387,7 @@ describe("unified issuer save and discard", () => {
     hoisted.externalReady = true;
     onUpdate.mockRejectedValueOnce(new Error("endpoint offline"));
     renderTab(apiKeyConfig);
-    chooseOption(0, "OAuth");
+    chooseOption(0, "OAuth 2.0");
     await act(() => hoisted.addConfirmation.mock.calls[0][0].onConfirm());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>

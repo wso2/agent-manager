@@ -475,17 +475,24 @@ export function MCPExternalIssuerSecurity({
     return <CircularProgress size={24} aria-label="Loading OAuth settings" />;
   return (
     <Stack spacing={2} sx={{ minWidth: 0 }}>
-      <Typography variant="h6">Token issuers</Typography>
-      {(proxy.data?.endpoints?.length ?? 0) > 1 && (
+      <Stack spacing={0.5}>
+        <Typography variant="h6">Token issuers</Typography>
         <Typography variant="body2" color="text.secondary">
-          Issuer selection applies to all endpoints.
+          Select the issuers whose tokens this proxy accepts, then set the
+          claims each tool needs. All claim keys must match; values for the
+          same key are alternatives.
         </Typography>
-      )}
-      {trustNames.length > 1 && (
-        <Typography variant="body2" color="text.secondary">
-          Trusted on all gateways: {trustNames.join(", ")}
-        </Typography>
-      )}
+        {(proxy.data?.endpoints?.length ?? 0) > 1 && (
+          <Typography variant="body2" color="text.secondary">
+            Issuer selection applies to all endpoints.
+          </Typography>
+        )}
+        {trustNames.length > 1 && (
+          <Typography variant="body2" color="text.secondary">
+            Trusted on all gateways: {trustNames.join(", ")}
+          </Typography>
+        )}
+      </Stack>
       {legacyAvailable && (
         <FormControlLabel
           label="Agent Identity (Thunder)"
@@ -500,58 +507,49 @@ export function MCPExternalIssuerSecurity({
           }
         />
       )}
-      {trusted.map((provider) => (
-        <FormControlLabel
-          key={provider.issuer}
-          label={provider.displayName}
-          control={
-            <Checkbox
-              checked={draft.issuers.includes(provider.issuer!)}
-              disabled={blocked}
-              onChange={(_, checked) => {
-                setDraft({
-                  ...draft,
-                  thunder: false,
-                  issuers: checked
-                    ? [...draft.issuers, provider.issuer!].sort()
-                    : draft.issuers.filter((iss) => iss !== provider.issuer),
-                });
-                if (checked) setOpen(provider.issuer!);
-              }}
-            />
-          }
-        />
-      ))}
-      {!trusted.length && (
-        <Typography color="text.secondary">
-          No external issuers are trusted on every selected gateway.
-        </Typography>
-      )}
-      {draft.issuers
-        .filter((iss) => !trusted.some((p) => p.issuer === iss))
-        .map((iss) => (
-          <FormControlLabel
-            key={iss}
-            label={`${iss} (unavailable)`}
-            control={
-              <Checkbox
-                checked
-                disabled={blocked}
-                onChange={() =>
-                  setDraft({
-                    ...draft,
-                    issuers: draft.issuers.filter((i) => i !== iss),
-                  })
-                }
-              />
-            }
-          />
-        ))}
       {draft.thunder && (
         <Typography variant="body2">
           Use the Thunder scope settings below.
         </Typography>
       )}
+      <Stack spacing={1}>
+        {[
+          ...trusted.map((p) => ({ issuer: p.issuer!, title: p.displayName })),
+          ...draft.issuers
+            .filter((iss) => !trusted.some((p) => p.issuer === iss))
+            .map((iss) => ({ issuer: iss, title: `${iss} (unavailable)` })),
+        ].map(({ issuer, title }) => (
+          <MCPIssuerRulesPanel
+            key={`${issuer}-${generation}`}
+            title={title}
+            selected={draft.issuers.includes(issuer)}
+            onSelectedChange={(checked) => {
+              setDraft({
+                ...draft,
+                thunder: false,
+                issuers: checked
+                  ? [...draft.issuers, issuer].sort()
+                  : draft.issuers.filter((iss) => iss !== issuer),
+              });
+              if (checked) setOpen(issuer);
+            }}
+            tools={tools}
+            rules={rulesOf(issuer)}
+            onChange={(rules) =>
+              setDraft({ ...draft, rules: { ...draft.rules, [issuer]: rules } })
+            }
+            onTest={() => setTesting(issuer)}
+            expanded={(open ?? draft.issuers[0]) === issuer}
+            onExpandedChange={(next) => setOpen(next ? issuer : "")}
+            disabled={blocked}
+          />
+        ))}
+        {!trusted.length && (
+          <Typography color="text.secondary">
+            No external issuers are trusted on every selected gateway.
+          </Typography>
+        )}
+      </Stack>
       {!draft.thunder && (
         <>
           {selectedGateways.map((gateway) => (
@@ -577,8 +575,8 @@ export function MCPExternalIssuerSecurity({
             helperText={
               errors.audience ??
               (draft.audience === null
-                ? "Deployed MCP URL on this gateway (public URL + proxy path). Check the gateway's Public URL if this is wrong."
-                : "Custom audience")
+                ? "Deployed MCP URL on this gateway (public URL + proxy path), used by every selected issuer. Check the gateway's Public URL if this is wrong."
+                : "Custom audience, used by every selected issuer.")
             }
           />
           {audienceDiffers && !draft.audienceChanged && (
@@ -589,6 +587,7 @@ export function MCPExternalIssuerSecurity({
           )}
           {(draft.audience !== null || audienceDiffers) && (
             <Button
+              sx={{ alignSelf: "flex-start" }}
               disabled={blocked}
               onClick={() =>
                 setDraft({ ...draft, audience: null, audienceChanged: true })
@@ -597,34 +596,6 @@ export function MCPExternalIssuerSecurity({
               Use default audience
             </Button>
           )}
-          <Typography variant="h6">Authorization</Typography>
-          <Typography variant="body2">
-            Each issuer has its own tool claims. All claim keys must match;
-            values for the same key are alternatives. Tools without claims are
-            open to authenticated tokens from that issuer.
-          </Typography>
-          {!draft.issuers.length && (
-            <Typography color="text.secondary">
-              Select an issuer to configure its tool claims.
-            </Typography>
-          )}
-          <Stack spacing={1}>
-            {draft.issuers.map((issuer) => (
-              <MCPIssuerRulesPanel
-                key={`${issuer}-${generation}`}
-                title={trusted.find((p) => p.issuer === issuer)?.displayName ?? issuer}
-                tools={tools}
-                rules={rulesOf(issuer)}
-                onChange={(rules) =>
-                  setDraft({ ...draft, rules: { ...draft.rules, [issuer]: rules } })
-                }
-                onTest={() => setTesting(issuer)}
-                expanded={(open ?? draft.issuers[0]) === issuer}
-                onExpandedChange={(next) => setOpen(next ? issuer : "")}
-                disabled={blocked}
-              />
-            ))}
-          </Stack>
         </>
       )}
       {errors.tools && <Alert severity="error">{errors.tools}</Alert>}

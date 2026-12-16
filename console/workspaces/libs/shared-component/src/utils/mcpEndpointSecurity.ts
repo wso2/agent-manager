@@ -24,7 +24,7 @@ export type AuthenticationType = "apiKey" | "identity" | "";
 const AUTHENTICATION_TYPE_LABELS: Record<AuthenticationType, string> = {
   "": "None",
   apiKey: "API Key",
-  identity: "OAuth",
+  identity: "OAuth 2.0",
 };
 
 // Display label for an AuthenticationType, shared by the Security tab's method

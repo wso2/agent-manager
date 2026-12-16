@@ -24,8 +24,10 @@ import {
   Alert,
   Autocomplete,
   Button,
+  Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   FormLabel,
   IconButton,
   ListingTable,
@@ -61,6 +63,9 @@ const grouped = (pairs: ClaimOption[]) => {
 
 export interface MCPIssuerRulesPanelProps {
   title: string;
+  /** Whether the proxy accepts tokens from this issuer; claims are shown only when it does. */
+  selected: boolean;
+  onSelectedChange: (selected: boolean) => void;
   /** Tools of the selected endpoint; rules for other tools are kept as they are. */
   tools: string[];
   rules: MCPProxyIssuerTool[];
@@ -71,9 +76,11 @@ export interface MCPIssuerRulesPanelProps {
   disabled: boolean;
 }
 
-/** One issuer's tool claim rules, shown as a collapsible panel. */
+/** One issuer: its selection checkbox and, once selected, its tool claim rules. */
 export function MCPIssuerRulesPanel({
   title,
+  selected,
+  onSelectedChange,
   tools,
   rules,
   onChange,
@@ -163,48 +170,70 @@ export function MCPIssuerRulesPanel({
   return (
     <>
       <Accordion
-        expanded={expanded}
-        onChange={(_, next) => onExpandedChange(next)}
+        expanded={selected && expanded}
+        onChange={(_, next) => selected && onExpandedChange(next)}
         disableGutters
         variant="outlined"
       >
-        <AccordionSummary expandIcon={<ChevronDown size={18} />}>
+        <AccordionSummary
+          expandIcon={selected ? <ChevronDown size={18} /> : undefined}
+          sx={{ cursor: selected ? "pointer" : "default" }}
+        >
           <Stack direction="row" spacing={1} alignItems="center">
-            <Typography variant="subtitle1" fontWeight={600}>
-              {title}
-            </Typography>
-            <Chip
-              label={`Tools with claims: ${visible.length}`}
-              size="small"
-              variant="outlined"
+            <FormControlLabel
+              label={title}
+              // Ticking the issuer must not also open or close its panel.
+              onClick={(e) => e.stopPropagation()}
+              onFocus={(e) => e.stopPropagation()}
+              control={
+                <Checkbox
+                  checked={selected}
+                  disabled={disabled}
+                  onChange={(_, checked) => onSelectedChange(checked)}
+                />
+              }
             />
+            {selected && (
+              <Chip
+                label={`Tools with claims: ${visible.length}`}
+                size="small"
+                variant="outlined"
+              />
+            )}
           </Stack>
         </AccordionSummary>
-        <AccordionDetails>
-          {expanded && (
-            <Stack spacing={2} sx={{ minWidth: 0 }}>
-              <Stack direction="row" justifyContent="flex-end" spacing={1}>
-                <Button variant="outlined" disabled={disabled} onClick={onTest}>
-                  Test a token
-                </Button>
-                <Button
-                  variant="outlined"
-                  disabled={disabled}
-                  onClick={() => openClaim()}
-                  startIcon={<Plus size={16} />}
-                >
-                  Create claim
-                </Button>
-              </Stack>
-              <Tabs
-                value={view}
-                onChange={(_event, next) => setView(next)}
-                aria-label={`Authorization view for ${title}`}
-                sx={{ width: "100%", borderBottom: 1, borderColor: "divider" }}
+        <AccordionDetails sx={{ pt: 0 }}>
+          {selected && expanded && (
+            <Stack spacing={1.5} sx={{ minWidth: 0 }}>
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                sx={{ borderBottom: 1, borderColor: "divider" }}
               >
-                <Tab label="Tools" value="tools" />
-                <Tab label="Claims" value="claims" />
-              </Tabs>
+                <Tabs
+                  value={view}
+                  onChange={(_event, next) => setView(next)}
+                  aria-label={`Authorization view for ${title}`}
+                >
+                  <Tab label="Tools" value="tools" />
+                  <Tab label="Claims" value="claims" />
+                </Tabs>
+                <Stack direction="row" spacing={1}>
+                  <Button size="small" disabled={disabled} onClick={onTest}>
+                    Test a token
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={disabled}
+                    onClick={() => openClaim()}
+                    startIcon={<Plus size={16} />}
+                  >
+                    Create claim
+                  </Button>
+                </Stack>
+              </Stack>
               {view === "claims" ? (
                 options.length ? (
                   <>
