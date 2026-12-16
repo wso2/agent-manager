@@ -20,6 +20,7 @@ import { describe, expect, it } from "vitest";
 import { catalogItem } from "../__test__/fixtures";
 import {
   buildFilterOptions,
+  filterChips,
   filterItems,
   filtersFromSearchParams,
   filtersToSearchParams,
@@ -96,5 +97,23 @@ describe("the URL", () => {
     const params = filtersToSearchParams(NO_FILTERS, new URLSearchParams("q=x&project=p"));
     expect(params.toString()).toBe("");
     expect(isFiltered(filtersFromSearchParams(params))).toBe(false);
+  });
+});
+
+describe("filterChips", () => {
+  it("names each applied panel filter by its option's label", () => {
+    const options = buildFilterOptions(items);
+    expect(
+      filterChips({ ...NO_FILTERS, search: "x", project: "marketing", createdBy: "u1" }, options),
+    ).toEqual([
+      { key: "project", name: "Project", value: "Marketing" },
+      { key: "createdBy", name: "Created by", value: "alice" },
+    ]);
+  });
+
+  it("shows a value no item has any more as it is", () => {
+    expect(filterChips({ ...NO_FILTERS, label: "gone:x" }, buildFilterOptions(items))).toEqual([
+      { key: "label", name: "Label", value: "gone:x" },
+    ]);
   });
 });

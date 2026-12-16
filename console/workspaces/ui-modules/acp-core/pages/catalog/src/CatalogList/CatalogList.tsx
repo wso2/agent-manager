@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { Box, ListingTable, Stack, Tab, Tabs } from "@wso2/oxygen-ui";
+import { Box, Stack, Tab, Tabs } from "@wso2/oxygen-ui";
 import { useParams, useSearchParams } from "react-router-dom";
 import { LockedPageTab, PageLayout, usePageTabs } from "@agent-management-platform/views";
 import { PLUGIN_PAGE_TABS, type CatalogAgentsTabProps } from "@agent-management-platform/types";
@@ -49,34 +49,32 @@ export function CatalogList() {
       description="Agents available in your organization."
       disableIcon
     >
-      <ListingTable.Container>
-        <Stack spacing={2.5}>
-          <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
-            <Tabs
-              value={tab}
-              // A tab starts unfiltered: each tab's filters are its own.
-              onChange={(_, v: string) => setSearchParams({ [TAB_PARAM]: v }, { replace: true })}
-              aria-label="Agents"
-            >
-              {tabs.map((t) => (
-                <Tab key={t.key} value={t.key} label={t.label} />
-              ))}
-            </Tabs>
-          </Box>
-          <Box sx={{ px: 2, pb: 2 }}>
-            {tab === MANAGED_TAB ? (
-              <ManagedAgents orgId={orgId} />
+      <Stack spacing={3}>
+        <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
+          <Tabs
+            value={tab}
+            // A tab starts unfiltered: each tab's filters are its own.
+            onChange={(_, v: string) => setSearchParams({ [TAB_PARAM]: v }, { replace: true })}
+            aria-label="Agents"
+          >
+            {tabs.map((t) => (
+              <Tab key={t.key} value={t.key} label={t.label} />
+            ))}
+          </Tabs>
+        </Box>
+        <Box>
+          {tab === MANAGED_TAB ? (
+            <ManagedAgents orgId={orgId} />
+          ) : (
+            moduleTab &&
+            (moduleTab.Component ? (
+              <moduleTab.Component {...tabProps} />
             ) : (
-              moduleTab &&
-              (moduleTab.Component ? (
-                <moduleTab.Component {...tabProps} />
-              ) : (
-                <LockedPageTab tab={moduleTab} />
-              ))
-            )}
-          </Box>
-        </Stack>
-      </ListingTable.Container>
+              <LockedPageTab tab={moduleTab} />
+            ))
+          )}
+        </Box>
+      </Stack>
     </PageLayout>
   );
 }

@@ -35,12 +35,11 @@ import { CatalogFilterBar } from "./CatalogFilterBar";
 // Multiples of the columns at each breakpoint, so a full page has no ragged last row.
 const CARDS_PER_PAGE_OPTIONS = [12, 24, 48];
 
-// Same columns as the Projects page.
+// At most three columns, as the Catalog's design shows.
 const GRID_TEMPLATE = {
   xs: "repeat(1, minmax(0, 1fr))",
   md: "repeat(2, minmax(0, 1fr))",
   lg: "repeat(3, minmax(0, 1fr))",
-  xl: "repeat(4, minmax(0, 1fr))",
 };
 
 /** The agents of every project in the organization, as cards, with search and filters. */
@@ -67,9 +66,16 @@ export function ManagedAgents({ orgId }: { orgId: string }) {
       resourceName="catalog-agents"
       searchValue={filters.search}
       onSearchChange={(search) => setFilters({ ...filters, search })}
-      toolbar={<CatalogFilterBar filters={filters} options={options} onChange={setFilters} />}
+      toolbar={
+        <CatalogFilterBar
+          filters={filters}
+          options={options}
+          onChange={setFilters}
+          shownCount={shown.length}
+          totalCount={items.length}
+        />
+      }
       contentSpacing={2}
-      disablePaper
       error={error}
       isLoading={isLoading}
       isEmpty={items.length === 0}

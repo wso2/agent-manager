@@ -51,6 +51,7 @@ const bot = catalogItem();
 const writer = catalogItem({
   name: "writer",
   displayName: "Writer",
+  description: undefined,
   project: { name: "marketing", displayName: "Marketing" },
   labels: undefined,
   createdBy: undefined,
@@ -85,10 +86,11 @@ describe("the Catalog list", () => {
     expect(api.useListAllCatalogItems).toHaveBeenCalledWith({ orgName: "acme" });
     expect(screen.getByText("Support Bot")).toBeInTheDocument();
     expect(screen.getByText("Writer")).toBeInTheDocument();
-    // The card also renders its description in a tooltip.
-    expect(screen.getAllByText("Answers support tickets").length).toBeGreaterThan(0);
+    expect(screen.getByText("Answers support tickets")).toBeInTheDocument();
     expect(screen.getAllByText("Agent")).toHaveLength(2);
-    expect(screen.getByText(/Marketing · Updated/)).toBeInTheDocument();
+    // Each card's footer names its project; a card without a description says so.
+    expect(screen.getByText("Marketing")).toBeInTheDocument();
+    expect(screen.getAllByText("No description")).toHaveLength(1);
   });
 
   it("searches and filters from the URL, and says when nothing matches", () => {
@@ -102,8 +104,27 @@ describe("the Catalog list", () => {
       target: { value: "nothing like it" },
     });
     expect(screen.getByText("No agents match")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
     expect(screen.getByText("Support Bot")).toBeInTheDocument();
+  });
+
+  it("filters from the Filters panel, and shows each applied filter as a removable chip", () => {
+    renderAt(<Catalog />, PAGE);
+    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+    const panel = screen.getByRole("complementary", { name: "Filters" });
+    // Project is the panel's first field.
+    fireEvent.mouseDown(within(panel).getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Marketing" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Filter" }));
+
+    expect(screen.queryByText("Support Bot")).not.toBeInTheDocument();
+    expect(screen.getByText("Writer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters (1)" })).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 2 agents")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Project filter" }));
+    expect(screen.getByText("Support Bot")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
   });
 
   it("says when the org has no agents yet, without the filters", () => {

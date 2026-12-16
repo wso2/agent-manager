@@ -16,45 +16,66 @@
  * under the License.
  */
 
-import { Button, MenuItem, SearchBar, Select, Stack } from "@wso2/oxygen-ui";
+import { useState } from "react";
+import { Box, Button, ButtonGroup, SearchBar, Stack, Typography } from "@wso2/oxygen-ui";
+import { ListFilter, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
 import {
   type CatalogFilterOptions,
   type CatalogFilters,
-  type FilterOption,
-  isFiltered,
+  type FilterChip,
+  filterChips,
   NO_FILTERS,
+  type PanelFilters,
+  panelFiltersOf,
 } from "../catalogFilters";
+import { CatalogFiltersPanel, FILTERS_PANEL_ID } from "./CatalogFiltersPanel";
 
-/** A dropdown filter; its first choice clears it. */
-function FilterSelect({
-  label,
-  allLabel,
-  value,
-  options,
-  onChange,
+/** The filter's name and value, which open the panel, and an × that removes it. */
+function FilterChipButton({
+  chip,
+  onOpen,
+  onRemove,
 }: {
-  label: string;
-  allLabel: string;
-  value: string;
-  options: FilterOption[];
-  onChange: (value: string) => void;
+  chip: FilterChip;
+  onOpen: () => void;
+  onRemove: () => void;
 }) {
   return (
-    <Select
+    <ButtonGroup
       size="small"
-      displayEmpty
-      value={value}
-      onChange={(e) => onChange(e.target.value as string)}
-      inputProps={{ "aria-label": label }}
-      sx={{ minWidth: 160, maxWidth: 240 }}
+      variant="outlined"
+      color="inherit"
+      sx={{ maxWidth: 320, "& .MuiButton-root": { borderColor: "divider" } }}
     >
-      <MenuItem value="">{allLabel}</MenuItem>
-      {options.map((o) => (
-        <MenuItem key={o.value} value={o.value}>
-          {o.label}
-        </MenuItem>
-      ))}
-    </Select>
+      <Button
+        title={`${chip.name}: ${chip.value}`}
+        onClick={onOpen}
+        sx={{ textTransform: "none", minWidth: 0 }}
+      >
+        <Box component="span" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+          {chip.name}
+        </Box>
+        <Box
+          component="span"
+          sx={{
+            ml: 0.75,
+            fontWeight: 600,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {chip.value}
+        </Box>
+      </Button>
+      <Button
+        aria-label={`Remove ${chip.name} filter`}
+        onClick={onRemove}
+        sx={{ minWidth: 0, px: 0.75 }}
+      >
+        <RemoveIcon size={14} />
+      </Button>
+    </ButtonGroup>
   );
 }
 
@@ -62,58 +83,108 @@ export interface CatalogFilterBarProps {
   filters: CatalogFilters;
   options: CatalogFilterOptions;
   onChange: (filters: CatalogFilters) => void;
+  /** How many items the filters leave, and how many there are. */
+  shownCount: number;
+  totalCount: number;
 }
 
-/** The search on the left and the filters on the right, in one row that wraps when narrow. */
-export function CatalogFilterBar({ filters, options, onChange }: CatalogFilterBarProps) {
+/**
+ * First row: the search, and Filters on the right. Second row, when anything is filtered:
+ * the applied filters as chips, and how many items they leave.
+ */
+export function CatalogFilterBar({
+  filters,
+  options,
+  onChange,
+  shownCount,
+  totalCount,
+}: CatalogFilterBarProps) {
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [draft, setDraft] = useState<PanelFilters>(() => panelFiltersOf(filters));
+  const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null);
+
+  const chips = filterChips(filters, options);
+  const isAnythingFiltered = chips.length > 0 || filters.search.trim() !== "";
+
+  /** Opens the panel on the applied filters; an open panel keeps its draft. */
+  const openPanel = () => {
+    if (panelOpen) return;
+    setDraft(panelFiltersOf(filters));
+    setPanelOpen(true);
+  };
+  const applyDraft = () => {
+    onChange({ ...filters, ...draft });
+    setPanelOpen(false);
+  };
+  const removeChip = (chip: FilterChip) => {
+    onChange({ ...filters, [chip.key]: "" });
+    setDraft((d) => ({ ...d, [chip.key]: "" }));
+  };
+  /** Clears the draft; Filter applies it. */
+  const resetDraft = () => setDraft(panelFiltersOf(NO_FILTERS));
+  const clearAll = () => {
+    onChange(NO_FILTERS);
+    setDraft(panelFiltersOf(NO_FILTERS));
+  };
+
   return (
-    <Stack
-      direction="row"
-      spacing={1.5}
-      useFlexGap
-      flexWrap="wrap"
-      alignItems="center"
-      justifyContent="space-between"
-    >
-      <SearchBar
-        placeholder="Search the catalog"
-        size="small"
-        width="standard"
-        value={filters.search}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-          onChange({ ...filters, search: e.target.value })
-        }
-      />
-      <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
-        <FilterSelect
-          label="Project"
-          allLabel="All projects"
-          value={filters.project}
-          options={options.projects}
-          onChange={(project) => onChange({ ...filters, project })}
+    <Stack spacing={1.5}>
+      <Stack direction="row" spacing={1} alignItems="center">
+        <SearchBar
+          placeholder="Search the catalog"
+          size="small"
+          fullWidth
+          sx={{ flex: 1, minWidth: 0 }}
+          value={filters.search}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+            onChange({ ...filters, search: e.target.value })
+          }
         />
-        <FilterSelect
-          label="Created by"
-          allLabel="Anyone"
-          value={filters.createdBy}
-          options={options.creators}
-          onChange={(createdBy) => onChange({ ...filters, createdBy })}
-        />
-        {options.labels.length > 0 && (
-          <FilterSelect
-            label="Label"
-            allLabel="Any label"
-            value={filters.label}
-            options={options.labels}
-            onChange={(label) => onChange({ ...filters, label })}
-          />
-        )}
-        {isFiltered(filters) && (
-          <Button variant="text" size="small" onClick={() => onChange(NO_FILTERS)}>
-            Clear
-          </Button>
-        )}
+        <Button
+          ref={setFiltersButton}
+          variant="outlined"
+          color="inherit"
+          startIcon={<ListFilter size={16} />}
+          aria-expanded={panelOpen}
+          aria-controls={FILTERS_PANEL_ID}
+          onClick={() => (panelOpen ? setPanelOpen(false) : openPanel())}
+          sx={{ textTransform: "none", borderColor: "divider", flexShrink: 0 }}
+        >
+          {chips.length > 0 ? `Filters (${chips.length})` : "Filters"}
+        </Button>
       </Stack>
+
+      {isAnythingFiltered && (
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          {chips.map((chip) => (
+            <FilterChipButton
+              key={chip.key}
+              chip={chip}
+              onOpen={openPanel}
+              onRemove={() => removeChip(chip)}
+            />
+          ))}
+          <Button size="small" variant="text" onClick={clearAll}>
+            Clear all
+          </Button>
+          <Box sx={{ flexGrow: 1 }} />
+          <Typography variant="body2" color="text.secondary">
+            {`Showing ${shownCount} of ${totalCount} agents`}
+          </Typography>
+        </Stack>
+      )}
+
+      {panelOpen && filtersButton && (
+        <CatalogFiltersPanel
+          anchorEl={filtersButton}
+          draft={draft}
+          options={options}
+          onDraftChange={setDraft}
+          onReset={resetDraft}
+          onApply={applyDraft}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </Stack>
   );
 }

@@ -130,3 +130,54 @@ export function buildFilterOptions(items: CatalogItem[]): CatalogFilterOptions {
     labels: [...labels].sort().map((l) => ({ value: l, label: l })),
   };
 }
+
+/** The filters the Filters panel sets; search has its own box. */
+export type PanelFilterKey = "project" | "createdBy" | "label";
+
+export const PANEL_FILTER_KEYS: PanelFilterKey[] = ["project", "createdBy", "label"];
+
+export type PanelFilters = Pick<CatalogFilters, PanelFilterKey>;
+
+export const PANEL_FILTER_NAMES: Record<PanelFilterKey, string> = {
+  project: "Project",
+  createdBy: "Created by",
+  label: "Label",
+};
+
+/** Each field's first choice, which clears it. */
+export const ALL_LABELS: Record<PanelFilterKey, string> = {
+  project: "All projects",
+  createdBy: "Anyone",
+  label: "Any label",
+};
+
+const OPTIONS_OF: Record<PanelFilterKey, keyof CatalogFilterOptions> = {
+  project: "projects",
+  createdBy: "creators",
+  label: "labels",
+};
+
+/** The choices a panel field offers. */
+export function optionsFor(options: CatalogFilterOptions, key: PanelFilterKey): FilterOption[] {
+  return options[OPTIONS_OF[key]];
+}
+
+export function panelFiltersOf(filters: CatalogFilters): PanelFilters {
+  return { project: filters.project, createdBy: filters.createdBy, label: filters.label };
+}
+
+/** An applied panel filter, shown as a chip under the search. */
+export interface FilterChip {
+  key: PanelFilterKey;
+  name: string;
+  value: string;
+}
+
+export function filterChips(filters: CatalogFilters, options: CatalogFilterOptions): FilterChip[] {
+  return PANEL_FILTER_KEYS.filter((key) => filters[key]).map((key) => ({
+    key,
+    name: PANEL_FILTER_NAMES[key],
+    // A value no item has any more (from an old link) still shows, as its raw value.
+    value: optionsFor(options, key).find((o) => o.value === filters[key])?.label ?? filters[key],
+  }));
+}

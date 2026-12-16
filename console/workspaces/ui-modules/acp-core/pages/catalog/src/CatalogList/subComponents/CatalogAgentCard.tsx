@@ -16,24 +16,59 @@
  * under the License.
  */
 
-import { Box, Chip, ListingCard, Stack, Typography } from "@wso2/oxygen-ui";
+import { alpha, Box, Card, CardActionArea, Chip, Divider, Stack, Typography } from "@wso2/oxygen-ui";
+import { Users } from "@wso2/oxygen-ui-icons-react";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 import { returnToState } from "@agent-management-platform/views";
 import { absoluteRouteMap, type CatalogItem } from "@agent-management-platform/types";
 import { generatePath, useLocation, useNavigate } from "react-router-dom";
+import { exactDate } from "../../CatalogAgent/subComponents/AgentPageParts";
 
 const agentRoute = absoluteRouteMap.children.org.children.catalog.children.agent;
 
-/** The first letter of the name, as the card's badge. */
+/** The first letter of the name in a tinted round badge. */
 function Initial({ name }: { name: string }) {
   return (
-    <Typography component="span" variant="subtitle1" sx={{ fontWeight: 600, lineHeight: 1 }}>
+    <Box
+      aria-hidden
+      sx={(theme) => ({
+        width: 48,
+        height: 48,
+        flexShrink: 0,
+        borderRadius: "50%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        bgcolor: alpha(theme.palette.primary.main, 0.15),
+        color: "primary.main",
+        fontSize: 20,
+        fontWeight: 600,
+      })}
+    >
       {(name.trim()[0] ?? "?").toUpperCase()}
-    </Typography>
+    </Box>
   );
 }
 
-/** An agent in the Catalog: what it is, what it does, its project and when it last changed. */
+/** A tinted chip naming what kind of item this is. */
+function KindChip({ label }: { label: string }) {
+  return (
+    <Chip
+      size="small"
+      label={label}
+      sx={(theme) => ({
+        bgcolor: alpha(theme.palette.primary.main, 0.15),
+        color: "primary.main",
+        fontWeight: 500,
+      })}
+    />
+  );
+}
+
+/**
+ * An agent in the Catalog: its badge, name and kind; what it does; and, under a divider,
+ * its project and when it last changed. The whole card opens the agent's page.
+ */
 export function CatalogAgentCard({ orgId, item }: { orgId: string; item: CatalogItem }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -44,26 +79,75 @@ export function CatalogAgentCard({ orgId, item }: { orgId: string; item: Catalog
         catalogProjectId: item.project.name,
         catalogAgentId: item.name,
       }),
-      // So the overview's Back returns to the list as it was: tab, search and filters.
+      // So the agent page's Back returns to the list as it was: tab, search and filters.
       { state: returnToState(location) },
     );
+  const name = item.displayName || item.name;
 
   return (
-    <ListingCard
-      title={
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-          <Box component="span" sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
-            {item.displayName}
-          </Box>
-          <Chip size="small" color="primary" variant="outlined" label="Agent" />
+    <Card
+      variant="outlined"
+      sx={{
+        height: "100%",
+        transition: "border-color 0.2s",
+        "&:hover, &:focus-within": { borderColor: "primary.main" },
+      }}
+    >
+      <CardActionArea
+        onClick={open}
+        sx={{ height: "100%", display: "flex", flexDirection: "column", alignItems: "stretch" }}
+      >
+        <Stack spacing={2} sx={{ p: 3, flex: 1 }}>
+          <Stack direction="row" spacing={2} alignItems="flex-start">
+            <Initial name={name} />
+            <Stack spacing={0.75} sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap title={name}>
+                {name}
+              </Typography>
+              <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap">
+                <KindChip label="Agent" />
+              </Stack>
+            </Stack>
+          </Stack>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{
+              flex: 1,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {item.description || "No description"}
+          </Typography>
+          <Divider />
+          <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+            <Stack
+              direction="row"
+              spacing={1}
+              alignItems="center"
+              sx={{ minWidth: 0, color: "text.secondary" }}
+            >
+              <Users size={16} aria-label="Project" />
+              <Typography variant="body2" color="text.secondary" noWrap>
+                {item.project.displayName || item.project.name}
+              </Typography>
+            </Stack>
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              component="time"
+              dateTime={item.updatedAt}
+              title={exactDate(item.updatedAt)}
+              sx={{ flexShrink: 0 }}
+            >
+              {formatRelativeTime(item.updatedAt)}
+            </Typography>
+          </Stack>
         </Stack>
-      }
-      description={item.description}
-      icon={<Initial name={item.displayName || item.name} />}
-      updatedLabel={`${item.project.displayName || item.project.name} · Updated`}
-      updatedTime={formatRelativeTime(item.updatedAt)}
-      updatedDateTime={item.updatedAt}
-      onClick={open}
-    />
+      </CardActionArea>
+    </Card>
   );
 }
