@@ -18,6 +18,7 @@ package gwmcp
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -26,6 +27,7 @@ import (
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
 
 // policiesMock serves a provider holding the given guardrails, as the console's
@@ -35,10 +37,10 @@ type policiesMock struct {
 	policies []gwmodels.LLMPolicy
 }
 
-func (m policiesMock) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error) {
-	p, d, err := m.MockToolsetHandler.GetLLMProvider(ctx, ouID, providerID)
+func (m policiesMock) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error) {
+	p, err := m.MockToolsetHandler.GetLLMProvider(ctx, ouID, providerID)
 	p.Configuration.Policies = m.policies
-	return p, d, err
+	return p, err
 }
 
 func (m policiesMock) UpdateLLMProviderGuardrails(
@@ -82,7 +84,7 @@ func TestAddGuardrailKeepsConsoleRouteScopes(t *testing.T) {
 			chatRoute(map[string]any{"mask": "route"}), allRoutes(map[string]any{"mask": "old"}),
 		}}}
 		failed, text, saved := callGuardrailTool(t, policies, "add_llm_provider_guardrails", map[string]any{
-			"guardrails": []any{map[string]any{"name": testGuardrailName, "version": "v1", "params": map[string]any{"mask": "new"}}},
+			"guardrails": []any{map[string]any{"name": testGuardrailName, "version": "v1", "params": map[string]any{"mask": false}}},
 		})
 		if failed {
 			t.Fatalf("tool failed: %s", text)
@@ -93,7 +95,7 @@ func TestAddGuardrailKeepsConsoleRouteScopes(t *testing.T) {
 		if route := saved[0].Paths[0]; route.Path != "/chat/completions" || route.Params["mask"] != "route" {
 			t.Errorf("route entry changed: %+v", route)
 		}
-		if all := saved[0].Paths[1]; all.Path != guardrailPathAll || all.Params["mask"] != "new" {
+		if all := saved[0].Paths[1]; all.Path != guardrailPathAll || all.Params["mask"] != false {
 			t.Errorf("all-routes entry not updated: %+v", all)
 		}
 	})
@@ -224,16 +226,13 @@ func TestGuardrailUpdateErrors(t *testing.T) {
 	}
 }
 
-// undeployedProviderMock serves a provider on no gateway yet: its own gateways
-// report no guardrails, the org's gateways do.
-type undeployedProviderMock struct{ policiesMock }
+// noGuardrailGatewaysMock serves a provider placed on gateways that report no
+// guardrails: the service gives an empty catalog, not the org's.
+type noGuardrailGatewaysMock struct{ policiesMock }
 
-func (m undeployedProviderMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	if providerID != "" {
-		m.recordCall("ListLLMGuardrails", ouID, providerID)
-		return &gwmodels.LLMPolicyAvailabilityResponse{}, nil
-	}
-	return m.MockToolsetHandler.ListLLMGuardrails(ctx, ouID, providerID) // records the org-wide call
+func (m noGuardrailGatewaysMock) ListDeployableLLMGuardrails(_ context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	m.recordCall("ListDeployableLLMGuardrails", ouID, providerID)
+	return &gwmodels.LLMPolicyAvailabilityResponse{}, nil
 }
 
 // A guardrail the gateways do not report, or a gateway policy that is not a
@@ -260,22 +259,262 @@ func TestAddGuardrailMustBeOneTheGatewaysReport(t *testing.T) {
 		})
 	}
 
-	t.Run("provider on no gateway is checked against the org's gateways", func(t *testing.T) {
-		mock := undeployedProviderMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+	t.Run("checked against the provider's deployable catalog", func(t *testing.T) {
+		mock := policiesMock{MockToolsetHandler: NewMockToolsetHandler()}
 		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
 		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
 			"provider_id": testProviderID,
 			"guardrails":  []any{map[string]any{"name": "word-count", "version": "v1"}},
 		}})
 		if err != nil || res.IsError {
-			t.Fatalf("an org-wide guardrail should be accepted for a provider on no gateway: err=%v %+v", err, res.Content)
+			t.Fatalf("a guardrail in the catalog should be accepted: err=%v %+v", err, res.Content)
 		}
-		var scopes []any
-		for _, call := range mock.calls["ListLLMGuardrails"] {
-			scopes = append(scopes, call.([]interface{})[1])
-		}
-		if len(scopes) != 2 || scopes[0] != testProviderID || scopes[1] != "" {
-			t.Errorf("looked up guardrails for %v, want the provider's then the org's", scopes)
+		calls := mock.calls["ListDeployableLLMGuardrails"]
+		if len(calls) != 1 || calls[0].([]interface{})[1] != testProviderID || len(mock.calls["ListLLMGuardrails"]) != 0 {
+			t.Errorf("looked up %v and %v, want one deployable lookup for the provider", calls, mock.calls["ListLLMGuardrails"])
 		}
 	})
+
+	// A provider whose gateways report no guardrails is not checked against
+	// the org's gateways: a guardrail only another gateway has would be saved
+	// and then fail to deploy.
+	t.Run("provider whose gateways report none is refused", func(t *testing.T) {
+		mock := noGuardrailGatewaysMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+			"provider_id": testProviderID,
+			"guardrails":  []any{map[string]any{"name": "word-count", "version": "v1"}},
+		}})
+		if err != nil || !res.IsError {
+			t.Fatalf("want a refusal, got err=%v %+v", err, res)
+		}
+		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, `no guardrail named "word-count"`) {
+			t.Errorf("unexpected refusal: %s", text)
+		}
+	})
+}
+
+// get_llm_provider_guardrails shows what the provider enforces, with each
+// guardrail's scope and params, and no upstream credential.
+func TestGetLLMProviderGuardrailsShowsScopeAndParams(t *testing.T) {
+	policies := []gwmodels.LLMPolicy{
+		{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{allRoutes(map[string]any{"mask": true}), chatRoute(map[string]any{"mask": false})}},
+		{Name: "word-count", Version: "v1", Paths: []gwmodels.LLMPolicyPath{chatRoute(nil)}},
+	}
+	failed, text, saved := callGuardrailTool(t, policies, "get_llm_provider_guardrails", map[string]any{})
+	if failed || saved != nil {
+		t.Fatalf("failed=%v saved=%v: %s", failed, saved, text)
+	}
+	var out getLLMProviderGuardrailsOutput
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("decode %s: %v", text, err)
+	}
+	if out.ProviderID != testProviderID || len(out.Guardrails) != 2 {
+		t.Fatalf("got %+v", out)
+	}
+	if g := out.Guardrails[0]; !g.AllRoutes || g.Params["mask"] != true || len(g.Routes) != 1 {
+		t.Errorf("all-routes guardrail: %+v", g)
+	}
+	if g := out.Guardrails[1]; g.AllRoutes || len(g.Routes) != 1 || g.Routes[0].Path != "/chat/completions" {
+		t.Errorf("route-scoped guardrail: %+v", g)
+	}
+	if strings.Contains(text, testSecret) {
+		t.Error("output carries the upstream credential")
+	}
+}
+
+// Params that do not match the guardrail's schema are refused before
+// anything is saved, by both tools that take guardrails.
+func TestGuardrailParamsAreCheckedAgainstTheSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		params map[string]any
+		ok     bool
+	}{
+		{"matching params", map[string]any{"mask": true}, true},
+		{"no params", nil, true},
+		{"wrong type", map[string]any{"mask": "yes"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := map[string]any{"name": "word-count", "version": "v1"}
+			if tc.params != nil {
+				g["params"] = tc.params
+			}
+			failed, text, saved := callGuardrailTool(t, nil, "add_llm_provider_guardrails", map[string]any{"guardrails": []any{g}})
+			if failed == tc.ok {
+				t.Fatalf("failed=%v, want %v: %s", failed, !tc.ok, text)
+			}
+			if !tc.ok {
+				if saved != nil {
+					t.Error("saved guardrails with invalid params")
+				}
+				if !strings.Contains(text, "params_schema") || !strings.Contains(text, "mask") {
+					t.Errorf("error does not point at the field and the schema: %s", text)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateGuardrailParams(t *testing.T) {
+	required := map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"limit": map[string]any{"type": "integer", "minimum": 1}},
+		"required":   []any{"limit"},
+	}
+	if err := validateGuardrailParams(required, map[string]any{"limit": 5}); err != nil {
+		t.Errorf("valid params refused: %v", err)
+	}
+	if err := validateGuardrailParams(required, map[string]any{}); err == nil || !strings.Contains(err.Error(), "limit") {
+		t.Errorf("missing required param: got %v", err)
+	}
+	if err := validateGuardrailParams(required, map[string]any{"limit": 0}); err == nil {
+		t.Error("param below its minimum accepted")
+	}
+	// No schema, or one the validator cannot compile, is left to the gateway.
+	if err := validateGuardrailParams(nil, map[string]any{"x": 1}); err != nil {
+		t.Errorf("no schema: %v", err)
+	}
+	if err := validateGuardrailParams(map[string]any{"$schema": "http://json-schema.org/draft-04/schema#", "type": "object", "required": []any{"x"}}, map[string]any{}); err != nil {
+		t.Errorf("unsupported schema version: %v", err)
+	}
+	for name, schema := range map[string]map[string]any{
+		"not a schema":   {"type": 5},
+		"unresolved ref": {"$ref": "#/$defs/missing"},
+	} {
+		if err := validateGuardrailParams(schema, map[string]any{}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Policies the gateways report beside the guardrails that are not guardrails
+// (upstream auth, transformers, routing, MCP-only) are neither listed nor added.
+func TestNonGuardrailPoliciesAreRefused(t *testing.T) {
+	for _, name := range []string{"aws-authentication", "openai-to-gemini-transformer", "model-round-robin", "typesafe-jev-tool-filtering", "azure-llm-cost"} {
+		if gwsvc.IsGuardrailPolicy(name) {
+			t.Errorf("%s is treated as a guardrail", name)
+		}
+	}
+	failed, text, saved := callGuardrailTool(t, nil, "add_llm_provider_guardrails", map[string]any{
+		"guardrails": []any{map[string]any{"name": "cors", "version": "v1"}},
+	})
+	if !failed || saved != nil || !strings.Contains(text, "not a guardrail") {
+		t.Errorf("failed=%v saved=%v: %s", failed, saved, text)
+	}
+}
+
+// A credential the console stored in a guardrail's params is masked in tool
+// output, at any depth and on route entries too; other settings are kept.
+func TestGuardrailOutputRedactsCredentialParams(t *testing.T) {
+	policies := []gwmodels.LLMPolicy{{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{
+		allRoutes(map[string]any{"apiKey": "sk-stored", "mask": true, "nested": map[string]any{"token": "t-stored", "level": 2}}),
+		chatRoute(map[string]any{"headers": []any{map[string]any{"client_secret": "c-stored"}}, "mask": false}),
+	}}}
+	failed, text, _ := callGuardrailTool(t, policies, "get_llm_provider_guardrails", map[string]any{})
+	if failed {
+		t.Fatalf("tool failed: %s", text)
+	}
+	for _, stored := range []string{"sk-stored", "t-stored", "c-stored"} {
+		if strings.Contains(text, stored) {
+			t.Errorf("output carries stored credential %q: %s", stored, text)
+		}
+	}
+	var out getLLMProviderGuardrailsOutput
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	g := out.Guardrails[0]
+	if g.Params["apiKey"] != redactedValue || g.Params["mask"] != true || g.Params["nested"].(map[string]any)["level"] != float64(2) {
+		t.Errorf("all-routes params: %+v", g.Params)
+	}
+	if g.Routes[0].Params["mask"] != false {
+		t.Errorf("route params lost settings: %+v", g.Routes[0].Params)
+	}
+	if policies[0].Paths[0].Params["apiKey"] != "sk-stored" {
+		t.Error("redaction changed the stored policy")
+	}
+}
+
+// The guardrail tools' argument and lookup errors say what to call next.
+func TestGuardrailToolErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		"get without provider_id": {"get_llm_provider_guardrails", map[string]any{"provider_id": " "}, "list_llm_providers"},
+		"remove without name":     {"remove_llm_provider_guardrail", map[string]any{"name": " "}, "get_llm_provider_guardrails"},
+		"remove unknown version":  {"remove_llm_provider_guardrail", map[string]any{"name": testGuardrailName, "version": "v9"}, "get_llm_provider_guardrails"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := policiesMock{MockToolsetHandler: NewMockToolsetHandler(), policies: testLLMProvider(testProviderID).Configuration.Policies}
+			session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+			args := map[string]any{"provider_id": testProviderID}
+			for k, v := range tc.args {
+				args[k] = v
+			}
+			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: tc.tool, Arguments: args})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			text := res.Content[0].(*gomcp.TextContent).Text
+			if !res.IsError || !strings.Contains(text, tc.want) {
+				t.Errorf("isError=%v text=%s, want an error naming %s", res.IsError, text, tc.want)
+			}
+		})
+	}
+}
+
+// providerReadMock fails the provider read, or returns no provider.
+type providerReadMock struct {
+	*MockToolsetHandler
+	err error
+}
+
+func (m providerReadMock) GetLLMProvider(context.Context, string, string) (*gwmodels.LLMProvider, error) {
+	return nil, m.err
+}
+
+func TestGetLLMProviderGuardrailsReadErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"not found":      {gwerr.ErrLLMProviderNotFound, "list_llm_providers"},
+		"empty response": {nil, "empty response"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := setupTestServerWithToolsets(t, &Tools{LLMProviders: providerReadMock{MockToolsetHandler: NewMockToolsetHandler(), err: tc.err}})
+			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{
+				Name: "get_llm_provider_guardrails", Arguments: map[string]any{"provider_id": testProviderID},
+			})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if text := res.Content[0].(*gomcp.TextContent).Text; !res.IsError || !strings.Contains(text, tc.want) {
+				t.Errorf("isError=%v text=%s, want an error naming %q", res.IsError, text, tc.want)
+			}
+		})
+	}
+}
+
+// A stored policy that is not a guardrail, such as cors saved through the REST
+// API, is not shown as one, and is kept on the provider by an update.
+func TestGuardrailOutputLeavesOutNonGuardrails(t *testing.T) {
+	cors := gwmodels.LLMPolicy{Name: "cors", Version: "v1", Paths: []gwmodels.LLMPolicyPath{allRoutes(nil)}}
+	pii := gwmodels.LLMPolicy{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{allRoutes(map[string]any{"mask": true})}}
+
+	failed, text, _ := callGuardrailTool(t, []gwmodels.LLMPolicy{cors, pii}, "get_llm_provider_guardrails", map[string]any{})
+	if failed || strings.Contains(text, `"cors"`) || !strings.Contains(text, testGuardrailName) {
+		t.Errorf("failed=%v: %s", failed, text)
+	}
+
+	failed, text, saved := callGuardrailTool(t, []gwmodels.LLMPolicy{cors, pii}, "remove_llm_provider_guardrail", map[string]any{"name": testGuardrailName})
+	if failed || strings.Contains(text, `"cors"`) {
+		t.Errorf("failed=%v: %s", failed, text)
+	}
+	if len(saved) != 1 || saved[0].Name != "cors" {
+		t.Errorf("saved %+v, want cors kept on the provider", saved)
+	}
 }
