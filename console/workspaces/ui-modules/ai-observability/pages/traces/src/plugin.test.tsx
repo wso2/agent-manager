@@ -19,8 +19,13 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import type { PluginRouteContribution } from "@agent-management-platform/types";
+import {
+  PLUGIN_MOUNT_POINTS,
+  type PluginPanelContribution,
+  type PluginRouteContribution,
+} from "@agent-management-platform/types";
 import { tracesPlugin } from "./plugin";
+import { ConfigureInstrumentationButton } from "./overview/ConfigureInstrumentationButton";
 
 describe("tracesPlugin", () => {
   const byId = Object.fromEntries(tracesPlugin.contributions.map((c) => [c.id, c]));
@@ -32,15 +37,27 @@ describe("tracesPlugin", () => {
       section: "observability",
       label: "Traces",
       locked: true,
-      placeholder: true,
       route: { path: "/org/:orgId/traces" },
     });
     expect(byId["org-coming-soon-page"]).toMatchObject({
       type: "route",
       level: "org",
-      placeholder: true,
       path: "/org/:orgId/traces",
     });
+  });
+
+  it("adds Configure instrumentation to agent overviews only while the module is on", async () => {
+    const action = byId["overview-setup-instrumentation"] as PluginPanelContribution;
+    expect(action).toMatchObject({
+      type: "panel",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
+    });
+    // The same activation as the module's other contributions: off when it isn't installed.
+    expect(action.useActivation).toBe(
+      (byId["setup-agent-steps"] as PluginPanelContribution).useActivation,
+    );
+    const { default: Button } = await action.load();
+    expect(Button).toBe(ConfigureInstrumentationButton);
   });
 
   it("loads the coming-soon page without a further chunk", async () => {

@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -197,6 +198,49 @@ func TestLogin_DiscoveryFailure(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+// A file-mode instance answers its protected-resource metadata with 503, since
+// it has no authorization server. Login without --username must say to use it.
+func TestLogin_NoIdentityProvider(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"message":"file sign-in","code":"IDENTITY_PROVIDER_REQUIRED"}`))
+	}))
+	defer srv.Close()
+	io, _, _, _ := iostreams.Test()
+
+	for name, secret := range map[string]string{"client_credentials": "s", "pkce": ""} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Login(context.Background(), LoginOptions{URL: srv.URL, ClientSecret: secret, IO: io,
+				OpenBrowser: func(string) error { t.Fatal("browser must not open"); return nil }})
+			if !errors.Is(err, ErrNoIdentityProvider) {
+				t.Fatalf("err = %v, want ErrNoIdentityProvider", err)
+			}
+			if !strings.Contains(err.Error(), "--username") {
+				t.Errorf("err = %v, want it to name --username", err)
+			}
+		})
+	}
+}
+
+// A 503 without the API's code, from a proxy or an IdP setup that is down, is a
+// discovery failure: it must not send the user to --username.
+func TestLogin_UnavailableMetadataIsNotFileMode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	io, _, _, _ := iostreams.Test()
+
+	_, err := Login(context.Background(), LoginOptions{URL: srv.URL, ClientSecret: "s", IO: io})
+	if err == nil || errors.Is(err, ErrNoIdentityProvider) || strings.Contains(err.Error(), "--username") {
+		t.Fatalf("err = %v, want a discovery failure that does not name --username", err)
+	}
+	if !strings.Contains(err.Error(), "503") {
+		t.Errorf("err = %v, want it to carry the status", err)
 	}
 }
 

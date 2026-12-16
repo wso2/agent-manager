@@ -197,7 +197,6 @@ var Settings = []Setting{
 	{Key: "CONSOLE_VALIDATE_ID_TOKEN", Group: "Console", Default: "", Description: "Validate ID tokens in the console."},
 	{Key: "CONSOLE_DISABLE_AUTH", Group: "Console", Default: "", Description: "Turn sign-in off (development only)."},
 	{Key: "CONSOLE_MAX_REQUEST_BODY_BYTES", Group: "Console", Default: "", Description: "Largest request the console sends."},
-	{Key: "CONSOLE_ENABLE_UI_MARKETPLACE", Group: "Console", Default: "", Description: "Show the UI module marketplace."},
 	{Key: "CONSOLE_PROMPTS_BASE_URL", Group: "Console", Default: "", Description: "Prompt catalog URL."},
 	{Key: "CONSOLE_GUARDRAILS_CATALOG_URL", Group: "Console", Default: "", Description: "Guardrail catalog URL."},
 	{Key: "CONSOLE_GUARDRAILS_DEFINITION_BASE_URL", Group: "Console", Default: "", Description: "Guardrail definitions URL."},

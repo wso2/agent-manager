@@ -76,15 +76,21 @@ async function settle<T>(use: () => T) {
 describe("filterGuardrailPolicies", () => {
   const all = [
     policy("pii-masking"),
-    policy("jwt-auth"),
-    policy("set-headers"),
     policy("aws-bedrock-guardrail"),
     policy("semantic-cache"),
     policy("semantic-prompt-guard"),
   ];
 
-  it("always hides infra/auth policies and hides capability-gated ones by default", () => {
+  it("hides capability-gated policies by default", () => {
     expect(filterGuardrailPolicies(all).map((p) => p.name)).toEqual(["pii-masking"]);
+  });
+
+  it("leaves policies the service sent to it, which are all guardrails", () => {
+    const custom = [policy("pii-masking"), policy("my-org-guardrail")];
+    expect(filterGuardrailPolicies(custom).map((p) => p.name)).toEqual([
+      "pii-masking",
+      "my-org-guardrail",
+    ]);
   });
 
   it("shows a capability-gated policy only when its capability is on", () => {

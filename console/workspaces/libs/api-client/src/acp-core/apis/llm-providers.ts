@@ -133,14 +133,14 @@ export async function deleteLLMProvider(
 }
 
 /** Ends a module's management of the provider: it stays, as one users may change or delete. */
-export async function releaseLLMProvider(
+export async function detachLLMProvider(
   params: DeleteLLMProviderPathParams,
   getToken?: () => Promise<string>,
 ): Promise<LLMProviderResponse> {
   const id = encodeRequired(params.providerId, "providerId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPOST(`${PROVIDERS}/${id}/release`, {}, { token });
+  const res = await httpPOST(`${PROVIDERS}/${id}/detach`, {}, { token });
   if (!res.ok) throw await res.json();
   return providerFromDocument((await res.json()) as LLMProviderDocument);
 }

@@ -57,7 +57,7 @@ const (
 	ActionMCPServerCreate           Action = "mcp_server:create"
 	ActionMCPServerUpdate           Action = "mcp_server:update"
 	// A module, or an administrator, ended a module's management of a core resource; the row stays.
-	ActionManagedResourceRelease Action = "managed_resource:release"
+	ActionManagedResourceDetach Action = "managed_resource:detach"
 
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
@@ -188,8 +188,8 @@ func init() {
 	} {
 		RegisterDetailSchema(a, managed)
 	}
-	Register(ActionManagedResourceRelease, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionManagedResourceRelease, map[string]FieldKind{"module": KindName, "kind": KindEnum})
+	Register(ActionManagedResourceDetach, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionManagedResourceDetach, map[string]FieldKind{"module": KindName, "kind": KindEnum})
 
 	// Credential lifecycle. All critical: these grant or withdraw access.
 	// An identity provider decides where the platform registers OAuth2 clients and with which credential.

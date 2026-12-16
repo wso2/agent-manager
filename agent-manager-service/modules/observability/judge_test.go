@@ -117,6 +117,7 @@ func TestJudgeConnectionRefusals(t *testing.T) {
 		"a query":           {"baseUrl": "https://llm.example.com/v1?key=" + judgeKey, "model": "m"},
 		"a fragment":        {"baseUrl": "https://llm.example.com/v1#x", "model": "m"},
 		"no host":           {"baseUrl": "https:///v1", "model": "m"},
+		"a port, no host":   {"baseUrl": "https://:443/v1", "model": "m"},
 		"no model":          {"baseUrl": "https://llm.example.com", "apiKey": judgeKey},
 		"a padded model":    {"baseUrl": "https://llm.example.com", "model": " m"},
 		"an empty key":      {"baseUrl": "https://llm.example.com", "model": "m", "apiKey": ""},

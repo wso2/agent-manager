@@ -230,11 +230,11 @@ Only the control part's own settings, `otlp-endpoint` and `query-url`, go in `am
 
 ## Send traces
 
-Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Setup Agent** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and gets the key ([Span keys](#span-keys)).
+Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their span key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Configure instrumentation** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and gets the key ([Span keys](#span-keys)).
 
 ### Span keys
 
-An agent's span key is signed by observability-query, not by `amp-api`. The console's **Setup Agent** panel, `amctl agent create --provisioning external` and the MCP tool `create_external_agent` get one from `amp-api`:
+An agent's span key is signed by observability-query, not by `amp-api`. The console's **Configure instrumentation** panel, `amctl agent create --provisioning external` and the MCP tool `create_external_agent` get one from `amp-api`:
 
 ```
 POST /api/v1/observability/agents/{agentName}/span-key?project=<project>
@@ -432,7 +432,7 @@ When one side is down:
 
 ## Deleted agents
 
-Deleting an agent deletes its monitors and writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's monitors, runs and totals from its own database and the agent's spans with the cleaner login, and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
+Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's monitors, runs and totals from its own database and the agent's spans with the cleaner login, and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
 
 ## Health
 

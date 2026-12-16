@@ -307,9 +307,9 @@ func TestAuditIsWrittenAfterCommitOnly(t *testing.T) {
 		if _, err := managedv1.Apply(u, managedv1.LLMProvider, newer); err != nil { // stale: no record
 			return err
 		}
-		return managedv1.Release(u, managedv1.LLMProvider, "kept")
+		return managedv1.Detach(u, managedv1.LLMProvider, "kept")
 	}))
-	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceRelease}, rec.actions())
+	assert.Equal(t, []audit.Action{audit.ActionLLMProviderCreate, audit.ActionLLMProviderUpdate, audit.ActionManagedResourceDetach}, rec.actions())
 }
 
 // The core refuses to boot a module that manages a kind it does not offer.

@@ -40,10 +40,11 @@ export const AgentListing: React.FC = () => {
   const location = useLocation();
   const canCreate = useFeatureAccess("agent_create");
   // The empty state carries its own create button, so the header one waits for data.
+  // Outside a project (every project's agents) there is no project to create in.
   const { data, isLoading, error } = useListAgents({ orgName: orgId, projName: projectId });
-  const hasAgents = (data?.agents?.length ?? 0) > 0;
+  const hasAgents = !!projectId && (data?.agents?.length ?? 0) > 0;
   // A project with no agents gets a page-wide invitation instead of an empty table.
-  const isEmpty = !isLoading && !error && !!data && !hasAgents;
+  const isEmpty = !!projectId && !isLoading && !error && !!data && !hasAgents;
   const openNewAgent = () =>
     navigate(
       generatePath(absoluteRouteMap.children.org.children.projects.children.newAgent.path, {
@@ -56,14 +57,17 @@ export const AgentListing: React.FC = () => {
   return (
     <PageLayout
       title="Agents"
-      description="Register, trace, and govern the agents in this project."
+      description={
+        projectId
+          ? "Register, trace, and govern the agents in this project."
+          : "Trace and govern the agents in every project of this organization."
+      }
       avatar={null}
       actions={
         hasAgents && canCreate && (
         <Button
           variant="contained"
           color="primary"
-          size="small"
           startIcon={<Add size={16} />}
           onClick={openNewAgent}
         >

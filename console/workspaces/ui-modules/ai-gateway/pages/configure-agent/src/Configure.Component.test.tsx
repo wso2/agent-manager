@@ -48,6 +48,10 @@ vi.mock("./Configure/subComponents/AddMCPToolConfigPanel", () => ({
   AddMCPToolConfigPanel: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
     open ? <button onClick={onClose}>close add tool panel</button> : null,
 }));
+vi.mock("./Configure/subComponents/AddLLMConfigPanel", () => ({
+  AddLLMConfigPanel: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? <button onClick={onClose}>close add LLM panel</button> : null,
+}));
 
 import { ConfigureComponent } from "./Configure.Component";
 
@@ -98,10 +102,20 @@ describe("ConfigureComponent", () => {
     expect(screen.getByRole("tab", { name: "LLM Configurations" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("openai-chat")).toBeInTheDocument();
     expect(screen.getByText("anthropic-chat")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add LLM configuration" })).toHaveAttribute(
-      "href",
-      "/org/o/project/p/agents/a/configure/llm-providers/add",
-    );
+  });
+
+  it("adds LLM configurations through the side panel, like tool configurations", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Add LLM configuration" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("add=llm");
+    fireEvent.click(screen.getByRole("button", { name: "close add LLM panel" }));
+    expect(screen.queryByRole("button", { name: "close add LLM panel" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).not.toHaveTextContent("add=");
+  });
+
+  it("opens the add drawer a link asks for", () => {
+    renderPage("?tab=llm&add=llm");
+    expect(screen.getByRole("button", { name: "close add LLM panel" })).toBeInTheDocument();
   });
 
   it("shows a loading skeleton instead of the table", () => {
@@ -115,7 +129,7 @@ describe("ConfigureComponent", () => {
     state.llm = configs([]);
     renderPage();
     expect(screen.getByText("No LLM configurations added yet")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add LLM configuration" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add LLM configuration" })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Search LLM configurations")).not.toBeInTheDocument();
   });
 
