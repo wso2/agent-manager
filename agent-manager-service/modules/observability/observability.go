@@ -132,7 +132,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, hub: h, log: rt.Logger()}.agentDeleted)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
-	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(keys))
+	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(gatewayKeys{keyRequests: keys, endpoint: setup.GatewayOTLPEndpoint}))
 	return nil
 }
 

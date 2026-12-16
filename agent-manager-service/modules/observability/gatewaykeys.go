@@ -32,7 +32,18 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-var _ spankeyv1.GatewayIssuer = keyRequests{}
+var _ spankeyv1.GatewayIssuer = gatewayKeys{}
+
+// gatewayKeys is the gateway keys capability: key requests, and the collector's address for gateways.
+type gatewayKeys struct {
+	keyRequests
+	endpoint string
+}
+
+// GatewayEndpoint is the module's gateway-otlp-endpoint setting, the same for every organization.
+func (g gatewayKeys) GatewayEndpoint(context.Context, string) (string, error) {
+	return g.endpoint, nil
+}
 
 // GatewayKey asks the gateway's plane for a gateway key on the channel and waits for it, as AgentKey does. The request's ID is the key's: the signer names its key pair after it, so a key nobody read can be cancelled.
 func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyRequest) (spankeyv1.GatewayKey, error) {

@@ -28,12 +28,15 @@ import (
 	"time"
 )
 
-// Key is a gateway key as listed; the key itself is stored nowhere.
+// Key is a gateway key as listed; the key itself is stored nowhere. SentSeq
+// orders the keys made to send over the gateway's connection; it is 0 for
+// every other key.
 type Key struct {
 	ID        string    `gorm:"column:id;primaryKey"`
 	OrgID     string    `gorm:"column:org_id"`
 	GatewayID string    `gorm:"column:gateway_id"`
 	CreatedAt time.Time `gorm:"column:created_at"`
+	SentSeq   int64     `gorm:"column:sent_seq"`
 }
 
 // TableName is the module's gateway keys table.

@@ -40,11 +40,15 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
@@ -244,5 +248,125 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	cols, err := rows.Columns()
 	require.NoError(t, rows.Close())
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at"}, cols, "the list holds no key")
+	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent_seq"}, cols, "the list holds no key")
+}
+
+// controller records what amp-api sends one gateway controller.
+type controller struct {
+	mu   sync.Mutex
+	sent [][]byte
+}
+
+func (c *controller) Send(m []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sent = append(c.sent, append([]byte(nil), m...))
+	return nil
+}
+
+func (*controller) Close(int, string) error              { return nil }
+func (*controller) SetReadDeadline(time.Time) error      { return nil }
+func (*controller) SetWriteDeadline(time.Time) error     { return nil }
+func (*controller) EnablePongHandler(func(string) error) {}
+func (*controller) SendPing() error                      { return nil }
+
+// tracing is the tracing events sent so far, as their payloads; any other message fails the test.
+func (c *controller) tracing(t *testing.T) []gwtracing.Payload {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]gwtracing.Payload, 0, len(c.sent))
+	for _, m := range c.sent {
+		var env struct {
+			Type    string            `json:"type"`
+			Payload gwtracing.Payload `json:"payload"`
+		}
+		require.NoError(t, json.Unmarshal(m, &env))
+		require.Equal(t, gwtracing.EventType, env.Type)
+		out = append(out, env.Payload)
+	}
+	return out
+}
+
+// TestObservabilityGatewayTracingEvent: a gateway controller that accepts it
+// is sent the collector's address with a gateway key observability-query
+// signed over the channel; cancelling that key sends a new one, and the
+// cancel reaches the data plane. A controller that doesn't accept the event
+// gets nothing, and no key is logged on either side.
+func TestObservabilityGatewayTracingEvent(t *testing.T) {
+	t.Setenv("MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT", "http://otel-collector:4319")
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	ctx := context.Background()
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+	w.planeKeys(t, signer)
+
+	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	hubCfg := eventhub.DefaultSQLBackendConfig()
+	hubCfg.PollInterval = 20 * time.Millisecond
+	hub, err := eventhub.NewSQLBackend(w.db, log, hubCfg)
+	require.NoError(t, err)
+	require.NoError(t, hub.Initialize())
+	t.Cleanup(func() { _ = hub.Close() })
+	manager := websocket.NewManager(websocket.DefaultManagerConfig(), hub)
+	t.Cleanup(manager.Shutdown)
+	keys := gwspankey.NewService(w.db, gwconfig.Settings{}, fixedOrg(""), log)
+	keys.Use(func() (spankeyv1.GatewayIssuer, bool) {
+		return coreext.Lookup[spankeyv1.GatewayIssuer](spankeyv1.GatewayKeys.ID())
+	})
+	keys.UseChanged(gwsvc.NewGatewayEventsService(hub).PublishTracingChanged)
+	pusher := gwtracing.New(keys, log)
+	manager.UseTracing(pusher.Changed)
+	connect := func(gatewayID string, accepts bool) *controller {
+		c := &controller{}
+		require.NoError(t, hub.RegisterGateway(gatewayID))
+		conn, err := manager.Register(gatewayID, c, "")
+		require.NoError(t, err)
+		if accepts {
+			pusher.Connected(conn, w.a.id)
+		}
+		t.Cleanup(func() {
+			pusher.Disconnected(conn)
+			manager.Unregister(gatewayID, conn.ConnectionID)
+		})
+		return c
+	}
+	gw := gwtest.GatewayIn(t, w.db, w.a.id, "both")
+	released := gwtest.GatewayIn(t, w.db, w.a.id, "both")
+	toGW := connect(gw.UUID.String(), true)
+	toReleased := connect(released.UUID.String(), false)
+
+	require.Eventually(t, func() bool { return len(toGW.tracing(t)) == 1 }, 15*time.Second, 50*time.Millisecond, "the tracing event")
+	first := toGW.tracing(t)[0]
+	assert.Equal(t, "http://otel-collector:4319", first.Endpoint)
+	claims, ok := gatewayKeyAt(t, signer, first.Token)
+	require.True(t, ok, "the sent key doesn't verify at the keys URL")
+	assert.Equal(t, gw.UUID.String(), claims["sub"])
+	assert.Equal(t, w.a.id, claims["org_id"])
+	firstID, _ := claims["jti"].(string)
+
+	// Cancelling the sent key sends the gateway a new one, and the cancel reaches the data plane.
+	require.NoError(t, keys.Cancel(ctx, w.a.id, gw.UUID.String(), firstID))
+	require.Eventually(t, func() bool { return len(toGW.tracing(t)) == 2 }, 15*time.Second, 50*time.Millisecond,
+		"the tracing event after a cancel")
+	second := toGW.tracing(t)[1]
+	claims, ok = gatewayKeyAt(t, signer, second.Token)
+	require.True(t, ok, "the new sent key doesn't verify at the keys URL")
+	assert.NotEqual(t, firstID, claims["jti"])
+	require.Eventually(t, func() bool {
+		_, ok := gatewayKeyAt(t, signer, first.Token)
+		return !ok
+	}, 10*time.Second, 50*time.Millisecond, "the cancelled sent key")
+
+	time.Sleep(200 * time.Millisecond)
+	assert.Len(t, toGW.tracing(t), 2, "a third tracing event")
+	assert.Empty(t, toReleased.tracing(t), "a controller that doesn't accept the event was sent something")
+	require.Eventually(t, func() bool { return w.gatewayKeyWorkLeft(t) == 0 }, 10*time.Second, 50*time.Millisecond,
+		"a key request, its message or a cancel is left")
+	for _, key := range []string{first.Token, second.Token} {
+		for _, part := range strings.Split(key, ".") {
+			assert.NotContains(t, w.logs.String(), part, "a part of a gateway key is logged")
+		}
+	}
 }
