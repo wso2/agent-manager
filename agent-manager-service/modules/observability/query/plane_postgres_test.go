@@ -22,6 +22,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,9 +43,14 @@ func scratchPlaneDB(t *testing.T) (*gorm.DB, bool) {
 		return nil, false
 	}
 	server := config.GetConfig().DBServer
+	// The plane makes its own tables, so it logs in as the admin role, the way dbtest.PostgresAdmin picks it.
+	user, password := server.User, server.Password
+	if u := os.Getenv("TEST_DB_ADMIN_USER"); u != "" {
+		user, password = u, os.Getenv("TEST_DB_ADMIN_PASSWORD")
+	}
 	c := planedb.Config{
 		URL:  fmt.Sprintf("postgres://%s:%d/%s?sslmode=disable", server.Host, server.Port, dbtest.ScratchPostgres(t, "obsplane")),
-		User: server.User, Password: server.Password,
+		User: user, Password: password,
 	}
 	db, err := planedb.Open(context.Background(), c, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
