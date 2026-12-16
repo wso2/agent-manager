@@ -4452,8 +4452,8 @@ func (s *agentConfigurationService) boundProviderNames(ctx context.Context, ouID
 		case err == nil && proxy != nil:
 			mappings["mcp-ref"] = models.EnvModelConfigRequest{ProviderName: mcpProxyAuditName(proxy)}
 		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
-			s.logger.Warn("Could not name the MCP proxy for the configuration's audit record",
-				"configUUID", config.UUID, "err", err)
+			logger.GetLogger(ctx).Warn("Could not name the MCP proxy for the configuration's audit record",
+				"ouID", ouID, "configUUID", config.UUID, "err", err)
 		}
 	}
 	providerIDs := make([]string, 0, len(config.EnvMappings))
@@ -4466,8 +4466,8 @@ func (s *agentConfigurationService) boundProviderNames(ctx context.Context, ouID
 	if len(providerIDs) > 0 && s.llmProviderRepo != nil {
 		providers, err := s.llmProviderRepo.ListByUUIDs(ctx, providerIDs, ouID)
 		if err != nil {
-			s.logger.Warn("Could not name the LLM providers for the configuration's audit record",
-				"configUUID", config.UUID, "err", err)
+			logger.GetLogger(ctx).Warn("Could not name the LLM providers for the configuration's audit record",
+				"ouID", ouID, "configUUID", config.UUID, "err", err)
 		}
 		for _, provider := range providers {
 			if provider.Artifact != nil {
