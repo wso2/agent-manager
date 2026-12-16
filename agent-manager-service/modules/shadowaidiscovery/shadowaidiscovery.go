@@ -166,15 +166,21 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 }
 
-// Start mounts the module's routes: platform connections, scans and the agents they found.
+// Start mounts the module's routes (platform connections, scans and the agents they found) and starts the scan
+// worker.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	allowPrivate, err := allowPrivateEndpoints(rt.Config(settingAllowPrivateEndpoints))
 	if err != nil {
 		return err
 	}
 	log := rt.Logger()
-	svc := services.NewShadowAgentService(repositories.NewShadowAgentRepository(rt.DB()), newConnectors(allowPrivate, log),
-		rt.Core(), rt.Secrets(), allowPrivate, log)
+	repo := repositories.NewShadowAgentRepository(rt.DB())
+	connectors := newConnectors(allowPrivate, log)
+	svc := services.NewShadowAgentService(repo, connectors, rt.Core(), rt.Secrets(), allowPrivate, log)
+	// The scan worker runs the queued scans. It runs on every replica; each scan is claimed with a lease, so one
+	// worker runs it, and another takes it over if that worker dies.
+	scanner := services.NewShadowAgentScanner(repo, connectors, rt.Secrets(), log)
+	rt.Go("scanner", scanner.Run)
 	// A connection is an organization's first row here: the core creates the organization first, if no core route
 	// has yet.
 	ensureOrg := func(r *http.Request, orgID string) error {

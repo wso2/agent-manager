@@ -457,7 +457,13 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, orgID string, i
 
 // runtimeConnection reads a connection's credential, for a connector.
 func (s *shadowAgentService) runtimeConnection(ctx context.Context, c *models.ShadowConnection) (sa.Connection, error) {
-	secret, err := s.readSecret(ctx, c)
+	return runtimeConnection(ctx, s.secrets, c)
+}
+
+// runtimeConnection is c with its stored credential, as a connector reads it.
+// The service's test and the scan worker use it.
+func runtimeConnection(ctx context.Context, secrets modkit.Secrets, c *models.ShadowConnection) (sa.Connection, error) {
+	secret, err := readSecret(ctx, secrets, c)
 	if err != nil {
 		return sa.Connection{}, err
 	}
@@ -469,8 +475,12 @@ func (s *shadowAgentService) runtimeConnection(ctx context.Context, c *models.Sh
 // code scan asks for the Git token on the customer's machine, and an
 // inventory's agents come from uploaded files.
 func (s *shadowAgentService) readSecret(ctx context.Context, c *models.ShadowConnection) (models.ShadowConnectionSecret, error) {
+	return readSecret(ctx, s.secrets, c)
+}
+
+func readSecret(ctx context.Context, secrets modkit.Secrets, c *models.ShadowConnection) (models.ShadowConnectionSecret, error) {
 	var secret models.ShadowConnectionSecret
-	value, err := s.secrets.Get(ctx, c.OrgID, shadowSecretPath(c.ID))
+	value, err := secrets.Get(ctx, c.OrgID, shadowSecretPath(c.ID))
 	if errors.Is(err, modkit.ErrNotFound) {
 		return secret, nil
 	}
