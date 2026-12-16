@@ -190,7 +190,7 @@ func TestListReadsEveryPage(t *testing.T) {
 			List  []map[string]any `json:"list"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(out.String()), &env); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
 		t.Fatal(err)
 	}
 	if env.Data.Count != total || len(env.Data.List) != total {
