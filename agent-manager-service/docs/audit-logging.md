@@ -334,7 +334,7 @@ The operations below emit a record describing what actually changed, not just th
 | OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
-| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
+| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:detach` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
@@ -405,7 +405,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |
 | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
-| `managed_resource:release` | config | 2 notice | `module`, `kind` |
+| `managed_resource:detach` | config | 2 notice | `module`, `kind` |
 | `mcp_server:read` | read | 1 info | — |
 | `oauth2_key:create` | credential | 4 critical | `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |
 | `oauth2_key:delete` | credential | 4 critical | `clientKept`, `consumerKey`, `displayName`, `identityProviderHandle`, `keyHandle` |

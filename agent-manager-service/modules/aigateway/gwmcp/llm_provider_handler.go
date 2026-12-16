@@ -33,6 +33,11 @@ func NewLLMProviderHandler(providerSvc *gwsvc.LLMProviderService, deploymentSvc 
 	return &LLMProviderHandler{providerSvc: providerSvc, deploymentSvc: deploymentSvc}
 }
 
+// GetLLMProvider reads the provider by handle or UUID.
+func (h *LLMProviderHandler) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error) {
+	return h.providerSvc.Get(ctx, providerID, ouID)
+}
+
 // AddLLMProviderToCatalog puts the provider back in the catalog, the console's
 // catalog toggle, resolving the handle or UUID to the UUID the toggle keys on.
 // A provider already in the catalog is returned as it is.
@@ -49,6 +54,12 @@ func (h *LLMProviderHandler) AddLLMProviderToCatalog(ctx context.Context, ouID s
 
 func (h *LLMProviderHandler) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
 	return h.providerSvc.ListAvailableLLMPolicies(ctx, ouID, providerID)
+}
+
+// ListDeployableLLMGuardrails is the catalog a provider's guardrails are checked
+// against before saving: its gateways', or the org's when it is on none.
+func (h *LLMProviderHandler) ListDeployableLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+	return h.providerSvc.ListDeployableLLMPolicies(ctx, ouID, providerID)
 }
 
 // UpdateLLMProviderGuardrails sets the provider's guardrails to change(its
@@ -80,7 +91,7 @@ func (h *LLMProviderHandler) UpdateLLMProviderGuardrails(
 	// Get resolves a handle or a UUID, but the update path keys on the UUID
 	// alone, so use the one the lookup resolved to from here on.
 	providerID = provider.UUID.String()
-	// Before the placement read: a release the guard learns of drops the import's placement.
+	// Before the placement read: a detach the guard learns of drops the import's placement.
 	if err := h.providerSvc.RequireEditableLoaded(ctx, ouID, provider); err != nil {
 		return nil, nil, err
 	}

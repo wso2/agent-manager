@@ -21,7 +21,7 @@ CREATE TABLE mod_ai_gateway_import_claims (
     kind NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
     handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     core_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    released BIT NOT NULL,
+    detached BIT NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY NONCLUSTERED (org_id, kind, handle),
     CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),

@@ -378,7 +378,7 @@ func TestImportProviderRefusedWhenTemplateRefused(t *testing.T) {
 	assert.Zero(t, f.managed.DoCalls)
 }
 
-func TestImportProviderReleasedDropsPlacements(t *testing.T) {
+func TestImportProviderDetachedDropsPlacements(t *testing.T) {
 	f := newTemplateFixture(t)
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := f.providerItem(t, "/openai", at)
@@ -390,7 +390,7 @@ func TestImportProviderReleasedDropsPlacements(t *testing.T) {
 	resp := f.run(newer)
 
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
-	assert.Equal(t, msgReleased, resp.Artifacts[newer.DPID].Error)
+	assert.Equal(t, msgDetached, resp.Artifacts[newer.DPID].Error)
 	mark, err := f.imports.Mark(context.Background(), nil, f.ouID, uuid.MustParse(id))
 	require.NoError(t, err)
 	assert.Nil(t, mark)
@@ -398,7 +398,7 @@ func TestImportProviderReleasedDropsPlacements(t *testing.T) {
 	assert.False(t, ok, "the placement is gone")
 	claim := f.providerClaim(t)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 }
 
 func TestImportProviderUserTwin(t *testing.T) {

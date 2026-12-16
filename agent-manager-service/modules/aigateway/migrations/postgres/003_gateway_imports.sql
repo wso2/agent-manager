@@ -19,7 +19,7 @@ CREATE TABLE mod_ai_gateway_import_claims (
     kind VARCHAR(30) NOT NULL,
     handle VARCHAR(255) NOT NULL,
     core_id UUID NOT NULL,
-    released BOOLEAN NOT NULL,
+    detached BOOLEAN NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
     CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))

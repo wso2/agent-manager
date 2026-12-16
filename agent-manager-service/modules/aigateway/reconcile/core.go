@@ -241,7 +241,7 @@ func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.
 }
 
 // refuseImport is the read-only backstop behind the services' guard: a gateway owns an artifact it created, so the
-// core never deploys, undeploys or restores one. It does not ask the core whether the row was released.
+// core never deploys, undeploys or restores one. It does not ask the core whether the row was detached.
 func (c *Core) refuseImport(ctx context.Context, tx *gorm.DB, ref gwmodels.ArtifactRef) error {
 	if c.imports == nil {
 		return nil

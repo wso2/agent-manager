@@ -135,6 +135,13 @@ export class AmpApi {
     return this.delete(`${this.gw}/budgets/${name}`);
   }
 
+  /** Whether a module is on, from the runtime config the console reads too. */
+  async moduleOn(name: string): Promise<boolean> {
+    const { status, body } = await this.get('/api/v1/config');
+    expect(status, 'GET /api/v1/config').toBe(200);
+    return Array.isArray(body?.modules) && body.modules.includes(name);
+  }
+
   async get(path: string): Promise<{ status: number; body: any }> {
     const res = await this.ctx.get(path);
     let body: any;

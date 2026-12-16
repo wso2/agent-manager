@@ -188,6 +188,112 @@ describe("TopNavigation", () => {
     );
   });
 
+  it.each([
+    ["agents", "/org/acme/agents", "/org/acme/project/p1/agents"],
+    ["events", "/org/acme/events", "/org/acme/project/p1/events"],
+  ])("keeps %s when switching between the org and a project", (_page, orgPath, projectPath) => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    // Org Events also needs the events scopes.
+    mocks.userInfo = { scope: "amp:events:read" };
+
+    // Org level -> pick a project: that project's version of the page. (Org Agents
+    // selects "All projects", so its menu is a switch menu.)
+    const { unmount } = renderAt(orgPath);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^(Select or create a project|Switch project)$/,
+        hidden: true,
+      }),
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Project One", hidden: true })).toHaveAttribute(
+      "href",
+      projectPath,
+    );
+    unmount();
+
+    // Project level -> the org link: the org's version of the page.
+    renderAt(projectPath);
+    expect(screen.getByRole("button", { name: "Acme Corp", hidden: true })).toHaveAttribute(
+      "href",
+      orgPath,
+    );
+  });
+
+  it("opens the org root, not org Events, from project Events without the events scopes", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/project/p1/events");
+    expect(screen.getByRole("button", { name: "Acme Corp", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme",
+    );
+  });
+
+  it("reads All projects on the org's Agents page", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/agents");
+    expect(screen.getByRole("button", { name: "All projects", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/agents",
+    );
+  });
+
+  it("offers All projects inside a project's Agents and an agent's pages", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/project/p1/agents/a1/builds");
+    fireEvent.click(screen.getByRole("button", { name: "Switch project", hidden: true }));
+    expect(screen.getByRole("menuitemradio", { name: "All projects", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/agents",
+    );
+  });
+
+  it.each(["/org/acme/gateways", "/org/acme/events", "/org/acme/project/p1/settings"])(
+    "has no All projects entry outside Agents (%s)",
+    (path) => {
+      mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+      renderAt(path);
+      expect(screen.queryByRole("button", { name: "All projects", hidden: true })).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /^(Select or create a project|Switch project)$/,
+          hidden: true,
+        }),
+      );
+      expect(
+        screen.queryByRole("menuitemradio", { name: "All projects", hidden: true }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("opens a project's overview from an org page it has no version of", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/gateways");
+    fireEvent.click(screen.getByRole("button", { name: "Select or create a project", hidden: true }));
+    expect(screen.getByRole("menuitemradio", { name: "Project One", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/project/p1",
+    );
+  });
+
+  it("keeps Agents when leaving an agent's page from the header", () => {
+    mocks.projects = {
+      list: [
+        { metadata: { name: "p1" }, spec: { displayName: "Project One" } },
+        { metadata: { name: "p2" }, spec: { displayName: "Project Two" } },
+      ],
+    };
+    renderAt("/org/acme/project/p1/agents/a1/builds");
+    expect(screen.getByRole("button", { name: "Acme Corp", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/agents",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch project", hidden: true }));
+    expect(screen.getByRole("menuitemradio", { name: "Project Two", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/project/p2/agents",
+    );
+  });
+
   it("does not offer an agent switcher; an agent's pages are tabs on the page", () => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
     mocks.agents = { agents: [{ name: "a1", displayName: "Agent One" }] };
@@ -196,10 +302,10 @@ describe("TopNavigation", () => {
     expect(
       screen.queryByRole("button", { name: "Select or create an agent", hidden: true }),
     ).not.toBeInTheDocument();
-    // Agent-detail pages are not carried over to the project link.
+    // An agent's pages belong to Agents: the project link opens its agents.
     expect(screen.getByRole("button", { name: "Project One", hidden: true })).toHaveAttribute(
       "href",
-      "/org/acme/project/p1",
+      "/org/acme/project/p1/agents",
     );
   });
 });

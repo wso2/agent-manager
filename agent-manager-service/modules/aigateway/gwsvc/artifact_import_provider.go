@@ -257,7 +257,7 @@ func (i *providerImporter) removedSince(ctx context.Context, tx *gorm.DB, in imp
 	if err != nil {
 		return "", fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return "", nil
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)
@@ -327,7 +327,7 @@ func (i *providerImporter) placement(in importInput, artifactID uuid.UUID) gwmod
 	}
 }
 
-// refused handles a provider handle the core would not give the module. It returns nil after a release, so that
+// refused handles a provider handle the core would not give the module. It returns nil after a detach, so that
 // clean-up commits and the item's error is reported once the unit is done.
 func (i *providerImporter) refused(
 	ctx context.Context, u modkit.ManagedTx, in importInput, clash *modkit.ClashError, itemErr *error,
@@ -338,8 +338,8 @@ func (i *providerImporter) refused(
 	if err != nil {
 		return err
 	}
-	if verdict == clashReleased {
-		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindProvider, clash.ID); err != nil {
+	if verdict == clashDetached {
+		if err := dropDetachedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindProvider, clash.ID); err != nil {
 			return err
 		}
 	}
@@ -354,7 +354,7 @@ func (i *providerImporter) remove(ctx context.Context, in importInput) importOut
 	if err != nil {
 		return importOutcome{Err: fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)}
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return importOutcome{}
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)

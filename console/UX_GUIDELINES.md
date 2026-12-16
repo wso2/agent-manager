@@ -19,8 +19,9 @@ Use Oxygen UI (`@wso2/oxygen-ui`, `@wso2/oxygen-ui-icons-react`) components and 
 
 ## 2. Create and edit happen on pages, not drawers
 
-- **Create and edit are full pages** with their own routes (`…/create`, `…/edit/:id`). Don't open a drawer to create or edit a resource.
-- **Drawers are only for** a details view, or a small configuration that belongs to the current page (a few fields, no navigation).
+- **Create and edit are full pages** with their own routes (`…/create`, `…/edit/:id`) for organization- and project-level resources. Don't open a drawer to create or edit one.
+- **Agent-level resources are created in drawers.** Inside an agent (its LLM and tool configurations, for example), create opens a right-side drawer over the agent's page, keyed by a URL parameter (such as `?add=llm`) so it survives a reload. The drawer may pick from a catalog, hold nested drawers (a guardrail picker) and link out to create a missing org-level resource. Once created, the resource is edited on its own page.
+- **Otherwise, drawers are only for** a details view, or a small configuration that belongs to the current page (a few fields, no navigation).
 - Confirmation of destructive actions uses the confirmation dialog (`useConfirmationDialog`), not a drawer.
 
 Create/edit pages must:
@@ -45,7 +46,7 @@ Build lists with `ResourceListShell` (`@agent-management-platform/shared-compone
 
 ### Managed resources
 
-A resource a module manages (`status.managed` on its document, such as an LLM provider imported from a gateway) shows a `ManagedBadge` ("Managed by AI Gateway · prod-eu") next to its name in lists and on its pages. Its fields other than the description are read-only, with an info `Alert` giving `managedLockReason`; its Delete stays visible but disabled, with the same reason as a tooltip; and users who may delete it also get a Release action, confirmed in a dialog, which leaves it to them. This is a different refusal from the AI Gateway's 403 `ARTIFACT_READ_ONLY` on a gateway artifact's sub-resources (placement, gateway config, restore): 409 `MANAGED_FIELD_LOCKED` and `MANAGED_BY_MODULE` protect what the module owns on a core resource, while the 403 refuses an operation the gateway does not offer for imports.
+A resource a module manages (`status.managed` on its document, such as an LLM provider imported from a gateway) shows a `ManagedBadge` ("Managed by AI Gateway · prod-eu") next to its name in lists and on its pages. Its fields other than the description are read-only, with an info `Alert` giving `managedLockReason`; its Delete stays visible but disabled, with the same reason as a tooltip; and users who may delete it also get a Detach action, confirmed in a dialog, which leaves it to them. This is a different refusal from the AI Gateway's 403 `ARTIFACT_READ_ONLY` on a gateway artifact's sub-resources (placement, gateway config, restore): 409 `MANAGED_FIELD_LOCKED` and `MANAGED_BY_MODULE` protect what the module owns on a core resource, while the 403 refuses an operation the gateway does not offer for imports.
 
 ## 4. Resource (view) pages
 

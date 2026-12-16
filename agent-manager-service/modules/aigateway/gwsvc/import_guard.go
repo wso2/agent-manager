@@ -45,7 +45,7 @@ var listedKinds = map[string]string{
 
 // ImportGuard keeps the module's own pages from changing what a gateway manages. An artifact is imported while it
 // has a mark and, when the mark names a core row, while the core still lists that row as managed. The module learns
-// of a release lazily: a guard call that finds the row gone cleans the import up.
+// of a detach lazily: a guard call that finds the row gone cleans the import up.
 //
 // Guard calls may write, so a service calls them before it opens a transaction or takes a lock.
 type ImportGuard struct {
@@ -80,14 +80,14 @@ func (g *ImportGuard) listed(ctx context.Context, ouID, coreKind, coreID string)
 	return false, nil
 }
 
-// release cleans up the import of a core row that is no longer managed, in its own transaction.
-func (g *ImportGuard) release(ctx context.Context, ouID, coreKind, coreID string) error {
+// detach cleans up the import of a core row that is no longer managed, in its own transaction.
+func (g *ImportGuard) detach(ctx context.Context, ouID, coreKind, coreID string) error {
 	return dbx.RetryTx(ctx, g.db, func(tx *gorm.DB) error {
-		return dropReleasedImport(ctx, tx, g.imports, g.deployments, ouID, coreKind, coreID)
+		return dropDetachedImport(ctx, tx, g.imports, g.deployments, ouID, coreKind, coreID)
 	})
 }
 
-// Imported reports whether the artifact is still an import. It cleans up an import whose core row was released.
+// Imported reports whether the artifact is still an import. It cleans up an import whose core row was detached.
 func (g *ImportGuard) Imported(ctx context.Context, ouID string, artifactID uuid.UUID) (bool, error) {
 	mark, err := g.imports.Mark(ctx, nil, ouID, artifactID)
 	if err != nil {
@@ -106,7 +106,7 @@ func (g *ImportGuard) Imported(ctx context.Context, ouID string, artifactID uuid
 	if listed {
 		return true, nil
 	}
-	return false, g.release(ctx, ouID, *mark.CoreKind, *mark.CoreID)
+	return false, g.detach(ctx, ouID, *mark.CoreKind, *mark.CoreID)
 }
 
 // RequireEditable is nil, or gwerr.ErrArtifactReadOnly while the artifact is an import.
@@ -128,7 +128,7 @@ func (g *ImportGuard) RequireTemplateEditable(ctx context.Context, ouID, handle 
 	if err != nil {
 		return fmt.Errorf("failed to read the claim on template %q: %w", handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return nil
 	}
 	listed, err := g.listed(ctx, ouID, gwmodels.CoreKindTemplate, claim.CoreID)
@@ -138,11 +138,11 @@ func (g *ImportGuard) RequireTemplateEditable(ctx context.Context, ouID, handle 
 	if listed {
 		return gwerr.ErrArtifactReadOnly
 	}
-	return g.release(ctx, ouID, gwmodels.CoreKindTemplate, claim.CoreID)
+	return g.detach(ctx, ouID, gwmodels.CoreKindTemplate, claim.CoreID)
 }
 
 // StillImported is the marks whose core row is still managed, or that name no core row. It reads only, so a
-// release is left for a later guard call to clean up. It lists each core kind once.
+// detach is left for a later guard call to clean up. It lists each core kind once.
 func (g *ImportGuard) StillImported(
 	ctx context.Context, ouID string, marks map[uuid.UUID]gwmodels.ImportedArtifact,
 ) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {

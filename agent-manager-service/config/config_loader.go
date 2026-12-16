@@ -262,6 +262,21 @@ func loadSettings(strict bool) {
 		if strings.TrimSpace(config.KeyManagerConfigurations.JWKSUrl) == "" {
 			config.KeyManagerConfigurations.JWKSUrl = fmt.Sprintf("http://localhost:%d/auth/external/jwks.json", config.ServerPort)
 		}
+
+		// In file mode this service issues the tokens it accepts, and there is
+		// no authorization server to send anyone to. Advertising one anyway —
+		// the deployment's identity provider, say — sends amctl and MCP clients
+		// through a sign-in that ends in a token this service then refuses, and
+		// the 401 they get names none of that. The protected-resource metadata
+		// answers "not configured" instead, which is true: obtain a token from
+		// POST /auth/login rather than by discovery. An authorization server
+		// the operator set is dropped too, so say so: otherwise nothing tells
+		// them why discovery answers 503.
+		if v, set := lookupSet("OAUTH_AUTHORIZATION_SERVERS"); set && strings.TrimSpace(v) != "" {
+			slog.Warn("OAUTH_AUTHORIZATION_SERVERS is ignored with auth.mode: file; this service issues its own tokens, " +
+				"so its protected-resource metadata advertises no authorization server and clients sign in with POST /auth/login")
+		}
+		config.OAuthAuthorizationServers = nil
 	}
 
 	config.OrgNamespace = r.readOptionalString("AMP_ORG_NAMESPACE", "default")

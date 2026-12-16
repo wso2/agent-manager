@@ -19,6 +19,7 @@
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiQuery } from "../../shared/react-query-notifications";
 import {
+  listAllCatalogLLMProviders,
   listCatalogLLMProviders,
   type ListCatalogLLMProvidersParams,
   type ListCatalogLLMProvidersQuery,
@@ -34,6 +35,20 @@ export function useListCatalogLLMProviders(
   return useApiQuery<ListCatalogLLMProvidersResponse>({
     queryKey: ["catalog", "llm-providers", params, query],
     queryFn: () => listCatalogLLMProviders(params, query, getToken),
+    enabled: !!params.orgName && (options?.enabled ?? true),
+  });
+}
+
+/** Every LLM provider in the catalog, all pages read; see listAllCatalogLLMProviders. */
+export function useListAllCatalogLLMProviders(
+  params: ListCatalogLLMProvidersParams,
+  query?: Omit<ListCatalogLLMProvidersQuery, "limit" | "offset">,
+  options?: { enabled?: boolean },
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ListCatalogLLMProvidersResponse>({
+    queryKey: ["catalog", "llm-providers", params, query, "all"],
+    queryFn: () => listAllCatalogLLMProviders(params, query, getToken),
     enabled: !!params.orgName && (options?.enabled ?? true),
   });
 }
