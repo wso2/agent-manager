@@ -51,7 +51,7 @@ func TestRemove_Success(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "staging", Yes: false})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "staging", Yes: false})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestRemove_CurrentInstanceClearsSelection(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "prod", Yes: true})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "prod", Yes: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestRemove_UnknownInstance(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "nope", Yes: true})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "nope", Yes: true})
 	if err == nil {
 		t.Fatal("expected error for unknown instance")
 	}
@@ -124,7 +124,7 @@ func TestRemove_NonTTYWithoutYes(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "prod", Yes: false})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: &fakePrompter{}, Config: cfgFn, Name: "prod", Yes: false})
 	if err == nil {
 		t.Fatal("expected error for non-TTY without --yes")
 	}
@@ -139,7 +139,7 @@ func TestRemove_YesSkipsPrompt(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "prod", Yes: true})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "prod", Yes: true})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestRemove_ConfirmationMismatch(t *testing.T) {
 		},
 	})
 
-	err := runRemove(&RemoveOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "prod", Yes: false})
+	err := runDelete(&DeleteOptions{IO: io, Prompter: prompter, Config: cfgFn, Name: "prod", Yes: false})
 	if err == nil {
 		t.Fatal("expected error from confirmation mismatch")
 	}

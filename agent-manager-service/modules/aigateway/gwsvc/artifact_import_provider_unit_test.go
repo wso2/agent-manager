@@ -156,6 +156,22 @@ func TestPushedProviderContentHoldsNoAuthValue(t *testing.T) {
 	assert.Equal(t, "Authorization", back.Spec.Upstream.Auth["header"], "the rest of the auth stays")
 }
 
+func TestPushedProviderContentHoldsNoDefinitionAuthValue(t *testing.T) {
+	spec := pushedProviderSpec()
+	spec["upstreamDefinitions"] = []any{map[string]any{
+		"name": "main",
+		"upstreams": []any{map[string]any{
+			"url": "https://api.example.com", "auth": map[string]any{"header": "Authorization", "value": "sk-definition"},
+		}},
+	}}
+
+	content, err := withoutUpstreamAuthValues(pushedProviderConfig(t, spec))
+
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "sk-definition")
+	assert.Contains(t, string(content), "https://api.example.com", "the rest of the definition stays")
+}
+
 // encoding/json matches keys in any case, so the scrub must too: the decoder reads Auth.Value as the credential.
 func TestPushedProviderContentHoldsNoAuthValueInAnyCase(t *testing.T) {
 	spec := pushedProviderSpec()

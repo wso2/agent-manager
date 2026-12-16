@@ -127,4 +127,6 @@ var internalRouteOptions = map[string][]modkit.RouteOption{
 	"POST /artifacts/import-gateway-artifacts": {modkit.Audit("artifact:import")},
 	"POST /gateways/{gatewayId}/manifest":      {modkit.Audit("gateway:push_manifest")},
 	"POST /gateways/{gatewayId}/pricing":       {modkit.Audit("gateway:push_pricing")},
+	"GET /secrets":                             {modkit.Audit("secret:sync")},
+	"GET /secrets/{handle}/value":              {modkit.Audit("secret:read")},
 }

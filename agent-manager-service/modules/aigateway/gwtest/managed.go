@@ -47,6 +47,8 @@ type FakeManaged struct {
 	DB *gorm.DB
 	// Clash makes Apply refuse a handle, keyed "kind/handle" with the kind as Apply gets it or without its version.
 	Clash map[string]*modkit.ClashError
+	// Refuse makes Apply fail with the error, keyed as Clash is.
+	Refuse map[string]error
 
 	mu        sync.Mutex
 	DoCalls   int
@@ -138,11 +140,16 @@ func (f *FakeManaged) put(kind string, row modkit.ManagedRow) {
 }
 
 func (f *FakeManaged) clash(kind, handle string) *modkit.ClashError {
-	if c, ok := f.Clash[kind+"/"+handle]; ok {
-		return c
+	return byKindHandle(f.Clash, kind, handle)
+}
+
+// byKindHandle is m's entry for the handle, keyed with the kind as Apply gets it or without its version.
+func byKindHandle[V any](m map[string]V, kind, handle string) V {
+	if v, ok := m[kind+"/"+handle]; ok {
+		return v
 	}
 	name, _, _ := strings.Cut(kind, "/")
-	return f.Clash[name+"/"+handle]
+	return m[name+"/"+handle]
 }
 
 type fakeManagedTx struct {
@@ -162,6 +169,9 @@ func (u *fakeManagedTx) Apply(kind string, spec any, revision int64, sourceLabel
 	}
 	if c := f.clash(kind, handle); c != nil {
 		return modkit.ApplyResult{}, c
+	}
+	if err := byKindHandle(f.Refuse, kind, handle); err != nil {
+		return modkit.ApplyResult{}, err
 	}
 	if id, ok := f.user[kind][handle]; ok {
 		return modkit.ApplyResult{}, &modkit.ClashError{ID: id, Owner: "user"}

@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const (
@@ -112,6 +113,18 @@ func (s *ArtifactImportService) classifyClash(
 		return clashDetached, nil
 	}
 	return clashUserTwin, nil
+}
+
+// applyError is the error of a core Apply the module did not handle. A row the core refused as invalid becomes an
+// item error with the core's reason, as the REST API reports it, so the gateway can fix the artifact.
+func applyError(what, handle string, err error) error {
+	if ve := httpx.IsValidationError(err); ve != nil {
+		if ve.Reason == "" {
+			return newItemError("%s", ve.Message)
+		}
+		return newItemError("%s: %s", ve.Message, ve.Reason)
+	}
+	return fmt.Errorf("failed to apply %s %q: %w", what, handle, err)
 }
 
 // clashError is the item error the gateway gets for a verdict. A built-in row is reported as a user's twin, since

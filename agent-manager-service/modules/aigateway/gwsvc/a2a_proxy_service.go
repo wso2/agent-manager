@@ -193,6 +193,17 @@ func (s *a2aProxyService) setA2AProxy(
 	var err error
 	var preparedID uuid.UUID
 	if auth != nil && auth.Value != nil {
+		// Refuse before staging a credential the request cannot use. The transaction below checks again, so a card
+		// source changed during staging cannot slip past.
+		if err := s.tx(ctx, func(tx *gorm.DB) error {
+			cardURL, err := s.requireCardSource(ctx, tx, t)
+			if err != nil {
+				return err
+			}
+			return requireHTTPSForSecret(cardURL, true)
+		}); err != nil {
+			return err
+		}
 		ctx, preparedID, err = s.proxyRepo.PrepareUpstream(ctx, ouID, projectName, agentName, t.key.EnvironmentUUID, *auth.Value)
 		if err != nil {
 			return err

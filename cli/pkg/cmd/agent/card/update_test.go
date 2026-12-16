@@ -69,7 +69,7 @@ func Test_runSet_text(t *testing.T) {
 		t.Fatalf("runSet: %v", err)
 	}
 	_, errOut := got()
-	for _, want := range []string{"proxied", "amctl agent card get"} {
+	for _, want := range []string{"proxied", "amctl agent card show"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("errOut %q missing %q", errOut, want)
 		}

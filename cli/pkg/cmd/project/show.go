@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package agent
+package project
 
 import (
 	"context"
@@ -29,65 +29,62 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-type GetOptions struct {
+// ShowOptions holds the dependencies and resolved inputs for "project show".
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
-	MakeScope    func(org, proj, agent string) render.Scope
-	ResolveAgent func([]string) (string, []string, error)
+	MakeScope    func(org, proj string) render.Scope
 
-	Org       string
-	Proj      string
-	Scope     render.Scope
-	AgentName string
+	Org         string
+	Scope       render.Scope
+	ProjectName string
 }
 
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+// NewShowCmd builds "project show", which prints a project. It is also
+// registered as the deprecated "project get".
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
 		Client:       f.AgentManager,
 		ResolveScope: f.ResolveOrgProject,
-		MakeScope:    f.AgentScope,
-		ResolveAgent: f.ResolveAgent,
+		MakeScope:    f.Scope,
 	}
 	cmd := &cobra.Command{
-		Use:   "get [agent]",
-		Short: "Show details of an agent",
-		Args:  cobra.MaximumNArgs(1),
+		Use:   "show <project>",
+		Short: "Show details of a project",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			org, proj, err := opts.ResolveScope(cmd, true, true)
+			org, _, err := opts.ResolveScope(cmd, true, false)
+			scope := opts.MakeScope(org, "")
 			if err != nil {
-				scope := opts.MakeScope(org, proj, "")
 				return render.Error(opts.IO, scope, err)
 			}
-			agent, _, agentErr := opts.ResolveAgent(args)
-			scope := opts.MakeScope(org, proj, agent)
-			if agentErr != nil {
-				return render.Error(opts.IO, scope, agentErr)
-			}
-			opts.Org, opts.Proj, opts.Scope = org, proj, scope
-			opts.AgentName = agent
-			return runGet(cmd.Context(), opts)
+			opts.Org, opts.Scope = org, scope
+			opts.ProjectName = args[0]
+			return runShow(cmd.Context(), opts)
 		},
 	}
 	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		if len(args) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
-		return cmdutil.CompleteAgents(cmd, f), cobra.ShellCompDirectiveNoFileComp
+		return cmdutil.CompleteProjects(cmd, f), cobra.ShellCompDirectiveNoFileComp
 	}
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
-	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
+func runShow(ctx context.Context, o *ShowOptions) error {
+	if err := cmdutil.ValidatePathParam("project name", o.ProjectName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
+
 	client, err := o.Client(ctx)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	resp, err := client.GetAgentWithResponse(ctx, o.AgentName, &amsvc.GetAgentParams{Project: o.Proj})
+
+	resp, err := client.GetProjectWithResponse(ctx, o.ProjectName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -99,31 +96,13 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		return render.JSONSuccess(o.IO, o.Scope, resp.JSON200)
 	}
 
-	a := resp.JSON200
+	p := resp.JSON200
 	w := o.IO.Out
 	cs := o.IO.ColorScheme()
-	description := ""
-	if a.Spec.Description != nil {
-		description = *a.Spec.Description
-	}
-	fmt.Fprintf(w, "name:          %s\n", cs.Bold(a.Metadata.Name))
-	fmt.Fprintf(w, "display name:  %s\n", a.Spec.DisplayName)
-	fmt.Fprintf(w, "description:   %s\n", description)
-	typeStr := a.Spec.AgentType.Type
-	if a.Spec.AgentType.SubType != nil && *a.Spec.AgentType.SubType != "" {
-		typeStr = fmt.Sprintf("%s / %s", a.Spec.AgentType.Type, *a.Spec.AgentType.SubType)
-	}
-	fmt.Fprintf(w, "type:          %s\n", typeStr)
-	status := "-"
-	if a.Status != nil && a.Status.State != nil {
-		status = *a.Status.State
-	}
-	fmt.Fprintf(w, "status:        %s\n", status)
-	fmt.Fprintf(w, "project:       %s\n", cmdutil.ProjectOf(a.Metadata.Annotations))
-	created := "-"
-	if a.Metadata.CreationTimestamp != nil {
-		created = a.Metadata.CreationTimestamp.Format("2006-01-02T15:04:05Z07:00")
-	}
-	fmt.Fprintf(w, "created:       %s\n", cs.Gray(created))
+	fmt.Fprintf(w, "name:          %s\n", cs.Bold(p.Metadata.Name))
+	fmt.Fprintf(w, "display name:  %s\n", p.Spec.DisplayName)
+	fmt.Fprintf(w, "description:   %s\n", deref(p.Spec.Description))
+	fmt.Fprintf(w, "org:           %s\n", o.Org)
+	fmt.Fprintf(w, "created:       %s\n", cs.Gray(formatCreated(p.Metadata.CreationTimestamp, "2006-01-02T15:04:05Z07:00")))
 	return nil
 }

@@ -29,7 +29,8 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-type RemoveOptions struct {
+// DeleteOptions holds the dependencies and inputs for "context instance delete".
+type DeleteOptions struct {
 	IO       *iostreams.IOStreams
 	Prompter prompter.Prompter
 	Config   func() (*config.Config, error)
@@ -38,24 +39,28 @@ type RemoveOptions struct {
 	Yes  bool
 }
 
+// RemoveResult is the --json payload of "context instance delete". Its name
+// and fields predate the rename and stay, since scripts read them.
 type RemoveResult struct {
 	Instance string `json:"instance"`
 	Removed  bool   `json:"removed"`
 }
 
-func NewRemoveCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &RemoveOptions{
+// NewDeleteCmd builds "context instance delete", which drops an instance from
+// the CLI config. It is also registered as the deprecated "context instance remove".
+func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &DeleteOptions{
 		IO:       f.IOStreams,
 		Prompter: f.Prompter,
 		Config:   f.Config,
 	}
 	cmd := &cobra.Command{
-		Use:   "remove <name>",
-		Short: "Remove a configured instance",
+		Use:   "delete <name>",
+		Short: "Delete a configured instance",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
-			return runRemove(opts)
+			return runDelete(opts)
 		},
 	}
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "Skip confirmation prompt")
@@ -68,7 +73,7 @@ func NewRemoveCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runRemove(o *RemoveOptions) error {
+func runDelete(o *DeleteOptions) error {
 	scope := render.Scope{}
 
 	cfg, err := o.Config()

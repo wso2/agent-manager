@@ -348,3 +348,16 @@ describe("document conversions", () => {
       .toEqual({ agents: [], total: 0, limit: 0, offset: 0 });
   });
 });
+
+describe("external identity serialization", () => {
+  const identity = { source: "trusted_idp" as const, issuer: "https://idp.example.com/", claims: [{ claim: "sub", value: "agent-42" }] };
+  it("preserves identity through create and read adapters", () => {
+    const document = agentDocumentFromCreateRequest("p", { name: "external", displayName: "External", provisioning: { type: "external" }, identity });
+    expect(document.spec.identity).toEqual(identity);
+    expect(agentFromDocument(document).identity).toEqual(identity);
+  });
+  it("preserves absent and replacement updates", () => {
+    expect(agentDocumentFromUpdateRequest("p", "a", { displayName: "A" }).spec).not.toHaveProperty("identity");
+    expect(agentDocumentFromUpdateRequest("p", "a", { displayName: "A", identity }).spec.identity).toEqual(identity);
+  });
+});

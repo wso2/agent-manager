@@ -30,7 +30,7 @@ func TestGet_Success(t *testing.T) {
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, projectDoc("alpha", "Alpha"))
 	defer closeFn()
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "alpha",
 	})
 	if err != nil {
@@ -58,7 +58,7 @@ func TestGet_NotFound(t *testing.T) {
 	})
 	defer closeFn()
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "nope",
 	})
 	if err == nil {
@@ -74,7 +74,7 @@ func TestGet_NotFound(t *testing.T) {
 func TestGet_EmptyName(t *testing.T) {
 	io, out, _ := newTestIO(true)
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: unreachableClient, Org: "acme", Scope: baseScope(), ProjectName: "",
 	})
 	if err == nil {

@@ -142,7 +142,7 @@ func TestMCPProxyTakesItsServersUpstream(t *testing.T) {
 	pulled := a.pullMCP(a.mcpProxyArtifact(proxy))
 	assert.Equal(t, "https://1.1.1.1/mcp", pulled.Spec.Upstream.URL)
 	assert.Equal(t, []string{"2025-11-25"}, pulled.Spec.SpecVersions)
-	assert.Equal(t, "upstream-secret", pulled.upstreamHeaders()["X-Upstream-Key"], "the credential is read at pull")
+	assert.Equal(t, "upstream-secret", a.pullSecret(pulled.upstreamHeaders()["X-Upstream-Key"], a.token))
 
 	// The server it fronts must exist.
 	rec := a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(unique("mcp"), unique("ghost"), a.gateway.Name))
@@ -171,7 +171,7 @@ func TestServerUpdateRedeploysItsProxies(t *testing.T) {
 		15*time.Second, 100*time.Millisecond, "the server change redeploys the proxy")
 	pulled := a.pullMCP(artifact)
 	assert.Equal(t, "https://1.0.0.1/mcp", pulled.Spec.Upstream.URL)
-	assert.Equal(t, "upstream-secret", pulled.upstreamHeaders()["X-Upstream-Key"])
+	assert.Equal(t, "upstream-secret", a.pullSecret(pulled.upstreamHeaders()["X-Upstream-Key"], a.token))
 }
 
 // A scope may name only the tools of the server the proxy fronts.

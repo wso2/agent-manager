@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package llm
+package mcp
 
 import (
 	"context"
@@ -30,7 +30,8 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/tableprinter"
 )
 
-type GetOptions struct {
+// ShowOptions holds the dependencies and resolved inputs for "agent mcp show".
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
@@ -44,8 +45,10 @@ type GetOptions struct {
 	Name      string
 }
 
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+// NewShowCmd builds "agent mcp show", which prints one of an agent's MCP
+// configs. It is also registered as the deprecated "agent mcp get".
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
 		Client:       f.AIGateway,
 		ResolveScope: f.ResolveOrgProject,
@@ -54,8 +57,8 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "get [agent] --name <config>",
-		Short: "Show an agent's LLM provider configuration",
+		Use:   "show [agent] --name <config>",
+		Short: "Show an agent's MCP proxy configuration",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			org, proj, err := opts.ResolveScope(cmd, true, true)
@@ -69,15 +72,15 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.Scope = org, proj, scope
 			opts.AgentName = agent
-			return runGet(cmd.Context(), opts)
+			return runShow(cmd.Context(), opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the LLM configuration (required)")
+	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the MCP configuration (required)")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
+func runShow(ctx context.Context, o *ShowOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -86,15 +89,15 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
-	id, found, err := findLLMConfigByName(ctx, client, o.Org, o.Proj, o.AgentName, o.Name)
+	id, found, err := findMCPConfigByName(ctx, client, o.Org, o.Proj, o.AgentName, o.Name)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 	if !found {
-		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no LLM configuration named %q for agent %q", o.Name, o.AgentName))
+		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no MCP configuration named %q for agent %q", o.Name, o.AgentName))
 	}
 
-	resp, err := client.GetAgentModelConfigWithResponse(ctx, o.AgentName, id, &amsvc.GetAgentModelConfigParams{Project: o.Proj})
+	resp, err := client.GetAgentMCPConfigWithResponse(ctx, o.AgentName, id, &amsvc.GetAgentMCPConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}
@@ -109,7 +112,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 	return printConfig(o.IO, resp.JSON200)
 }
 
-func printConfig(io *iostreams.IOStreams, c *amsvc.AgentModelConfigDocument) error {
+func printConfig(io *iostreams.IOStreams, c *amsvc.AgentMcpConfigDocument) error {
 	cs := io.ColorScheme()
 	desc := "-"
 	if c.Spec.Description != nil && *c.Spec.Description != "" {
@@ -123,8 +126,8 @@ func printConfig(io *iostreams.IOStreams, c *amsvc.AgentModelConfigDocument) err
 		url = *c.Status.Url
 	}
 	fmt.Fprintf(io.Out, "\nbinding:\n")
-	tp := tableprinter.New(io, "provider", "url")
-	tp.AddField(c.Spec.ProviderName)
+	tp := tableprinter.New(io, "proxy", "url")
+	tp.AddField(c.Spec.ProxyName)
 	tp.AddField(url, tableprinter.WithColor(cs.Gray))
 	tp.EndRow()
 	if err := tp.Render(); err != nil {

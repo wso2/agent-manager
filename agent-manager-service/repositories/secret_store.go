@@ -71,6 +71,33 @@ func (s *SecretStore) Write(ctx context.Context, tx *gorm.DB, orgID, ownerKind s
 // writeAttempts bounds how often write retries a row that was deleted between losing the insert and locking it.
 const writeAttempts = 3
 
+// errSecretExists rolls back a create that found the secret's row already there.
+var errSecretExists = errors.New("secret already exists")
+
+// create stores value as the secret's first value and reports whether it did. When the row already exists it changes
+// nothing: the publication of a value staged for it rolls back, so the staging's cleanup job removes that value.
+func (s *SecretStore) create(ctx context.Context, tx *gorm.DB, orgID, ownerKind string, ownerID, id uuid.UUID, value []byte) (bool, error) {
+	orgID = canonicalOrgID(orgID)
+	err := tx.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		provider, sealed, err := s.sealWrite(ctx, db, orgID, ownerKind, id, value)
+		if err != nil {
+			return err
+		}
+		created, err := s.insert(db, orgID, ownerKind, ownerID, id, provider, sealed)
+		if err != nil {
+			return err
+		}
+		if !created {
+			return errSecretExists
+		}
+		return nil
+	})
+	if errors.Is(err, errSecretExists) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *SecretStore) write(ctx context.Context, tx *gorm.DB, orgID, ownerKind string, ownerID, id uuid.UUID, value []byte) error {
 	orgID = canonicalOrgID(orgID)
 	db := tx.WithContext(ctx)
@@ -372,6 +399,19 @@ func (s *SecretStore) open(ctx context.Context, row *models.Secret) ([]byte, err
 
 // ErrSecretUnreadable is a stored value the configured keys cannot open. Retrying does not help.
 var ErrSecretUnreadable = errors.New("secret cannot be opened with the configured keys")
+
+// VersionTag names the stored version of the secret id, "<id>.<version>", from its row alone: the vault is not
+// opened. found is false when there is no such secret.
+func (s *SecretStore) VersionTag(ctx context.Context, tx *gorm.DB, id uuid.UUID) (tag string, found bool, err error) {
+	var rows []models.Secret
+	if err := tx.WithContext(ctx).Select("id", "version").Where("id = ?", id).Limit(1).Find(&rows).Error; err != nil {
+		return "", false, fmt.Errorf("failed to read secret %s: %w", id, err)
+	}
+	if len(rows) == 0 {
+		return "", false, nil
+	}
+	return fmt.Sprintf("%s.%d", rows[0].ID, rows[0].Version), true, nil
+}
 
 // UpstreamCredential snapshots a deployment credential without accessing its vault.
 type UpstreamCredential struct {

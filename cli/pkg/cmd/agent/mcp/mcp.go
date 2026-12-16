@@ -36,9 +36,13 @@ func NewMCPCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Manage an agent's MCP proxy configurations",
 	}
 	cmd.AddCommand(NewListCmd(f))
-	cmd.AddCommand(NewGetCmd(f))
-	cmd.AddCommand(NewSetCmd(f))
-	cmd.AddCommand(NewUnsetCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewShowCmd(f), "get", "amctl agent mcp show"))
+	cmd.AddCommand(NewCreateCmd(f))
+	cmd.AddCommand(NewUpdateCmd(f))
+	cmd.AddCommand(NewDeleteCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewSetCmd(f), "set", "amctl agent mcp create or update"))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewDeleteCmd(f), "unset", "amctl agent mcp delete"))
 	return cmd
 }
 

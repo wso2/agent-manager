@@ -30,9 +30,14 @@ import {
   SETUP_AGENT_SEARCH_PARAM,
 } from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { absoluteRouteMap, OrgProjPathParams } from "@agent-management-platform/types";
+import {
+  absoluteRouteMap,
+  OrgProjPathParams,
+  type AgentExternalIdentity,
+} from "@agent-management-platform/types";
 import { useCreateAgent } from "@agent-management-platform/api-client";
 import { ExternalAgentForm } from "./ExternalAgentForm";
+import { AgentIdentitySection } from "./AgentIdentitySection";
 
 export const ExternalAgentFlow: React.FC = () => {
   const navigate = useNavigate();
@@ -46,7 +51,25 @@ export const ExternalAgentFlow: React.FC = () => {
     displayName: "",
     description: "",
   });
-  const isDirty = Boolean(formData.displayName || formData.description);
+  const [identityReady, setIdentityReady] = useState(true);
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const isDirty = Boolean(
+    formData.displayName ||
+      formData.description ||
+      formData.name ||
+      formData.identity ||
+      Object.keys(formData.labels ?? {}).length,
+  );
+  const changeIdentity = useCallback(
+    (identity: AgentExternalIdentity | undefined) => {
+      if (identity && identity.source !== "trusted_idp") return;
+      setFormData((previous) => ({
+        ...previous,
+        identity: identity ? { ...identity, source: "trusted_idp" } : undefined,
+      }));
+    },
+    [],
+  );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const { returnTo, wizardState } = useAgentWizardReturn();
   const pickerBack = useAgentPickerBack();
@@ -85,35 +108,23 @@ export const ExternalAgentFlow: React.FC = () => {
             )
           );
         },
-        onError: (e: unknown) => {
-          // eslint-disable-next-line no-console
-          console.error("Failed to register agent:", e);
-        },
       });
     },
     [createAgent, navigate, allowNavigation, params]
   );
 
-  const [lastSubmittedValidationErrors, setLastSubmittedValidationErrors] = useState<
-    typeof errors
-  >({});
-
   const handleConnect = useCallback(() => {
-    if (!validateForm(formData)) {
-      setLastSubmittedValidationErrors(errors);
-      return;
-    } else {
-      setLastSubmittedValidationErrors({});
-    }
+    setAttemptedSubmit(true);
+    if (!validateForm(formData) || !identityReady) return;
     onSubmit(formData);
-  }, [validateForm, formData, onSubmit, errors]);
+  }, [validateForm, formData, onSubmit, identityReady]);
 
 
 
   return (
     <PageLayout
       title="Register an Externally-Hosted Agent"
-      description="Provide basic information to register your externally-hosted agent on the platform."
+      description="Register an agent that runs outside AMP."
       disableIcon
       backHref={pickerBack.href}
       backState={wizardState}
@@ -128,6 +139,14 @@ export const ExternalAgentFlow: React.FC = () => {
           validateField={validateField}
         />
 
+        <AgentIdentitySection
+          value={formData.identity}
+          onChange={changeIdentity}
+          error={errors.identity}
+          disabled={isPending}
+          onValidityChange={setIdentityReady}
+        />
+
         {!!error && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {error instanceof Error ? error.message : "Failed to register agent"}
@@ -135,11 +154,11 @@ export const ExternalAgentFlow: React.FC = () => {
         )}
 
         <CreateButtons
-          lastSubmittedValidationErrors={lastSubmittedValidationErrors}
+          lastSubmittedValidationErrors={attemptedSubmit ? errors : {}}
           isPending={isPending}
           onCancel={handleCancel}
           onSubmit={handleConnect}
-          isNameEmpty={!formData.name.trim()}
+          isNameEmpty={!formData.name.trim() || !identityReady}
         />
       </Form.Stack>
     </PageLayout>
