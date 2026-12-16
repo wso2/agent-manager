@@ -3900,7 +3900,10 @@ type CreateLLMProviderTemplateRequest struct {
 	Metadata *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
 
 	// Name Human-readable LLM Template name
-	Name            string                `json:"name"`
+	Name string `json:"name"`
+
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+	Openapi         *string               `json:"openapi,omitempty"`
 	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
 	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
 	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`
@@ -5523,7 +5526,10 @@ type LLMProviderTemplateResponse struct {
 	Metadata *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
 
 	// Name Human-readable LLM Template name
-	Name            string                `json:"name"`
+	Name string `json:"name"`
+
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+	Openapi         *string               `json:"openapi,omitempty"`
 	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
 	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
 	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`
@@ -8237,7 +8243,10 @@ type UpdateLLMProviderTemplateRequest struct {
 	Metadata    *LLMProviderTemplateMetadata `json:"metadata,omitempty"`
 
 	// Name Updated name of the template
-	Name            *string               `json:"name,omitempty"`
+	Name *string `json:"name,omitempty"`
+
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it
+	Openapi         *string               `json:"openapi,omitempty"`
 	PromptTokens    *ExtractionIdentifier `json:"promptTokens,omitempty"`
 	RemainingTokens *ExtractionIdentifier `json:"remainingTokens,omitempty"`
 	RequestModel    *ExtractionIdentifier `json:"requestModel,omitempty"`

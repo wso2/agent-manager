@@ -59,7 +59,10 @@ export interface LLMProviderTemplateResponse {
   remainingTokens?: ExtractionIdentifier;
   requestModel?: ExtractionIdentifier;
   responseModel?: ExtractionIdentifier;
-  /** OpenAPI spec (YAML or JSON) uploaded with the template; copied into providers created from it. */
+  /**
+   * OpenAPI spec (YAML or JSON) uploaded with the template; copied into providers
+   * created from it.
+   */
   openapi?: string;
   createdAt: string;
   updatedAt: string;
