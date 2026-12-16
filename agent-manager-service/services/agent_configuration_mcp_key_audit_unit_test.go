@@ -364,6 +364,105 @@ func TestDeleteMCPConfigForAgentDeletion_KeepsTheConfigWhenARevokeIsRefused(t *t
 	assert.Empty(t, secrets.DeleteSecretCalls())
 }
 
+// A refused revoke must leave the agent's runtime as it was, so the keys are revoked before
+// the mapping's variables are removed from the agent.
+func TestMCPMappingTeardown_RevokesBeforeTheRuntimeIsTouched(t *testing.T) {
+	newOCClient := func(mapping *models.EnvAgentMCPMapping) *clientmocks.OpenChoreoClientMock {
+		return &clientmocks.OpenChoreoClientMock{
+			ListEnvironmentsFunc: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
+				return []*models.EnvironmentResponse{{UUID: mapping.EnvironmentUUID.String(), Name: "dev"}}, nil
+			},
+			GetComponentFunc: func(context.Context, string, string, string) (*models.AgentResponse, error) {
+				return &models.AgentResponse{Name: "agent1", Provisioning: models.Provisioning{Type: string(utils.InternalAgent)}}, nil
+			},
+			RemoveComponentEnvironmentVariablesFunc: func(context.Context, string, string, string, []string) error { return nil },
+			RemoveWorkloadEnvVarsFunc:               func(context.Context, string, string, []string) error { return nil },
+			RemoveReleaseBindingEnvVarsFunc:         func(context.Context, string, string, string, string, []string) error { return nil },
+		}
+	}
+
+	t.Run("environment removal", func(t *testing.T) {
+		svc, _, _, config, mapping := mcpKeyAuditTeardownFixture(t)
+		oc := newOCClient(mapping)
+		svc.ocClient = oc
+		templates := []EnvConfigTemplate{{Key: "url", Name: "MCP_URL"}}
+		remove := func(ctx context.Context) error {
+			return svc.removeMCPMappingEnvironment(ctx, config, mapping, "dev", config.OUID, config.ProjectName, config.AgentID, templates, platformAgentPolicy, false)
+		}
+
+		require.ErrorIs(t, remove(context.Background()), audit.ErrRecorderUnavailable)
+		assert.Empty(t, oc.RemoveReleaseBindingEnvVarsCalls(), "a refused revoke must leave the agent's variables")
+
+		ctx, _, flush := capturingAuditCtx(t)
+		require.NoError(t, remove(ctx))
+		flush()
+		assert.Len(t, oc.RemoveReleaseBindingEnvVarsCalls(), 1)
+	})
+
+	t.Run("config delete", func(t *testing.T) {
+		svc, mappingRepo, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+		oc := newOCClient(mapping)
+		svc.ocClient = oc
+		mappingRepo.ListByConfigFunc = func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) {
+			return []models.EnvAgentMCPMapping{*mapping}, nil
+		}
+		svc.envVariableRepo = &repomocks.AgentEnvConfigVariableRepositoryMock{
+			ListByConfigFunc: func(context.Context, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
+				return []models.AgentEnvConfigVariable{{VariableName: "MCP_URL", EnvironmentUUID: mapping.EnvironmentUUID}}, nil
+			},
+		}
+		configRepo := &repomocks.AgentConfigurationRepositoryMock{
+			DeleteFunc: func(context.Context, *gorm.DB, uuid.UUID, string) error { return nil },
+		}
+		svc.agentConfigRepo = configRepo
+
+		err := svc.deleteMCPConfig(context.Background(), config, config.OUID, config.ProjectName, config.AgentID)
+		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+		assert.Empty(t, oc.RemoveComponentEnvironmentVariablesCalls(), "a refused revoke must leave the agent's variables")
+		assert.Empty(t, oc.RemoveReleaseBindingEnvVarsCalls())
+		assert.Empty(t, secrets.DeleteSecretCalls())
+		assert.Empty(t, configRepo.DeleteCalls())
+	})
+}
+
+// When the mapping's environment name cannot be resolved, its keys are still deleted with
+// its artifact, so they are still revoked and recorded; the record names no environment.
+// Only the key secret, whose location needs the name, is left alone.
+func TestCleanupMCPMappingCredentials_RevokesWithoutAnEnvironmentName(t *testing.T) {
+	svc, _, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+
+	require.ErrorIs(t, svc.cleanupMCPMappingCredentials(context.Background(), config, mapping, "", config.OUID),
+		audit.ErrRecorderUnavailable, "the keys may not be dropped unrecorded")
+
+	ctx, sink, flush := capturingAuditCtx(t)
+	require.NoError(t, svc.cleanupMCPMappingCredentials(ctx, config, mapping, "", config.OUID))
+	flush()
+	revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+	require.Len(t, revokes, 2)
+	for _, e := range revokes {
+		requireMCPKeyRecord(t, e, config, "", "key-a", "")
+	}
+	assert.Empty(t, secrets.DeleteSecretCalls())
+}
+
+// If the stored keys cannot even be listed, none of them was revoked or recorded, so the
+// mapping, and with it the keys, must be kept.
+func TestMCPMappingTeardown_KeepsTheMappingWhenItsKeysCannotBeListed(t *testing.T) {
+	svc, mappingRepo, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+	keyRepo, ok := svc.apiKeyBroadcaster.apiKeyRepo.(*repomocks.APIKeyRepositoryMock)
+	require.True(t, ok)
+	keyRepo.ListByArtifactFunc = func(context.Context, string) ([]models.StoredAPIKey, error) {
+		return nil, errors.New("key store unavailable")
+	}
+	ctx, _, flush := capturingAuditCtx(t)
+
+	err := svc.teardownMCPMappingKeepEnvVars(ctx, config, mapping, "dev", config.OUID)
+	flush()
+	require.ErrorIs(t, err, errMCPMappingKeysNotListed)
+	assert.Empty(t, mappingRepo.DeleteCalls())
+	assert.Empty(t, secrets.DeleteSecretCalls())
+}
+
 // When the proxy no longer has an artifact in the environment, no gateway can be told
 // and only the stored key row is deleted. That still ends the key, so it is recorded,
 // marked as reaching no gateway; and without a record the row is kept.

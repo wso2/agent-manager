@@ -746,6 +746,10 @@ func (s *agentConfigurationService) mcpMappingAPIKeyExists(mappingUUID uuid.UUID
 	return false, err
 }
 
+// errMCPMappingKeysNotListed reports that a mapping's stored keys could not be listed, so
+// none of them was revoked or recorded.
+var errMCPMappingKeysNotListed = errors.New("could not list the MCP mapping's API keys")
+
 // revokeStaleMCPMappingAPIKeys revokes every key persisted under the per-agent key-holder
 // artifact (storageUUID) except keepName, broadcasting revocation against the shared
 // gateway artifact (apiID). storageUUID scopes the listing to this agent's keys; apiID
@@ -758,7 +762,7 @@ func (s *agentConfigurationService) revokeStaleMCPMappingAPIKeys(ctx context.Con
 	}
 	keys, err := s.apiKeyBroadcaster.apiKeyRepo.ListByArtifact(ctx, storageUUID.String())
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errMCPMappingKeysNotListed, err)
 	}
 	var errs []error
 	for _, key := range keys {
@@ -3700,25 +3704,39 @@ func (s *agentConfigurationService) provisionUnconfiguredMCPEnv(ctx context.Cont
 	return nil
 }
 
-// cleanupMCPMappingCredentials revokes a mapping's keys and deletes its key secret. Other
-// failures are logged and cleanup goes on, but a revoke that could not be recorded is
-// returned before anything else is removed: deleting the mapping's artifact deletes its key
-// rows too, so the caller must keep the mapping and its artifact, leaving the key stored and
-// revocable rather than gone with no record.
-func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) error {
-	if config == nil || mapping == nil || envName == "" {
+// revokeMCPMappingKeys revokes, and records, every key stored for a mapping. Deleting the
+// mapping's artifact deletes those key rows too, so it returns an error, and the caller must
+// keep the mapping and its artifact, whenever a key could be left to go with no
+// api-key:revoke record: its revoke was refused, or the keys could not be listed. A failure
+// after a revoke was recorded, such as a gateway error, is logged and cleanup goes on.
+//
+// envName only names the environment in the record. The keys are revoked when it is unknown
+// too (the environment list failed, or no longer has the mapping's environment), so that
+// deleting them is never unrecorded; the record then carries no environment.
+func (s *agentConfigurationService) revokeMCPMappingKeys(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) error {
+	if config == nil || mapping == nil {
 		return nil
+	}
+	err := s.revokeAllMCPMappingAPIKeys(ctx, ouID, config, envName, s.resolveMCPMappingAPIID(ctx, mapping, ouID), mapping.ArtifactUUID)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, audit.ErrRecorderUnavailable) || errors.Is(err, errMCPMappingKeysNotListed) {
+		return fmt.Errorf("failed to revoke MCP API keys for environment %s: %w", mapping.EnvironmentUUID, err)
+	}
+	s.logger.Warn("failed to revoke MCP mapping API key", "configUUID", config.UUID, "environment", envName,
+		"environmentUUID", mapping.EnvironmentUUID, "err", err)
+	return nil
+}
+
+// deleteMCPMappingKeySecret deletes the secret holding a mapping's key. Its location is named
+// by the environment, so nothing is deleted when envName is unknown.
+func (s *agentConfigurationService) deleteMCPMappingKeySecret(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) {
+	if config == nil || mapping == nil || envName == "" {
+		return
 	}
 	handle := mcpMappingProxyName(config.ProjectName, config.AgentID, config.Name, envName)
 	scopedID := scopedProxyIdentifier(config.ProjectName, config.AgentID, config.Name, envName)
-	keyName := fmt.Sprintf("%s-key", scopedID)
-	if err := s.revokeAllMCPMappingAPIKeys(ctx, ouID, config, envName, s.resolveMCPMappingAPIID(ctx, mapping, ouID), mapping.ArtifactUUID); err != nil {
-		if errors.Is(err, audit.ErrRecorderUnavailable) {
-			return fmt.Errorf("failed to revoke MCP API keys for environment %s: %w", envName, err)
-		}
-		s.logger.Warn("failed to revoke MCP mapping API key", "mappingHandle", handle, "keyName", keyName, "err", err)
-	}
-
 	secretRefName, err := s.loadSecretRefForConfigEnv(ctx, config.UUID, mapping.EnvironmentUUID)
 	if err != nil {
 		s.logger.Warn("failed to load MCP SecretReference for cleanup", "environment", envName, "err", err)
@@ -3739,12 +3757,27 @@ func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Con
 	if err := s.secretClient.DeleteSecret(ctx, proxySecretLoc, secretRefForDelete); err != nil {
 		s.logger.Warn("failed to delete MCP mapping API key secret", "mappingHandle", handle, "secretRef", secretRefForDelete, "err", err)
 	}
+}
+
+// cleanupMCPMappingCredentials revokes a mapping's keys and then deletes its key secret. An
+// error from revokeMCPMappingKeys is returned before the secret is touched: the caller must
+// then keep the mapping and its artifact.
+func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) error {
+	if err := s.revokeMCPMappingKeys(ctx, config, mapping, envName, ouID); err != nil {
+		return err
+	}
+	s.deleteMCPMappingKeySecret(ctx, config, mapping, envName, ouID)
 	return nil
 }
 
 func (s *agentConfigurationService) removeMCPMappingEnvironment(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping,
 	envName, ouID, projectName, agentName string, envTemplates []EnvConfigTemplate, policy placementPolicy, isLastEnv bool,
 ) error {
+	// Revoke first: a revoke that cannot be recorded must leave the runtime untouched. The
+	// key secret is still deleted only after the variables referencing it are removed.
+	if err := s.revokeMCPMappingKeys(ctx, config, mapping, envName, ouID); err != nil {
+		return err
+	}
 	if !policy.external() && envName != "" {
 		keysToRemove := make([]string, 0, len(envTemplates))
 		for _, t := range envTemplates {
@@ -3762,9 +3795,7 @@ func (s *agentConfigurationService) removeMCPMappingEnvironment(ctx context.Cont
 		}
 	}
 
-	if err := s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
-		return err
-	}
+	s.deleteMCPMappingKeySecret(ctx, config, mapping, envName, ouID)
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.envVariableRepo.DeleteByConfigAndEnv(ctx, tx, config.UUID, mapping.EnvironmentUUID); err != nil {
 			return err
@@ -4847,6 +4878,17 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 		return fmt.Errorf("failed to determine agent type: %w", agentErr)
 	}
 	policy := placementPolicyFor(agentComp)
+
+	// Revoke every key before the runtime is touched, so a revoke that cannot be recorded
+	// leaves the config and the agent's variables as they were. Key secrets are deleted
+	// after the variables referencing them are removed.
+	for i := range mappings {
+		envName := envIDNameMap[mappings[i].EnvironmentUUID.String()]
+		if err := s.revokeMCPMappingKeys(ctx, existingConfig, &mappings[i], envName, ouID); err != nil {
+			return err
+		}
+	}
+
 	if !policy.external() {
 		existingVars, varErr := s.envVariableRepo.ListByConfig(ctx, existingConfig.UUID)
 		if varErr != nil {
@@ -4878,11 +4920,8 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 		}
 	}
 
-	for _, mapping := range mappings {
-		envName := envIDNameMap[mapping.EnvironmentUUID.String()]
-		if err := s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID); err != nil {
-			return err
-		}
+	for i := range mappings {
+		s.deleteMCPMappingKeySecret(ctx, existingConfig, &mappings[i], envIDNameMap[mappings[i].EnvironmentUUID.String()], ouID)
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -4931,11 +4970,14 @@ func (s *agentConfigurationService) deleteMCPConfigForAgentDeletion(ctx context.
 		envIDNameMap[env.UUID] = env.Name
 	}
 
-	for _, mapping := range mappings {
-		envName := envIDNameMap[mapping.EnvironmentUUID.String()]
-		if err := s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID); err != nil {
+	// Every key is revoked before any secret is deleted, so a refused revoke leaves them all.
+	for i := range mappings {
+		if err := s.revokeMCPMappingKeys(ctx, existingConfig, &mappings[i], envIDNameMap[mappings[i].EnvironmentUUID.String()], ouID); err != nil {
 			return err
 		}
+	}
+	for i := range mappings {
+		s.deleteMCPMappingKeySecret(ctx, existingConfig, &mappings[i], envIDNameMap[mappings[i].EnvironmentUUID.String()], ouID)
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
