@@ -37,9 +37,11 @@ type ShadowFindingDetail struct {
 	ProviderCreatedAt *time.Time      `json:"providerCreatedAt,omitempty"`
 	FirstSeenAt       time.Time       `json:"firstSeenAt"`
 	LastSeenAt        time.Time       `json:"lastSeenAt"`
-	// False once a complete listing of its connection no longer returns the agent.
+	// False once a complete listing of its connection no longer returns the agent. Such an agent keeps only its name, scope, sightings, onboarding link and, for a code agent, reviewedBy; its other data and its evidence are removed.
 	Present bool `json:"present"`
-	// Every connection that found this agent.
+	// When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId) returns a deleted agent, with present false and only its name, scope, sightings and, for a code agent, reviewedBy.
+	DeletedAt NullableTime `json:"deletedAt,omitempty"`
+	// Every connection that found this agent, other than those where it was deleted.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
 	// Whether the agent is onboarded as an external agent.
 	Onboarded bool `json:"onboarded"`
@@ -439,6 +441,49 @@ func (o *ShadowFindingDetail) SetPresent(v bool) {
 	o.Present = v
 }
 
+// GetDeletedAt returns the DeletedAt field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *ShadowFindingDetail) GetDeletedAt() time.Time {
+	if o == nil || IsNil(o.DeletedAt.Get()) {
+		var ret time.Time
+		return ret
+	}
+	return *o.DeletedAt.Get()
+}
+
+// GetDeletedAtOk returns a tuple with the DeletedAt field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *ShadowFindingDetail) GetDeletedAtOk() (*time.Time, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.DeletedAt.Get(), o.DeletedAt.IsSet()
+}
+
+// HasDeletedAt returns a boolean if a field has been set.
+func (o *ShadowFindingDetail) HasDeletedAt() bool {
+	if o != nil && o.DeletedAt.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetDeletedAt gets a reference to the given NullableTime and assigns it to the DeletedAt field.
+func (o *ShadowFindingDetail) SetDeletedAt(v time.Time) {
+	o.DeletedAt.Set(&v)
+}
+
+// SetDeletedAtNil sets the value for DeletedAt to be an explicit nil
+func (o *ShadowFindingDetail) SetDeletedAtNil() {
+	o.DeletedAt.Set(nil)
+}
+
+// UnsetDeletedAt ensures that no value is present for DeletedAt, not even an explicit nil
+func (o *ShadowFindingDetail) UnsetDeletedAt() {
+	o.DeletedAt.Unset()
+}
+
 // GetFoundBy returns the FoundBy field value
 func (o *ShadowFindingDetail) GetFoundBy() []ShadowFindingSource {
 	if o == nil {
@@ -745,6 +790,9 @@ func (o ShadowFindingDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize["firstSeenAt"] = o.FirstSeenAt
 	toSerialize["lastSeenAt"] = o.LastSeenAt
 	toSerialize["present"] = o.Present
+	if o.DeletedAt.IsSet() {
+		toSerialize["deletedAt"] = o.DeletedAt.Get()
+	}
 	toSerialize["foundBy"] = o.FoundBy
 	toSerialize["onboarded"] = o.Onboarded
 	if !IsNil(o.LinkedProject) {

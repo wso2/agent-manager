@@ -424,15 +424,20 @@ function MatchedDetails({ signals }: { signals: ShadowFindingSignal[] }) {
   );
 }
 
-/** Why this is an agent: one plain row per signal, who confirmed it, and the raw match. */
-function EvidenceCard({ f }: { f: ShadowFindingDetail }) {
+/**
+ * Why this is an agent: one plain row per signal, who confirmed it, and the raw match. An
+ * agent no longer found has no evidence left, so the card says so.
+ */
+function EvidenceCard({ f, gone }: { f: ShadowFindingDetail; gone: boolean }) {
   const isCode = f.kind === "code_agent";
   return (
-    <SectionCard title="Why this is an agent" hint={confirmationText(f)}>
-      {isCode && reviewedByOf(f) !== "rules" && <AiReviewWarning />}
+    <SectionCard title="Why this is an agent" hint={gone ? undefined : confirmationText(f)}>
+      {!gone && isCode && reviewedByOf(f) !== "rules" && <AiReviewWarning />}
       {f.signals.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
-          No evidence recorded.
+          {gone
+            ? "Its evidence was removed when the latest scans stopped finding it."
+            : "No evidence recorded."}
         </Typography>
       ) : (
         <Stack spacing={1.5}>
@@ -1031,16 +1036,16 @@ export function FindingDetail({
           <Alert severity="warning" sx={{ py: 0 }}>
             {isCode
               ? "The latest scans no longer find this agent. It was removed from the code, " +
-                "or its repository is out of scope."
+                "or its repository is out of scope. Only its name, source and dates are kept."
               : "The latest scans no longer list this agent. It was deleted at the platform, " +
-                "or it is out of scope."}
+                "or it is out of scope. Only its name, source and dates are kept."}
           </Alert>
         )}
         <SummaryCard f={f} agentPath={agentPath} />
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, lg: 8 }}>
             <Stack spacing={3}>
-              <EvidenceCard f={f} />
+              <EvidenceCard f={f} gone={gone} />
               <UsesCard f={f} />
             </Stack>
           </Grid>

@@ -499,7 +499,8 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.EqualValues(t, 1, api.agents("").Total)
 
-	// Clear the scans: the agents stay.
+	// Clear the scans: the agent still listed stays. proj_beta's agents are no
+	// longer listed and no scan lists them now, so they are removed.
 	code, body = api.do(http.MethodDelete, "/scans", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
 	assert.EqualValues(t, 2, decodeInto[spec.ShadowScanClearResponse](t, body).Deleted)
@@ -533,7 +534,8 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	assert.EqualValues(t, 0, decodeInto[spec.ShadowFindingClearResponse](t, body).Deleted)
 	require.EqualValues(t, 1, api.agents("").Total, "another org's delete all leaves this org's agents")
 
-	// Delete one agent: it goes for both platforms that found it.
+	// Delete one agent: it goes for both platforms that found it. No scan
+	// lists it any more, so it is removed.
 	code, _ = api.do(http.MethodDelete, "/findings/"+alpha.Id, nil)
 	assert.Equal(t, http.StatusNoContent, code)
 	code, _ = api.do(http.MethodGet, "/findings/"+alpha.Id, nil)
@@ -547,6 +549,7 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	// A later scan lists it again, because the platform still has it.
 	code, body = api.do(http.MethodPost, "/scans", map[string]any{})
 	require.Equal(t, http.StatusAccepted, code, string(body))
+	scan4 := decodeInto[spec.ShadowScanResponse](t, body)
 	runShadowScans(t, ctx, logs)
 	list = api.agents("")
 	require.EqualValues(t, 1, list.Total)
@@ -554,14 +557,26 @@ func TestShadowAgentDiscoveryAPI(t *testing.T) {
 	assert.False(t, list.Findings[0].Onboarded, "a deleted agent comes back without its onboarding")
 	assert.Len(t, list.Findings[0].FoundBy, 2)
 
-	// Delete all: every agent goes; platforms and scans stay.
+	// Delete all: every agent is deleted; platforms and scans stay.
 	code, body = api.do(http.MethodDelete, "/findings", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
-	// agent_alpha (found by two platforms, counted once) and proj_beta's two
-	// agents, which platform 1 no longer lists but are still recorded.
-	assert.EqualValues(t, 3, decodeInto[spec.ShadowFindingClearResponse](t, body).Deleted)
-	assert.EqualValues(t, 0, api.agents("?scanId="+scan1.Id).Total, "no longer listed agents are deleted too")
+	// agent_alpha, found by two platforms and counted once. proj_beta's
+	// agents were removed when the scans were cleared.
+	assert.EqualValues(t, 1, decodeInto[spec.ShadowFindingClearResponse](t, body).Deleted)
 	assert.EqualValues(t, 0, api.agents("").Total)
+	// The scan that found it keeps it as deleted, with its name only.
+	scanList = api.agents("?scanId=" + scan4.Id)
+	require.EqualValues(t, 1, scanList.Total)
+	deleted := scanList.Findings[0]
+	assert.Equal(t, "agent_alpha", deleted.ExternalId)
+	assert.Equal(t, "Support agent", deleted.DisplayName)
+	assert.False(t, deleted.Present)
+	assert.NotNil(t, deleted.DeletedAt.Get(), "deletedAt is set")
+	assert.Empty(t, deleted.FoundBy)
+	code, _ = api.do(http.MethodGet, "/findings/"+deleted.Id, nil)
+	assert.Equal(t, http.StatusNotFound, code, "a deleted agent cannot be opened")
+	code, _ = api.do(http.MethodDelete, "/findings/"+deleted.Id, nil)
+	assert.Equal(t, http.StatusNotFound, code, "or deleted again")
 	code, body = api.do(http.MethodGet, "/connections", nil)
 	require.Equal(t, http.StatusOK, code)
 	assert.Len(t, decodeInto[spec.ShadowConnectionListResponse](t, body).Connections, 2)

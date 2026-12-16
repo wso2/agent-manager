@@ -146,7 +146,8 @@ type ShadowAgentService interface {
 	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 	// ClearScans deletes the org's finished scans; a queued or running scan is
-	// kept. Agents are not changed.
+	// kept. Agents still found are kept; agents no longer found or deleted,
+	// not onboarded, that no scan left lists are removed.
 	ClearScans(ctx context.Context, ouID string) (int, error)
 	// DeleteScan deletes one finished scan like ClearScans does. A pending,
 	// queued or running scan fails with utils.ErrShadowScanActive.
@@ -158,8 +159,9 @@ type ShadowAgentService interface {
 	// Onboard links the agent to the externally-hosted agent registered for
 	// it (projectName/agentName, which must exist in the org).
 	Onboard(ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string) (*ShadowFindingView, error)
-	// DeleteFinding deletes an agent, on every connection that found it. A
-	// later scan lists it again if a platform still has it.
+	// DeleteFinding deletes an agent, on every connection that found it. The
+	// scans that found it keep only its name and source; a later scan or
+	// inventory file that lists it again adds it as a new agent.
 	DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) error
 	// DeleteFindings deletes every agent of the org and returns how many.
 	DeleteFindings(ctx context.Context, ouID string) (int, error)

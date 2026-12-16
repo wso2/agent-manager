@@ -15572,8 +15572,10 @@ paths:
       summary: Clear the scans
       description: |
         Deletes the organization's finished scans and their per-scan agent
-        lists. A queued or running scan is kept. The agents and their evidence
-        are not changed.
+        lists. A queued or running scan is kept. Agents still found keep their
+        data and evidence. Agents that are no longer found or were deleted,
+        are not onboarded, and that no remaining scan lists are removed for
+        good.
       operationId: clearShadowScans
       responses:
         "200":
@@ -15636,8 +15638,10 @@ paths:
       summary: Delete a scan
       description: |
         Deletes a finished scan and its per-scan agent list. A pending, queued
-        or running scan cannot be deleted; cancel it first. The agents and
-        their evidence are not changed.
+        or running scan cannot be deleted; cancel it first. Agents still found
+        keep their data and evidence. Agents that are no longer found or were
+        deleted, are not onboarded, and that no remaining scan lists are
+        removed for good.
       operationId: deleteShadowScan
       responses:
         "204":
@@ -15845,8 +15849,11 @@ paths:
         The agents the platforms list, one row per agent however many
         connections found it (the same platform, kind and platform ID), most
         recently seen first. Without scanId, only the agents their connection's latest
-        complete listing still returned; with scanId, the agents that scan
-        found.
+        complete listing still returned. With scanId, the agents that scan
+        found: still found, no longer found (present false; only the name,
+        scope, sightings and onboarding link are kept), or deleted (deletedAt
+        set; only the name, scope and sightings are kept). Both keep a code
+        agent's reviewedBy.
       operationId: listShadowFindings
       parameters:
       - name: provider
@@ -15870,7 +15877,7 @@ paths:
       - name: scanId
         in: query
         required: false
-        description: Keep the agents this scan found
+        description: Keep the agents this scan found, including those no longer found or deleted
         schema:
           type: string
           format: uuid
@@ -15920,9 +15927,10 @@ paths:
         - Shadow Agent Discovery
       summary: Delete every unmanaged agent
       description: |
-        Deletes every agent of the organization, with its evidence, on every
-        connection that found it. Platforms and scans are kept. A later scan
-        lists the agents the platforms still have again.
+        Deletes every agent of the organization like deleting one agent does,
+        on every connection that found it. Platforms and scans are kept. A
+        later scan or inventory file lists the agents the platforms still have
+        again, as new agents.
       operationId: deleteShadowFindings
       responses:
         "200":
@@ -15985,8 +15993,14 @@ paths:
         - Shadow Agent Discovery
       summary: Delete an unmanaged agent
       description: |
-        Deletes the agent, with its evidence, on every connection that found
-        it. A later scan lists it again if a platform still has it.
+        Deletes the agent, on every connection that found it. Its evidence,
+        reported data and onboarding link are removed. The scans that found
+        it keep only its name, scope, sightings and, for a code agent,
+        reviewedBy, and show it as deleted (deletedAt set); an agent no scan
+        lists is removed for good. A deleted agent can no longer be opened or
+        onboarded (404). A later scan or inventory file that lists it again
+        adds it as a new agent, on the same row, so the older scans' lists
+        show it live again.
       operationId: deleteShadowFinding
       responses:
         "204":
@@ -26649,10 +26663,21 @@ components:
           format: date-time
         present:
           type: boolean
-          description: False once a complete listing of its connection no longer returns the agent.
+          description: >-
+            False once a complete listing of its connection no longer returns the agent. Such an agent keeps
+            only its name, scope, sightings, onboarding link and, for a code agent, reviewedBy; its other data
+            and its evidence are removed.
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+          readOnly: true
+          description: >-
+            When an admin deleted the agent; null otherwise. Only a scan's agent list (scanId) returns a deleted
+            agent, with present false and only its name, scope, sightings and, for a code agent, reviewedBy.
         foundBy:
           type: array
-          description: Every connection that found this agent.
+          description: Every connection that found this agent, other than those where it was deleted.
           items:
             $ref: "#/components/schemas/ShadowFindingSource"
         onboarded:
