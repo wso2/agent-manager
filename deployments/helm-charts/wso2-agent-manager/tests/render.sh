@@ -773,6 +773,22 @@ assert_cm "a large busy organization limit from a values file renders as an inte
   SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY "1000000" -f "$SHADOW_SLOTS_VALUES"
 rm -f "$SHADOW_SLOTS_VALUES"
 
+# --- shadow scan time limits -----------------------------------------------------
+assert_cm "a platform call attempt takes 30s at most by default" SHADOW_AGENTS_API_CALL_TIMEOUT "30s"
+assert_cm "a connection takes 10m at most by default" SHADOW_AGENTS_CONNECTION_TIME_LIMIT "10m"
+assert_cm "a Google connection takes 15m at most by default" SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT "15m"
+assert_cm "a Bedrock connection takes 20m at most by default" SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT "20m"
+assert_cm "a scan takes 60m at most by default" SHADOW_AGENTS_SCAN_TIME_LIMIT "60m"
+assert_cm "an install can change the scan time limit" SHADOW_AGENTS_SCAN_TIME_LIMIT "1h30m" \
+  --set agentManagerService.config.shadowAgents.scanTimeLimit=1h30m
+if helm template test-release "$CHART_DIR" --show-only templates/agent-manager-service/configmap.yaml \
+  --set-string agentManagerService.config.shadowAgents.scanTimeLimit=60 >/dev/null 2>&1; then
+  printf 'FAIL - a scan time limit without a unit is refused by the schema\n'
+  FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - a scan time limit without a unit is refused by the schema\n'
+fi
+
 # --- Go memory limit -----------------------------------------------------------
 # The API gets its container's memory limit, in bytes, to set the Go memory
 # limit from; without a limit the downward API would give the node's memory,

@@ -342,6 +342,29 @@ agentManagerService:
       # (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY). At most orgConnectionLimit.
       # Connections already being scanned are never stopped.
       orgConnectionLimitBusy: 1
+      # Platform scan time limits, as Go durations ("30s", "10m"). A value
+      # that is not a positive duration stops the service at startup.
+      # How long one HTTP attempt of a platform call may take
+      # (SHADOW_AGENTS_API_CALL_TIMEOUT).
+      apiCallTimeout: 30s
+      # How long the scan of one OpenAI, Anthropic or Microsoft Foundry
+      # connection may take (SHADOW_AGENTS_CONNECTION_TIME_LIMIT). A
+      # connection cut by its limit keeps what it found, is partial, and
+      # marks no agent as gone.
+      connectionTimeLimit: 10m
+      # The same for a Google Agent Platform connection
+      # (SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT), which lists every
+      # location it is given.
+      googleConnectionTimeLimit: 15m
+      # The same for an AWS Bedrock connection
+      # (SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT), which lists every
+      # region it is given.
+      bedrockConnectionTimeLimit: 20m
+      # How long a whole platform scan may take, from its start
+      # (SHADOW_AGENTS_SCAN_TIME_LIMIT). A connection not started by then is
+      # not scanned. The scan then ends partial, or failed when no connection
+      # ended ok, skipped or partial.
+      scanTimeLimit: 60m
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

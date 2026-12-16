@@ -58,6 +58,11 @@ data:
   SHADOW_AGENTS_SCAN_SLOTS: {{ dig "shadowAgents" "scanSlots" 8 .Values.agentManagerService.config | int | quote }}
   SHADOW_AGENTS_ORG_CONNECTION_LIMIT: {{ dig "shadowAgents" "orgConnectionLimit" 2 .Values.agentManagerService.config | int | quote }}
   SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY: {{ dig "shadowAgents" "orgConnectionLimitBusy" 1 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_API_CALL_TIMEOUT: {{ dig "shadowAgents" "apiCallTimeout" "30s" .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_CONNECTION_TIME_LIMIT: {{ dig "shadowAgents" "connectionTimeLimit" "10m" .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT: {{ dig "shadowAgents" "googleConnectionTimeLimit" "15m" .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT: {{ dig "shadowAgents" "bedrockConnectionTimeLimit" "20m" .Values.agentManagerService.config | quote }}
+  SHADOW_AGENTS_SCAN_TIME_LIMIT: {{ dig "shadowAgents" "scanTimeLimit" "60m" .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API

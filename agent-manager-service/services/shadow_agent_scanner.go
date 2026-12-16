@@ -45,8 +45,6 @@ const (
 	// before it is given up: a worker that stops leaves its task to be taken
 	// over when its lease runs out.
 	shadowScanMaxAttempts = 3
-	// shadowConnectionTimeout bounds one connection's scan.
-	shadowConnectionTimeout = 30 * time.Minute
 	// shadowScanProgressEvery bounds how often a running connection writes
 	// the calls it made so far; its start and end are written at once.
 	shadowScanProgressEvery = 2 * time.Second
@@ -61,6 +59,36 @@ const (
 	defaultShadowOrgConnectionLimit     = 2
 	defaultShadowOrgConnectionBusyLimit = 1
 )
+
+// Defaults of the scan time limits, for a configuration that has none.
+const (
+	defaultShadowConnectionTimeLimit        = 10 * time.Minute
+	defaultShadowGoogleConnectionTimeLimit  = 15 * time.Minute
+	defaultShadowBedrockConnectionTimeLimit = 20 * time.Minute
+	defaultShadowScanTimeLimit              = 60 * time.Minute
+)
+
+// shadowScanTimeLimits bound how long a platform scan takes.
+type shadowScanTimeLimits struct {
+	// connection bounds one connection's scan; google and bedrock replace it
+	// for those platforms, whose listings call every region or location.
+	connection, google, bedrock time.Duration
+	// scan bounds the whole scan, from its start: a takeover cannot extend
+	// it, and a connection not started by then is not scanned.
+	scan time.Duration
+}
+
+// forProvider is the time limit of a connection of provider.
+func (l shadowScanTimeLimits) forProvider(provider string) time.Duration {
+	switch provider {
+	case models.ShadowProviderGoogle:
+		return l.google
+	case models.ShadowProviderBedrock:
+		return l.bedrock
+	default:
+		return l.connection
+	}
+}
 
 // errShadowScanCancelled is the cause of a running connection's context when
 // the user cancelled its scan, or when its lease ran out and another worker
@@ -97,6 +125,7 @@ type shadowAgentScanner struct {
 	watchEvery    time.Duration
 	renewEvery    time.Duration
 	limits        repositories.ShadowScanClaimLimits
+	timeLimits    shadowScanTimeLimits
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -119,13 +148,16 @@ type shadowTaskRun struct {
 	// the task was claimed.
 	stored int
 	// prev is the connection's result an earlier attempt left, if any.
-	prev     models.ShadowScanConnectionResult
-	cancel   context.CancelCauseFunc
-	progress *shadowTaskProgress
+	prev models.ShadowScanConnectionResult
+	// timeLimited says a time limit cut the connection's scan: its result
+	// is partial and says which limit stopped it.
+	timeLimited bool
+	cancel      context.CancelCauseFunc
+	progress    *shadowTaskProgress
 }
 
-// NewShadowAgentScanner creates the scan worker. Its slots and the
-// organization limits come from the configuration.
+// NewShadowAgentScanner creates the scan worker. Its slots, the organization
+// limits and the time limits come from the configuration.
 func NewShadowAgentScanner(
 	repo repositories.ShadowAgentRepository, connectors ShadowConnectors, encryptionKey []byte, logger *slog.Logger,
 ) ShadowAgentScanner {
@@ -139,13 +171,19 @@ func NewShadowAgentScanner(
 			OrgLimit:     positiveOr(cfg.ShadowAgentsOrgConnectionLimit, defaultShadowOrgConnectionLimit),
 			OrgBusyLimit: positiveOr(cfg.ShadowAgentsOrgConnectionLimitBusy, defaultShadowOrgConnectionBusyLimit),
 		},
+		timeLimits: shadowScanTimeLimits{
+			connection: positiveOr(cfg.ShadowAgentsConnectionTimeLimit, defaultShadowConnectionTimeLimit),
+			google:     positiveOr(cfg.ShadowAgentsGoogleConnectionTimeLimit, defaultShadowGoogleConnectionTimeLimit),
+			bedrock:    positiveOr(cfg.ShadowAgentsBedrockConnectionTimeLimit, defaultShadowBedrockConnectionTimeLimit),
+			scan:       positiveOr(cfg.ShadowAgentsScanTimeLimit, defaultShadowScanTimeLimit),
+		},
 		running: map[uuid.UUID]*shadowTaskRun{},
 		ended:   make(chan struct{}, 1),
 	}
 }
 
 // positiveOr returns n, or def when n is not positive.
-func positiveOr(n, def int) int {
+func positiveOr[T int | time.Duration](n, def T) T {
 	if n > 0 {
 		return n
 	}
@@ -186,7 +224,9 @@ func (s *shadowAgentScanner) Start(ctx context.Context) error {
 		}
 	}()
 	s.logger.Info("Shadow agent scanner started", "slots", s.limits.Slots,
-		"orgLimit", s.limits.OrgLimit, "orgBusyLimit", s.limits.OrgBusyLimit)
+		"orgLimit", s.limits.OrgLimit, "orgBusyLimit", s.limits.OrgBusyLimit,
+		"connectionTimeLimit", s.timeLimits.connection, "googleConnectionTimeLimit", s.timeLimits.google,
+		"bedrockConnectionTimeLimit", s.timeLimits.bedrock, "scanTimeLimit", s.timeLimits.scan)
 	return nil
 }
 
@@ -317,6 +357,14 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 		s.finishTask(record, run, s.givenUp(record, run), nil, log)
 		return
 	}
+	if !s.now().Before(s.scanDeadline(run)) {
+		// The scan ran out of time before this connection started.
+		res := s.endedWithoutRunning(record, run, fmt.Sprintf("Not scanned: the scan reached its %s time limit.",
+			shadowLimitText(s.timeLimits.scan)))
+		log.Info("Shadow agent scan of a connection skipped: the scan reached its time limit")
+		s.finishTask(record, run, res, nil, log)
+		return
+	}
 	log.Info("Shadow agent scan of a connection started", "attempt", run.task.Attempts)
 	res, in := s.scanConnection(ctx, record, run, log)
 	if ctx.Err() != nil {
@@ -331,10 +379,41 @@ func (s *shadowAgentScanner) runTask(ctx context.Context, run *shadowTaskRun, lo
 // givenUp is the result of a connection whose workers stopped too many
 // times: it fails, and keeps the calls its last attempt recorded.
 func (s *shadowAgentScanner) givenUp(ctx context.Context, run *shadowTaskRun) models.ShadowScanConnectionResult {
+	return s.endedWithoutRunning(ctx, run, fmt.Sprintf("gave up after %d attempts", shadowScanMaxAttempts))
+}
+
+// scanDeadline is when a task's scan runs out of time: its time limit after
+// it started. The scan's start is set when its first task is claimed.
+func (s *shadowAgentScanner) scanDeadline(run *shadowTaskRun) time.Time {
+	started := s.now().UTC()
+	if run.scan.StartedAt != nil {
+		started = *run.scan.StartedAt
+	}
+	return started.Add(s.timeLimits.scan)
+}
+
+// shadowLimitText says a time limit in words: "60 minute", "90 second".
+func shadowLimitText(d time.Duration) string {
+	switch {
+	case d%time.Minute == 0:
+		return fmt.Sprintf("%d minute", d/time.Minute)
+	case d%time.Second == 0 && d < time.Minute:
+		return fmt.Sprintf("%d second", d/time.Second)
+	default:
+		return d.String()
+	}
+}
+
+// endedWithoutRunning is the failed result, with message, of a connection
+// its task ends without scanning. It keeps the calls an earlier attempt
+// recorded.
+func (s *shadowAgentScanner) endedWithoutRunning(
+	ctx context.Context, run *shadowTaskRun, message string,
+) models.ShadowScanConnectionResult {
 	res := run.prev
 	res.ConnectionID = run.task.ConnectionID
 	res.Outcome, res.FindingsCount, res.FinishedAt = shadowConnectionFailed, 0, nil
-	res.Message = fmt.Sprintf("gave up after %d attempts", shadowScanMaxAttempts)
+	res.Message = message
 	if res.Calls == nil {
 		res.Calls = []models.ShadowScanCallResult{}
 	}
@@ -371,7 +450,11 @@ func (s *shadowAgentScanner) finishTask(
 		// limit first: then this one keeps fewer, and says so.
 		over := res
 		over.Calls = append(append([]models.ShadowScanCallResult(nil), res.Calls...), agentLimitCall())
-		over.Outcome, over.Message = connectionOutcome(over.Calls)
+		if !run.timeLimited {
+			// A connection cut by a time limit stays partial and keeps
+			// saying so; its calls show the agent limit too.
+			over.Outcome, over.Message = connectionOutcome(over.Calls)
+		}
 		apply.OverLimitResult = &over
 	}
 	done, err := run.progress.applyFinal(func() (repositories.ShadowScanTaskFinish, error) {
@@ -647,7 +730,13 @@ func (s *shadowAgentScanner) scanConnection(
 	if ctx.Err() != nil {
 		return res, nil // the scan was cancelled before it got here
 	}
-	cctx, cancel := context.WithTimeout(ctx, shadowConnectionTimeout)
+	// The connection's time limit, or the scan's when that comes first.
+	connLimit := s.timeLimits.forProvider(c.Provider)
+	deadline, limitText := connStarted.Add(connLimit), "the connection reached its "+shadowLimitText(connLimit)+" time limit"
+	if scanDeadline := s.scanDeadline(run); scanDeadline.Before(deadline) {
+		deadline, limitText = scanDeadline, "the scan reached its "+shadowLimitText(s.timeLimits.scan)+" time limit"
+	}
+	cctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	cctx = sa.WithCallObserver(cctx, func(calls []models.ShadowScanCallResult) { run.progress.calls(calls) })
 	// The scan's agent limit, less what its other connections saved; it is
@@ -669,6 +758,13 @@ func (s *shadowAgentScanner) scanConnection(
 	// A listing is complete only when every call succeeded (or was skipped
 	// on purpose) and the scan was not cut short.
 	complete := res.Outcome == shadowConnectionOK && cctx.Err() == nil
+	if cctx.Err() != nil {
+		// Cut by a time limit: what was found is kept, and nothing is marked
+		// gone.
+		res.Outcome, res.Message = shadowConnectionPartial, "Stopped: "+limitText+"; the results are partial."
+		run.timeLimited = true
+		log.Info("Shadow agent scan of a connection reached its time limit", "limit", limitText)
+	}
 	finished := s.now().UTC()
 	res.FinishedAt = &finished
 	startedAt := connStarted

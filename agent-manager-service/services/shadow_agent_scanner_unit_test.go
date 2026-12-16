@@ -573,3 +573,159 @@ func TestShadowScannerConnectionsShareTheAgentLimit(t *testing.T) {
 	require.NotNil(t, h.finished)
 	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
 }
+
+// timeLimitedScanner is a fast scanner with the given time limits.
+func timeLimitedScanner(h *shadowScannerHarness, connectors ShadowConnectors, limits shadowScanTimeLimits) ShadowAgentScanner {
+	s := fastShadowScanner(h, connectors)
+	s.(*shadowAgentScanner).timeLimits = limits
+	return s
+}
+
+// blockingConnector lists one agent with a call that worked, then waits for
+// its context to end, as a slow platform does.
+func blockingConnector(provider string) *fakeShadowConnector {
+	return &fakeShadowConnector{provider: provider, scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+		<-ctx.Done()
+		res := agentResult("agent_"+provider,
+			models.ShadowScanCallResult{Call: "GET /agents", Outcome: models.ShadowCallOK, Items: 1},
+			models.ShadowScanCallResult{Call: "GET /agents?page=2", Outcome: models.ShadowCallFailed, Message: ctx.Err().Error()})
+		if provider == models.ShadowProviderBedrock {
+			res.Findings[0].Signals = []sa.Signal{{Code: sa.SigBedrockClassicAgent, Source: "ListAgents"}}
+		}
+		return res
+	}}
+}
+
+func TestShadowScanTimeLimitsByProvider(t *testing.T) {
+	l := shadowScanTimeLimits{connection: time.Minute, google: 2 * time.Minute, bedrock: 3 * time.Minute, scan: time.Hour}
+	assert.Equal(t, time.Minute, l.forProvider(models.ShadowProviderOpenAI))
+	assert.Equal(t, time.Minute, l.forProvider(models.ShadowProviderAnthropic))
+	assert.Equal(t, time.Minute, l.forProvider(models.ShadowProviderFoundry))
+	assert.Equal(t, 2*time.Minute, l.forProvider(models.ShadowProviderGoogle))
+	assert.Equal(t, 3*time.Minute, l.forProvider(models.ShadowProviderBedrock))
+
+	assert.Equal(t, "60 minute", shadowLimitText(time.Hour))
+	assert.Equal(t, "10 minute", shadowLimitText(10*time.Minute))
+	assert.Equal(t, "45 second", shadowLimitText(45*time.Second))
+	assert.Equal(t, "1m30s", shadowLimitText(90*time.Second))
+}
+
+// A connection cut by its platform's time limit keeps what it found, is
+// partial and marks nothing gone; a connection of another platform, with its
+// own limit, is not cut.
+func TestShadowScannerConnectionTimeLimit(t *testing.T) {
+	slow := shadowTestConnection(t, "slow")
+	slow.Provider = models.ShadowProviderBedrock
+	fast := shadowTestConnection(t, "fast")
+	started := time.Now().UTC()
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started,
+		ConnectionIDs: []string{slow.ID.String(), fast.ID.String()},
+	}
+	h := newShadowScannerHarness(scan, slow, fast)
+	connectors := ShadowConnectors{
+		models.ShadowProviderBedrock: blockingConnector(models.ShadowProviderBedrock),
+		models.ShadowProviderOpenAI: &fakeShadowConnector{provider: models.ShadowProviderOpenAI, scan: func(sa.Connection) *sa.Result {
+			return agentResult("agent_fast", models.ShadowScanCallResult{Call: "GET /v1/agents", Outcome: models.ShadowCallOK, Items: 1})
+		}},
+	}
+	limits := shadowScanTimeLimits{connection: time.Hour, google: time.Hour, bedrock: 50 * time.Millisecond, scan: time.Hour}
+	timeLimitedScanner(h, connectors, limits).RunOnce(context.Background())
+
+	require.NotNil(t, h.finished)
+	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
+	cut := h.finished.Results[0]
+	assert.Equal(t, shadowConnectionPartial, cut.Outcome)
+	assert.Equal(t, "Stopped: the connection reached its 50ms time limit; the results are partial.", cut.Message)
+	assert.Equal(t, 1, cut.FindingsCount, "what the connection found before the limit is kept")
+	assert.False(t, h.applied[slow.ID.String()].Complete, "a connection cut by its time limit marks nothing gone")
+	assert.Equal(t, shadowConnectionOK, h.finished.Results[1].Outcome)
+	assert.True(t, h.applied[fast.ID.String()].Complete)
+}
+
+// The scan's time limit runs from its start: a connection still running when
+// it is reached is cut, and says the scan's limit stopped it.
+func TestShadowScannerScanTimeLimitCutsARunningConnection(t *testing.T) {
+	c := shadowTestConnection(t, "c")
+	// The scan's limit comes 2 seconds after the test starts: time enough
+	// for the connection to start before it.
+	started := time.Now().UTC().Add(-time.Hour + 2*time.Second)
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: blockingConnector(models.ShadowProviderOpenAI)}
+	limits := shadowScanTimeLimits{connection: 10 * time.Minute, google: time.Hour, bedrock: time.Hour, scan: time.Hour}
+	timeLimitedScanner(h, connectors, limits).RunOnce(context.Background())
+
+	require.NotNil(t, h.finished)
+	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
+	assert.Equal(t, "Stopped: the scan reached its 60 minute time limit; the results are partial.", h.finished.Results[0].Message)
+	assert.False(t, h.applied[c.ID.String()].Complete)
+}
+
+// A connection whose task starts after the scan's time limit is not scanned:
+// it ends at once with a message, and the scan keeps the connections that
+// finished in time.
+func TestShadowScannerScanTimeLimitSkipsConnectionsNotStarted(t *testing.T) {
+	done, late := shadowTestConnection(t, "done"), shadowTestConnection(t, "late")
+	started := time.Now().UTC().Add(-2 * time.Hour)
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started,
+		ConnectionIDs: []string{done.ID.String(), late.ID.String()},
+		Results: []models.ShadowScanConnectionResult{
+			{ConnectionID: done.ID.String(), ConnectionName: "done", Outcome: shadowConnectionOK, FindingsCount: 3},
+		},
+	}
+	h := newShadowScannerHarness(scan, done, late)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scan: func(sa.Connection) *sa.Result {
+			t.Error("a connection not started before the scan's time limit is not scanned")
+			return &sa.Result{}
+		},
+	}}
+	limits := shadowScanTimeLimits{connection: time.Minute, google: time.Minute, bedrock: time.Minute, scan: time.Hour}
+	timeLimitedScanner(h, connectors, limits).RunOnce(context.Background())
+
+	require.NotNil(t, h.finished)
+	assert.Equal(t, models.ShadowScanPartial, h.finished.Status)
+	assert.Equal(t, 3, h.finished.FindingsCount)
+	skipped := h.finished.Results[1]
+	assert.Equal(t, shadowConnectionFailed, skipped.Outcome)
+	assert.Equal(t, "Not scanned: the scan reached its 60 minute time limit.", skipped.Message)
+	assert.Equal(t, "late", skipped.ConnectionName, "a connection not scanned gets its name")
+	assert.NotNil(t, skipped.FinishedAt)
+	assert.Empty(t, h.applied[late.ID.String()].Findings)
+	assert.False(t, h.applied[late.ID.String()].Complete, "a connection not scanned marks nothing gone")
+}
+
+// A connection cut by a time limit that finds, when it saves, the scan's
+// agent limit used up (by a connection running elsewhere) still says the
+// time limit stopped it; its calls show the agent limit.
+func TestShadowScannerTimeLimitKeepsItsMessageAtTheAgentLimit(t *testing.T) {
+	c := shadowTestConnection(t, "slow")
+	started := time.Now().UTC()
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	slow := blockingConnector(models.ShadowProviderOpenAI)
+	blocked := slow.scanCtx
+	slow.scanCtx = func(ctx context.Context, conn sa.Connection) *sa.Result {
+		res := blocked(ctx, conn)
+		// A connection on another replica saves the scan's last agents.
+		h.mu.Lock()
+		h.results["elsewhere"] = models.ShadowScanConnectionResult{
+			ConnectionID: "elsewhere", Outcome: shadowConnectionOK, FindingsCount: sa.MaxScanAgents,
+		}
+		h.mu.Unlock()
+		return res
+	}
+	limits := shadowScanTimeLimits{connection: 50 * time.Millisecond, google: time.Hour, bedrock: time.Hour, scan: time.Hour}
+	timeLimitedScanner(h, ShadowConnectors{models.ShadowProviderOpenAI: slow}, limits).RunOnce(context.Background())
+
+	require.NotNil(t, h.finished)
+	got := h.finished.Results[0]
+	assert.Equal(t, shadowConnectionPartial, got.Outcome)
+	assert.Equal(t, "Stopped: the connection reached its 50ms time limit; the results are partial.", got.Message)
+	assert.Zero(t, got.FindingsCount, "the scan had no agent left")
+	assert.True(t, hasAgentLimitCall(got.Calls), "its calls show the agent limit")
+	assert.False(t, h.applied[c.ID.String()].Complete)
+}

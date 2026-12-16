@@ -348,6 +348,16 @@ func loadEnvs() {
 	config.ShadowAgentsScanSlots = int(r.readOptionalInt64("SHADOW_AGENTS_SCAN_SLOTS", 8))
 	config.ShadowAgentsOrgConnectionLimit = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", 2))
 	config.ShadowAgentsOrgConnectionLimitBusy = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", 1))
+	config.ShadowAgentsAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"SHADOW_AGENTS_API_CALL_TIMEOUT", 30*time.Second)
+	config.ShadowAgentsConnectionTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"SHADOW_AGENTS_CONNECTION_TIME_LIMIT", 10*time.Minute)
+	config.ShadowAgentsGoogleConnectionTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT", 15*time.Minute)
+	config.ShadowAgentsBedrockConnectionTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT", 20*time.Minute)
+	config.ShadowAgentsScanTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"SHADOW_AGENTS_SCAN_TIME_LIMIT", 60*time.Minute)
 	if config.ShadowAgentsEnabled {
 		validateShadowAgentsMaxConcurrentUploads(config, r)
 		validateShadowAgentsUploadLimits(config, r)
@@ -820,6 +830,20 @@ func validateShadowAgentsScanLimits(cfg *Config, r *configReader) {
 			"SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY (%d) must not be above SHADOW_AGENTS_ORG_CONNECTION_LIMIT (%d)",
 			cfg.ShadowAgentsOrgConnectionLimitBusy, cfg.ShadowAgentsOrgConnectionLimit))
 	}
+}
+
+// readShadowDuration reads a Shadow Agent Discovery time limit as a Go
+// duration ("30s", "10m"). A value that is not a positive duration is a
+// startup error while the features are on; otherwise it falls back to def.
+func readShadowDuration(r *configReader, enabled bool, name string, def time.Duration) time.Duration {
+	value := strings.TrimSpace(r.readOptionalString(name, def.String()))
+	if d, err := time.ParseDuration(value); err == nil && d > 0 {
+		return d
+	}
+	if enabled {
+		validatePositiveDuration(r, name, value)
+	}
+	return def
 }
 
 // ShadowRunnerClientConflicts lists why the scan client

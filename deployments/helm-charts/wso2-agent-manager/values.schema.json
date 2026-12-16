@@ -927,6 +927,46 @@
                   "required": [],
                   "title": "orgConnectionLimitBusy",
                   "type": "integer"
+                },
+                "apiCallTimeout": {
+                  "default": "30s",
+                  "description": "How long one HTTP attempt of a platform call may take, as a Go duration (SHADOW_AGENTS_API_CALL_TIMEOUT).",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                  "required": [],
+                  "title": "apiCallTimeout",
+                  "type": "string"
+                },
+                "connectionTimeLimit": {
+                  "default": "10m",
+                  "description": "How long the scan of one OpenAI, Anthropic or Microsoft Foundry connection may take, as a Go duration (SHADOW_AGENTS_CONNECTION_TIME_LIMIT). A connection cut by its limit keeps what it found, is partial, and marks no agent as gone.",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                  "required": [],
+                  "title": "connectionTimeLimit",
+                  "type": "string"
+                },
+                "googleConnectionTimeLimit": {
+                  "default": "15m",
+                  "description": "How long the scan of one Google Agent Platform connection may take, as a Go duration (SHADOW_AGENTS_GOOGLE_CONNECTION_TIME_LIMIT).",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                  "required": [],
+                  "title": "googleConnectionTimeLimit",
+                  "type": "string"
+                },
+                "bedrockConnectionTimeLimit": {
+                  "default": "20m",
+                  "description": "How long the scan of one AWS Bedrock connection may take, as a Go duration (SHADOW_AGENTS_BEDROCK_CONNECTION_TIME_LIMIT).",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                  "required": [],
+                  "title": "bedrockConnectionTimeLimit",
+                  "type": "string"
+                },
+                "scanTimeLimit": {
+                  "default": "60m",
+                  "description": "How long a whole platform scan may take from its start, as a Go duration (SHADOW_AGENTS_SCAN_TIME_LIMIT). A connection not started by then is not scanned. The scan then ends partial, or failed when no connection ended ok, skipped or partial.",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+                  "required": [],
+                  "title": "scanTimeLimit",
+                  "type": "string"
                 }
               },
               "required": [],
