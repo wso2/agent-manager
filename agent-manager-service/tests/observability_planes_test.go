@@ -120,7 +120,7 @@ func TestObservabilityWithNoSharedPlane(t *testing.T) {
 		"gatewayOtlpEndpoint": "https://gateway-otel." + w.a.handle + ".example.com:4319", "queryUrl": "https://traces." + w.a.handle + ".example.com",
 	}, w.setupOf(t, w.a))
 	assert.Equal(t, map[string]string{"plane": "none"}, w.setupOf(t, w.b), "another organization still has none")
-	assert.True(t, orgs.Serves(w.a.id))
+	eventually(t, "the plane told of its organization", func() bool { return orgs.Serves(w.a.id) })
 	assert.False(t, orgs.Serves(w.b.id))
 
 	code, body = w.call(t, w.a.full, http.MethodPost, spanKey, nil)
