@@ -22,17 +22,18 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // declares ai-gateway:*
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // declares ai-hub:*
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // declares observability:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"         // declares ai-gateway:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"             // declares ai-hub:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability"     // declares observability:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery" // declares shadow_ai_discovery:*
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 // manifestOnlyModules are linked modules whose routes name their manifest's
 // permissions by short name, with no permission package for this walk:
-// TestAIHubPermissionsGateRoutes holds the AI Hub's to the same rules on its
-// mounted routes.
-var manifestOnlyModules = map[string]bool{"ai-hub": true}
+// TestAIHubPermissionsGateRoutes and TestShadowAIDiscoveryPermissionsGateRoutes
+// hold theirs to the same rules on their mounted routes.
+var manifestOnlyModules = map[string]bool{"ai-hub": true, "shadow-ai-discovery": true}
 
 // manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai_hub:webhook_secret:read").
 func manifestOnlyScopes() map[string]bool {

@@ -46,6 +46,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -196,6 +197,63 @@ func TestAIHubPermissionsGateRoutes(t *testing.T) {
 	}
 }
 
+// TestShadowAIDiscoveryRoutesAreAudited holds Shadow AI Discovery's routes to the same invariant. A route that adds,
+// changes or deletes a platform connection changes the credential it stores, so it refuses to run unrecorded.
+func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
+	m := shadowaidiscovery.Module()
+	_, public, internal := mountedModule(t, m)
+	require.NotEmpty(t, public)
+	// checkModuleAudited also wants internal routes; the module has none, so its checks are made here.
+	assert.Empty(t, internal, "the module has no workload or webhook route")
+	mf := m.Manifest()
+	declared := map[audit.Action]bool{}
+	for _, p := range mf.Permissions {
+		declared[audit.Action(mf.PermissionName(p.Name))] = true
+	}
+	for _, a := range mf.AuditActions {
+		declared[audit.Action(mf.PermissionName(a.Name))] = true
+	}
+	byPattern := map[string]audit.RouteMeta{}
+	for _, meta := range public {
+		assert.Contains(t, specOperations(shadowaidiscovery.Name), meta.Pattern,
+			"%s is not a shadow-ai-discovery operation of the API spec", meta.Pattern)
+		if meta.Method != http.MethodGet {
+			assert.True(t, meta.Audited, "%s changes state but is not audited", meta.Pattern)
+		}
+		if meta.Audited {
+			assert.True(t, declared[meta.Action], "%s is audited as %q, which the manifest does not declare",
+				meta.Pattern, meta.Action)
+		}
+		byPattern[meta.Pattern] = meta
+	}
+	for _, pattern := range []string{
+		"POST /shadow-ai-discovery/connections",
+		"PUT /shadow-ai-discovery/connections/{connectionId}",
+		"DELETE /shadow-ai-discovery/connections/{connectionId}",
+	} {
+		require.Contains(t, byPattern, pattern)
+		assert.True(t, byPattern[pattern].FailClosed, "%s changes a stored credential", pattern)
+	}
+}
+
+// TestShadowAIDiscoveryPermissionsGateRoutes checks that every route names one of the module's permissions and that
+// each permission gates a route, so none is declared, granted to roles, and never checked.
+func TestShadowAIDiscoveryPermissionsGateRoutes(t *testing.T) {
+	m := shadowaidiscovery.Module()
+	host, _, _ := mountedModule(t, m)
+	routes := host.Routes(shadowaidiscovery.Name)
+	require.NotEmpty(t, routes)
+	used := map[string]bool{}
+	for _, r := range routes {
+		require.NotEmpty(t, r.Permission, "%s names no permission", r.Pattern())
+		used[string(r.Permission)] = true
+	}
+	mf := m.Manifest()
+	for _, p := range mf.Permissions {
+		assert.True(t, used[mf.PermissionName(p.Name)], "%s gates no route", mf.PermissionName(p.Name))
+	}
+}
+
 // checkModuleAudited checks that every route of mf that changes state is
 // recorded, under an action the manifest declares.
 func checkModuleAudited(t *testing.T, mf modkit.Manifest, public, internal []audit.RouteMeta) {
@@ -276,6 +334,12 @@ func TestModuleSpecMatchesRoutes(t *testing.T) {
 func TestAIHubSpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedModule(t, aihub.Module())
 	checkRoutesDocumented(t, aihub.Name, specOperations(aihub.Name), host.Routes(aihub.Name))
+}
+
+func TestShadowAIDiscoverySpecMatchesRoutes(t *testing.T) {
+	host, _, _ := mountedModule(t, shadowaidiscovery.Module())
+	checkRoutesDocumented(t, shadowaidiscovery.Name, specOperations(shadowaidiscovery.Name),
+		host.Routes(shadowaidiscovery.Name))
 }
 
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
@@ -364,7 +428,7 @@ func TestObservabilityServesNoTraces(t *testing.T) {
 // TestSpecTagsOnlyKnownModules: every x-amp-module in the API spec names a
 // module the server is built with.
 func TestSpecTagsOnlyKnownModules(t *testing.T) {
-	known := []string{"", aigateway.Name, aihub.Name, observability.Name}
+	known := []string{"", aigateway.Name, aihub.Name, observability.Name, shadowaidiscovery.Name}
 	require.NotEmpty(t, apiv1.Operations)
 	for _, op := range apiv1.Operations {
 		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)

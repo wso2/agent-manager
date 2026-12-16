@@ -25,8 +25,12 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/controllers"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/services"
 )
 
 // Name is the module's name: its tables are mod_shadow_ai_discovery_* and its permissions are
@@ -86,5 +90,21 @@ func (module) Migrations() fs.FS {
 // DeleteHooks registers nothing yet.
 func (module) DeleteHooks(modkit.Hooks) {}
 
-// Start registers nothing yet.
-func (module) Start(context.Context, modkit.Runtime) error { return nil }
+// Start mounts the module's routes: platform connections, scans and the agents they found.
+func (module) Start(_ context.Context, rt modkit.Runtime) error {
+	allowPrivate, err := allowPrivateEndpoints(rt.Config(settingAllowPrivateEndpoints))
+	if err != nil {
+		return err
+	}
+	log := rt.Logger()
+	svc := services.NewShadowAgentService(repositories.NewShadowAgentRepository(rt.DB()), newConnectors(allowPrivate, log),
+		rt.Secrets(), allowPrivate, log)
+	// A connection is an organization's first row here: the core creates the organization first, if no core route
+	// has yet.
+	ensureOrg := func(r *http.Request, orgID string) error {
+		_, err := rt.Core().EnsureOrg(r.Context(), orgID)
+		return err
+	}
+	registerRoutes(rt, controllers.NewShadowAgentController(svc, ensureOrg, log))
+	return nil
+}

@@ -21,6 +21,9 @@ import "errors"
 // The errors of Shadow AI Discovery. On main they are in the core's
 // utils/errors.go; a module cannot import the core, so they live here.
 var (
+	// ErrInvalidInput is a request the caller must change: the message after
+	// it says what is wrong. Maps to 400.
+	ErrInvalidInput                 = errors.New("invalid input")
 	ErrShadowConnectionNotFound     = errors.New("shadow agent discovery connection not found")
 	ErrShadowConnectionNameTaken    = errors.New("a connection with this name already exists")
 	ErrShadowScanNotFound           = errors.New("shadow agent discovery scan not found")
