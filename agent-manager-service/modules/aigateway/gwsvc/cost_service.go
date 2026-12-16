@@ -35,6 +35,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -123,7 +124,11 @@ type CostService interface {
 
 type costService struct {
 	repo gwrepo.CostUsageRepository
-	now  func() time.Time
+	// apiKeys, core and perms decide which API key names a caller is shown.
+	apiKeys gwrepo.APIKeyRepository
+	core    modkit.CoreAPI
+	perms   *Permissions
+	now     func() time.Time
 
 	// pending holds, per organization, the totals not written yet: the highest reported
 	// of each.
@@ -146,8 +151,10 @@ type costRowID struct {
 type heldCosts map[costRowID]gwmodels.CostUsage
 
 // NewCostService creates a CostService.
-func NewCostService(repo gwrepo.CostUsageRepository) CostService {
-	return &costService{repo: repo, now: time.Now, pending: map[string]heldCosts{}}
+func NewCostService(
+	repo gwrepo.CostUsageRepository, apiKeys gwrepo.APIKeyRepository, core modkit.CoreAPI, perms *Permissions,
+) CostService {
+	return &costService{repo: repo, apiKeys: apiKeys, core: core, perms: perms, now: time.Now, pending: map[string]heldCosts{}}
 }
 
 func (s *costService) HoldCostReport(ouID string, payload json.RawMessage) {
@@ -458,8 +465,14 @@ func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, 
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeys, s.core, ouID)
+	if err != nil {
+		return nil, err
+	}
 	groups := map[string]*costTotals{}
 	for _, r := range rows {
+		// Before filtering, so that a filter cannot find a hidden name.
+		r = hideKey(r, shown)
 		if !costMatches(r, matchers) {
 			continue
 		}
@@ -516,6 +529,19 @@ func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, 
 		out = append(out, *entry)
 	}
 	return apiv1.NewCostReport(out), nil
+}
+
+// hideKey returns r with the name of its API key replaced when the caller is not shown it.
+func hideKey(r gwmodels.CostUsage, shown shownKeys) gwmodels.CostUsage {
+	name, ok := r.Dimensions[gwmodels.CostDimAPIKey]
+	if !ok {
+		return r
+	}
+	if as := shown.ofRequest(r.Dimensions[gwmodels.CostDimProject], name); as != name {
+		r.Dimensions = maps.Clone(r.Dimensions)
+		r.Dimensions[gwmodels.CostDimAPIKey] = as
+	}
+	return r
 }
 
 // costMatches reports whether a row passes every filter.

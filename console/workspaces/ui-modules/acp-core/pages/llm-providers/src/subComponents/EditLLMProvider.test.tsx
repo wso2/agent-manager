@@ -77,7 +77,7 @@ describe("EditLLMProvider", () => {
       editableFields: ["description"],
     } });
     renderPage();
-    expect(screen.getByText(/Managed by AI Gateway from prod-eu/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "prod-eu"/)).toBeInTheDocument();
     expect(nameInput()).toBeDisabled();
     expect(descriptionInput()).toBeEnabled();
   });
