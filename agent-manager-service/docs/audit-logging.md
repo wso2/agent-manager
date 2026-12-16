@@ -357,6 +357,7 @@ The operations below emit a record describing what actually changed, not just th
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
 | A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
 | Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
+| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle) | Fail-open |
 
 Three of these carry detail worth calling out:
 
@@ -515,6 +516,8 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
+| `ai_gateway:secret:read` | read | 2 notice | `secretHandle` |
+| `ai_gateway:secret:sync` | read | 2 notice | `includeValues`, `secretCount` |
 
 ### Sample records
 

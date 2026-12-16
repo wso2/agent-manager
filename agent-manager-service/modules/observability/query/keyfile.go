@@ -62,7 +62,7 @@ const (
 // offKid is the kid of the key the keys file holds while the module is off.
 const offKid = "observability-off"
 
-// moduleState is whether the core has the module on, from the heartbeats.
+// moduleState is whether the core has the module on, from how it answers the channel.
 type moduleState interface {
 	Off() bool
 	Changed() <-chan struct{}

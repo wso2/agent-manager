@@ -29,10 +29,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const (
-	msgReleased         = "released in Agent Control Plane; no longer imported"
+	msgDetached         = "detached in Agent Control Plane; no longer imported"
 	msgUserTwin         = "an artifact named %q was created in Agent Control Plane; rename the gateway's artifact to import it"
 	msgUserTwinTemplate = "a template named %q was created in Agent Control Plane; rename the gateway's template to import it"
 	msgOtherModule      = "an artifact named %q is managed by %s in Agent Control Plane"
@@ -88,13 +89,13 @@ type clashVerdict int
 
 const (
 	clashBuiltin clashVerdict = iota
-	clashReleased
+	clashDetached
 	clashUserTwin
 	clashOtherModule
 )
 
-// classifyClash decides what a refused Apply means. A user's row is released when the module's claim names it, or
-// when the claim says it was released; any other user's row is a twin the gateway must rename away from.
+// classifyClash decides what a refused Apply means. A user's row is detached when the module's claim names it, or
+// when the claim says it was detached; any other user's row is a twin the gateway must rename away from.
 func (s *ArtifactImportService) classifyClash(
 	ctx context.Context, tx *gorm.DB, ouID, coreKind, handle string, c *modkit.ClashError,
 ) (clashVerdict, error) {
@@ -108,18 +109,30 @@ func (s *ArtifactImportService) classifyClash(
 	if err != nil {
 		return clashUserTwin, fmt.Errorf("failed to read the claim on %s %q: %w", coreKind, handle, err)
 	}
-	if claim != nil && (claim.CoreID == c.ID || claim.Released) {
-		return clashReleased, nil
+	if claim != nil && (claim.CoreID == c.ID || claim.Detached) {
+		return clashDetached, nil
 	}
 	return clashUserTwin, nil
+}
+
+// applyError is the error of a core Apply the module did not handle. A row the core refused as invalid becomes an
+// item error with the core's reason, as the REST API reports it, so the gateway can fix the artifact.
+func applyError(what, handle string, err error) error {
+	if ve := httpx.IsValidationError(err); ve != nil {
+		if ve.Reason == "" {
+			return newItemError("%s", ve.Message)
+		}
+		return newItemError("%s: %s", ve.Message, ve.Reason)
+	}
+	return fmt.Errorf("failed to apply %s %q: %w", what, handle, err)
 }
 
 // clashError is the item error the gateway gets for a verdict. A built-in row is reported as a user's twin, since
 // the gateway must rename either.
 func clashError(v clashVerdict, coreKind, handle, owner string) error {
 	switch v {
-	case clashReleased:
-		return newItemError(msgReleased)
+	case clashDetached:
+		return newItemError(msgDetached)
 	case clashOtherModule:
 		return newItemError(msgOtherModule, handle, strings.TrimPrefix(owner, "module:"))
 	default:
@@ -130,9 +143,9 @@ func clashError(v clashVerdict, coreKind, handle, owner string) error {
 	}
 }
 
-// dropReleasedImport records that a core row was released: the claim keeps answering "released", and the import
+// dropDetachedImport records that a core row was detached: the claim keeps answering "detached", and the import
 // placements and marks of the row go. It writes only through tx, since a unit has no savepoints.
-func dropReleasedImport(
+func dropDetachedImport(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository,
 	deployments gwrepo.DeploymentRepository, ouID, coreKind, coreID string,
 ) error {
@@ -149,8 +162,8 @@ func dropReleasedImport(
 			return err
 		}
 	}
-	if err := imports.ReleaseCore(ctx, tx, ouID, coreKind, coreID); err != nil {
-		return fmt.Errorf("failed to release the import of %s %s: %w", coreKind, coreID, err)
+	if err := imports.DetachCore(ctx, tx, ouID, coreKind, coreID); err != nil {
+		return fmt.Errorf("failed to detach the import of %s %s: %w", coreKind, coreID, err)
 	}
 	return nil
 }

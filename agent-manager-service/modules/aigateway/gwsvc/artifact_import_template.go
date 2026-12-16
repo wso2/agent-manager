@@ -113,7 +113,7 @@ func (i *templateImporter) apply(ctx context.Context, in importInput) importOutc
 			return i.refused(ctx, u, in, clash, &id, &itemErr)
 		}
 		if err != nil {
-			return fmt.Errorf("failed to apply template %q: %w", in.Handle, err)
+			return applyError("template", in.Handle, err)
 		}
 		tx := u.Tx()
 		if res.Outcome != modkit.OutcomeStale {
@@ -139,7 +139,7 @@ func (i *templateImporter) apply(ctx context.Context, in importInput) importOutc
 }
 
 // refused handles a template handle the core would not give the module. It returns nil after recording a
-// released or refused item, so that record commits and the item's error is reported once the unit is done.
+// detached or refused item, so that record commits and the item's error is reported once the unit is done.
 func (i *templateImporter) refused(
 	ctx context.Context, u modkit.ManagedTx, in importInput, clash *modkit.ClashError, id *string, itemErr *error,
 ) error {
@@ -153,8 +153,8 @@ func (i *templateImporter) refused(
 	case clashBuiltin:
 		*id = clash.ID
 		return nil
-	case clashReleased:
-		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindTemplate, clash.ID); err != nil {
+	case clashDetached:
+		if err := dropDetachedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindTemplate, clash.ID); err != nil {
 			return err
 		}
 	case clashUserTwin:

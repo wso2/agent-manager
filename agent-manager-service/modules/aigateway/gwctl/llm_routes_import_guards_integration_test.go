@@ -117,7 +117,7 @@ func TestImportedProviderAPIKeysAllowed(t *testing.T) {
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 }
 
-func TestReleasedProviderGatewayConfigEditableAndCleaned(t *testing.T) {
+func TestDetachedProviderGatewayConfigEditableAndCleaned(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
 	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
@@ -132,10 +132,10 @@ func TestReleasedProviderGatewayConfigEditableAndCleaned(t *testing.T) {
 	var status, deployments int64
 	require.NoError(t, a.db.Model(&gwmodels.DeploymentStatusRecord{}).Where("artifact_id = ?", id).Count(&status).Error)
 	require.NoError(t, a.db.Table("mod_ai_gateway_artifact_deployments").Where("artifact_id = ?", id).Count(&deployments).Error)
-	assert.Zero(t, status, "the released provider is not sent back to the gateway that created it")
+	assert.Zero(t, status, "the detached provider is not sent back to the gateway that created it")
 	assert.Zero(t, deployments)
 	_, again := pushProvider(t, a, handle, time.Now().UTC().Truncate(time.Second))
-	assert.Equal(t, "released in Agent Control Plane; no longer imported", again.Error)
+	assert.Equal(t, "detached in Agent Control Plane; no longer imported", again.Error)
 }
 
 // teardownGateways lists the gateways the recorded teardowns of the provider name.
@@ -150,7 +150,7 @@ func teardownGateways(t *testing.T, a *intAPI, providerID string) []string {
 	return out
 }
 
-func TestDeleteReleasedProviderSendsNoEventToItsGateway(t *testing.T) {
+func TestDeleteDetachedProviderSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
 	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
 
@@ -171,15 +171,15 @@ func TestDeleteReleasedProviderSendsNoEventToItsGateway(t *testing.T) {
 	assert.NotNil(t, status["managed"], "document: %v", doc)
 }
 
-func TestDeleteProviderAfterLearnedReleaseSendsNoEventToItsGateway(t *testing.T) {
+func TestDeleteProviderAfterLearnedDetachSendsNoEventToItsGateway(t *testing.T) {
 	a, handle, id := importedProviderWithID(t)
 	expect(t, a.raw(http.MethodPost, "/api/v1/llm-providers/"+handle+"/detach", nil), http.StatusOK)
-	// A guarded edit makes the module learn of the release and drop the import placement.
+	// A guarded edit makes the module learn of the detach and drop the import placement.
 	require.Equal(t, http.StatusOK, a.do(http.MethodPut, llmProviderGatewayConfigPath(handle), map[string]any{"context": "/" + handle}).Code)
 	var placements int64
 	require.NoError(t, a.db.Raw(`SELECT COUNT(*) FROM mod_ai_gateway_artifact_deployments WHERE artifact_id = ? AND name = 'gateway-import'`,
 		id).Scan(&placements).Error)
-	require.Zero(t, placements, "the module has learned of the release")
+	require.Zero(t, placements, "the module has learned of the detach")
 	var active bool
 	require.NoError(t, a.db.Raw(`SELECT is_active FROM mod_ai_gateway_gateways WHERE id = ?`, a.gateway.UUID).Scan(&active).Error)
 	require.True(t, active)
@@ -190,7 +190,7 @@ func TestDeleteProviderAfterLearnedReleaseSendsNoEventToItsGateway(t *testing.T)
 	assert.NotContains(t, teardownGateways(t, a, id), a.gateway.UUID.String(), "the importing gateway gets no delete")
 }
 
-func TestDeleteReleasedTemplateHandsBack(t *testing.T) {
+func TestDeleteDetachedTemplateHandsBack(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("tpl")
 	pushTemplate(t, a, handle)

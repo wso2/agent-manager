@@ -21,6 +21,8 @@ package gwsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const providerCoreKind = "llm_provider/v1"
@@ -303,7 +306,7 @@ func TestImportProviderPushWaitsForARemovalInProgress(t *testing.T) {
 	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
 }
 
-func TestImportProviderSyncsProxiesOnlyWhenItWins(t *testing.T) {
+func TestImportProviderSyncsProxiesOnlyWhenItUpdates(t *testing.T) {
 	f := newTemplateFixture(t)
 	synced := make(chan string, 8)
 	f.svc.proxySync = func(_ context.Context, providerID uuid.UUID, ouID string) {
@@ -324,7 +327,7 @@ func TestImportProviderSyncsProxiesOnlyWhenItWins(t *testing.T) {
 	first := f.providerItem(t, "/openai", at)
 	id := f.run(first).Artifacts[first.DPID].ID
 	require.NotEmpty(t, id)
-	assert.Equal(t, f.ouID+"/"+id, next(), "a new provider syncs")
+	assert.Empty(t, synced, "a new provider has no proxies to sync")
 
 	require.Equal(t, 1, f.run(f.providerItem(t, "/openai", at)).Success, "the same revision again")
 	require.Equal(t, 1, f.runOn(f.otherGateway(t), f.providerItem(t, "/older", at.Add(-time.Minute))).Success,
@@ -378,7 +381,7 @@ func TestImportProviderRefusedWhenTemplateRefused(t *testing.T) {
 	assert.Zero(t, f.managed.DoCalls)
 }
 
-func TestImportProviderReleasedDropsPlacements(t *testing.T) {
+func TestImportProviderDetachedDropsPlacements(t *testing.T) {
 	f := newTemplateFixture(t)
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := f.providerItem(t, "/openai", at)
@@ -390,7 +393,7 @@ func TestImportProviderReleasedDropsPlacements(t *testing.T) {
 	resp := f.run(newer)
 
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
-	assert.Equal(t, msgReleased, resp.Artifacts[newer.DPID].Error)
+	assert.Equal(t, msgDetached, resp.Artifacts[newer.DPID].Error)
 	mark, err := f.imports.Mark(context.Background(), nil, f.ouID, uuid.MustParse(id))
 	require.NoError(t, err)
 	assert.Nil(t, mark)
@@ -398,7 +401,7 @@ func TestImportProviderReleasedDropsPlacements(t *testing.T) {
 	assert.False(t, ok, "the placement is gone")
 	claim := f.providerClaim(t)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 }
 
 func TestImportProviderUserTwin(t *testing.T) {
@@ -412,6 +415,96 @@ func TestImportProviderUserTwin(t *testing.T) {
 	assert.Equal(t, `an artifact named "openai" was created in Agent Control Plane; rename the gateway's artifact to import it`,
 		resp.Artifacts[it.DPID].Error)
 	assert.Nil(t, f.providerClaim(t))
+}
+
+func TestImportProviderRepeatedInOnePushKeepsItsLastStatus(t *testing.T) {
+	f := newTemplateFixture(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	it := f.providerItem(t, "/openai", at)
+	id := f.run(it).Artifacts[it.DPID].ID
+	require.NotEmpty(t, id)
+	failed := f.providerItem(t, "/openai", at)
+	failed.Status = ImportStatusFailed
+	deployed := f.providerItem(t, "/openai", at)
+
+	resp := f.run(failed, deployed)
+
+	require.Equal(t, 2, resp.Success, "%+v", resp)
+	placed, ok := f.placement(t, f.gateway, id)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+// namedProviderItem is providerItem for the provider with the handle name.
+func (f *templateFixture) namedProviderItem(t *testing.T, name, contextPath string, at time.Time) ImportArtifactRequest {
+	t.Helper()
+	it := f.providerItem(t, contextPath, at)
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(it.Configuration, &doc))
+	doc["metadata"] = map[string]any{"name": name}
+	raw, err := json.Marshal(doc)
+	require.NoError(t, err)
+	it.Configuration = raw
+	return it
+}
+
+func TestImportProviderSyncsUpdatedProvidersOneAtATime(t *testing.T) {
+	f := newTemplateFixture(t)
+	var running, most atomic.Int32
+	synced := make(chan string, 8)
+	f.svc.proxySync = func(_ context.Context, providerID uuid.UUID, _ string) {
+		n := running.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(20 * time.Millisecond)
+		running.Add(-1)
+		synced <- providerID.String()
+	}
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	a, b := f.namedProviderItem(t, "openai-a", "/a", at), f.namedProviderItem(t, "openai-b", "/b", at)
+	created := f.run(a, b)
+	require.Equal(t, 2, created.Success, "%+v", created)
+
+	resp := f.run(f.namedProviderItem(t, "openai-a", "/a2", at.Add(time.Minute)),
+		f.namedProviderItem(t, "openai-b", "/b2", at.Add(time.Minute)))
+
+	require.Equal(t, 2, resp.Success, "%+v", resp)
+	var got []string
+	for range 2 {
+		select {
+		case id := <-synced:
+			got = append(got, id)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the proxies over the updated providers were not synced")
+		}
+	}
+	assert.Equal(t, []string{created.Artifacts[a.DPID].ID, created.Artifacts[b.DPID].ID}, got, "in push order")
+	assert.Equal(t, int32(1), most.Load(), "one provider at a time")
+}
+
+func TestImportProviderCoreRefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"invalid": {
+			httpx.NewInvalidInputError("Unknown template", `no LLM provider template "openai"`),
+			`Unknown template: no LLM provider template "openai"`,
+		},
+		"other": {errors.New("connection reset"), "import failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTemplateFixture(t)
+			f.managed.Refuse = map[string]error{"llm_provider/openai": tc.err}
+			it := f.providerItem(t, "/openai", time.Now().UTC())
+
+			resp := f.run(it)
+
+			require.Equal(t, 1, resp.Failed, "%+v", resp)
+			assert.Equal(t, tc.want, resp.Artifacts[it.DPID].Error)
+			assert.Nil(t, f.providerClaim(t))
+		})
+	}
 }
 
 func TestImportProviderUnchangedOpensNoUnit(t *testing.T) {

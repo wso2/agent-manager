@@ -15,8 +15,8 @@
 #
 # Startup order: observability-init writes each reader's files into a folder
 # of its own; observability-migrate applies the trace store's schema; then
-# observability-query starts, heartbeats to amp-api's internal port with the
-# credential and downloads Agent Manager's public keys into the keys file.
+# observability-query starts, opens its WebSocket to amp-api's internal port with
+# the credential and downloads Agent Manager's public keys into the keys file.
 # The collector starts after it, and restarts until that file is there.
 
 name: amp-observability
@@ -77,9 +77,9 @@ services:
     networks: [observability-migrate]
 
   # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
-  # by default): put HTTPS in front of it. Heartbeats to amp-api's internal
-  # port with its credential, and downloads Agent Manager's public keys into
-  # the keys file, which only it writes. The only holder of the store's
+  # by default): put HTTPS in front of it. Opens one WebSocket to amp-api's
+  # internal port with its credential, and downloads Agent Manager's public keys
+  # into the keys file, which only it writes. The only holder of the store's
   # reader and cleaner logins and of the credential. Its root filesystem is
   # writable: Compose gives a secret from .env only to such a container.
   observability-query:

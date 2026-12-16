@@ -303,7 +303,7 @@ describe("ModelViewPage · Model endpoints", () => {
     };
     api.model = query(makeModel({}, { managed })) as never;
     const first = renderEndpoints();
-    expect(screen.getByText(/Managed by AI Gateway from default/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "default"/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Partners/ })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     first.unmount();

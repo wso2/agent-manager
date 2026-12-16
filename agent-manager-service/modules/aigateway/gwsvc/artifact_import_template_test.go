@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const templateCoreKind = "llm_provider_template/v1"
@@ -129,7 +130,7 @@ func TestImportTemplateCreatesManagedRow(t *testing.T) {
 	claim := f.claim(t, "custom")
 	require.NotNil(t, claim)
 	assert.Equal(t, applied.Result.ID, claim.CoreID)
-	assert.False(t, claim.Released)
+	assert.False(t, claim.Detached)
 	cfg, err := f.configs.Get(f.ouID, "custom")
 	require.NoError(t, err)
 	assert.Equal(t, "$.usage.in", cfg.PromptTokens.Identifier)
@@ -167,7 +168,7 @@ func TestImportTemplateUserTwinRefused(t *testing.T) {
 	assert.Nil(t, f.claim(t, "custom"))
 }
 
-func TestImportTemplateReleased(t *testing.T) {
+func TestImportTemplateDetached(t *testing.T) {
 	f := newTemplateFixture(t)
 	userID := uuid.NewString()
 	require.NoError(t, f.imports.PutClaim(context.Background(), nil, gwmodels.ImportClaim{
@@ -179,11 +180,11 @@ func TestImportTemplateReleased(t *testing.T) {
 	resp := f.run(it)
 
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
-	assert.Equal(t, msgReleased, resp.Artifacts[it.DPID].Error)
+	assert.Equal(t, msgDetached, resp.Artifacts[it.DPID].Error)
 	claim := f.claim(t, "custom")
 	require.NotNil(t, claim)
 	assert.Equal(t, userID, claim.CoreID)
-	assert.True(t, claim.Released, "the release commits although the item failed")
+	assert.True(t, claim.Detached, "the detach commits although the item failed")
 }
 
 func TestImportTemplateOtherModule(t *testing.T) {
@@ -194,6 +195,19 @@ func TestImportTemplateOtherModule(t *testing.T) {
 	resp := f.run(it)
 
 	assert.Equal(t, `an artifact named "custom" is managed by other in Agent Control Plane`, resp.Artifacts[it.DPID].Error)
+}
+
+func TestImportTemplateCoreRefusal(t *testing.T) {
+	f := newTemplateFixture(t)
+	f.managed.Refuse = map[string]error{
+		"llm_provider_template/custom": httpx.NewValidationError("Invalid LLM provider template", "spec.displayName is required"),
+	}
+	it := f.item("custom", time.Now().UTC())
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, "Invalid LLM provider template: spec.displayName is required", resp.Artifacts[it.DPID].Error)
 }
 
 func TestImportTemplateAcceptedClearsRefusal(t *testing.T) {

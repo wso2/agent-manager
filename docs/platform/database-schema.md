@@ -19,7 +19,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes, store health reports and evaluation settings (evaluators, monitors and judge connections). Runtime logs, build logs and metrics are not stored.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's waiting messages for its data plane, store health reports and evaluation settings (evaluators, monitors and judge connections). Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
 
 ## Database rules
@@ -68,7 +68,7 @@ Taken with the same lease update as job claims (rule 10). Rows are seeded by mig
 
 ### Queue tables
 
-Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries`, `event_outbox` and the observability module's `mod_observability_span_deletes`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
+Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries` and `event_outbox`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
 
 ## Orgs and projects
 
@@ -655,7 +655,7 @@ Credentials a module's service workloads present in their heartbeats (`POST /api
 
 ### workload_instances
 
-Workload instances that heartbeated. A row is refreshed on every heartbeat; an instance seen in the last 30 seconds counts as connected for module health.
+Workload instances that heartbeated or checked in on a connection their module keeps open. A row is refreshed on every heartbeat or check-in; an instance seen in the last 30 seconds counts as connected for module health.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -689,7 +689,7 @@ Its finalize hooks do what the dropped keys did, in the core's delete transactio
 - **`agent_teardowns`:** one row per deleted agent whose gateway side effects are not yet undone (PK agent_id), with the last error.
 
 - **`imported_artifacts`:** one row per module artifact that a gateway push created (PK artifact_id; FK (org_id, artifact_id) → `artifacts`, cascade), with `source_label` (the gateway's name) and, when the artifact mirrors a core row, `core_kind` (`llm_provider` | `mcp_server` | `model_endpoint` | `model`) and `core_id` (no key into the core). Index (org_id, core_kind, core_id).
-- **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server` | `model_endpoint` | `model`), with the core row's `core_id`. `released` keeps later pushes of the handle answering "released". Index (org_id, kind, core_id).
+- **`import_claims`:** one row per core row the module applied for a pushed handle (PK org_id, kind, handle; kind `llm_provider_template` | `llm_provider` | `mcp_server` | `model_endpoint` | `model`), with the core row's `core_id`. `detached` keeps later pushes of the handle answering "detached". Index (org_id, kind, core_id).
 - **`import_refused_templates`:** a template a gateway pushed that a user's template of the same handle refused (PK org_id, gateway_id, template_handle). FK (org_id, gateway_id) → `gateways`, cascade.
 
 Organizations are not deleted in AMP 2.x.
@@ -808,9 +808,10 @@ Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 
-The `observability` module (`modules/observability`) creates its six tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content, no run and no score: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+The `observability` module (`modules/observability`) creates its seven tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content, no run and no score: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
 
-- `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
+- `mod_observability_plane_messages`: one row per message that waits for the data plane to confirm it on [the channel](observability.md#the-channel-to-amp-api). id (PK, the message's ID), plane_id, seq, kind, body JSON, created_at. Index (plane_id, seq). A message is written in the transaction of the change it tells of, or by the handler of the change's event: the `agent.deleted` handler writes one per deleted agent, and the core, which records the event in the delete's transaction, redelivers it up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)). Once written, an `agent.deleted` message waits here however long the data plane is away. The `amp-api` copy the data plane is connected to sends the rows in seq order; a confirmation deletes the row.
+- `mod_observability_plane_states`: one row per data plane, PK plane_id (`shared`): seq, the number of its newest message, raised under the row's lock so numbers follow commit order; seen_at, when a connected `amp-api` copy last saw it (nullable); updated_at.
 - `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
 - `mod_observability_evaluators`: an organization's custom evaluators, an LLM judge's prompt or Python code. id, org_id, identifier (unique per org), display_name, description, version, kind (`code` or `llm_judge`), level (`trace`, `agent` or `llm`), source, config_schema, tags, created_by, created_at, updated_at. Built-in evaluators are compiled in, not stored.
 - `mod_observability_monitors`: a saved choice of evaluators for one agent. id, org_id, project_id, agent_id, name (unique per agent), display_name, description, kind (`future` is for every interval_minutes from now on, `past` for trace_start to trace_end), sampling_ppm, started (false while stopped), created_by, created_at, updated_at. Deleted in its agent's delete, by the module's finalize hook, also while the module is off.

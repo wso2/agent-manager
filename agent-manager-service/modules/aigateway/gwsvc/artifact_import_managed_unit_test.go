@@ -17,15 +17,32 @@
 package gwsvc
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 var importNow = time.Date(2026, 12, 14, 10, 30, 0, 0, time.UTC)
+
+func TestApplyErrorPassesOnlyValidationReasons(t *testing.T) {
+	invalid := applyError("provider", "openai", httpx.NewInvalidInputError("Unknown template", `no LLM provider template "x"`))
+	assert.Equal(t, `Unknown template: no LLM provider template "x"`, itemErrorText(invalid))
+
+	bare := applyError("provider", "openai", httpx.NewValidationError("Invalid provider", ""))
+	assert.Equal(t, "Invalid provider", itemErrorText(bare))
+
+	cause := errors.New("connection reset")
+	other := applyError("provider", "openai", cause)
+	var ie *itemError
+	assert.False(t, errors.As(other, &ie), "any other error stays internal")
+	assert.ErrorIs(t, other, cause)
+}
 
 func TestImportRevisionPrefersDeployedAt(t *testing.T) {
 	deployed := time.Date(2026, 12, 14, 10, 0, 0, 123456000, time.UTC)

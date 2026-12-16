@@ -1133,7 +1133,7 @@ CREATE TABLE mod_ai_gateway_import_claims (
     kind VARCHAR(30) NOT NULL,
     handle VARCHAR(255) NOT NULL,
     core_id UUID NOT NULL,
-    released BOOLEAN NOT NULL,
+    detached BOOLEAN NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
     CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server', 'model_endpoint', 'model'))
@@ -1269,18 +1269,23 @@ CREATE TABLE mod_ai_hub_publication_contents (
 );
 
 -- module observability 001_init
-CREATE TABLE mod_observability_span_deletes (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    agent_id UUID NOT NULL,
-    attempts INTEGER NOT NULL,
-    claimed_by VARCHAR(64),
-    claimed_until TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id)
+CREATE TABLE mod_observability_plane_states (
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+CREATE TABLE mod_observability_plane_messages (
+    id UUID NOT NULL,
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    kind VARCHAR(64) NOT NULL,
+    body JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
 CREATE TABLE mod_observability_reports (
     instance VARCHAR(255) NOT NULL,
     store VARCHAR(64) NOT NULL,
@@ -1370,9 +1375,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '1394759a5d623f382838e9441f0dfcef2c9b6ed3fc0eec1053f9d9793b3b14fc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'a793b9837a9be81632787e7f284ff3f99375dc217a1fa62821fea6fbb74bd18a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '2e6fb0260d2b6a0a897218db53c24d5d6e9f029aaccec55bcd253ae502343f77', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '3e36be3a54a323087a7aa80cf8916e681c2e7a267fe3f8bf78e6d3367a87e77c', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'c3fad19be54fba1b66a0dc37790bb6d6f9dd785fddbc1ea40a9efd8db648e36b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
 
 COMMIT;

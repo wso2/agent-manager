@@ -22,11 +22,13 @@ import type {
   RouteException,
   LLMProviderGatewayConfig,
 } from "@agent-management-platform/types";
+import { Alert, Stack } from "@wso2/oxygen-ui";
 import {
   AccessControlPanel,
   type AccessControlItem,
   type AccessControlMode,
   type AccessControlStatus,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -100,7 +102,9 @@ export function LLMProviderAccessControlTab({
   onUpdate,
   isUpdating,
 }: LLMProviderAccessControlTabProps) {
-  const { canWrite } = useResourceAccess("llm_provider_gateway");
+  const access = useResourceAccess("llm_provider_gateway");
+  // A provider an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !providerData?.managed;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -195,7 +199,7 @@ export function LLMProviderAccessControlTab({
     );
   }, [mode, exceptionKeys, isSpecModified]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(canWrite && isDirty);
 
   const updateAccessControl = useCallback(async () => {
     if (!providerData) return;
@@ -297,24 +301,29 @@ export function LLMProviderAccessControlTab({
   }
 
   return (
-    <AccessControlPanel
-      items={items}
-      mode={mode}
-      onModeChange={setMode}
-      exceptionKeys={exceptionKeys}
-      onExceptionKeysChange={setExceptionKeys}
-      isLoading={isLoading || specLoading}
-      isSaving={isUpdating}
-      readOnly={!canWrite}
-      isDirty={isDirty}
-      onSave={() => void updateAccessControl()}
-      onDiscard={handleDiscard}
-      status={status}
-      onClearStatus={() => setStatus(null)}
-      showImportButton
-      onImportSpec={handleImportSpec}
-      availableEmptyTitle="No available resources"
-      availableEmptyDescription="Import a specification or use a template with OpenAPI to see resources here."
-    />
+    <Stack spacing={2}>
+      {providerData?.managed && (
+        <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+      )}
+      <AccessControlPanel
+        items={items}
+        mode={mode}
+        onModeChange={setMode}
+        exceptionKeys={exceptionKeys}
+        onExceptionKeysChange={setExceptionKeys}
+        isLoading={isLoading || specLoading}
+        isSaving={isUpdating}
+        readOnly={!canWrite}
+        isDirty={isDirty}
+        onSave={() => void updateAccessControl()}
+        onDiscard={handleDiscard}
+        status={status}
+        onClearStatus={() => setStatus(null)}
+        showImportButton
+        onImportSpec={handleImportSpec}
+        availableEmptyTitle="No available resources"
+        availableEmptyDescription="Import a specification or use a template with OpenAPI to see resources here."
+      />
+    </Stack>
   );
 }

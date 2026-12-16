@@ -45,13 +45,13 @@ type ImportedArtifact struct {
 // TableName returns the table name for the ImportedArtifact model
 func (ImportedArtifact) TableName() string { return "mod_ai_gateway_imported_artifacts" }
 
-// ImportClaim records a core row the module applied for a handle. Released keeps later pushes answering "released".
+// ImportClaim records a core row the module applied for a handle. Detached keeps later pushes answering "detached".
 type ImportClaim struct {
 	OUID      string    `gorm:"column:org_id;primaryKey"`
 	Kind      string    `gorm:"column:kind;primaryKey"`
 	Handle    string    `gorm:"column:handle;primaryKey"`
 	CoreID    string    `gorm:"column:core_id"`
-	Released  bool      `gorm:"column:released"`
+	Detached  bool      `gorm:"column:detached"`
 	UpdatedAt time.Time `gorm:"column:updated_at"`
 }
 

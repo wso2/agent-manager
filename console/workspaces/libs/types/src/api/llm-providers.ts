@@ -494,7 +494,7 @@ export interface LlmProxyDocument {
   kind: "LlmProxy";
   metadata: DocumentMetadata;
   spec: LlmProxySpec;
-  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
+  status?: ManagedDocumentStatus & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {

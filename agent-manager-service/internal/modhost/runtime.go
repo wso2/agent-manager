@@ -130,6 +130,14 @@ func (c moduleCore) ReadCredential(ctx context.Context, ref modkit.CredentialRef
 	return c.CoreAPI.ReadCredential(ctx, ref)
 }
 
+// CredentialVersion is the stored version of the credential ref names; see modkit.CredentialVersioner.
+func (c moduleCore) CredentialVersion(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	if v, ok := c.CoreAPI.(modkit.CredentialVersioner); ok {
+		return v.CredentialVersion(ctx, ref)
+	}
+	return "", modkit.ErrNotImplemented
+}
+
 var routeMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
 func (r *runtime) checkRoute(kind, method, path string, h http.HandlerFunc) error {
@@ -443,6 +451,10 @@ func (r *runtime) IssueCredential(ctx context.Context, req modkit.CredentialRequ
 
 func (r *runtime) RevokeCredential(ctx context.Context, id string) error {
 	return r.h.revokeCredential(ctx, r.name, id)
+}
+
+func (r *runtime) CheckIn(ctx context.Context, in modkit.CheckIn) (modkit.Workload, error) {
+	return r.h.checkIn(ctx, r.name, in)
 }
 
 func (r *runtime) Provide(capability string, impl any) {

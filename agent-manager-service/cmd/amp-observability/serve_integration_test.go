@@ -33,6 +33,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 )
@@ -73,45 +75,45 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 // testCredential is the workload credential serve presents.
 const testCredential = "cred-id.s3cret-credential"
 
-// coreFake answers heartbeats and records the reports, over TLS with a
-// self-signed certificate, which serve is told not to check, as in Compose.
+// coreFake is amp-api's end of the channel, over TLS with a self-signed certificate, which serve is told not to check, as in Compose.
 type coreFake struct {
-	mu         sync.Mutex
-	heartbeats []map[string]string
-	reports    []obsproto.Report
+	mu      sync.Mutex
+	opens   []http.Header
+	reports []obsproto.Report
 }
 
-// startCore starts a coreFake and points serve's heartbeat at it.
+// startCore starts a coreFake and points serve's channel at it.
 func startCore(t *testing.T) *coreFake {
 	t.Helper()
 	c := &coreFake{}
-	var srv *httptest.Server
+	upgrader := websocket.Upgrader{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/internal/v1/workloads/heartbeat", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
+	mux.HandleFunc("GET "+obsproto.PathChannel, func(w http.ResponseWriter, r *http.Request) {
 		c.mu.Lock()
-		c.heartbeats = append(c.heartbeats, body)
+		c.opens = append(c.opens, r.Header.Clone())
 		c.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": map[string]string{
-			obsproto.EndpointLease: srv.URL + "/lease", obsproto.EndpointDone: srv.URL + "/done", obsproto.EndpointReport: srv.URL + "/report",
-		}})
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		for {
+			var msg obsproto.Message
+			if err := ws.ReadJSON(&msg); err != nil {
+				return
+			}
+			var rep obsproto.Report
+			if msg.Kind == obsproto.KindHealthReport && json.Unmarshal(msg.Body, &rep) == nil {
+				c.mu.Lock()
+				c.reports = append(c.reports, rep)
+				c.mu.Unlock()
+			}
+		}
 	})
-	mux.HandleFunc("POST /lease", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}})
-	})
-	mux.HandleFunc("POST /report", func(w http.ResponseWriter, r *http.Request) {
-		var rep obsproto.Report
-		_ = json.NewDecoder(r.Body).Decode(&rep)
-		c.mu.Lock()
-		c.reports = append(c.reports, rep)
-		c.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	})
-	srv = httptest.NewTLSServer(mux)
+	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", "true")
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", srv.URL+"/api/internal/v1/workloads/heartbeat")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CHANNEL_URL", "wss"+strings.TrimPrefix(srv.URL, "https")+obsproto.PathChannel)
 	return c
 }
 
@@ -175,7 +177,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("a user token: %d, want 200", resp.StatusCode)
 	}
-	// It heartbeats with its credential and reports the store as reachable.
+	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
@@ -192,27 +194,27 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.heartbeats) == 0 || fake.heartbeats[0]["credential"] != testCredential || fake.heartbeats[0]["protocol"] != obsproto.Protocol {
-		t.Errorf("heartbeats = %v, want the credential and protocol", fake.heartbeats)
+	if len(fake.opens) == 0 || fake.opens[0].Get("Authorization") != "Bearer "+testCredential || fake.opens[0].Get(obsproto.HeaderProtocol) != obsproto.Protocol {
+		t.Errorf("the channel was opened %d times, want once with the credential and protocol", len(fake.opens))
 	}
 	if len(fake.reports) == 0 || fake.reports[0].Store != "clickhouse" || fake.reports[0].StoreReachable == nil || !*fake.reports[0].StoreReachable {
 		t.Errorf("reports = %+v, want the store reachable", fake.reports)
 	}
-	for _, leak := range []string{token, testCredential, "workload-token", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")} {
+	for _, leak := range []string{token, testCredential, os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")} {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("serve logged a secret:\n%s", logs.String())
 		}
 	}
 }
 
-// TestServeConnectsOnlyOnceItListens: a serve that can't listen never heartbeats.
+// TestServeConnectsOnlyOnceItListens: a serve that can't listen never opens the channel.
 func TestServeConnectsOnlyOnceItListens(t *testing.T) {
 	serveEnv(t, querytest.NewSigner(t, "k1"))
 	fake := startCore(t)
 	migrateStore(t)
 	taken := errors.New("the address is taken")
 	listen = func(string, string) (net.Listener, error) {
-		time.Sleep(500 * time.Millisecond) // time for a heartbeat
+		time.Sleep(500 * time.Millisecond) // time to open the channel
 		return nil, taken
 	}
 	if err := run(context.Background(), []string{"serve"}, &bytes.Buffer{}); !errors.Is(err, taken) {
@@ -220,8 +222,8 @@ func TestServeConnectsOnlyOnceItListens(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.heartbeats) != 0 {
-		t.Errorf("%d heartbeats before it listened, want none", len(fake.heartbeats))
+	if len(fake.opens) != 0 {
+		t.Errorf("the channel was opened %d times before it listened, want none", len(fake.opens))
 	}
 }
 

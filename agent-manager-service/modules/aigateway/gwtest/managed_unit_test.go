@@ -78,7 +78,7 @@ func TestFakeManagedClash(t *testing.T) {
 	assert.Empty(t, f.Applied)
 }
 
-func TestFakeManagedSpecsAndRelease(t *testing.T) {
+func TestFakeManagedSpecsAndDetach(t *testing.T) {
 	f := &FakeManaged{}
 	err := f.Do(context.Background(), func(_ context.Context, u modkit.ManagedTx) error {
 		_, err := u.Apply(string(managedv1.LLMProviderTemplate), managedv1.Template{Handle: "t"}, 1, "gw")
@@ -93,9 +93,9 @@ func TestFakeManagedSpecsAndRelease(t *testing.T) {
 
 	rows, _ := f.List(context.Background(), string(managedv1.MCPServer))
 	assert.Empty(t, rows)
-	assert.Equal(t, []string{"mcp_server/v1/s"}, f.Released)
+	assert.Equal(t, []string{"mcp_server/v1/s"}, f.Detached)
 
-	// A released row is a user's now: Apply clashes, and a second Release of it is refused too.
+	// A detached row is a user's now: Apply clashes, and a second Detach of it is refused too.
 	err = f.Do(context.Background(), func(_ context.Context, u modkit.ManagedTx) error {
 		_, err := u.Apply(string(managedv1.MCPServer), managedv1.Server{Handle: "s"}, 2, "gw")
 		var clash *modkit.ClashError
@@ -107,7 +107,7 @@ func TestFakeManagedSpecsAndRelease(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestFakeManagedReleaseUnknownHandle(t *testing.T) {
+func TestFakeManagedDetachUnknownHandle(t *testing.T) {
 	err := (&FakeManaged{}).Do(context.Background(), func(_ context.Context, u modkit.ManagedTx) error {
 		return u.Detach(string(managedv1.MCPServer), "nope")
 	})
@@ -140,8 +140,8 @@ func TestFakeManagedRollsBackAFailedUnit(t *testing.T) {
 		assert.EqualValues(t, 1, r.Revision)
 	}
 	assert.Len(t, f.Applied, 2)
-	assert.Empty(t, f.Released)
-	// The released handle is not user-owned after the rollback.
+	assert.Empty(t, f.Detached)
+	// The detached handle is not user-owned after the rollback.
 	_, err = applyOnce(t, f, managedv1.Provider{Handle: "gone"}, 2)
 	assert.NoError(t, err)
 }

@@ -97,6 +97,8 @@ type importInput struct {
 type importOutcome struct {
 	ID  string
 	Err error
+	// SyncProxies asks for the proxies over the provider with this ID to take its API-key settings.
+	SyncProxies bool
 }
 
 // kindImporter imports one pushed kind.
@@ -227,6 +229,9 @@ func (s *ArtifactImportService) Import(
 	}
 	slices.SortStableFunc(pushed, func(a, b pushedItem) int { return importKindOrder[a.kind] - importKindOrder[b.kind] })
 
+	// The snapshot predates the push, so it can't vouch for a handle an earlier item of the push wrote.
+	written := map[[2]string]bool{}
+	var resync []uuid.UUID
 	for _, p := range pushed {
 		imp := s.importers[p.kind]
 		in := importInput{
@@ -234,10 +239,12 @@ func (s *ArtifactImportService) Import(
 			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
 			UpdatedAt: p.UpdatedAt, Snapshot: snapshot,
 		}
-		if !p.removal && imp.unchanged(in) {
+		key := [2]string{p.kind, p.handle}
+		if !p.removal && !written[key] && imp.unchanged(in) {
 			report(p, snapshot.rowID(p.kind, p.handle), nil)
 			continue
 		}
+		written[key] = true
 		var out importOutcome
 		if p.removal {
 			out = imp.remove(ctx, in)
@@ -245,6 +252,18 @@ func (s *ArtifactImportService) Import(
 			out = imp.apply(ctx, in)
 		}
 		report(p, out.ID, out.Err)
+		if out.SyncProxies {
+			resync = append(resync, uuid.MustParse(out.ID))
+		}
+	}
+	if len(resync) > 0 && s.proxySync != nil {
+		// Detached and best-effort, as a console edit's sync runs, and one provider at a time so that a large push
+		// does not start a sync per provider at once.
+		go func(ctx context.Context) {
+			for _, id := range resync {
+				s.proxySync(ctx, id, ouID)
+			}
+		}(context.WithoutCancel(ctx))
 	}
 	return resp
 }

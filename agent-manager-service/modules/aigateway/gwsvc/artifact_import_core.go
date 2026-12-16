@@ -123,7 +123,7 @@ func (c coreImport) removedSince(ctx context.Context, tx *gorm.DB, in importInpu
 	if err != nil {
 		return "", fmt.Errorf("failed to read the claim on %s %q: %w", c.noun, in.Handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return "", nil
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)
@@ -180,7 +180,7 @@ func (c coreImport) record(
 	return nil
 }
 
-// refused handles a handle the core would not give the module. It returns nil after a release, so that clean-up
+// refused handles a handle the core would not give the module. It returns nil after a detach, so that clean-up
 // commits and the item's error is reported once the unit is done.
 func (c coreImport) refused(
 	ctx context.Context, u modkit.ManagedTx, in importInput, clash *modkit.ClashError, itemErr *error,
@@ -191,8 +191,8 @@ func (c coreImport) refused(
 	if err != nil {
 		return err
 	}
-	if verdict == clashReleased {
-		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, c.coreKind, clash.ID); err != nil {
+	if verdict == clashDetached {
+		if err := dropDetachedImport(ctx, tx, s.imports, s.deployments, in.OUID, c.coreKind, clash.ID); err != nil {
 			return err
 		}
 	}
@@ -207,7 +207,7 @@ func (c coreImport) remove(ctx context.Context, in importInput) importOutcome {
 	if err != nil {
 		return importOutcome{Err: fmt.Errorf("failed to read the claim on %s %q: %w", c.noun, in.Handle, err)}
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return importOutcome{}
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)

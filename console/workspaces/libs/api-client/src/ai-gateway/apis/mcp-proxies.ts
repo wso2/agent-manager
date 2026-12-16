@@ -179,6 +179,7 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
     createdBy: doc.status?.createdBy,
+    managed: doc.status?.managed,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
   };
@@ -197,6 +198,8 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       mcpServer: proxy.mcpServer,
       projectName: proxy.projectName,
       createdBy: proxy.createdBy,
+      managed: proxy.managed,
+      gateways: doc.status?.gateways?.map((g) => g.gatewayId),
       createdAt: proxy.createdAt,
       updatedAt: proxy.updatedAt,
     };

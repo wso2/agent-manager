@@ -87,8 +87,8 @@ func TestResolveImportUpstreamRejectsBadShapes(t *testing.T) {
 
 func TestClassifyClash(t *testing.T) {
 	const handle = "p1"
-	claim := func(coreID string, released bool) *gwmodels.ImportClaim {
-		return &gwmodels.ImportClaim{CoreID: coreID, Released: released}
+	claim := func(coreID string, detached bool) *gwmodels.ImportClaim {
+		return &gwmodels.ImportClaim{CoreID: coreID, Detached: detached}
 	}
 	cases := []struct {
 		name  string
@@ -97,8 +97,8 @@ func TestClassifyClash(t *testing.T) {
 		want  clashVerdict
 	}{
 		{"builtin", &modkit.ClashError{Owner: "builtin"}, nil, clashBuiltin},
-		{"claimed by this row", &modkit.ClashError{ID: "c1", Owner: "user"}, claim("c1", false), clashReleased},
-		{"released claim, another row", &modkit.ClashError{ID: "c2", Owner: "user"}, claim("c1", true), clashReleased},
+		{"claimed by this row", &modkit.ClashError{ID: "c1", Owner: "user"}, claim("c1", false), clashDetached},
+		{"detached claim, another row", &modkit.ClashError{ID: "c2", Owner: "user"}, claim("c1", true), clashDetached},
 		{"no claim", &modkit.ClashError{ID: "c1", Owner: "user"}, nil, clashUserTwin},
 		{"claim of another row", &modkit.ClashError{ID: "c2", Owner: "user"}, claim("c1", false), clashUserTwin},
 		{"other module", &modkit.ClashError{ID: "c1", Owner: "module:ext"}, nil, clashOtherModule},
@@ -139,8 +139,8 @@ func TestClashError(t *testing.T) {
 		return ie.msg
 	}
 
-	assert.Equal(t, "released in Agent Control Plane; no longer imported",
-		msg(clashError(clashReleased, gwmodels.CoreKindProvider, "p1", "user")))
+	assert.Equal(t, "detached in Agent Control Plane; no longer imported",
+		msg(clashError(clashDetached, gwmodels.CoreKindProvider, "p1", "user")))
 	assert.Equal(t, `an artifact named "p1" was created in Agent Control Plane; rename the gateway's artifact to import it`,
 		msg(clashError(clashUserTwin, gwmodels.CoreKindProvider, "p1", "user")))
 	assert.Equal(t, `a template named "t1" was created in Agent Control Plane; rename the gateway's template to import it`,

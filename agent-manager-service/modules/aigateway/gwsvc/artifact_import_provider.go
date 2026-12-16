@@ -115,8 +115,8 @@ func descendRaw(cfg json.RawMessage, path []string) (json.RawMessage, error) {
 	return descend(root, path)
 }
 
-// withoutUpstreamAuthValues is cfg with the value of every auth under spec.upstream removed, so that what the
-// placement records holds no credential.
+// withoutUpstreamAuthValues is cfg with the value of every auth under spec.upstream and spec.upstreamDefinitions
+// removed, so that what the placement records holds no credential.
 func withoutUpstreamAuthValues(cfg json.RawMessage) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(cfg))
 	dec.UseNumber()
@@ -126,8 +126,10 @@ func withoutUpstreamAuthValues(cfg json.RawMessage) (json.RawMessage, error) {
 	}
 	for _, spec := range membersNamed(doc, "spec") {
 		if specMap, ok := spec.(map[string]any); ok {
-			for _, upstream := range membersNamed(specMap, "upstream") {
-				dropAuthValues(upstream)
+			for _, name := range []string{"upstream", "upstreamDefinitions"} {
+				for _, upstream := range membersNamed(specMap, name) {
+					dropAuthValues(upstream)
+				}
 			}
 		}
 	}
@@ -211,10 +213,10 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 	item := managedv1.Item[managedv1.Provider]{Spec: provider, Revision: in.Revision, SourceLabel: in.SourceLabel}
 	var id string
 	var itemErr error
-	var won bool
+	var resync bool
 	err = s.managed.Do(ctx, func(ctx context.Context, u modkit.ManagedTx) error {
 		// The core reruns the function on a retry, so nothing carries over from an earlier run.
-		id, itemErr, won = "", nil, false
+		id, itemErr, resync = "", nil, false
 		// A push made before this gateway removed the provider is stale: it changes nothing, the core row included.
 		removedID, err := i.removedSince(ctx, u.Tx(), in)
 		if err != nil || removedID != "" {
@@ -227,13 +229,14 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 			return i.refused(ctx, u, in, clash, &itemErr)
 		}
 		if err != nil {
-			return fmt.Errorf("failed to apply provider %q: %w", in.Handle, err)
+			return applyError("provider", in.Handle, err)
 		}
 		id = res.ID
 		if err := i.record(ctx, u.Tx(), in, res, gwConfig, content); err != nil {
 			return err
 		}
-		won = res.Outcome != modkit.OutcomeStale
+		// No proxy can be provisioned over a provider created just now.
+		resync = res.Outcome == modkit.OutcomeUpdated
 		return nil
 	})
 	if errors.Is(err, gwrepo.ErrImportRemoved) {
@@ -243,12 +246,7 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 	if err != nil {
 		return importOutcome{Err: err}
 	}
-	if won && s.proxySync != nil {
-		// Each proxy over the provider keeps its own copy of the API-key header. Detached and best-effort, as a
-		// console edit's sync runs: the provider is already imported.
-		go s.proxySync(context.WithoutCancel(ctx), uuid.MustParse(id), in.OUID)
-	}
-	return importOutcome{ID: id, Err: itemErr}
+	return importOutcome{ID: id, Err: itemErr, SyncProxies: resync}
 }
 
 // removedSince is the provider's id when this gateway removed its import after the pushed revision, and "" otherwise.
@@ -257,7 +255,7 @@ func (i *providerImporter) removedSince(ctx context.Context, tx *gorm.DB, in imp
 	if err != nil {
 		return "", fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return "", nil
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)
@@ -327,7 +325,7 @@ func (i *providerImporter) placement(in importInput, artifactID uuid.UUID) gwmod
 	}
 }
 
-// refused handles a provider handle the core would not give the module. It returns nil after a release, so that
+// refused handles a provider handle the core would not give the module. It returns nil after a detach, so that
 // clean-up commits and the item's error is reported once the unit is done.
 func (i *providerImporter) refused(
 	ctx context.Context, u modkit.ManagedTx, in importInput, clash *modkit.ClashError, itemErr *error,
@@ -338,8 +336,8 @@ func (i *providerImporter) refused(
 	if err != nil {
 		return err
 	}
-	if verdict == clashReleased {
-		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindProvider, clash.ID); err != nil {
+	if verdict == clashDetached {
+		if err := dropDetachedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindProvider, clash.ID); err != nil {
 			return err
 		}
 	}
@@ -354,7 +352,7 @@ func (i *providerImporter) remove(ctx context.Context, in importInput) importOut
 	if err != nil {
 		return importOutcome{Err: fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)}
 	}
-	if claim == nil || claim.Released {
+	if claim == nil || claim.Detached {
 		return importOutcome{}
 	}
 	artifactID, err := uuid.Parse(claim.CoreID)

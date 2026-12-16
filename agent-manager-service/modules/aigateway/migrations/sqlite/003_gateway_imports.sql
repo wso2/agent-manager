@@ -19,10 +19,10 @@ CREATE TABLE mod_ai_gateway_import_claims (
     kind TEXT NOT NULL,
     handle TEXT NOT NULL,
     core_id TEXT NOT NULL,
-    released INTEGER NOT NULL,
+    detached INTEGER NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
-    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (released IN (0, 1)),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (detached IN (0, 1)),
     CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server', 'model_endpoint', 'model'))
 );
 CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);

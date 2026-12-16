@@ -18,8 +18,8 @@ package observability
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
-	"net/http"
 	"testing"
 	"time"
 
@@ -27,19 +27,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// reportAs posts rep as instance of workload wl.
-func reportAs(h reports, wl, instance string, rep any) int {
-	b := call(func(w http.ResponseWriter, r *http.Request) {
-		if wl != "-" {
-			r = r.WithContext(modkit.WithWorkload(r.Context(), modkit.Workload{Module: Name, Name: wl, Instance: instance}))
-		}
-		h.report(w, r)
-	}, "-", rep)
-	return b.Code
+// reportAs handles rep as a health.report from instance's channel.
+func reportAs(h reports, instance string, rep any) error {
+	body, _ := json.Marshal(rep)
+	from := &planeConn{plane: obsproto.SharedPlane, instance: instance}
+	return h.report(context.Background(), from, obsproto.Message{Kind: obsproto.KindHealthReport, Body: body})
 }
 
 func TestReportKeepsEachInstancesLatest(t *testing.T) {
@@ -48,22 +43,19 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	yes := true
 	newest := time.Now().UTC().Add(-time.Minute)
 
-	for name, wl := range map[string]string{"a token from IssueToken": "", "another workload": "other-workload", "no workload": "-"} {
-		assert.Equal(t, http.StatusForbidden, reportAs(h, wl, "q-0", obsproto.Report{Store: "clickhouse"}), name)
-	}
 	for name, rep := range map[string]any{
 		"no store":        obsproto.Report{},
 		"a store's text":  obsproto.Report{Store: "Code: 516. DB::Exception"},
 		"an unknown code": obsproto.Report{Store: "clickhouse", Error: "password secret-pw refused"},
 		"not JSON":        "report",
 	} {
-		assert.Equal(t, http.StatusBadRequest, reportAs(h, QueryWorkload, "q-0", rep), name)
+		assert.Error(t, reportAs(h, "q-0", rep), name)
 	}
 
-	assert.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 30}))
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 30}))
 	no := false
-	assert.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorTimeout, KeysFileAgeSeconds: 40}))
-	assert.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-1", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 10}))
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorTimeout, KeysFileAgeSeconds: 40}))
+	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", StoreReachable: &yes, NewestSpan: &newest, KeysFileAgeSeconds: 10}))
 	var rows []healthReport
 	require.NoError(t, db.Order("instance").Find(&rows).Error)
 	require.Len(t, rows, 2, "one row per instance")
@@ -74,7 +66,7 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	// A keys file stamped ahead by the writer's clock is 0 seconds old, and a
 	// report forgets an instance silent for over a day.
 	require.NoError(t, db.Save(&healthReport{Instance: "gone", Store: "clickhouse", ReportedAt: time.Now().UTC().Add(-keepReports - time.Minute)}).Error)
-	assert.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-1", obsproto.Report{Store: "clickhouse", KeysFileAgeSeconds: -2}))
+	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", KeysFileAgeSeconds: -2}))
 	rows = nil
 	require.NoError(t, db.Order("instance").Find(&rows).Error)
 	require.Len(t, rows, 2)

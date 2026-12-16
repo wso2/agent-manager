@@ -93,13 +93,14 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 	if err != nil {
 		return nil, err
 	}
+	replace := s.secretReplacerFor(ctx, ouID, gatewayID)
 	batch := make([]gwutil.BatchDeployment, 0, len(contents))
 	for _, c := range contents {
 		kind, artifactID, ok := s.artifacts.GatewayArtifact(c.ArtifactRef)
 		if !ok {
 			continue
 		}
-		resolved, err := s.resolveSecretsFor(ctx, ouID, kind, c.ArtifactUUID, string(c.Content))
+		resolved, err := s.resolveSecretsFor(ctx, ouID, kind, c.ArtifactUUID, string(c.Content), replace)
 		if err != nil {
 			slog.Error("GatewayInternalAPIService: leaving a deployment out of the gateway's batch: its secrets can't be resolved",
 				"deploymentID", c.DeploymentID, "artifactUUID", c.ArtifactUUID, "gatewayID", gatewayID, "error", err)
@@ -116,30 +117,30 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 // the artifact as. An LLM provider's deployment holds its gateway config only: it gets the provider's current
 // upstream, with its credential, from the core.
 func (s *GatewayInternalAPIService) resolveSecretsFor(
-	ctx context.Context, ouID, gatewayKind string, artifactUUID uuid.UUID, content string,
+	ctx context.Context, ouID, gatewayKind string, artifactUUID uuid.UUID, content string, replace secretReplacer,
 ) (string, error) {
 	switch gatewayKind {
 	case gwmodels.KindLLMProvider:
-		return s.completeLLMProvider(ctx, ouID, artifactUUID, content)
+		return s.completeLLMProvider(ctx, ouID, artifactUUID, content, replace)
 	case gwmodels.KindLLMProxy:
-		return s.resolveSecretsInYAML(ctx, ouID, content, "provider.auth")
+		return resolveSecretsInYAML(content, "provider.auth", replace)
 	case kindMCPProxy:
-		return s.completeMCPProxy(ctx, ouID, artifactUUID, content)
+		return s.completeMCPProxy(ctx, ouID, artifactUUID, content, replace)
 	default:
-		return s.resolveAllSecretsInYAML(ctx, ouID, content)
+		return resolveAllSecretsInYAML(content, replace)
 	}
 }
 
 // completeMCPProxy fills the deployment of an MCP proxy that fronts an MCP server with the server's current
 // upstream and credential, read from the core; the core records the credential read. A project proxy's binding
 // fronts no server: its deployment carries its own upstream.
-func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID string, artifactUUID uuid.UUID, content string) (string, error) {
+func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID string, artifactUUID uuid.UUID, content string, replace secretReplacer) (string, error) {
 	serverID, err := gwrepo.MCPServerOfArtifact(ctx, s.db, ouID, artifactUUID)
 	if err != nil {
 		return "", fmt.Errorf("failed to find the MCP server of MCP proxy artifact %s: %w", artifactUUID, err)
 	}
 	if serverID == "" {
-		return s.resolveAllSecretsInYAML(ctx, ouID, content)
+		return resolveAllSecretsInYAML(content, replace)
 	}
 	server, err := s.infraResourceMgr.GetMCPServerByID(ctx, ouID, serverID)
 	if err != nil {
@@ -147,7 +148,7 @@ func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID s
 	}
 	credential := ""
 	if !server.Upstream.Credential.IsZero() {
-		if credential, err = s.infraResourceMgr.ReadCredential(ctx, server.Upstream.Credential); err != nil {
+		if credential, err = replace(coreSecret(server.Upstream.Credential)); err != nil {
 			return "", fmt.Errorf("failed to read the credential of MCP server %s: %w", serverID, err)
 		}
 	}
@@ -156,14 +157,14 @@ func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID s
 
 // completeLLMProvider fills an LLM provider's deployment with the provider's current upstream and credential, read
 // from the core; the core records the credential read.
-func (s *GatewayInternalAPIService) completeLLMProvider(ctx context.Context, ouID string, providerID uuid.UUID, content string) (string, error) {
+func (s *GatewayInternalAPIService) completeLLMProvider(ctx context.Context, ouID string, providerID uuid.UUID, content string, replace secretReplacer) (string, error) {
 	cp, err := s.infraResourceMgr.GetLLMProviderByID(ctx, ouID, providerID.String())
 	if err != nil {
 		return "", fmt.Errorf("failed to read LLM provider %s: %w", providerID, err)
 	}
 	credential := ""
 	if cp.Main != nil && !cp.Main.Credential.IsZero() {
-		if credential, err = s.infraResourceMgr.ReadCredential(ctx, cp.Main.Credential); err != nil {
+		if credential, err = replace(coreSecret(cp.Main.Credential)); err != nil {
 			return "", fmt.Errorf("failed to read the credential of LLM provider %s: %w", providerID, err)
 		}
 	}

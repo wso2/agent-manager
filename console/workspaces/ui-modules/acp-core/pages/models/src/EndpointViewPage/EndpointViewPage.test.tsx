@@ -87,8 +87,8 @@ describe("EndpointViewPage", () => {
       makeEndpoint("partners", { context: "/partners/v1" }, { managed, modelCount: 0 }),
     ) as never;
     renderView("partners");
-    expect(screen.getByText("Managed by AI Gateway · default")).toBeInTheDocument();
-    expect(screen.getByText(/Managed by AI Gateway from default/)).toBeInTheDocument();
+    expect(screen.getByText("Gateway import")).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "default"/)).toBeInTheDocument();
     expect(screen.queryByText("Default")).not.toBeInTheDocument();
   });
 

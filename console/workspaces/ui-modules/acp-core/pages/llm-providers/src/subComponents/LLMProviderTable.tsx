@@ -17,15 +17,21 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Box, Button, Chip, Stack, TablePagination, Tooltip } from "@wso2/oxygen-ui";
-import { ServerCog, Trash, LockOpen } from "@wso2/oxygen-ui-icons-react";
+import {
+  Box,
+  Button,
+  Chip,
+  Stack,
+  TablePagination,
+  Tooltip,
+} from "@wso2/oxygen-ui";
+import { ServerCog, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   modelErrorFromError,
   useDeleteLLMProvider,
   useLLMProvidersModelsOnly,
   useListLLMProviders,
-  useDetachLLMProvider,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import {
@@ -62,8 +68,6 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("llm_provider");
-  // Detaching is gated by the delete permission, which write alone does not imply.
-  const canDelete = useFeatureAccess("llm_provider_delete");
   // Which providers are Models only, in one request; none while the AI Gateway is off.
   const { modelsOnly } = useLLMProvidersModelsOnly(
     { orgName: orgId },
@@ -77,7 +81,6 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
     quietCodes: [LLM_PROVIDER_USED_BY_MODELS],
   });
   const [refusal, setRefusal] = useState<ProviderUsedByModelsRefusal | null>(null);
-  const { mutate: detachProvider } = useDetachLLMProvider();
 
   const { data: templatesData } = useListLLMProviderTemplates({
     orgName: orgId,
@@ -243,29 +246,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                       {/* In the tab order even while hidden: tabbing to it reveals it. */}
                       {canWrite && (
                         <Box className={RESOURCE_ROW_ACTIONS} sx={{ display: "flex", gap: 1 }}>
-                          {provider.managed && canDelete && (
-                            <Button
-                              variant="outlined"
-                              size="small"
-                              startIcon={<LockOpen size={14} />}
-                              onClick={() =>
-                                addConfirmation({
-                                  analytics: { entity: "llm-provider", action: "detach" },
-                                  title: "Detach LLM Provider",
-                                  description: `${provider.managed?.managerDisplayName} stops managing this provider and it becomes yours to change or delete. A later import of the same name from ${provider.managed?.sourceLabel} is refused.`,
-                                  confirmButtonText: "Detach",
-                                  confirmButtonIcon: <LockOpen size={16} />,
-                                  onConfirm: () =>
-                                    detachProvider({ orgName: orgId, providerId: provider.id }),
-                                })
-                              }
-                            >
-                              Detach
-                            </Button>
-                          )}
-                          <Tooltip
-                            title={provider.managed ? managedLockReason(provider.managed) : ""}
-                          >
+                          <Tooltip title={provider.managed ? managedLockReason(provider.managed) : ""}>
                             <span>
                               <Button
                                 variant="outlined"

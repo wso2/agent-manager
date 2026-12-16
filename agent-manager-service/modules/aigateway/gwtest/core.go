@@ -18,6 +18,7 @@ package gwtest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -44,12 +45,13 @@ type Core struct {
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
-	mu          sync.Mutex
-	providers   map[string][]modkit.LLMProvider   // by organization
-	servers     map[string][]modkit.MCPServer     // by organization
-	models      map[string][]modkit.Model         // by organization
-	endpoints   map[string][]modkit.ModelEndpoint // by organization
-	credentials map[modkit.CredentialRef]string
+	mu                 sync.Mutex
+	providers          map[string][]modkit.LLMProvider   // by organization
+	servers            map[string][]modkit.MCPServer     // by organization
+	models             map[string][]modkit.Model         // by organization
+	endpoints          map[string][]modkit.ModelEndpoint // by organization
+	credentials        map[modkit.CredentialRef]string
+	credentialVersions map[modkit.CredentialRef]int
 }
 
 // AddMCPServer gives the core the organization's MCP server s, replacing one
@@ -62,10 +64,12 @@ func (c *Core) AddMCPServer(orgID string, s modkit.MCPServer, credential string)
 	}
 	if c.credentials == nil {
 		c.credentials = map[modkit.CredentialRef]string{}
+		c.credentialVersions = map[modkit.CredentialRef]int{}
 	}
 	if credential != "" {
 		s.Upstream.Credential = modkit.CredentialRef{OrgID: orgID, Kind: modkit.ResourceMCPServer, ID: s.ID}
 		c.credentials[s.Upstream.Credential] = credential
+		c.credentialVersions[s.Upstream.Credential]++
 	}
 	list := c.servers[orgID]
 	for i := range list {
@@ -99,10 +103,12 @@ func (c *Core) AddLLMProvider(orgID string, p modkit.LLMProvider, credential str
 	}
 	if c.credentials == nil {
 		c.credentials = map[modkit.CredentialRef]string{}
+		c.credentialVersions = map[modkit.CredentialRef]int{}
 	}
 	if credential != "" && p.Main != nil {
 		p.Main.Credential = modkit.CredentialRef{OrgID: orgID, Kind: modkit.ResourceLLMProvider, ID: p.ID, Endpoint: "main"}
 		c.credentials[p.Main.Credential] = credential
+		c.credentialVersions[p.Main.Credential]++
 	}
 	list := c.providers[orgID]
 	for i := range list {
@@ -350,6 +356,28 @@ func (c *Core) ListMCPServers(_ context.Context, orgID string) ([]modkit.MCPServ
 	return append([]modkit.MCPServer{}, c.servers[orgID]...), nil
 }
 
+// CredentialVersion is a tag that changes whenever the credential is set; see modkit.CredentialVersioner.
+func (c *Core) CredentialVersion(_ context.Context, ref modkit.CredentialRef) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.credentials[ref]; !ok {
+		return "", modkit.ErrNotFound
+	}
+	return fmt.Sprintf("%s/%s/%s.%d", ref.Kind, ref.ID, ref.Endpoint, c.credentialVersions[ref]), nil
+}
+
+// SetCredential replaces, or with "" removes, the credential ref names, as a rotation or a delete in the core would.
+func (c *Core) SetCredential(ref modkit.CredentialRef, value string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if value == "" {
+		delete(c.credentials, ref)
+		return
+	}
+	c.credentials[ref] = value
+	c.credentialVersions[ref]++
+}
+
 func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -402,7 +430,7 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 		credentials: next.credentials,
 	}
 	if m.providers == nil && m.servers == nil {
-		m.providers, m.servers, m.credentials = c.providers, c.servers, c.credentials
+		m.providers, m.servers, m.credentials, m.credentialVersions = c.providers, c.servers, c.credentials, c.credentialVersions
 	}
 	if m.GetAgentFunc == nil {
 		m.GetAgentFunc = c.GetAgentFunc

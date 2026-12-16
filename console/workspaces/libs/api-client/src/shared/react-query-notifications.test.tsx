@@ -399,6 +399,11 @@ describe("useApiMutation errors", () => {
       .toEqual(["Could not save n1"]);
   });
 
+  it("falls through to the server's message when the caller's resolver returns undefined", async () => {
+    const error = Object.assign(new Error("Conflict"), { status: 409 });
+    expect(await failWith(error, { errorMessage: () => undefined })).toEqual(["Conflict"]);
+  });
+
   it("names the size limit ahead of any caller message", async () => {
     const error = Object.assign(new Error("Request is too large (2 KB of 1 KB)."), {
       status: 413,

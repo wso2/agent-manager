@@ -21,6 +21,7 @@
 package inhouse
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -254,7 +255,7 @@ func (c *client) PatchSecret(ctx context.Context, location secretmanagersvc.Secr
 			if err != nil {
 				return err
 			}
-			if !current.CreatedAt.Equal(state.CreatedAt) {
+			if !current.sameIncarnation(state) {
 				changed = true
 				return nil
 			}
@@ -324,6 +325,20 @@ type secretState struct {
 	Provider string
 	// CreatedAt tells a recreated row from the one it replaced, since both start at version 1.
 	CreatedAt time.Time
+	// ExternalRef and Ciphertext name the stored value itself. Every write reserves a new external reference or seals
+	// a new ciphertext, so they tell a recreated row apart even when its version and CreatedAt match the original's.
+	ExternalRef *string
+	Ciphertext  []byte
+}
+
+// sameIncarnation reports whether two states describe the same stored write of a secret.
+func (s secretState) sameIncarnation(o secretState) bool {
+	return s.Version == o.Version && s.CreatedAt.Equal(o.CreatedAt) &&
+		ptrEqual(s.ExternalRef, o.ExternalRef) && bytes.Equal(s.Ciphertext, o.Ciphertext)
+}
+
+func ptrEqual(a, b *string) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // state returns the secret's current version and vault, or ErrSecretNotFound.
@@ -333,7 +348,7 @@ func (c *client) state(ctx context.Context, id uuid.UUID) (secretState, error) {
 
 func (c *client) stateIn(db *gorm.DB, id uuid.UUID) (secretState, error) {
 	var states []secretState
-	if err := db.Model(&models.Secret{}).Select("version", "provider", "created_at").Where("id = ?", id).Find(&states).Error; err != nil {
+	if err := db.Model(&models.Secret{}).Select("version", "provider", "created_at", "external_ref", "ciphertext").Where("id = ?", id).Find(&states).Error; err != nil {
 		return secretState{}, fmt.Errorf("failed to read the state of secret %s: %w", id, err)
 	}
 	if len(states) == 0 {

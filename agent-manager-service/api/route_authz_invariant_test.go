@@ -163,6 +163,10 @@ var gatewayInternalRoutes = []string{
 	"GET /agents/{agentId}",
 	"GET /models/{modelId}",
 	"GET /model-endpoints/{endpointId}",
+	// Authenticated by the gateway's api-key inside the handler, and scoped to the secrets the calling gateway's
+	// own deployed artifacts refer to.
+	"GET /secrets",
+	"GET /secrets/{handle}/value",
 }
 
 // observabilityHostEnforced are the evaluation permissions, which TestObservabilityRoutesAreAuthorized pins per route.

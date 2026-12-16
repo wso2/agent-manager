@@ -41,12 +41,12 @@ const managed = {
   sourceLabel: "default",
   editableFields: ["description"],
 };
-const LOCKED = /Managed by AI Gateway from default/;
+const LOCKED = /Managed by the gateway "default"/;
 
-// A Model a gateway created and pushed to AMP, which the AI Gateway module manages; released
+// A Model a gateway created and pushed to AMP, which the AI Gateway module manages; detached
 // leaves it to users.
-const imported = (released = false) =>
-  makeModel({ description: "From the edge" }, released ? {} : { managed });
+const imported = (detached = false) =>
+  makeModel({ description: "From the edge" }, detached ? {} : { managed });
 
 const renderRouting = () => {
   renderWithProviders(<ModelViewPage />, {
@@ -91,10 +91,10 @@ describe("A Model the AI Gateway manages", () => {
   it("shows who manages it next to its name", () => {
     api.model = query(imported()) as never;
     renderRouting();
-    expect(screen.getByText("Managed by AI Gateway · default")).toBeInTheDocument();
+    expect(screen.getByText("Gateway import")).toBeInTheDocument();
   });
 
-  it("can't be deleted until it is released", () => {
+  it("can't be deleted until it is detached", () => {
     api.models = query({ list: [imported()] }) as never;
     const { unmount } = renderWithProviders(<ModelsPage />);
     const row = screen.getAllByRole("row")[1];

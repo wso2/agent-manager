@@ -777,6 +777,14 @@ type CoreAPI interface {
 	Managed() ManagedResources
 }
 
+// CredentialVersioner is implemented by a CoreAPI that can say which version of a credential is stored without
+// reading its value. CredentialVersion returns a tag that changes whenever the credential is written, and
+// ErrNotFound for a ref ReadCredential would refuse. It reads SQL only: it neither opens the vault nor records a
+// credential read.
+type CredentialVersioner interface {
+	CredentialVersion(ctx context.Context, ref CredentialRef) (string, error)
+}
+
 // OrgID is the organization of the request ctx belongs to, set on every module
 // route; empty outside a request.
 func OrgID(ctx context.Context) string {
@@ -848,10 +856,10 @@ type Runtime interface {
 	// on the internal server ("/api/internal/v1/things"), served only while
 	// the module is on. The core does not authenticate its callers: the
 	// handler does. A route that changes state names its audit action with
-	// Audit. It exists only so the AI Gateway can keep the paths its released
+	// Audit. The AI Gateway uses it to keep the paths its released
 	// controllers call until they can register as workloads
-	// (wso2/agent-manager#2493), and goes away then; new modules use
-	// HandleInternal.
+	// (wso2/agent-manager#2493), and the observability module for the
+	// WebSocket its data plane keeps open; other routes use HandleInternal.
 	HandleInternalAt(method, absPath string, h http.HandlerFunc, opts ...RouteOption)
 	// HandleWebhook mounts a route at /m/<module>/webhooks<path> on the
 	// internal server for a sender outside the installation that signs each
@@ -894,6 +902,9 @@ type Runtime interface {
 	IssueCredential(ctx context.Context, req CredentialRequest) (Credential, error)
 	// RevokeCredential revokes one of the module's credentials.
 	RevokeCredential(ctx context.Context, id string) error
+	// CheckIn checks the credential a service workload presents on a
+	// connection the module keeps open and records its instance as seen now.
+	CheckIn(ctx context.Context, in CheckIn) (Workload, error)
 
 	// Go runs fn in the background on this replica, from when every module
 	// has started until the server stops. Then fn's ctx is cancelled and fn
@@ -943,7 +954,24 @@ type Credential struct {
 	Secret string `json:"secret"`
 }
 
-// Workload is the caller of an internal route, from its verified token.
+// CheckIn is what a service workload presents on a connection its module keeps open.
+type CheckIn struct {
+	Credential string
+	// Instance names the process; "default" when empty.
+	Instance string
+	Protocol string
+	Version  string
+}
+
+// Errors of Runtime.CheckIn.
+var (
+	ErrInvalidCredential   = errors.New("modkit: unknown or revoked workload credential")
+	ErrUnsupportedProtocol = errors.New("modkit: the workload doesn't speak this protocol")
+	ErrInvalidCheckIn      = errors.New("modkit: a check-in needs a credential and a protocol; instance, protocol and version hold no spaces")
+)
+
+// Workload is the caller of an internal route, from its verified token, or a
+// workload that checked in.
 type Workload struct {
 	Module string
 	// Name and Instance are the declared workload and the instance that

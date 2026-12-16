@@ -262,6 +262,22 @@ describe("useMCPProxySecurity", () => {
     }
   });
 
+  it("reads an imported project proxy's security from its org GET, never the project route", () => {
+    query({
+      data: { ...proxy([{ id: "default", security: apiKey, envs: ["dev-uuid"] }]), projectName: "shop" },
+    });
+
+    const { result } = renderHook(() =>
+      useMCPProxySecurity({ orgName: "acme", proxyId: "proxy-1", environmentUuid: "dev-uuid" }),
+    );
+
+    for (const [params] of useGetProjectMCPProxy.mock.calls) {
+      expect(params.projName || params.proxyId).toBeFalsy();
+    }
+    expect(result.current.authenticationType).toBe("apiKey");
+    expect(result.current.isResolved).toBe(true);
+  });
+
   describe("a project proxy", () => {
     it("reads its security from the project route's environments", () => {
       query({ data: projectProxyStub() });

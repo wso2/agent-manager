@@ -3588,7 +3588,7 @@ type BudgetExemption struct {
 	// Expression attribute only: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id LLM provider, project or agent handle, or API key name
+	// Id LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
 	Id *string `json:"id,omitempty"`
 
 	// Project The agent's project; agent only
@@ -3604,7 +3604,7 @@ type BudgetFilter struct {
 	// Expression attribute only, required: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute
+	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, "Other keys" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change
 	Id *string `json:"id,omitempty"`
 
 	// Project agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)
@@ -3764,7 +3764,7 @@ type BudgetUsageEntry struct {
 	Spent            string `json:"spent"`
 	UnpricedRequests int64  `json:"unpricedRequests"`
 
-	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
 	Usage map[string]string `json:"usage"`
 }
 
@@ -4039,7 +4039,7 @@ type CostByGroup struct {
 	// Cost Total over the kept months
 	Cost string `json:"cost"`
 
-	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
+	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user). "Other keys" sums the API keys the caller is not shown.
 	Id nullable.Nullable[string] `json:"id"`
 
 	// Monthly The 3 kept months, oldest first; the last is the current month so far
@@ -4308,6 +4308,9 @@ type DeploymentSummary struct {
 
 	// GatewayName Gateway name/identifier
 	GatewayName string `json:"gatewayName"`
+
+	// Reason Set for Models and model endpoints: why the status is what it is, when there is something to say. It starts with a code, optionally followed by ": " and the gateway's detail. FAILED: the gateway's error code (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the gateway's detail when it sends one, e.g. "MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint 'partners' has no transformer for provider 'anthropic-prod'"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model: NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a provider or policy change), e.g. "NOT_SERVED_ON_ENDPOINTS: partners: <why>"; it clears when the gateway serves it on all of them again. Also why a redeploy is waiting.
+	Reason *string `json:"reason,omitempty"`
 
 	// Status The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 	Status DeploymentSummaryStatus `json:"status"`

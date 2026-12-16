@@ -34,7 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
-func TestDropReleasedImport(t *testing.T) {
+func TestDropDetachedImport(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
 	ouID := dbtest.Org(t, gdb)
@@ -82,14 +82,14 @@ func TestDropReleasedImport(t *testing.T) {
 
 	recording, statements := gwtest.RecordStatements(gdb)
 	require.NoError(t, recording.Transaction(func(tx *gorm.DB) error {
-		return dropReleasedImport(ctx, tx, imports, deployments, ouID, gwmodels.CoreKindProvider, coreID)
+		return dropDetachedImport(ctx, tx, imports, deployments, ouID, gwmodels.CoreKindProvider, coreID)
 	}))
 
 	assert.Zero(t, statements.Savepoints(), "a managed unit's transaction refuses savepoints")
 	claim, err := imports.Claim(ctx, nil, ouID, gwmodels.CoreKindProvider, "imported")
 	require.NoError(t, err)
 	require.NotNil(t, claim)
-	assert.True(t, claim.Released)
+	assert.True(t, claim.Detached)
 	assert.Equal(t, coreID, claim.CoreID)
 	marks, err := imports.MarksOfCore(ctx, nil, ouID, gwmodels.CoreKindProvider, coreID)
 	require.NoError(t, err)
@@ -100,13 +100,13 @@ func TestDropReleasedImport(t *testing.T) {
 	assert.EqualValues(t, 1, deploymentRows(t, placed))
 }
 
-func TestDropReleasedImportWithoutClaim(t *testing.T) {
+func TestDropDetachedImportWithoutClaim(t *testing.T) {
 	ctx := context.Background()
 	gdb := db.GetDB()
 	ouID := dbtest.Org(t, gdb)
 
 	require.NoError(t, gdb.Transaction(func(tx *gorm.DB) error {
-		return dropReleasedImport(ctx, tx, gwrepo.NewGatewayImportRepo(gdb), gwrepo.NewDeploymentRepo(gdb),
+		return dropDetachedImport(ctx, tx, gwrepo.NewGatewayImportRepo(gdb), gwrepo.NewDeploymentRepo(gdb),
 			ouID, gwmodels.CoreKindProvider, uuid.NewString())
 	}))
 }

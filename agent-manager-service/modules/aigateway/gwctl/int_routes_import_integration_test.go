@@ -212,7 +212,7 @@ func TestImportRouteImportsProvider(t *testing.T) {
 	}
 }
 
-func TestImportRouteReleasedProviderSaysReleased(t *testing.T) {
+func TestImportRouteDetachedProviderSaysDetached(t *testing.T) {
 	a := newINTAPI(t)
 	handle := unique("openai")
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
@@ -223,7 +223,7 @@ func TestImportRouteReleasedProviderSaysReleased(t *testing.T) {
 	dpid, again := pushProvider(t, a, handle, at.Add(time.Minute))
 
 	assert.Equal(t, gwsvc.ImportStatusFailed, again.Status, "dpid %s", dpid)
-	assert.Equal(t, "released in Agent Control Plane; no longer imported", again.Error)
+	assert.Equal(t, "detached in Agent Control Plane; no longer imported", again.Error)
 	var placements int64
 	require.NoError(t, a.db.Raw(`SELECT COUNT(*) FROM mod_ai_gateway_artifact_deployments WHERE artifact_id = ? AND name = 'gateway-import'`,
 		res.ID).Scan(&placements).Error)

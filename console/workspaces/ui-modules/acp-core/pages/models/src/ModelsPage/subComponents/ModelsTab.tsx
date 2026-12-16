@@ -187,7 +187,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
             <ResourceTable.Body>
               {paged.map((model) => {
                 const { spec, metadata } = model;
-                // The core refuses to delete a Model a module manages until it is released.
+                // The core refuses to delete a Model a module manages until it is detached.
                 const deleteBlocked = importDeleteBlocked(model);
                 const endpoints = spec.endpoints?.length
                   ? spec.endpoints

@@ -51,7 +51,7 @@ ORG_ID = {
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
     "delivery": "same org as its parent",
     "audit": "no FK, empty if none", "usage": "no FK, empty if none",
-    "obsrep": "",
+    "obsdel": "", "obsrep": "",
 }
 
 PURPOSE_CW = 6.25
@@ -388,7 +388,7 @@ card("imports", "gateway", 1255, BY, TW, "Gateway import",
      "imported_artifacts, import_claims, import_refused_templates",
      "What the module imported from gateways: marks on artifacts, claims on the core rows it applied, refused twin templates.",
      [("core_kind, core_id", "the core row mirrored"), ("source_label", "gateway name"),
-      ("released", "claim kept after release")], chips=["gwmod"])
+      ("detached", "claim kept after detach")], chips=["gwmod"])
 card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
@@ -475,7 +475,7 @@ card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks",
      [("name", "e.g. agent_identity.reconciler"), ("owner", "empty = free"), ("expires_at", "")],
      rel="The gateway module keeps its drift-scan lease in its own table, same columns.")
 card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claimed_until",
-     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes.",
+     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries.",
      [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
@@ -536,9 +536,9 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
      "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
      [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
-card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
-     "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
-     [("agent_id", "unique per org"), ("attempts", "")], chips=["queue"])
+card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
+     "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])

@@ -62,6 +62,10 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 
 	// Gateway model price file: after it connects, the gateway sends the prices its cost policy uses.
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/pricing", ctrl.PushPricing)
+	// Secret endpoints. A gateway that takes secrets by reference fetches the values its artifacts' {{ secret }}
+	// placeholders name; both hand plaintext credentials to the gateway.
+	rr.HandleFuncWithValidation("GET /secrets", ctrl.GetSecrets)
+	rr.HandleFuncWithValidation("GET /secrets/{handle}/value", ctrl.GetSecretValue)
 
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)

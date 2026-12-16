@@ -247,7 +247,7 @@ func applyCardURL(ctx context.Context, opts *CreateOptions, name string) *cardOu
 	}
 	card.Error = err.Error()
 	fmt.Fprintf(opts.IO.ErrOut, "warning: agent created but card setup failed: %v\n", err)
-	retry := fmt.Sprintf("amctl agent card set %s --url %s", name, shellQuote(opts.CardURL))
+	retry := fmt.Sprintf("amctl agent card update %s --url %s", name, shellQuote(opts.CardURL))
 	if opts.CardProxy {
 		retry += " --proxy"
 	}

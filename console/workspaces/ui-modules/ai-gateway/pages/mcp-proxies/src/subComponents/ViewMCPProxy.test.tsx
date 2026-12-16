@@ -63,7 +63,9 @@ type TabProps = {
   isOnSelfHostedGateway?: boolean;
   otherEndpointTools?: readonly string[];
   environments?: { name: string }[];
+  managed?: unknown;
 };
+const lock = (props: TabProps) => (props.managed ? " locked" : "");
 
 vi.mock("./MCPProxyOverviewTab", () => ({
   MCPProxyOverviewTab: ({ config, envChips }: TabProps) => (
@@ -74,33 +76,38 @@ vi.mock("./MCPProxyOverviewTab", () => ({
   ),
 }));
 vi.mock("./MCPProxyConnectionTab", () => ({
-  MCPProxyConnectionTab: ({ onUpdate }: TabProps) => (
-    <button onClick={() => void onUpdate?.({ resilience: { timeout: "5s" } })}>
-      save connection
+  MCPProxyConnectionTab: (props: TabProps) => (
+    <button onClick={() => void props.onUpdate?.({ resilience: { timeout: "5s" } })}>
+      save connection{lock(props)}
     </button>
   ),
 }));
 vi.mock("./MCPProxyManageToolsTab", () => ({
-  MCPProxyManageToolsTab: () => <div>manage tools tab</div>,
+  MCPProxyManageToolsTab: (props: TabProps) => (
+    <div>manage tools tab{lock(props)}</div>
+  ),
 }));
 vi.mock("./MCPProxySecurityTab", () => ({
   MCPProxySecurityTab: (props: TabProps) => {
     hoisted.securityProps.push(props as Record<string, unknown>);
     return (
-      <button onClick={() => props.onDirtyChange?.(true)}>edit security</button>
+      <button onClick={() => props.onDirtyChange?.(true)}>edit security{lock(props)}</button>
     );
   },
 }));
 vi.mock("./MCPProxyRewriteTab", () => ({
-  MCPProxyRewriteTab: () => <div>rewrite tab</div>,
+  MCPProxyRewriteTab: (props: TabProps) => <div>rewrite tab{lock(props)}</div>,
 }));
 vi.mock("./MCPProxySubscriptionPlansTab", () => ({
   MCPProxySubscriptionPlansTab: ({
     onSave,
+    proxy,
   }: {
     onSave: (plans: string[], endpoints?: unknown[]) => Promise<unknown>;
+    proxy: { managed?: unknown };
   }) => (
     <div>
+      plans tab{proxy.managed ? " locked" : ""}
       <button onClick={() => void onSave(["gold"])}>save plans</button>
       <button onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}>
         save plans and policies
@@ -109,7 +116,7 @@ vi.mock("./MCPProxySubscriptionPlansTab", () => ({
   ),
 }));
 vi.mock("./MCPProxyPoliciesTab", () => ({
-  MCPProxyPoliciesTab: () => <div>policies tab</div>,
+  MCPProxyPoliciesTab: (props: TabProps) => <div>policies tab{lock(props)}</div>,
 }));
 
 import { PageTabsProvider, type PageTabOption } from "@agent-management-platform/views";
@@ -414,5 +421,51 @@ describe("ViewMCPProxy", () => {
       renderPage("?tab=publish", [publish]);
       expect(screen.queryByRole("tab", { name: "Publish" })).not.toBeInTheDocument();
     });
+  });
+});
+
+const managedByGateway = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("ViewMCPProxy of a managed proxy", () => {
+  beforeEach(() => {
+    hoisted.proxy = {
+      data: { ...proxy, managed: managedByGateway },
+      isLoading: false,
+      error: null,
+    };
+  });
+
+  it("shows the managed badge", async () => {
+    renderPage();
+    expect(await screen.findByText("Gateway import")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["connection", /save connection locked/],
+    ["manage-tools", /manage tools tab locked/],
+    ["security", /edit security locked/],
+    ["rewrite", /rewrite tab locked/],
+    ["policies", /policies tab locked/],
+  ])("tells the %s tab it is managed", async (slug, text) => {
+    renderPage(`?tab=${slug}`);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("still offers Edit, since the description is editable", () => {
+    renderPage();
+    expect(screen.getByText(/^Edit MCP/i)).toBeInTheDocument();
+  });
+
+  it("shows no badge and locks nothing without managed", async () => {
+    hoisted.proxy = { data: proxy, isLoading: false, error: null };
+    renderPage("?tab=policies");
+    expect(await screen.findByText("policies tab")).toBeInTheDocument();
+    expect(screen.queryByText(/Managed by/)).not.toBeInTheDocument();
   });
 });

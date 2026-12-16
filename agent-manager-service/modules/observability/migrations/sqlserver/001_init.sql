@@ -1,18 +1,27 @@
 -- Code generated from modules/observability/schema/001_init.yaml by `make schema`. DO NOT EDIT.
 
-CREATE TABLE mod_observability_span_deletes (
-    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    agent_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    attempts INT NOT NULL,
-    claimed_by NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NULL,
-    claimed_until DATETIMEOFFSET(6) NULL,
-    created_at DATETIMEOFFSET(6) NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id),
-    CONSTRAINT ck_mod_observability_span_deletes_1 CHECK (claimed_by IS NULL OR LEN(CONCAT(CAST(claimed_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+CREATE TABLE mod_observability_plane_states (
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at DATETIMEOFFSET(6) NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id),
+    CONSTRAINT ck_mod_observability_plane_states_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+
+CREATE TABLE mod_observability_plane_messages (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
+    CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_2 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_3 CHECK (ISJSON(body, VALUE) = 1)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
 
 CREATE TABLE mod_observability_reports (
     instance NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
