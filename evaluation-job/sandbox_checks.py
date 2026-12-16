@@ -169,6 +169,8 @@ class FakeController:
         self.renew_status: Dict[str, int] = {}
         # What every renewal is answered with.
         self.renew_body: Any = {}
+        # Called with the job ID when a renewal has come, before it is answered.
+        self.on_renew: Any = None
         self.result_status: List[int] = []
         # Answers given as they are to the next job requests, with a Content-Length unless send_length is off.
         self.raw: List[Tuple[int, bytes]] = []
@@ -201,6 +203,8 @@ class FakeController:
                     self.reply(*fake.request(json.loads(body)))
                 elif len(parts) == 6 and self.path.startswith("/runner/v1/jobs/") and parts[5] == "renew":
                     fake.keep("renew", parts[4], None)
+                    if fake.on_renew:
+                        fake.on_renew(parts[4])
                     self.reply(fake.renew_status.get(parts[4], 200), fake.renew_body)
                 elif len(parts) == 6 and self.path.startswith("/runner/v1/jobs/") and parts[5] == "result":
                     self.reply(fake.result_of(parts[4], json.loads(body)), {})

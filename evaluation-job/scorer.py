@@ -69,6 +69,10 @@ class OutOfTime(Exception):
     """The batch has no time left for another judge call."""
 
 
+# The skip reason that marks a judge call the batch had no time left for.
+OUT_OF_TIME = "out of time"
+
+
 @dataclass
 class Spec:
     """One evaluator of the request."""
@@ -339,6 +343,7 @@ class Scorer:
         return batch
 
     def in_process(self, spec: Spec, judge: Optional[Judge], traces: List[Tuple[str, Any]], batch: Batch) -> None:
+        from amp_evaluation import EvalResult
         from amp_evaluation.evaluators.base import LLMAsJudgeEvaluator
 
         try:
@@ -349,6 +354,17 @@ class Scorer:
             return
         if isinstance(instance, LLMAsJudgeEvaluator):
             instance._gateway_kwargs = self.judge_call(instance.max_retries + 1)  # type: ignore[assignment]
+            call = instance._call_llm_with_retry
+
+            def in_time(prompt: str) -> Any:
+                """One judge call; out of time is a skip for its item, so the items scored before it are kept."""
+                try:
+                    return call(prompt)
+                except OutOfTime:
+                    return EvalResult.skip(OUT_OF_TIME)
+
+            instance._call_llm_with_retry = in_time  # type: ignore[method-assign]
+        late = {"error": f"the batch ran out of time before this {'trace' if level == 'trace' else 'span'}"}
         for trace_id, trace in traces:
             if isinstance(trace, str):
                 batch.add(spec, level, trace_id, None, {"error": trace})
@@ -357,9 +373,8 @@ class Scorer:
             else:
                 try:
                     for s in instance.run(trace):
-                        batch.add(spec, level, trace_id, s.span_context, _result(s))
-                except OutOfTime:
-                    batch.add(spec, level, trace_id, None, {"error": "the batch ran out of time before this trace"})
+                        result = late if s.skip_reason == OUT_OF_TIME else _result(s)
+                        batch.add(spec, level, trace_id, s.span_context, result)
                 except Exception as e:
                     batch.add(spec, level, trace_id, None, {"error": f"{type(e).__name__}: {e}"})
 

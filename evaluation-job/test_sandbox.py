@@ -121,6 +121,15 @@ def test_exchange_does_not_wait_for_a_process_left_behind():
     assert (out, why) == (b"done\n", "") and time.monotonic() - started < 5
 
 
+def test_no_process_left_at_the_last_look_is_not_an_error(monkeypatch):
+    monkeypatch.setattr(sandbox, "STOP_SECONDS", 0)
+    box = Sandbox(Limits())
+    monkeypatch.setattr(box, "processes", lambda: [])
+    assert box.stop_processes() == ""
+    monkeypatch.setattr(box, "processes", lambda: [7, 8])
+    assert box.stop_processes() == "2 sandbox processes are still running"
+
+
 def test_a_lock_down_that_fails_runs_no_code():
     outcome = LocalSandbox().run("x", "raise SystemExit('ran')", {}, "trace", [1])
     assert outcome.results is None and "lock-down could not be applied" in outcome.error

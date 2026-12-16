@@ -121,7 +121,7 @@ At start the runner checks that all of this holds. If it doesn't, custom code is
 | `EVALUATION_RUNNER_SANDBOX_FILE_MB` | `16` | Size of a file the sandbox writes |
 | `EVALUATION_RUNNER_SANDBOX_WALL_SECONDS` | `30` | Time for one custom code evaluator to score every item of a batch |
 | `EVALUATION_RUNNER_SANDBOX_OPEN_FILES` | `64` | Open files of each sandbox process |
-| `LOG_LEVEL` | `INFO` | Log level |
+| `LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARN` or `ERROR` |
 
 Any bad setting stops the runner at start. A limit the kernel refuses turns custom code off.
 

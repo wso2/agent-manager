@@ -285,7 +285,8 @@ class Sandbox:
             except OSError as e:
                 return f"the harness can't kill sandbox processes: {type(e).__name__}"
             time.sleep(0.01)
-        return f"{len(self.processes())} sandbox processes are still running"
+        left = len(self.processes())
+        return f"{left} sandbox processes are still running" if left else ""
 
     def _signal(self, pid: int, sig: int) -> None:
         """Sends sig through a pidfd, so a PID that another process has taken since is never signalled."""

@@ -145,6 +145,13 @@ def gone(pid_file: Path) -> bool:
     return False
 
 
+def running(pid_file: Path, seconds: float = 1.5) -> None:
+    """Waits, for less than a renewal call's time, until the scorer has written its process ID."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not (pid_file.exists() and pid_file.read_text()):
+        time.sleep(0.01)
+
+
 def wait_for(ready, seconds: float = 20) -> None:
     deadline = time.monotonic() + seconds
     while not ready():
@@ -209,6 +216,7 @@ def test_409_on_a_renewal_stops_the_batch_and_no_result_is_sent(controller, star
     pid = fake_scorer(60)
     controller.renew_status["job-taken"] = 409
     controller.renew_body = body
+    controller.on_renew = lambda job_id: running(pid)
     started = time.monotonic()
     start(controller.url)
     controller.add(BATCH, job_id="job-taken")

@@ -33,6 +33,7 @@ TOKEN = PREFIX + "TOKEN"
 RUNNER_ID = PREFIX + "ID"
 TOKEN_LIMIT = 4096
 RUNNER_ID_LIMIT = 128
+LOG_LEVELS = ("DEBUG", "INFO", "WARN", "WARNING", "ERROR")
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,9 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
     limits = {key: _positive(env, name, getattr(defaults.limits, key)) for key, name in _LIMIT_NAMES.items()}
     if runner["port"] > 65535:
         raise ValueError(f"{PREFIX}PORT must be at most 65535")
+    level = env.get("LOG_LEVEL", "").strip().upper()
+    if level and level not in LOG_LEVELS:
+        raise ValueError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}, not {level[:40]!r}")
     switch = env.get(PREFIX + "CUSTOM_CODE", "on").strip().lower()
     if switch not in ("on", "off"):
         raise ValueError(f"{PREFIX}CUSTOM_CODE must be on or off, not {switch[:40]!r}")
@@ -168,5 +172,7 @@ def configure_logging(stream: Optional[TextIO] = None) -> logging.Logger:
     root.setLevel(logging.WARNING)
     logging.captureWarnings(True)
     logger = logging.getLogger(LOGGER_NAME)
-    logger.setLevel(getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO))
+    # A bad level logs at INFO here; load() then stops the runner for it.
+    level = os.environ.get("LOG_LEVEL", "").strip().upper()
+    logger.setLevel(level if level in LOG_LEVELS else "INFO")
     return logger

@@ -239,6 +239,34 @@ def test_a_judge_that_stalls_ends_by_the_stop_mark_and_the_batch_keeps_its_score
     assert out["errors"] == [{"evaluator": "Helpful", "error": "the batch ran out of time before this evaluator"}]
 
 
+def test_out_of_time_part_way_through_a_trace_keeps_the_spans_already_scored(llm, monkeypatch):
+    judge_call = scorer.Scorer.judge_call
+
+    def one_call(self, attempts):
+        kwargs, calls = judge_call(self, attempts), []
+
+        def then_late(model):
+            calls.append(model)
+            if len(calls) > 1:
+                raise scorer.OutOfTime()
+            return kwargs(model)
+
+        return then_late
+
+    monkeypatch.setattr(scorer.Scorer, "judge_call", one_call)
+    trace = small_trace("t1")
+    trace["spans"] += [{**trace["spans"][1], "spanId": "s3"}, {**trace["spans"][1], "spanId": "s4"}]
+    judge = {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY}
+    out = score(body([custom_judge("Polite", "Rate: {llm_span.output}", "llm")], [trace], judge=judge))
+    late = "the batch ran out of time before this span"
+    assert [(e["spanId"], e.get("score", e.get("error"))) for e in out["scores"]] == [
+        ("s2", 0.75),
+        ("s3", late),
+        ("s4", late),
+    ]
+    assert len(llm.requests) == 1 and out["errors"] == []
+
+
 def test_a_batch_out_of_time_says_so():
     out = score(body([SPEED, custom_code("Code", "return 1")]), FakeSandbox(Outcome(results=[])), seconds=0)
     assert [e["error"] for e in out["errors"]] == ["the batch ran out of time before this evaluator"] * 2

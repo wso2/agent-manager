@@ -23,7 +23,7 @@ from amp_evaluation.trace import parse_trace_for_evaluation
 from amp_evaluation.trace.fetcher import _parse_trace
 from amp_evaluation.trace.models import ToolDefinition
 
-from prompts import PromptError, compile_prompt
+from prompts import MAX_PROMPT_CHARS, PromptError, compile_prompt
 from sandbox_checks import INJECTION, small_trace
 
 
@@ -76,6 +76,15 @@ def test_the_consoles_default_judge_prompts_fill_in(level):
 def test_doubled_braces_are_braces():
     fill = compile_prompt('Answer like {{"ok": true}} for {trace.output}', "trace", {})
     assert fill(trace()).startswith('Answer like {"ok": true} for <untrusted>')
+
+
+def test_a_filled_in_prompt_past_the_limit_is_refused():
+    word = "x" * 1000
+    fits = compile_prompt("{word}" * (MAX_PROMPT_CHARS // 1000), "trace", {"word": word})
+    assert len(fits(trace())) == MAX_PROMPT_CHARS
+    for prompt in ("{word}" * (MAX_PROMPT_CHARS // 1000) + "y", "{trace.output}" * 60):
+        with pytest.raises(PromptError, match="longer than 500000 characters"):
+            compile_prompt(prompt, "trace", {"word": word})(trace("y" * 20_000))
 
 
 def test_trace_content_cannot_close_its_fence():

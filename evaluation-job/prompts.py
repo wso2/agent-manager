@@ -49,6 +49,8 @@ _FIELDS = {
     ),
 }
 _BLOCKS = {"format_evidence", "format_spans", "format_steps", "format_messages"}
+# The most characters a filled-in prompt may have.
+MAX_PROMPT_CHARS = 500_000
 
 
 class PromptError(ValueError):
@@ -143,16 +145,18 @@ def compile_prompt(template: str, level: str, settings: Mapping[str, Any]) -> Ca
             raise PromptError(f"{{{text[:80]}}} is not a field a {level} prompt can use. Fields: {known}")
 
     def fill(obj: Any) -> str:
-        out = []
+        out, size = [], 0
         for getter, text in pieces:
-            if getter is None:
-                out.append(text)
-                continue
-            get, limit = getter
-            try:
-                out.append(_show(get(obj), limit))
-            except Exception as e:
-                raise PromptError(f"{{{text}}} could not be read: {type(e).__name__}") from None
+            if getter is not None:
+                get, limit = getter
+                try:
+                    text = _show(get(obj), limit)
+                except Exception as e:
+                    raise PromptError(f"{{{text}}} could not be read: {type(e).__name__}") from None
+            size += len(text)
+            if size > MAX_PROMPT_CHARS:
+                raise PromptError(f"the filled-in prompt is longer than {MAX_PROMPT_CHARS} characters")
+            out.append(text)
         return "".join(out)
 
     return fill

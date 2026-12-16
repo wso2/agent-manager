@@ -128,9 +128,17 @@ def test_a_runner_name_that_is_too_long_stops_the_runner():
         settings.load_connection({**env, "EVALUATION_RUNNER_ID": "r" * 129})
 
 
-def test_logs_keep_only_runner_records(capsys):
+@pytest.mark.parametrize("level", ["INF0", "verbose", "basic_format"])
+def test_a_bad_log_level_stops_the_runner(level):
+    with pytest.raises(ValueError, match="LOG_LEVEL must be one of"):
+        settings.load({"LOG_LEVEL": level})
+    assert settings.load({"LOG_LEVEL": " warn "}) == settings.load({})
+
+
+def test_logs_keep_only_runner_records(capsys, monkeypatch):
     import logging
 
+    monkeypatch.setenv("LOG_LEVEL", "INFO")
     logger = settings.configure_logging()
     logging.getLogger("amp_evaluation").warning("a library line with trace content")
     logger.info("scored a batch", extra={"fields": {"scores": 3}})
