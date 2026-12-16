@@ -1,0 +1,50 @@
+module: observability
+# Connected observability planes: planes an organization's admin connects
+# from the console, and which organizations each serves. The shared plane the
+# operator sets up has no row and the ID shared.
+tables:
+
+  # A connected plane. Its credential names it: subject is that credential's
+  # subject, which amp-api looks up when the plane opens the channel. Only the
+  # credential's ID is kept, never the credential. first_opened_at is when its
+  # channel first opened, which moves its owner organization onto it. A join
+  # code is kept as a hash until it is used or runs out. The report columns
+  # are its observability-query's newest health report.
+  - name: mod_observability_planes
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: text, size: 128}
+      - {name: owner_org_id, type: id}
+      - {name: otlp_endpoint, type: text, size: 2048}
+      - {name: gateway_otlp_endpoint, type: text, size: 2048}
+      - {name: query_url, type: text, size: 2048}
+      - {name: credential_id, type: id}
+      - {name: subject, type: text, size: 255}
+      - {name: connected_by, type: text, size: 255, nullable: true}
+      - {name: connected_at, type: time}
+      - {name: first_opened_at, type: time, nullable: true}
+      - {name: join_code_hash, type: text, size: 64, nullable: true}
+      - {name: join_code_expires_at, type: time, nullable: true}
+      - {name: store, type: text, size: 64, nullable: true}
+      - {name: store_reachable, type: bool, nullable: true}
+      - {name: newest_span, type: time, nullable: true}
+      - {name: report_error, type: text, size: 32, nullable: true}
+      - {name: reported_at, type: time, nullable: true}
+    primary_key: [id]
+    unique: [[owner_org_id], [subject]]
+
+  # Which connected plane serves an organization, one row per organization at
+  # most. An organization with no row is on the shared plane, or on no plane
+  # when there is no shared plane. Moving an organization is one row.
+  # org_handle is a joining organization's handle, as its admin's token named
+  # it, for the owner's list.
+  - name: mod_observability_plane_orgs
+    columns:
+      - {name: org_id, type: id}
+      - {name: plane_id, type: id}
+      - {name: org_handle, type: text, size: 255, nullable: true}
+      - {name: joined_at, type: time}
+    primary_key: [org_id]
+    foreign_keys:
+      - {columns: [plane_id], references: mod_observability_planes, ref_columns: [id], on_delete: cascade}
+    indexes: [[plane_id]]

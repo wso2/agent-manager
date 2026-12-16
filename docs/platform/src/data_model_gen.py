@@ -557,6 +557,10 @@ card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",
      "The address and model an organization's LLM judges call, one row per organization. Its key is in Secrets, never here.",
      [("base_url", ""), ("model", ""), ("has_api_key", "")], chips=["secret"])
+card("obsplane", "obs", 1760, 0, OW, "Connected plane", "planes, plane_orgs",
+     "An observability plane an organization's admin connected, and which organizations it serves. The shared plane has no row.",
+     [("subject", "its credential's; the credential by ID only"), ("owner_org_id", "one plane per owner"),
+      ("first_opened_at", "moves the owner onto it"), ("plane_orgs.org_id", "PK: one plane per organization")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -615,7 +619,8 @@ cards["hpub"].y = HY + cards["hportal"].h + 44
 OY = HY + max(cards[k].h for k in ("obsdel", "obsrep", "obskey")) + 44
 for k in ("obseval", "obsmon", "obsjudge"):
     cards[k].y = OY
-h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge"])
+cards["obsplane"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsjudge")) + 44
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge", "obsplane"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
