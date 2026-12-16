@@ -67,7 +67,7 @@ test.describe.serial('LLM providers and proxies', () => {
       await expect(add.heading).toBeVisible();
       await add.chooseProvider(providerName);
       await expect(add.selected(providerName)).toBeVisible();
-      await add.name.fill(configName);
+      await add.rename(configName);
       await add.save.click();
       await expect(page).toHaveURL(/\/configure\/llm-providers\/view\/[^/]+$/);
       await expect(page.getByRole('heading', { name: 'LLM Configuration' })).toBeVisible();

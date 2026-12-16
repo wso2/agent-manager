@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
@@ -64,7 +64,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useOrgEnvironmentsState: () => state.envs,
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
-  CodeBlock: ({ code }: { code: string }) => <pre data-testid="code">{code}</pre>,
+  CommandBlock: ({ display }: { display: string }) => <pre data-testid="code">{display}</pre>,
   // The guardrail picker has its own catalog fetching; a stub exposes the
   // callbacks the page wires to it.
   PolicyListSection: ({
@@ -219,6 +219,41 @@ describe("ViewLLMProviderComponent", () => {
     );
   });
 
+  it("renames the configuration once its name is unlocked", () => {
+    renderPage();
+    const name = screen.getByLabelText("Configuration name");
+    expect(name).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(name, { target: { value: "  renamed-llm " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [{ body }] = vi.mocked(state.update.mutate).mock.calls[0];
+    expect(body.name).toBe("renamed-llm");
+  });
+
+  it("keeps a name typed while the save is pending", () => {
+    renderPage();
+    const name = screen.getByLabelText("Configuration name");
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(name, { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [, { onSuccess }] = vi.mocked(state.update.mutate).mock.calls[0];
+    fireEvent.change(name, { target: { value: "second" } });
+    act(() => onSuccess());
+    expect(screen.getByLabelText("Configuration name")).toHaveValue("second");
+  });
+
+  it("can't save an empty name", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(screen.getByLabelText("Configuration name"), { target: { value: " " } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("offers no name editing without write access", () => {
+    renderPage({ canWrite: false });
+    expect(screen.queryByLabelText("Configuration name")).not.toBeInTheDocument();
+  });
+
   it("saves an added guardrail as a policy covering every path", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "add toxicity" }));
@@ -287,7 +322,8 @@ describe("ViewLLMProviderComponent", () => {
       isError: false,
     };
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Production" }));
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "Production" }));
     expect(screen.getByText("No provider is configured for this environment yet.")).toBeInTheDocument();
     expect(screen.getByText("No org-level guardrails configured.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Select provider" }));
@@ -304,7 +340,8 @@ describe("ViewLLMProviderComponent", () => {
       isError: false,
     };
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Production" }));
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "Production" }));
     fireEvent.click(screen.getByRole("button", { name: "Select provider" }));
     fireEvent.click(await screen.findByRole("button", { name: "Anthropic Prov. Click to select" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

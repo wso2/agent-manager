@@ -18,7 +18,6 @@
 
 import { Button } from "@wso2/oxygen-ui";
 import { ExternalLink, Lock } from "@wso2/oxygen-ui-icons-react";
-import { Link as RouterLink } from "react-router-dom";
 import { globalConfig } from "@agent-management-platform/types";
 import {
   moduleDocsLabel,
@@ -38,8 +37,6 @@ export interface ModuleRequiredPageProps {
   docsPath?: string;
   /** Why the module's pages are missing. Defaults to "not-enabled". */
   reason?: ModuleRequiredReason;
-  /** The module's setup page (an in-app path), offered in place of the docs link. */
-  setupHref?: string;
 }
 
 /**
@@ -52,7 +49,6 @@ export function ModuleRequiredPage({
   module,
   docsPath,
   reason = "not-enabled",
-  setupHref,
 }: ModuleRequiredPageProps) {
   const docsLabel = moduleDocsLabel(reason, module);
   const docsHref = globalConfig?.docsUrl && docsLabel
@@ -65,11 +61,7 @@ export function ModuleRequiredPage({
         message={moduleRequiredTitle(reason, module, title)}
         subtitle={moduleRequiredText(reason, module, title)}
         action={
-          setupHref ? (
-            <Button component={RouterLink} to={setupHref} variant="outlined">
-              Set up {module}
-            </Button>
-          ) : docsHref && (
+          docsHref && (
             <Button
               component="a"
               href={docsHref}

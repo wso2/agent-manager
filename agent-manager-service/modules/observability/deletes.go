@@ -35,7 +35,7 @@ type deletes struct {
 	log  *slog.Logger
 }
 
-// agentDeleted handles agent.deleted in one transaction: it deletes the agent's monitors, queues each one's change and one agent.deleted message for the plane; an event it can never queue is dropped.
+// agentDeleted handles agent.deleted in one transaction: it deletes any monitor the delete hook left, queues each one's change and one agent.deleted message for the plane; an event it can never queue is dropped.
 func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	var agent struct {
 		ID    string `json:"id"`
@@ -59,7 +59,8 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 		if err := q.Order("id").Pluck("id", &monitors).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
+		// Again here: the core goes on with the agent's delete when the delete hook fails.
+		if err := deleteMonitorsOf(tx, org, agent.ID); err != nil {
 			return err
 		}
 		for _, id := range monitors {

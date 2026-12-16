@@ -30,7 +30,7 @@ vi.mock("@agent-management-platform/types", async (importOriginal) => ({
   globalConfig: ui.config,
 }));
 
-import { useTokenScopes } from "./token-scopes";
+import { useCanReadOrgEvents, useTokenScopes } from "./token-scopes";
 
 let rendered: RenderedHook<unknown> | undefined;
 afterEach(() => {
@@ -64,5 +64,29 @@ describe("useTokenScopes", () => {
   it("enforces nothing when auth is disabled", async () => {
     ui.config.disableAuth = true;
     expect((await scopes()).enforced).toBe(false);
+  });
+});
+
+describe("useCanReadOrgEvents", () => {
+  async function canRead() {
+    const hook = await renderHook(useCanReadOrgEvents);
+    rendered = hook as RenderedHook<unknown>;
+    return hook.result.current;
+  }
+
+  it("needs an events scope", async () => {
+    ui.auth = { userInfo: { scope: "openid" }, isLoadingAccessToken: false };
+    expect(await canRead()).toBe(false);
+    rendered?.unmount();
+    ui.auth = { userInfo: { scope: "openid amp:events:read" }, isLoadingAccessToken: false };
+    expect(await canRead()).toBe(true);
+    rendered?.unmount();
+    ui.auth = { userInfo: { scope: "amp:events:manage" }, isLoadingAccessToken: false };
+    expect(await canRead()).toBe(true);
+  });
+
+  it("is open to everyone when auth is disabled", async () => {
+    ui.config.disableAuth = true;
+    expect(await canRead()).toBe(true);
   });
 });

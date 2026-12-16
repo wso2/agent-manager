@@ -40,7 +40,7 @@ describe("ModuleRequiredDialog", () => {
     expect(chip("Traces")).not.toHaveClass("MuiChip-colorPrimary");
   });
 
-  it("points a module that is not installed at its setup page", () => {
+  it("says when a module is not installed", () => {
     render(
       <MemoryRouter>
         <ModuleRequiredDialog
@@ -48,16 +48,11 @@ describe("ModuleRequiredDialog", () => {
           module="Obs"
           adds={[]}
           reason="not-installed"
-          setupHref="/org/acme/ui-modules/obs"
           onClose={() => {}}
         />
       </MemoryRouter>,
     );
     expect(screen.getByText(/is not installed for this deployment/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Set up Obs" })).toHaveAttribute(
-      "href",
-      "/org/acme/ui-modules/obs",
-    );
   });
 
   it("does not ask for a module that is already on to be enabled", () => {
@@ -134,16 +129,14 @@ describe("ModuleRequiredPage", () => {
           title="Logs"
           module="Obs"
           reason="not-installed"
-          setupHref="/org/acme/ui-modules/obs"
         />
       </MemoryRouter>,
     );
     expect(screen.getByText("Logs requires the Obs module")).toBeInTheDocument();
     expect(screen.getByText(/is not installed for this deployment/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Set up Obs" })).toBeInTheDocument();
   });
 
-  it("offers no docs link for a module that is not installed and has no setup page", () => {
+  it("offers no docs link for a module that is not installed", () => {
     const { docsUrl } = globalConfig;
     globalConfig.docsUrl = "https://docs.example.com";
     try {

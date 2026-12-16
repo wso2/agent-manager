@@ -39,3 +39,13 @@ export function useTokenScopes(): {
     [scopeStr, isLoadingAccessToken],
   );
 }
+
+/**
+ * Whether the token may read the org Events page: org Events needs the events scopes,
+ * while project and agent Events are open to anyone who can see them. The settings
+ * plugin's nav entry and the header's org link both use it.
+ */
+export function useCanReadOrgEvents(): boolean {
+  const { enforced, scopes } = useTokenScopes();
+  return !enforced || scopes.has("amp:events:read") || scopes.has("amp:events:manage");
+}

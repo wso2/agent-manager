@@ -43,7 +43,7 @@ const maxSourceLabel = 255
 const createAttempts = 3
 
 // Service applies the managed-resource rules: which module manages a row, what a module may write, and what is
-// refused. Apply and Release run in the transaction they are given; the host's unit of work puts each call in a
+// refused. Apply and Detach run in the transaction they are given; the host's unit of work puts each call in a
 // savepoint, so an error leaves nothing of the call behind.
 type Service struct {
 	db       *gorm.DB
@@ -163,8 +163,8 @@ func owned(rec *models.ManagedResource, id uuid.UUID, module string) error {
 	return nil
 }
 
-// Release ends module's management of the row with the handle; the row stays, as a user's row.
-func (s *Service) Release(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error {
+// Detach ends module's management of the row with the handle; the row stays, as a user's row.
+func (s *Service) Detach(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, module, kind, handle string) error {
 	a, err := s.adapter(kind)
 	if err != nil {
 		return err
@@ -229,8 +229,8 @@ func (s *Service) Lookup(ctx context.Context, db *gorm.DB, kind string, id uuid.
 	return getTx(ctx, db, kind, id)
 }
 
-// releaseAudit is the audit resource and not-found error of each kind, for an administrator's release.
-var releaseAudit = map[string]struct {
+// detachAudit is the audit resource and not-found error of each kind, for an administrator's detach.
+var detachAudit = map[string]struct {
 	resource string
 	notFound error
 }{
@@ -239,10 +239,10 @@ var releaseAudit = map[string]struct {
 	models.ManagedKindMCPServer:           {audit.ResourceMCPServer, utils.ErrMCPServerNotFound},
 }
 
-// AdminRelease ends whichever module's management of the row with the handle, for an administrator: the row stays,
-// as a user's row. It is utils.ErrNotManaged when no module manages the row. The release is recorded before it is
+// AdminDetach ends whichever module's management of the row with the handle, for an administrator: the row stays,
+// as a user's row. It is utils.ErrNotManaged when no module manages the row. The detach is recorded before it is
 // made, and refused if it cannot be recorded.
-func (s *Service) AdminRelease(ctx context.Context, ouID, kind, handle string) error {
+func (s *Service) AdminDetach(ctx context.Context, ouID, kind, handle string) error {
 	a, err := s.adapter(kind)
 	if err != nil {
 		return err
@@ -255,7 +255,7 @@ func (s *Service) AdminRelease(ctx context.Context, ouID, kind, handle string) e
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		id, _, err := a.lock(ctx, tx, orgID, handle)
 		if errors.Is(err, errNoRow) {
-			return releaseAudit[kind].notFound
+			return detachAudit[kind].notFound
 		}
 		if err != nil {
 			return err
@@ -267,8 +267,8 @@ func (s *Service) AdminRelease(ctx context.Context, ouID, kind, handle string) e
 		if rec == nil {
 			return utils.ErrNotManaged
 		}
-		attempt, err = audit.Begin(ctx, audit.ActionManagedResourceRelease, audit.Org(ouID),
-			audit.ResourceNamed(releaseAudit[kind].resource, id.String(), handle),
+		attempt, err = audit.Begin(ctx, audit.ActionManagedResourceDetach, audit.Org(ouID),
+			audit.ResourceNamed(detachAudit[kind].resource, id.String(), handle),
 			audit.Detail("module", rec.Manager), audit.Detail("kind", kind))
 		if err != nil {
 			return err

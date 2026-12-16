@@ -17,13 +17,38 @@
  */
 
 import { z } from 'zod';
-import { INPUT_LIMITS } from '@agent-management-platform/types';
+import { INPUT_LIMITS, AGENT_IDENTITY_LIMITS, AGENT_IDENTITY_FORBIDDEN_CLAIMS } from '@agent-management-platform/types';
 
 /** The backend's MaxResourceNameLength for agent names. */
 export const AGENT_NAME_MAX_LENGTH = 25;
 
+// Keep issuer bytes exact: URL normalization would change the token's iss comparison.
+export const isAgentIdentityIssuer = (value: string): boolean => {
+  if (new TextEncoder().encode(value).length > AGENT_IDENTITY_LIMITS.issuer ||
+      !value.startsWith('https://') || /[\s\p{Cc}\p{Cf}'"\\?#]/u.test(value)) return false;
+  try {
+    const issuer = new URL(value);
+    return issuer.hostname !== '' && issuer.username === '' && issuer.password === '';
+  } catch { return false; }
+};
+
+export const agentExternalIdentitySchema = z.object({
+  source: z.literal('trusted_idp', { error: 'This identity source needs the AgentID module' }),
+  issuer: z.string().refine(isAgentIdentityIssuer, 'Select a trusted identity provider'),
+  claims: z.array(z.object({
+    claim: z.string().regex(/^[A-Za-z0-9_.:/-]{1,100}$/, 'Enter a valid identifying claim name')
+      .refine(value => !AGENT_IDENTITY_FORBIDDEN_CLAIMS.some(key => key === value.toLowerCase()), 'Use an identifying claim such as sub; access and time claims cannot identify an agent'),
+    value: z.string().refine(value => !/\p{Cf}/u.test(value), 'Identifier values cannot contain invisible format characters')
+      .trim().min(1, 'Enter the identifying claim value')
+      .refine(value => Array.from(value).length <= AGENT_IDENTITY_LIMITS.value, 'Identifier values must be at most 256 characters')
+      .refine(value => !/[\p{Cc}\p{Cf}]/u.test(value), 'Identifier values cannot contain control characters'),
+  })).min(1, 'Add at least one identifying claim').max(AGENT_IDENTITY_LIMITS.claims, 'Add at most 10 identifying claims')
+    .refine(claims => new Set(claims.map(item => item.claim)).size === claims.length, 'Each identifying claim must have a unique name'),
+});
+
 // Registering an externally hosted agent.
 export const connectAgentSchema = z.object({
+  identity: agentExternalIdentitySchema.optional(),
   displayName: z
     .string()
     .trim()

@@ -36,9 +36,8 @@ export const UIModuleStatusProvider = UIModuleStatusContext.Provider;
 
 /**
  * Whether a UI module is installed: true, false, or undefined while its
- * detection is still running. A module someone is still installing counts as
- * not installed, as does an unknown module id; with no module host at all,
- * every module counts as installed.
+ * detection is still running. An unknown module id counts as not installed;
+ * with no module host at all, every module counts as installed.
  */
 export function useIsUIModuleInstalled(moduleId: string): boolean | undefined {
   const phases = useContext(UIModuleStatusContext);

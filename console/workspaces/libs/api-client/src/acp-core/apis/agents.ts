@@ -144,6 +144,15 @@ export async function listOrgAgents(
   };
 }
 
+// Every agent in every project, in full (type, labels, createdAt); reads every page.
+export async function listAllAgents(
+  _params: ListOrgAgentsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentDocumentList> {
+  const list = await readAllAgents(getToken);
+  return { list, pagination: { total: list.length, limit: list.length, offset: 0 } };
+}
+
 async function readAllAgents(getToken?: () => Promise<string>): Promise<AgentDocument[]> {
   const all: AgentDocument[] = [];
   for (;;) {
@@ -243,6 +252,7 @@ export function agentFromDocument(doc: AgentDocument): AgentResponse {
     provisioning: { type: spec.provisioning.type },
     agentType: spec.agentType,
     labels: spec.labels,
+    ...(spec.identity !== undefined ? { identity: spec.identity } : {}),
     createdBy: doc.status?.createdBy ? { id: doc.status.createdBy } : undefined,
   };
 }
@@ -261,7 +271,7 @@ export function agentDocumentFromCreateRequest(
   project: string,
   body: CreateAgentRequest,
 ): AgentDocument {
-  const { name, displayName, description, provisioning, agentType, labels } = body;
+  const { name, displayName, description, provisioning, agentType, labels, identity } = body;
   return {
     apiVersion: API_VERSION,
     kind: KIND,
@@ -272,6 +282,7 @@ export function agentDocumentFromCreateRequest(
       provisioning: { type: provisioning.type },
       agentType: agentType ?? { type: "" },
       labels,
+      ...(identity !== undefined ? { identity } : {}),
     },
   };
 }
@@ -290,6 +301,7 @@ export function agentDocumentFromUpdateRequest(
       displayName: body.displayName,
       description: body.description,
       labels: body.labels,
+      ...(body.identity !== undefined ? { identity: body.identity } : {}),
     },
   };
 }
