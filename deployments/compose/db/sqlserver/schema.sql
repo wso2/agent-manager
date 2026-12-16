@@ -1689,6 +1689,7 @@ CREATE TABLE mod_shadow_ai_discovery_scan_connections (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     scan_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     connection_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    position INT NOT NULL,
     CONSTRAINT pk_mod_shadow_ai_discovery_scan_connections PRIMARY KEY (scan_id, connection_id),
     CONSTRAINT fk_mod_shadow_ai_discovery_scan_connections_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id) ON DELETE CASCADE
 );
@@ -1714,6 +1715,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'9b1034ebd5c976e08217d05f8535d574b41f2205225033b92a7251f872d56d2c', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'2de812055910b17d2f05add8e1e8f0ab60473991aa8dfa580de2d050fe744b6d', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'ad765e8f8d118971b622fd011bd82740e5020f5cde544f066dd5c70938cf7fef', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

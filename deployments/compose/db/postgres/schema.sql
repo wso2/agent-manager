@@ -1344,6 +1344,7 @@ CREATE TABLE mod_shadow_ai_discovery_scan_connections (
     org_id UUID NOT NULL,
     scan_id UUID NOT NULL,
     connection_id UUID NOT NULL,
+    position INTEGER NOT NULL,
     CONSTRAINT pk_mod_shadow_ai_discovery_scan_connections PRIMARY KEY (scan_id, connection_id),
     CONSTRAINT fk_mod_shadow_ai_discovery_scan_connections_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id) ON DELETE CASCADE
 );
@@ -1369,6 +1370,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '550a72111323e7d97d927c92ae5c112e1583f38e81f44f7d00e0daab08ebe38c', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '8bdae668bc384d9d073d55008b229b78c4a8dc2393342e061a353ff94e2ef361', CURRENT_TIMESTAMP);
 
 COMMIT;

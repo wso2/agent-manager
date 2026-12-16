@@ -128,6 +128,7 @@ CREATE TABLE mod_shadow_ai_discovery_scan_connections (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     scan_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     connection_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    position INT NOT NULL,
     CONSTRAINT pk_mod_shadow_ai_discovery_scan_connections PRIMARY KEY (scan_id, connection_id),
     CONSTRAINT fk_mod_shadow_ai_discovery_scan_connections_org_id_scan_id FOREIGN KEY (org_id, scan_id) REFERENCES mod_shadow_ai_discovery_scans (org_id, id) ON DELETE CASCADE
 );

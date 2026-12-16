@@ -131,6 +131,8 @@ tables:
       - {name: org_id, type: id}
       - {name: scan_id, type: id}
       - {name: connection_id, type: id}
+      # The connection's place in the scan (from 0): its results are shown, and its worker reports, in this order.
+      - {name: position, type: int}
     primary_key: [scan_id, connection_id]
     foreign_keys:
       - {columns: [org_id, scan_id], references: mod_shadow_ai_discovery_scans, ref_columns: [org_id, id], on_delete: cascade}
