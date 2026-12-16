@@ -434,8 +434,49 @@ When one side is down:
 
 | Down | What still works | What waits |
 |---|---|---|
-| `amp-api` | Spans are taken. Scheduled runs are made on time from the copy. Runs are read and rerun with a token that is still valid | Setting changes can't be made. Run reports wait in observability-query's database and arrive, once each, when `amp-api` is back |
+| `amp-api` | Spans are taken. Scheduled runs are made on time from the copy. Runs are read and rerun with a token that is still valid | Setting changes can't be made. Run reports wait in observability-query's database and arrive, once each, when `amp-api` is back; their [alerts](#monitor-alerts) go out then |
 | observability-query | Settings are changed in `amp-api` as usual | No runs are made, read or rerun. Each change waits as a message; when observability-query connects it gets the full copy. A future monitor then goes on with one run over the time it missed, at most a day back, or its interval if that is longer |
+
+## Monitor alerts
+
+A monitor can tell people when a run goes wrong. Each of its evaluators can have an alert rule: alert when the run's mean score is under a value. Alerts go to the organization's notification channels, the same channels AI Gateway budget warnings use.
+
+- **A mean under its rule.** When a run's mean score for an evaluator is under that evaluator's rule, one notification goes to the monitor's channels. A mean at or over the rule sends nothing, and so does an evaluator that scored nothing in the run. There is no minimum number of scored traces.
+- **A failed run.** A run that ends as `failed` sends one notification with its error, if the monitor has a rule on any evaluator.
+- **No rule, no notification.** A monitor with no rule sends nothing, also when it has channels.
+- **Once per run.** Each notification has an ID made from the monitor, the run and the evaluator, and a channel gets an ID once. A report sent again, or taken by two `amp-api` copies at once, alerts once. A rerun is a new run: if it still breaks the rule, it sends a new notification.
+- **As long as it lasts.** A monitor sends one notification per run and evaluator for as long as a mean stays under its rule, and one per waiting run after an outage.
+
+**Where it is decided.** In `amp-api`, when a [run report](#monitor-runs) arrives. `amp-api` compares each evaluator's mean with its rule and queues the notifications in the same transaction that keeps the report. observability-query decides and sends nothing: its copy of a monitor holds no rule and no channel.
+
+**While `amp-api` is down.** Nothing is sent. The run report waits in observability-query's database and is sent again every 15 seconds. When `amp-api` is back, the report arrives and its alerts go out then. A report that arrives after a newer run's report still alerts. Its message shows the run's own time window and end, not the time it arrived.
+
+**What a notification says.** The monitor, the evaluator, the mean and the rule as percents, how many traces (or spans) were scored out of how many, and the run's time window and end, in UTC. The channel also shows the organization, project and agent. For a failed run it shows the error instead of the scores. Names and the error are sent as plain text: `<`, `>` and `&` are escaped, a Markdown link is split and an `@` can't mention anyone. Its event type is `observability.monitor.score_breached` or `observability.monitor.run_failed`.
+
+```text
+Subject: Agent Manager · Observability monitor score breached: Answer quality
+
+Monitor: Answer quality
+Evaluator: Helpfulness
+Mean: 72.5%, under the alert rule of 80%
+Scored: 40 of 43 traces (2 skipped, 1 failed)
+Traces: 16 Dec 2026, 13:00 to 14:00 UTC
+Run ended: 16 Dec 2026, 14:05 UTC
+Organization: default · Project: shop · Agent: support-bot
+Time: Wed, 16 Dec 2026 14:05:31 UTC
+Event: observability.monitor.score_breached (monitor-run:…)
+```
+
+`Time` is when `amp-api` queued the notification; the lines above it carry the run's own time.
+
+### Set up alerts
+
+1. **Add a notification channel.** An organization admin adds one in the console under **Events > Destinations**: a webhook, or a notification service such as Slack, Teams or email. Make it available to every project, or to the monitor's project.
+2. **Turn events on.** Notifications are sent by the core's event dispatcher, so `EVENTS_MODE` must be `embedded` or `nats` ([configuration](configuration.md)). With events off nothing is sent and the console hides the alert settings; alerts wait in the core's outbox and go out when events are turned on, possibly late.
+3. **Choose the channels and set the rules.** On the monitor's create or edit page, under **Alerts**, choose the channels and set **Alert below**, a percent, for each evaluator that should alert. The monitor's page then lists each rule next to the last run's mean. In the API, a monitor has `alertChannels` (channel names, at most 20) and each of its evaluators `alertBelow` (above 0 and at most 1; left out for no rule).
+
+- **Permissions.** Rules and channels are part of the monitor: changing them needs `observability:monitor:create` or `observability:monitor:update`, and the change is in the monitor's audit record (`alertChannels`, and `alertRules` with each rule's value).
+- **Checks.** A rule needs at least one channel. A monitor may name any channel the core's `notifications/v1` lets a module use for the project: one available to all, to the organization, or to that project. A channel deleted later is skipped when an alert is sent, and a save that names it is refused until it is removed.
 
 ## How a run is scored
 
