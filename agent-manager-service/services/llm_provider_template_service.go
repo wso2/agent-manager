@@ -73,6 +73,21 @@ func validateTemplateHandle(handle string) error {
 	return nil
 }
 
+// maxTemplateOpenAPI is the largest OpenAPI specification a template stores, in bytes.
+const maxTemplateOpenAPI = 10 << 20
+
+// writableInput is writable for a template being stored, refusing too large a specification as well.
+func writableInput(in repositories.LLMProviderTemplateInput) error {
+	if err := writable(in.Handle); err != nil {
+		return err
+	}
+	if m := in.Metadata; m != nil && len(m.OpenAPISpec) > maxTemplateOpenAPI {
+		return httpx.NewInvalidInputError("Invalid OpenAPI specification",
+			fmt.Sprintf("a template's OpenAPI specification is at most %d bytes", maxTemplateOpenAPI))
+	}
+	return nil
+}
+
 // writable refuses a change to a built-in template.
 func writable(handle string) error {
 	if err := validateTemplateHandle(handle); err != nil {
@@ -140,7 +155,7 @@ func (s *llmProviderTemplateService) LockTx(ctx context.Context, tx *gorm.DB, or
 }
 
 func (s *llmProviderTemplateService) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
-	if err := writable(in.Handle); err != nil {
+	if err := writableInput(in); err != nil {
 		return nil, err
 	}
 	t, err := s.repo.CreateTx(ctx, tx, orgID, in)
@@ -151,7 +166,7 @@ func (s *llmProviderTemplateService) CreateTx(ctx context.Context, tx *gorm.DB, 
 }
 
 func (s *llmProviderTemplateService) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
-	if err := writable(in.Handle); err != nil {
+	if err := writableInput(in); err != nil {
 		return nil, err
 	}
 	t, err := s.repo.UpdateTx(ctx, tx, orgID, in)
@@ -162,7 +177,7 @@ func (s *llmProviderTemplateService) UpdateTx(ctx context.Context, tx *gorm.DB, 
 }
 
 func (s *llmProviderTemplateService) Create(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
-	if err := writable(in.Handle); err != nil {
+	if err := writableInput(in); err != nil {
 		return nil, err
 	}
 	if claims := jwtassertion.GetTokenClaims(ctx); claims != nil {
@@ -172,7 +187,7 @@ func (s *llmProviderTemplateService) Create(ctx context.Context, ouID string, in
 }
 
 func (s *llmProviderTemplateService) Update(ctx context.Context, ouID string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
-	if err := writable(in.Handle); err != nil {
+	if err := writableInput(in); err != nil {
 		return nil, err
 	}
 	return s.repo.Update(ctx, ouID, in)

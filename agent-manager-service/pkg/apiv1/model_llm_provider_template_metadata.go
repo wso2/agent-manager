@@ -26,6 +26,8 @@ type LLMProviderTemplateMetadata struct {
 	LogoUrl *string `json:"logoUrl,omitempty"`
 	// URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
+	// OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it that brings no specification of its own. Never sent to gateways, and left out of list responses; read a single template to get it.
+	Openapi *string `json:"openapi,omitempty"`
 }
 
 // NewLLMProviderTemplateMetadata instantiates a new LLMProviderTemplateMetadata object
@@ -173,6 +175,38 @@ func (o *LLMProviderTemplateMetadata) SetOpenapiSpecUrl(v string) {
 	o.OpenapiSpecUrl = &v
 }
 
+// GetOpenapi returns the Openapi field value if set, zero value otherwise.
+func (o *LLMProviderTemplateMetadata) GetOpenapi() string {
+	if o == nil || IsNil(o.Openapi) {
+		var ret string
+		return ret
+	}
+	return *o.Openapi
+}
+
+// GetOpenapiOk returns a tuple with the Openapi field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LLMProviderTemplateMetadata) GetOpenapiOk() (*string, bool) {
+	if o == nil || IsNil(o.Openapi) {
+		return nil, false
+	}
+	return o.Openapi, true
+}
+
+// HasOpenapi returns a boolean if a field has been set.
+func (o *LLMProviderTemplateMetadata) HasOpenapi() bool {
+	if o != nil && !IsNil(o.Openapi) {
+		return true
+	}
+
+	return false
+}
+
+// SetOpenapi gets a reference to the given string and assigns it to the Openapi field.
+func (o *LLMProviderTemplateMetadata) SetOpenapi(v string) {
+	o.Openapi = &v
+}
+
 func (o LLMProviderTemplateMetadata) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -194,6 +228,9 @@ func (o LLMProviderTemplateMetadata) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.OpenapiSpecUrl) {
 		toSerialize["openapiSpecUrl"] = o.OpenapiSpecUrl
+	}
+	if !IsNil(o.Openapi) {
+		toSerialize["openapi"] = o.Openapi
 	}
 	return toSerialize, nil
 }

@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -191,4 +192,37 @@ func TestLLMProviderTemplateTxLookupsRefuseABadHandle(t *testing.T) {
 	assert.NotNil(t, httpx.IsValidationError(err))
 	assert.Empty(t, repo.GetTxCalls())
 	assert.Empty(t, repo.LockTxCalls())
+}
+
+// A template keeps an uploaded specification up to the limit and refuses a larger one before the repository, on
+// the REST and the Tx paths alike.
+func TestLLMProviderTemplateLimitsTheSpecification(t *testing.T) {
+	var stored []string
+	repo := &repomocks.LLMProviderTemplateRepositoryMock{
+		CreateFunc: func(_ context.Context, _ string, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			stored = append(stored, in.Metadata.OpenAPISpec)
+			return &models.LLMProviderTemplateResponse{Handle: in.Handle, Metadata: in.Metadata}, nil
+		},
+		UpdateTxFunc: func(_ context.Context, _ *gorm.DB, _ uuid.UUID, in repositories.LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
+			stored = append(stored, in.Metadata.OpenAPISpec)
+			return &models.LLMProviderTemplateResponse{Handle: in.Handle}, nil
+		},
+	}
+	svc := NewLLMProviderTemplateService(repo)
+	withSpec := func(spec string) repositories.LLMProviderTemplateInput {
+		return repositories.LLMProviderTemplateInput{
+			Handle: "acme", DisplayName: "Acme", Metadata: &models.LLMProviderTemplateMetadata{OpenAPISpec: spec},
+		}
+	}
+	atLimit := strings.Repeat("x", maxTemplateOpenAPI)
+
+	got, err := svc.Create(context.Background(), "ou", withSpec(atLimit))
+	require.NoError(t, err)
+	assert.Len(t, got.Metadata.OpenAPISpec, maxTemplateOpenAPI)
+
+	_, err = svc.Create(context.Background(), "ou", withSpec(atLimit+"x"))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	_, err = svc.UpdateTx(context.Background(), nil, uuid.New(), withSpec(atLimit+"x"))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Len(t, stored, 1, "a specification over the limit never reaches the repository")
 }
