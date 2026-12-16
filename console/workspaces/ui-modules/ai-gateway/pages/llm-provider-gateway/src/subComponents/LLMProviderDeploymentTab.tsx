@@ -34,6 +34,7 @@ import {
 import { Alert, Button, Collapse, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { requestedGatewayStatuses } from "./gatewayDeploymentStatus";
+import { GatewayPlacementList } from "./GatewayPlacementList";
 
 export type LLMProviderDeploymentTabProps = {
   providerData: LLMProviderWithGatewayConfig | null | undefined;
@@ -210,15 +211,25 @@ export function LLMProviderDeploymentTab({
       {providerData.managed && (
         <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
       )}
-      <EnvironmentGatewaySelector
-        orgId={orgName ?? ""}
-        value={selectedGatewayIds}
-        onChange={setSelectedGatewayIds}
-        lockedGatewayIds={lockedGatewayIds}
-        gatewayStatuses={gatewayStatuses}
-        onValidityChange={setIsSelectionValid}
-        disabled={isUpdating || !canWrite}
-      />
+      {providerData.managed ? (
+        // Gateways can place an import on several gateways of one environment,
+        // which the selector's one-gateway-per-environment rows can't show.
+        <GatewayPlacementList
+          gatewayHandles={requestedGatewayIds}
+          gateways={gatewaysData?.gateways ?? []}
+          gatewayStatuses={gatewayStatuses}
+        />
+      ) : (
+        <EnvironmentGatewaySelector
+          orgId={orgName ?? ""}
+          value={selectedGatewayIds}
+          onChange={setSelectedGatewayIds}
+          lockedGatewayIds={lockedGatewayIds}
+          gatewayStatuses={gatewayStatuses}
+          onValidityChange={setIsSelectionValid}
+          disabled={isUpdating || !canWrite}
+        />
+      )}
       <Stack spacing={1.5} width="100%">
         <Collapse in={!!status} timeout={300}>
           {status && (

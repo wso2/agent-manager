@@ -189,13 +189,50 @@ describe("LLMProviderDeploymentTab of a managed provider", () => {
     seedDeployments([]);
   });
 
-  it("locks the placement, hides Save and Discard, and says why", () => {
+  it("lists its gateways read-only, hides Save and Discard, and says why", () => {
+    seedDeployments([makeDeployment("gw-a", "DEPLOYED")]);
     renderTab({ providerData: { ...makeProvider(["gw-a"]), managed: managedStatus } });
-    expect(getCheckbox("Alpha")).toBeDisabled();
-    expect(getCheckbox("Beta")).toBeDisabled();
+    expect(screen.getByText("Gateway gw-a")).toBeInTheDocument();
+    expect(screen.getByText("Environment: env-a")).toBeInTheDocument();
+    expect(screen.getByText("Deployed")).toBeInTheDocument();
+    expect(screen.queryByText("Gateway gw-b")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Placement is fixed/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
     expect(screen.getByText(managedLockReason(managedStatus))).toBeInTheDocument();
+  });
+
+  it("lists every gateway of one environment it is placed on, with each status", () => {
+    mockUseListGateways.mockReturnValue({
+      data: {
+        gateways: [makeGateway("gw-a", ["env-a"]), makeGateway("gw-b", ["env-a"])],
+      },
+      isLoading: false,
+    } as ReturnType<typeof useListGateways>);
+    seedDeployments([
+      makeDeployment("gw-a", "DEPLOYED"),
+      makeDeployment("gw-b", "FAILED", "gateway unreachable"),
+    ]);
+    renderTab({
+      providerData: { ...makeProvider(["gw-a", "gw-b"]), managed: managedStatus },
+    });
+    expect(screen.getByText("Gateway gw-a")).toBeInTheDocument();
+    expect(screen.getByText("Gateway gw-b")).toBeInTheDocument();
+    expect(screen.getAllByText("Environment: env-a")).toHaveLength(2);
+    expect(screen.getByText("Deployed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("names a gateway missing from the list by its handle", () => {
+    renderTab({ providerData: { ...makeProvider(["gw-gone"]), managed: managedStatus } });
+    expect(screen.getByText("gw-gone")).toBeInTheDocument();
+    expect(screen.queryByText(/^Environment:/)).not.toBeInTheDocument();
+  });
+
+  it("says so when it is on no gateway", () => {
+    renderTab({ providerData: { ...makeProvider([]), managed: managedStatus } });
+    expect(screen.getByText("Not deployed on any gateway.")).toBeInTheDocument();
   });
 
   it("is unchanged without managed", () => {
