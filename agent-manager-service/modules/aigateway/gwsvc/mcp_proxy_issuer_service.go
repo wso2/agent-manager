@@ -385,7 +385,7 @@ func (s *mcpProxyIssuerService) afterWrite(ctx context.Context, ouID string, pro
 	}
 	views, err := s.views(ctx, ouID, proxy, []gwmodels.MCPProxyIssuer{*issuer})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w (read the issuer instead of repeating the request): %w", gwerr.ErrMCPProxyIssuerSaved, err)
 	}
 	return &views[0], nil
 }

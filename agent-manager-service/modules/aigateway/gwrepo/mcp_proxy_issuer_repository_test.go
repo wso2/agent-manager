@@ -316,9 +316,9 @@ func TestPruneRulesForServerKeepsRulesSavedAtNotAfter(t *testing.T) {
 	assert.Equal(t, "at_cutoff", got.Rules[0].ToolName)
 }
 
-// Names are compared without trailing spaces, as SQL Server does: either spelling in keep retains the rule, and a
-// genuinely stale name is still removed.
-func TestPruneRulesForServerIgnoresTrailingSpaces(t *testing.T) {
+// Names are compared as the database compares them: SQL Server ignores trailing spaces, so either spelling in keep
+// retains the rule there; the other databases compare exactly. A genuinely stale name is removed everywhere.
+func TestPruneRulesForServerTrailingSpaces(t *testing.T) {
 	ctx := context.Background()
 	ou, proxy := issuerFixtureProxy(t, "issuer-prune-space")
 	serverID := uuid.NewString()
@@ -333,12 +333,17 @@ func TestPruneRulesForServerIgnoresTrailingSpaces(t *testing.T) {
 
 	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"tool ", "spaced"}, time.Now().UTC().Add(time.Minute))
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, n, "only the stale name is removed")
 	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
 	require.NoError(t, err)
 	var tools []string
 	for _, r := range got.Rules {
 		tools = append(tools, r.ToolName)
 	}
-	assert.Equal(t, []string{"spaced ", "tool"}, tools)
+	if db.GetDB().Name() == "sqlserver" {
+		assert.EqualValues(t, 1, n, "only the stale name is removed")
+		assert.Equal(t, []string{"spaced ", "tool"}, tools)
+		return
+	}
+	assert.EqualValues(t, 3, n, "no listed name matches exactly")
+	assert.Empty(t, tools)
 }

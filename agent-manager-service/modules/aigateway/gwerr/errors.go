@@ -33,6 +33,8 @@ const (
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 	// ErrCodeMCPProxyIssuerNotApplied: an issuer change was saved but the gateway has not applied it yet.
 	ErrCodeMCPProxyIssuerNotApplied = "MCP_PROXY_ISSUER_NOT_APPLIED"
+	// ErrCodeMCPProxyIssuerSaved: an issuer change was saved and applied, but the response could not be built.
+	ErrCodeMCPProxyIssuerSaved = "MCP_PROXY_ISSUER_SAVED"
 
 	// Budget errors
 	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
@@ -81,6 +83,9 @@ var (
 	// ErrMCPProxyIssuerNotApplied wraps the failure to re-emit the proxy after an issuer change that committed. The
 	// change is stored; redeploying the proxy applies it. Maps to 500 with its own code.
 	ErrMCPProxyIssuerNotApplied = errors.New("the MCP proxy issuer change was saved but the gateway has not applied it yet")
+	// ErrMCPProxyIssuerSaved wraps the failure to build the response of an issuer write that committed and was applied.
+	// The change is stored; reading the issuer returns it. Maps to 500 with its own code.
+	ErrMCPProxyIssuerSaved = errors.New("the MCP proxy issuer change was saved, but its response could not be built")
 	// ErrAPIKeyNotFound means the owner has no API key of that name. Maps to 404.
 	ErrAPIKeyNotFound = errors.New("API key not found")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.

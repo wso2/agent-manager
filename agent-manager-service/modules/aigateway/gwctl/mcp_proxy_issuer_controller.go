@@ -61,6 +61,12 @@ func writeIssuerError(w http.ResponseWriter, r *http.Request, op string, err err
 		httpx.WriteErrorResponseWithReason(w, http.StatusInternalServerError,
 			"The change was saved, but the gateway has not applied it yet",
 			"Redeploy the MCP proxy to apply it; do not repeat the request.", gwerr.ErrCodeMCPProxyIssuerNotApplied)
+	case errors.Is(err, gwerr.ErrMCPProxyIssuerSaved):
+		// The change is stored and applied; only the response could not be built. The wrapped error stays in the log.
+		log.Error(op+": saved, but the response could not be built", "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusInternalServerError,
+			"The change was saved, but its details could not be returned",
+			"Read the issuer to see it; do not repeat the request.", gwerr.ErrCodeMCPProxyIssuerSaved)
 	case errors.Is(err, httpx.ErrInvalidInput):
 		log.Debug(op+": invalid request", "proxyID", proxyID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())

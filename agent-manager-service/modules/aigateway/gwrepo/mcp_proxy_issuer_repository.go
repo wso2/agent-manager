@@ -272,16 +272,19 @@ func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgI
 	if err := scoped().Distinct().Pluck("tool_name", &names).Error; err != nil {
 		return 0, fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
 	}
-	// SQL Server's = and IN ignore trailing spaces, so "tool" and "tool " are one name there. Comparing trimmed names
-	// here keeps a rule on every database whenever either spelling is kept; on PostgreSQL and SQLite this can only
-	// keep more than an exact comparison, never delete more.
+	// SQL Server's = and IN ignore trailing spaces, so "tool" and "tool " are one name there; compare the same way
+	// there, and exactly on the other databases, as the NOT IN this replaces did.
+	name := func(n string) string { return n }
+	if r.conn(ctx).Name() == "sqlserver" {
+		name = func(n string) string { return strings.TrimRight(n, " ") }
+	}
 	kept := make(map[string]struct{}, len(keep))
 	for _, k := range keep {
-		kept[strings.TrimRight(k, " ")] = struct{}{}
+		kept[name(k)] = struct{}{}
 	}
 	stale := make([]string, 0, len(names))
 	for _, n := range names {
-		if _, ok := kept[strings.TrimRight(n, " ")]; !ok {
+		if _, ok := kept[name(n)]; !ok {
 			stale = append(stale, n)
 		}
 	}

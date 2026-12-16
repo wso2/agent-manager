@@ -43,3 +43,16 @@ func TestWriteIssuerErrorNotApplied(t *testing.T) {
 	assert.NotContains(t, body, "10.0.0.1")
 	assert.NotContains(t, body, "refused")
 }
+
+// A saved change whose response could not be built tells the client to read the issuer, not to repeat the request.
+func TestWriteIssuerErrorSaved(t *testing.T) {
+	err := fmt.Errorf("%w (read the issuer instead of repeating the request): %w", gwerr.ErrMCPProxyIssuerSaved, errors.New("lookup 10.0.0.2: refused"))
+	rec := httptest.NewRecorder()
+	writeIssuerError(rec, httptest.NewRequest(http.MethodPut, "/", nil), "update MCP proxy issuer", err)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	body := rec.Body.String()
+	assert.Contains(t, body, gwerr.ErrCodeMCPProxyIssuerSaved)
+	assert.Contains(t, body, "Read the issuer")
+	assert.NotContains(t, body, "10.0.0.2")
+}

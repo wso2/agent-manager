@@ -379,3 +379,22 @@ func TestValidateClaimsCountsRunesInClaimNames(t *testing.T) {
 	_, err = validateClaims("t", []gwmodels.MCPToolClaim{claim(strings.Repeat("é", 129), "v")})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
+
+// A write that committed and was applied, but whose response could not be built, returns the typed saved error:
+// the client reads the issuer instead of repeating the mutation.
+func TestIssuerCommittedWriteWithFailedResponseIsSaved(t *testing.T) {
+	f := trustedFixture(t)
+	core := f.svc.core.(*gwtest.Core)
+	listed := core.ListEnvironmentsFunc
+	calls := 0
+	core.ListEnvironmentsFunc = func(ctx context.Context, org string) ([]*modkit.Environment, error) {
+		calls++
+		if calls > 1 { // the first call reads the default audiences before the write; the second builds the response
+			return nil, errors.New("core down at 10.0.0.3")
+		}
+		return listed(ctx, org)
+	}
+	_, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerSaved)
+	assert.Len(t, f.stored, 1, "the create is committed")
+}
