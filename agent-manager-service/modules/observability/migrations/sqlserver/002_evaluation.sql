@@ -45,6 +45,7 @@ CREATE TABLE mod_observability_monitors (
     trace_end DATETIMEOFFSET(6) NULL,
     sampling_ppm INT NOT NULL,
     started BIT NOT NULL,
+    alert_channels NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
@@ -55,9 +56,10 @@ CREATE TABLE mod_observability_monitors (
     CONSTRAINT ck_mod_observability_monitors_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
     CONSTRAINT ck_mod_observability_monitors_3 CHECK (LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 512),
     CONSTRAINT ck_mod_observability_monitors_4 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
-    CONSTRAINT ck_mod_observability_monitors_5 CHECK (LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_observability_monitors_6 CHECK (kind IN ('future', 'past')),
-    CONSTRAINT ck_mod_observability_monitors_7 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
+    CONSTRAINT ck_mod_observability_monitors_5 CHECK (ISJSON(alert_channels, VALUE) = 1),
+    CONSTRAINT ck_mod_observability_monitors_6 CHECK (LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_observability_monitors_7 CHECK (kind IN ('future', 'past')),
+    CONSTRAINT ck_mod_observability_monitors_8 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
 );
 
 CREATE TABLE mod_observability_monitor_evaluators (
@@ -67,12 +69,14 @@ CREATE TABLE mod_observability_monitor_evaluators (
     identifier NVARCHAR(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
     display_name NVARCHAR(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
     config NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    alert_below_ppm INT NULL,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (LEN(CONCAT(CAST(identifier AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
     CONSTRAINT ck_mod_observability_monitor_evaluators_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
-    CONSTRAINT ck_mod_observability_monitor_evaluators_3 CHECK (ISJSON(config, VALUE) = 1)
+    CONSTRAINT ck_mod_observability_monitor_evaluators_3 CHECK (ISJSON(config, VALUE) = 1),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_4 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 

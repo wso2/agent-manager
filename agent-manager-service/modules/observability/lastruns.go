@@ -110,15 +110,17 @@ func latestRuns(db *gorm.DB, orgID string, monitorIDs []string) (map[string]last
 	return out, nil
 }
 
-// lastRuns keeps the last run report of each monitor.
+// lastRuns keeps the last run report of each monitor and sends the alerts each report raises.
 type lastRuns struct {
-	db  func() *gorm.DB
-	log *slog.Logger
+	db     func() *gorm.DB
+	log    *slog.Logger
+	alerts monitorAlerts
 }
 
-// report handles a plane's run.report: the report is kept when its monitor has no newer one. A report that is not
-// one, from a plane that doesn't serve its organization, or of a monitor that is gone is dropped; the plane is told
-// it was handled either way, so it stops sending it.
+// report handles a plane's run.report: the report is kept when its monitor has no newer one, and its alerts are
+// queued in the same transaction, so a report sent again alerts once. A late report is not kept but still alerts. A
+// report that is not one, from a plane that doesn't serve its organization, or of a monitor that is gone is dropped;
+// the plane is told it was handled either way, so it stops sending it.
 func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Message) error {
 	row, ok := readRunReport(msg)
 	if !ok {
@@ -130,7 +132,12 @@ func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Mess
 		return nil
 	}
 	row.ReceivedAt = dbx.Now()
-	err := l.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// The core is read before the transaction; the rules and channels are read in it, after the monitor's lock.
+	target, alerting, err := l.alerts.target(ctx, l.db().WithContext(ctx), row)
+	if err != nil {
+		return fmt.Errorf("looking up what the run report's alerts name: %w", err)
+	}
+	err = l.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Locked so two reports of one monitor are kept one after the other.
 		if err := dbx.LockRow(tx, monitorsTable, "updated_at", "org_id = ? AND id = ?", row.OrgID, row.MonitorID); err != nil {
 			return err
@@ -141,11 +148,27 @@ func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Mess
 		}
 		switch {
 		case len(held) == 0:
-			return tx.Create(&row).Error
-		case held[0].RunID == row.RunID || held[0].CompletedAt.After(row.CompletedAt):
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		case held[0].RunID == row.RunID:
+			// Kept already, and its alerts queued with it.
+			return nil
+		case held[0].CompletedAt.After(row.CompletedAt):
+			// Late: a newer run is kept, but this one's alerts still go out, under IDs that send each once.
+		default:
+			if err := tx.Model(&lastRunRow{}).Where("monitor_id = ?", row.MonitorID).Select("*").Updates(&row).Error; err != nil {
+				return err
+			}
+		}
+		if !alerting {
 			return nil
 		}
-		return tx.Model(&lastRunRow{}).Where("monitor_id = ?", row.MonitorID).Select("*").Updates(&row).Error
+		alerts, err := l.alerts.of(tx, row, target)
+		if err != nil {
+			return err
+		}
+		return l.alerts.queue(ctx, tx, alerts)
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil

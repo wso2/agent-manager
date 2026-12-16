@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 )
 
 // Evaluation's permissions, by short name.
@@ -101,7 +102,10 @@ var evaluationGrants = map[string][]string{
 var evaluatorAuditDetails = map[string]string{"evaluatorType": "enum", "level": "enum", "sourceSha256": "identifier", "sourceBytes": "count"}
 
 // monitorAuditDetails are what a monitor change records.
-var monitorAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list"}
+var monitorAuditDetails = map[string]string{
+	"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list",
+	"alertChannels": "name-list", "alertRules": "name-list",
+}
 
 // evaluationAuditActions classify evaluation's changes and declare their details.
 var evaluationAuditActions = []modkit.AuditAction{
@@ -125,11 +129,13 @@ type evaluation struct {
 	log     *slog.Logger
 	// copy tells the organization's plane of each change, in the change's transaction.
 	copy settingsCopy
+	// notify checks the notification channels a monitor's alerts go to.
+	notify func() (notifyv1.Notifier, bool)
 }
 
 // evaluationRoutes mounts the evaluator, monitor and judge connection routes; each change is also queued for the plane through copy.
 func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
-	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy}
+	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy, notify: notifierOf(rt)}
 	const evaluators = "/observability/evaluators"
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"

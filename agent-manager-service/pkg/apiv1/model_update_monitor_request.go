@@ -27,6 +27,8 @@ type UpdateMonitorRequest struct {
 	TraceStart      *time.Time         `json:"traceStart,omitempty"`
 	TraceEnd        *time.Time         `json:"traceEnd,omitempty"`
 	SamplingRate    *float64           `json:"samplingRate,omitempty"`
+	// Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels []string `json:"alertChannels,omitempty"`
 }
 
 // NewUpdateMonitorRequest instantiates a new UpdateMonitorRequest object
@@ -270,6 +272,38 @@ func (o *UpdateMonitorRequest) SetSamplingRate(v float64) {
 	o.SamplingRate = &v
 }
 
+// GetAlertChannels returns the AlertChannels field value if set, zero value otherwise.
+func (o *UpdateMonitorRequest) GetAlertChannels() []string {
+	if o == nil || IsNil(o.AlertChannels) {
+		var ret []string
+		return ret
+	}
+	return o.AlertChannels
+}
+
+// GetAlertChannelsOk returns a tuple with the AlertChannels field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *UpdateMonitorRequest) GetAlertChannelsOk() ([]string, bool) {
+	if o == nil || IsNil(o.AlertChannels) {
+		return nil, false
+	}
+	return o.AlertChannels, true
+}
+
+// HasAlertChannels returns a boolean if a field has been set.
+func (o *UpdateMonitorRequest) HasAlertChannels() bool {
+	if o != nil && !IsNil(o.AlertChannels) {
+		return true
+	}
+
+	return false
+}
+
+// SetAlertChannels gets a reference to the given []string and assigns it to the AlertChannels field.
+func (o *UpdateMonitorRequest) SetAlertChannels(v []string) {
+	o.AlertChannels = v
+}
+
 func (o UpdateMonitorRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -300,6 +334,9 @@ func (o UpdateMonitorRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.SamplingRate) {
 		toSerialize["samplingRate"] = o.SamplingRate
+	}
+	if !IsNil(o.AlertChannels) {
+		toSerialize["alertChannels"] = o.AlertChannels
 	}
 	return toSerialize, nil
 }

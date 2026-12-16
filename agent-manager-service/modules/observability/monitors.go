@@ -73,6 +73,7 @@ type monitorRow struct {
 	TraceEnd        *time.Time `gorm:"column:trace_end"`
 	SamplingPPM     int        `gorm:"column:sampling_ppm"`
 	Started         bool       `gorm:"column:started"`
+	AlertChannels   []string   `gorm:"column:alert_channels;serializer:json"`
 	CreatedBy       string     `gorm:"column:created_by"`
 	CreatedAt       time.Time  `gorm:"column:created_at"`
 	UpdatedAt       time.Time  `gorm:"column:updated_at"`
@@ -82,15 +83,21 @@ func (monitorRow) TableName() string { return monitorsTable }
 
 // monitorEvaluatorRow is one evaluator of a monitor, in order.
 type monitorEvaluatorRow struct {
-	OrgID       string         `gorm:"column:org_id"`
-	MonitorID   string         `gorm:"column:monitor_id;primaryKey"`
-	SortOrder   int            `gorm:"column:sort_order;primaryKey"`
-	Identifier  string         `gorm:"column:identifier"`
-	DisplayName string         `gorm:"column:display_name"`
-	Config      map[string]any `gorm:"column:config;serializer:json"`
+	OrgID         string         `gorm:"column:org_id"`
+	MonitorID     string         `gorm:"column:monitor_id;primaryKey"`
+	SortOrder     int            `gorm:"column:sort_order;primaryKey"`
+	Identifier    string         `gorm:"column:identifier"`
+	DisplayName   string         `gorm:"column:display_name"`
+	Config        map[string]any `gorm:"column:config;serializer:json"`
+	AlertBelowPPM *int           `gorm:"column:alert_below_ppm"`
 }
 
 func (monitorEvaluatorRow) TableName() string { return monitorEvaluatorsTable }
+
+// evaluator is the row as the API shows it.
+func (ev monitorEvaluatorRow) evaluator() MonitorEvaluator {
+	return MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config, AlertBelow: fraction(ev.AlertBelowPPM)}
+}
 
 // MonitorResponse is a monitor as the API returns it.
 type MonitorResponse struct {
@@ -107,6 +114,7 @@ type MonitorResponse struct {
 	TraceStart      *time.Time         `json:"traceStart,omitempty"`
 	TraceEnd        *time.Time         `json:"traceEnd,omitempty"`
 	SamplingRate    float64            `json:"samplingRate"`
+	AlertChannels   []string           `json:"alertChannels"`
 	Status          string             `json:"status"`
 	// LatestRun is the last run observability-query reported, if any.
 	LatestRun *LatestRun `json:"latestRun,omitempty"`
@@ -130,6 +138,7 @@ type CreateMonitorRequest struct {
 	TraceStart      *time.Time         `json:"traceStart"`
 	TraceEnd        *time.Time         `json:"traceEnd"`
 	SamplingRate    *float64           `json:"samplingRate"`
+	AlertChannels   []string           `json:"alertChannels"`
 }
 
 // UpdateMonitorRequest changes the fields it names of a monitor.
@@ -141,6 +150,7 @@ type UpdateMonitorRequest struct {
 	TraceStart      *time.Time          `json:"traceStart"`
 	TraceEnd        *time.Time          `json:"traceEnd"`
 	SamplingRate    *float64            `json:"samplingRate"`
+	AlertChannels   *[]string           `json:"alertChannels"`
 }
 
 // monitorTarget is the project and agent a monitor route names, in the caller's organization.
@@ -249,6 +259,9 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = applyMonitorSchedule(&row, req.IntervalMinutes, req.TraceStart, req.TraceEnd, req.SamplingRate, now)
 	}
+	if err == nil {
+		row.AlertChannels, err = e.checkAlertChannels(ctx, t.orgID, t.project.Name, req.AlertChannels)
+	}
 	if e.refused(w, r, "creating the monitor", err) {
 		return
 	}
@@ -258,6 +271,9 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err := checkMonitorEvaluators(tx, row.OrgID, req.Evaluators); err != nil {
+			return err
+		}
+		if err := checkAlertRules(req.Evaluators, row.AlertChannels); err != nil {
 			return err
 		}
 		if err := tx.Create(&row).Error; err != nil {
@@ -281,6 +297,7 @@ func (e evaluation) createMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	e.copy.hub.nudge()
 	auditMonitor(r, t, row, req.Evaluators)
+	modkit.AuditDetail(ctx, "alertChannels", row.AlertChannels)
 	e.writeMonitor(w, r, http.StatusCreated, t, row)
 }
 
@@ -294,6 +311,14 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	var req UpdateMonitorRequest
 	if !decodeBody(w, r, &req) {
 		return
+	}
+	var channels []string
+	if req.AlertChannels != nil {
+		var err error
+		channels, err = e.checkAlertChannels(ctx, t.orgID, t.project.Name, *req.AlertChannels)
+		if e.refused(w, r, "changing the monitor", err) {
+			return
+		}
 	}
 	now := dbx.Now()
 	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -319,15 +344,23 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		if err := changeSchedule(&row, req, now, fields); err != nil {
 			return err
 		}
+		evals, err := savedEvaluators(tx, row)
+		if err != nil {
+			return err
+		}
 		evalsChanged := false
 		if req.Evaluators != nil {
 			if err := checkMonitorEvaluators(tx, row.OrgID, *req.Evaluators); err != nil {
 				return err
 			}
-			var err error
-			if evalsChanged, err = evaluatorsChanged(tx, row, *req.Evaluators); err != nil {
-				return err
-			}
+			evalsChanged = !sameJSON(evals, *req.Evaluators)
+			evals = *req.Evaluators
+		}
+		if req.AlertChannels != nil {
+			row.AlertChannels, fields["alert_channels"] = channels, dbx.JSON(channels)
+		}
+		if err := checkAlertRules(evals, row.AlertChannels); err != nil {
+			return err
 		}
 		res := tx.Model(&monitorRow{}).Where("org_id = ? AND id = ?", row.OrgID, row.ID).Updates(fields)
 		switch {
@@ -365,20 +398,23 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	e.copy.hub.nudge()
 	auditMonitor(r, t, row, evals)
+	if req.AlertChannels != nil {
+		modkit.AuditDetail(ctx, "alertChannels", row.AlertChannels)
+	}
 	e.writeMonitor(w, r, http.StatusOK, t, row)
 }
 
-// evaluatorsChanged reports whether evals differ from the monitor's saved evaluators.
-func evaluatorsChanged(tx *gorm.DB, row monitorRow, evals []MonitorEvaluator) (bool, error) {
+// savedEvaluators are the monitor's saved evaluators, in order.
+func savedEvaluators(tx *gorm.DB, row monitorRow) ([]MonitorEvaluator, error) {
 	var saved []monitorEvaluatorRow
 	if err := tx.Where("org_id = ? AND monitor_id = ?", row.OrgID, row.ID).Order("sort_order").Find(&saved).Error; err != nil {
-		return false, err
+		return nil, err
 	}
-	old := make([]MonitorEvaluator, len(saved))
+	out := make([]MonitorEvaluator, len(saved))
 	for i, s := range saved {
-		old[i] = MonitorEvaluator{Identifier: s.Identifier, DisplayName: s.DisplayName, Config: s.Config}
+		out[i] = s.evaluator()
 	}
-	return !sameJSON(old, evals), nil
+	return out, nil
 }
 
 // sameJSON reports whether a and b encode to the same JSON.
@@ -572,8 +608,26 @@ func setSampling(row *monitorRow, rate float64) error {
 	if rate <= 0 || rate > 1 {
 		return badRequest("samplingRate must be above 0 and at most 1")
 	}
-	row.SamplingPPM = max(1, int(math.Round(rate*1e6)))
+	row.SamplingPPM = *ppm(&rate)
 	return nil
+}
+
+// ppm is a fraction above 0 in millionths, at least one; nil stays nil.
+func ppm(f *float64) *int {
+	if f == nil {
+		return nil
+	}
+	n := max(1, int(math.Round(*f*1e6)))
+	return &n
+}
+
+// fraction is millionths as a fraction; nil stays nil.
+func fraction(n *int) *float64 {
+	if n == nil {
+		return nil
+	}
+	f := float64(*n) / 1e6
+	return &f
 }
 
 // sameTime reports whether a and b are both unset or the same instant, to the microsecond the database stores.
@@ -588,7 +642,10 @@ func sameTime(a, b *time.Time) bool {
 func insertMonitorEvaluators(tx *gorm.DB, row monitorRow, evals []MonitorEvaluator) error {
 	rows := make([]monitorEvaluatorRow, len(evals))
 	for i, ev := range evals {
-		rows[i] = monitorEvaluatorRow{OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config}
+		rows[i] = monitorEvaluatorRow{
+			OrgID: row.OrgID, MonitorID: row.ID, SortOrder: i, Identifier: ev.Identifier, DisplayName: ev.DisplayName,
+			Config: ev.Config, AlertBelowPPM: ppm(ev.AlertBelow),
+		}
 	}
 	return tx.Create(&rows).Error
 }
@@ -606,6 +663,7 @@ func auditMonitor(r *http.Request, t monitorTarget, row monitorRow, evals []Moni
 			names[i] = ev.Identifier
 		}
 		modkit.AuditDetail(ctx, "evaluators", names)
+		modkit.AuditDetail(ctx, "alertRules", alertRules(evals))
 	}
 }
 
@@ -636,7 +694,7 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	}
 	byMonitor := map[string][]MonitorEvaluator{}
 	for _, ev := range evals {
-		byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config})
+		byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], ev.evaluator())
 	}
 	latest, err := latestRuns(db, t.orgID, ids)
 	if err != nil {
@@ -647,7 +705,7 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
 			ProjectName: t.project.Name, AgentName: t.agent.Name, AgentID: row.AgentID,
 			Evaluators: nonNil(byMonitor[row.ID]), TraceStart: row.TraceStart, TraceEnd: row.TraceEnd,
-			SamplingRate: float64(row.SamplingPPM) / 1e6, CreatedAt: row.CreatedAt,
+			SamplingRate: float64(row.SamplingPPM) / 1e6, AlertChannels: nonNil(row.AlertChannels), CreatedAt: row.CreatedAt,
 		}
 		if row.Kind == monitorFuture {
 			m.IntervalMinutes = row.IntervalMinutes

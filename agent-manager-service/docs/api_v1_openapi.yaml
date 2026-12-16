@@ -19927,6 +19927,13 @@ components:
           type: object
           additionalProperties: true
           description: The evaluator's settings.
+        alertBelow:
+          type: number
+          format: double
+          description: |
+            The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+            an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+          example: 0.9
     CreateMonitorRequest:
       type: object
       required: [name, displayName, type, evaluators]
@@ -19971,6 +19978,17 @@ components:
           type: number
           format: double
           description: The share of traces scored, above 0 and at most 1; 1 when left out.
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: |
+            The organization's notification channels, by name, that the monitor's alerts go to.
+            Each must be available to the monitor's project. Needed when an evaluator has
+            alertBelow; none when left out.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
     UpdateMonitorRequest:
       type: object
       properties:
@@ -20000,9 +20018,17 @@ components:
         samplingRate:
           type: number
           format: double
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: Replaces the monitor's notification channels; an empty list removes them.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
     MonitorResponse:
       type: object
-      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, samplingRate, status, createdAt]
+      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, alertChannels, samplingRate, status, createdAt]
       properties:
         id:
           type: string
@@ -20027,6 +20053,12 @@ components:
           maxItems: 50
           items:
             $ref: "#/components/schemas/MonitorEvaluator"
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: The notification channels, by name, that the monitor's alerts go to.
+          items:
+            type: string
         intervalMinutes:
           type: integer
           description: A future monitor's interval.

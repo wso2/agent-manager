@@ -35,7 +35,8 @@ tables:
 
   # A monitor: a saved choice of evaluators for one agent, for every
   # interval_minutes from now on (future) or for trace_start to trace_end
-  # (past). started says whether it is started or stopped.
+  # (past). started says whether it is started or stopped. alert_channels
+  # are the notification channels, by name, its alerts go to.
   - name: mod_observability_monitors
     columns:
       - {name: id, type: id}
@@ -53,6 +54,7 @@ tables:
       # The share of traces scored, 1 to 1,000,000.
       - {name: sampling_ppm, type: int}
       - {name: started, type: bool}
+      - {name: alert_channels, type: json}
       - {name: created_by, type: text, size: 255}
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
@@ -65,6 +67,8 @@ tables:
   # A monitor's evaluators, in order. display_name names the evaluator in the
   # monitor and in its scores; identifier is a built-in's or a custom
   # evaluator's. config holds the settings, checked against its schema.
+  # alert_below_ppm is its alert rule: a run whose mean score is under it
+  # sends an alert. NULL is no rule.
   - name: mod_observability_monitor_evaluators
     columns:
       - {name: org_id, type: id}
@@ -73,11 +77,14 @@ tables:
       - {name: identifier, type: text, size: 128}
       - {name: display_name, type: text, size: 128}
       - {name: config, type: json}
+      - {name: alert_below_ppm, type: int, nullable: true}
     primary_key: [monitor_id, sort_order]
     unique: [[monitor_id, display_name]]
     foreign_keys:
       - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
     indexes: [[org_id, identifier]]
+    checks:
+      - "alert_below_ppm BETWEEN 1 AND 1000000"
 
   # The organization's judge connection: the address and model LLM judges
   # call. Its key is kept in the module's secret store (judge/api-key), never

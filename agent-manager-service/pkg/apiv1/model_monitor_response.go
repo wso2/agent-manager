@@ -29,6 +29,8 @@ type MonitorResponse struct {
 	AgentName   string             `json:"agentName"`
 	AgentId     string             `json:"agentId"`
 	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// The notification channels, by name, that the monitor's alerts go to.
+	AlertChannels []string `json:"alertChannels"`
 	// A future monitor's interval.
 	IntervalMinutes *int32     `json:"intervalMinutes,omitempty"`
 	TraceStart      *time.Time `json:"traceStart,omitempty"`
@@ -44,7 +46,7 @@ type MonitorResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMonitorResponse(id string, name string, displayName string, description string, type_ string, projectName string, agentName string, agentId string, evaluators []MonitorEvaluator, samplingRate float64, status string, createdAt time.Time) *MonitorResponse {
+func NewMonitorResponse(id string, name string, displayName string, description string, type_ string, projectName string, agentName string, agentId string, evaluators []MonitorEvaluator, alertChannels []string, samplingRate float64, status string, createdAt time.Time) *MonitorResponse {
 	this := MonitorResponse{}
 	this.Id = id
 	this.Name = name
@@ -55,6 +57,7 @@ func NewMonitorResponse(id string, name string, displayName string, description 
 	this.AgentName = agentName
 	this.AgentId = agentId
 	this.Evaluators = evaluators
+	this.AlertChannels = alertChannels
 	this.SamplingRate = samplingRate
 	this.Status = status
 	this.CreatedAt = createdAt
@@ -285,6 +288,30 @@ func (o *MonitorResponse) SetEvaluators(v []MonitorEvaluator) {
 	o.Evaluators = v
 }
 
+// GetAlertChannels returns the AlertChannels field value
+func (o *MonitorResponse) GetAlertChannels() []string {
+	if o == nil {
+		var ret []string
+		return ret
+	}
+
+	return o.AlertChannels
+}
+
+// GetAlertChannelsOk returns a tuple with the AlertChannels field value
+// and a boolean to check if the value has been set.
+func (o *MonitorResponse) GetAlertChannelsOk() ([]string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.AlertChannels, true
+}
+
+// SetAlertChannels sets field value
+func (o *MonitorResponse) SetAlertChannels(v []string) {
+	o.AlertChannels = v
+}
+
 // GetIntervalMinutes returns the IntervalMinutes field value if set, zero value otherwise.
 func (o *MonitorResponse) GetIntervalMinutes() int32 {
 	if o == nil || IsNil(o.IntervalMinutes) {
@@ -504,6 +531,7 @@ func (o MonitorResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["agentName"] = o.AgentName
 	toSerialize["agentId"] = o.AgentId
 	toSerialize["evaluators"] = o.Evaluators
+	toSerialize["alertChannels"] = o.AlertChannels
 	if !IsNil(o.IntervalMinutes) {
 		toSerialize["intervalMinutes"] = o.IntervalMinutes
 	}

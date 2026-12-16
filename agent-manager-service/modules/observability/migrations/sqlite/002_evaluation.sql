@@ -38,6 +38,7 @@ CREATE TABLE mod_observability_monitors (
     trace_end TIMESTAMP,
     sampling_ppm INTEGER NOT NULL,
     started INTEGER NOT NULL,
+    alert_channels TEXT NOT NULL,
     created_by TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
@@ -45,8 +46,9 @@ CREATE TABLE mod_observability_monitors (
     CONSTRAINT uq_mod_observability_monitors_org_id_agent_id_name UNIQUE (org_id, agent_id, name),
     CONSTRAINT uq_mod_observability_monitors_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_observability_monitors_1 CHECK (started IN (0, 1)),
-    CONSTRAINT ck_mod_observability_monitors_2 CHECK (kind IN ('future', 'past')),
-    CONSTRAINT ck_mod_observability_monitors_3 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
+    CONSTRAINT ck_mod_observability_monitors_2 CHECK (json_valid(alert_channels)),
+    CONSTRAINT ck_mod_observability_monitors_3 CHECK (kind IN ('future', 'past')),
+    CONSTRAINT ck_mod_observability_monitors_4 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
 );
 
 CREATE TABLE mod_observability_monitor_evaluators (
@@ -56,10 +58,12 @@ CREATE TABLE mod_observability_monitor_evaluators (
     identifier TEXT NOT NULL,
     display_name TEXT NOT NULL,
     config TEXT NOT NULL,
+    alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (json_valid(config))
+    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (json_valid(config)),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_2 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 

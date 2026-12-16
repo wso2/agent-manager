@@ -25,6 +25,8 @@ type MonitorEvaluator struct {
 	DisplayName string `json:"displayName"`
 	// The evaluator's settings.
 	Config map[string]interface{} `json:"config,omitempty"`
+	// The evaluator's alert rule: a run whose mean score for this evaluator is under it sends an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
 }
 
 // NewMonitorEvaluator instantiates a new MonitorEvaluator object
@@ -126,6 +128,38 @@ func (o *MonitorEvaluator) SetConfig(v map[string]interface{}) {
 	o.Config = v
 }
 
+// GetAlertBelow returns the AlertBelow field value if set, zero value otherwise.
+func (o *MonitorEvaluator) GetAlertBelow() float64 {
+	if o == nil || IsNil(o.AlertBelow) {
+		var ret float64
+		return ret
+	}
+	return *o.AlertBelow
+}
+
+// GetAlertBelowOk returns a tuple with the AlertBelow field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MonitorEvaluator) GetAlertBelowOk() (*float64, bool) {
+	if o == nil || IsNil(o.AlertBelow) {
+		return nil, false
+	}
+	return o.AlertBelow, true
+}
+
+// HasAlertBelow returns a boolean if a field has been set.
+func (o *MonitorEvaluator) HasAlertBelow() bool {
+	if o != nil && !IsNil(o.AlertBelow) {
+		return true
+	}
+
+	return false
+}
+
+// SetAlertBelow gets a reference to the given float64 and assigns it to the AlertBelow field.
+func (o *MonitorEvaluator) SetAlertBelow(v float64) {
+	o.AlertBelow = &v
+}
+
 func (o MonitorEvaluator) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -140,6 +174,9 @@ func (o MonitorEvaluator) ToMap() (map[string]interface{}, error) {
 	toSerialize["displayName"] = o.DisplayName
 	if !IsNil(o.Config) {
 		toSerialize["config"] = o.Config
+	}
+	if !IsNil(o.AlertBelow) {
+		toSerialize["alertBelow"] = o.AlertBelow
 	}
 	return toSerialize, nil
 }

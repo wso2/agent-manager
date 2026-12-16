@@ -4071,9 +4071,13 @@ type CreateLLMProxyRequest struct {
 
 // CreateMonitorRequest defines model for CreateMonitorRequest.
 type CreateMonitorRequest struct {
-	Description *string            `json:"description,omitempty"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// AlertChannels The organization's notification channels, by name, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
 
 	// IntervalMinutes A future monitor's interval; 60 when left out.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -6335,6 +6339,10 @@ type ModuleDisabledResponseCode string
 
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
+	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+	// an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
+
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
@@ -6371,13 +6379,16 @@ type MonitorListResponse struct {
 
 // MonitorResponse defines model for MonitorResponse.
 type MonitorResponse struct {
-	AgentId     string             `json:"agentId"`
-	AgentName   string             `json:"agentName"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	Id          string             `json:"id"`
+	AgentId   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+
+	// AlertChannels The notification channels, by name, that the monitor's alerts go to.
+	AlertChannels []string           `json:"alertChannels"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Description   string             `json:"description"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
+	Id            string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -7205,6 +7216,8 @@ type UpdateLLMProxyRequest struct {
 
 // UpdateMonitorRequest defines model for UpdateMonitorRequest.
 type UpdateMonitorRequest struct {
+	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
 	Description     *string             `json:"description,omitempty"`
 	DisplayName     *string             `json:"displayName,omitempty"`
 	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`

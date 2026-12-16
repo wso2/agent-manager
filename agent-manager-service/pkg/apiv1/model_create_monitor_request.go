@@ -35,6 +35,8 @@ type CreateMonitorRequest struct {
 	TraceEnd *time.Time `json:"traceEnd,omitempty"`
 	// The share of traces scored, above 0 and at most 1; 1 when left out.
 	SamplingRate *float64 `json:"samplingRate,omitempty"`
+	// The organization's notification channels, by name, that the monitor's alerts go to. Each must be available to the monitor's project. Needed when an evaluator has alertBelow; none when left out.
+	AlertChannels []string `json:"alertChannels,omitempty"`
 }
 
 // NewCreateMonitorRequest instantiates a new CreateMonitorRequest object
@@ -314,6 +316,38 @@ func (o *CreateMonitorRequest) SetSamplingRate(v float64) {
 	o.SamplingRate = &v
 }
 
+// GetAlertChannels returns the AlertChannels field value if set, zero value otherwise.
+func (o *CreateMonitorRequest) GetAlertChannels() []string {
+	if o == nil || IsNil(o.AlertChannels) {
+		var ret []string
+		return ret
+	}
+	return o.AlertChannels
+}
+
+// GetAlertChannelsOk returns a tuple with the AlertChannels field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *CreateMonitorRequest) GetAlertChannelsOk() ([]string, bool) {
+	if o == nil || IsNil(o.AlertChannels) {
+		return nil, false
+	}
+	return o.AlertChannels, true
+}
+
+// HasAlertChannels returns a boolean if a field has been set.
+func (o *CreateMonitorRequest) HasAlertChannels() bool {
+	if o != nil && !IsNil(o.AlertChannels) {
+		return true
+	}
+
+	return false
+}
+
+// SetAlertChannels gets a reference to the given []string and assigns it to the AlertChannels field.
+func (o *CreateMonitorRequest) SetAlertChannels(v []string) {
+	o.AlertChannels = v
+}
+
 func (o CreateMonitorRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -342,6 +376,9 @@ func (o CreateMonitorRequest) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.SamplingRate) {
 		toSerialize["samplingRate"] = o.SamplingRate
+	}
+	if !IsNil(o.AlertChannels) {
+		toSerialize["alertChannels"] = o.AlertChannels
 	}
 	return toSerialize, nil
 }
