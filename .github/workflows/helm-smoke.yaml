@@ -1,9 +1,12 @@
-# Lints and renders the Helm chart, then installs it on k3d with an amp image
-# built from the checkout and runs .github/scripts/helm-smoke.sh: the Compose
-# stack's smoke checks against the chart, after install and again after an
-# upgrade that must keep the Secrets the init Job wrote. Nightly too, for
-# drift in the gateway chart and images the chart pulls. Runs on API changes
-# too: the chart runs the image built from them.
+# Lints and renders the Helm charts, then installs the product chart on k3d
+# with an amp image built from the checkout and runs .github/scripts/
+# helm-smoke.sh: the Compose stack's smoke checks against the chart, after
+# install and again after an upgrade that must keep the Secrets the init Job
+# wrote. The observability data plane's chart is installed beside it, in
+# another namespace, by .github/scripts/helm-smoke-observability.sh, which
+# runs the data plane's smoke against both. Nightly too, for drift in the
+# gateway chart and images the charts pull. Runs on API changes too: the
+# charts run the images built from them.
 name: Helm smoke
 
 on:
@@ -14,7 +17,10 @@ on:
       - 'deployments/helm/**'
       - 'agent-manager-service/**'
       - 'deployments/compose/scripts/smoke.sh'
+      - 'deployments/compose/scripts/smoke-observability.sh'
       - '.github/scripts/helm-smoke.sh'
+      - '.github/scripts/helm-smoke-observability.sh'
+      - '.github/scripts/test-observability-chart.sh'
       - '.github/scripts/test-gateway-chart.sh'
       - '.github/scripts/test-amp-chart.sh'
       - '.github/actions/setup-helm-k3d/**'
@@ -49,11 +55,19 @@ jobs:
           helm lint --strict deployments/helm/amp
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/gateway-values.yaml
+          for values in deployments/helm/amp-observability/ci/*.yaml; do
+            helm lint --strict deployments/helm/amp-observability -f "$values"
+          done
         shell: bash
 
       # What the gateway chart renders and refuses.
       - name: Gateway chart
         run: bash .github/scripts/test-gateway-chart.sh
+        shell: bash
+
+      # What the observability data plane's chart renders and refuses.
+      - name: Observability chart
+        run: bash .github/scripts/test-observability-chart.sh
         shell: bash
 
       # For kubeconform.
@@ -69,6 +83,10 @@ jobs:
           # Every resource is valid Kubernetes.
           helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
           helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
+          obs=deployments/helm/amp-observability
+          for values in "$obs"/ci/*.yaml; do
+            helm template amp-observability "$obs" -n observability -f "$values" >> "$RUNNER_TEMP/chart.yaml"
+          done
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
 
@@ -96,4 +114,31 @@ jobs:
           IMPORT_IMAGES: amp-api:dev
           SMOKE_ARGS: --no-console
         run: bash .github/scripts/helm-smoke.sh deployments/helm/amp
+        shell: bash
+
+  observability:
+    name: Observability data plane on k3d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      # The images the charts run, built from the checkout; amp without the
+      # console.
+      - name: Build the images
+        run: |
+          docker build -t amp-api:dev --build-arg CONSOLE=none \
+            --build-context console-src=console agent-manager-service
+          docker build -t amp-observability:dev -f agent-manager-service/cmd/amp-observability/Dockerfile \
+            agent-manager-service
+        shell: bash
+
+      - name: Install, smoke, upgrade, smoke
+        env:
+          IMPORT_IMAGES: amp-api:dev amp-observability:dev
+        run: bash .github/scripts/helm-smoke-observability.sh
         shell: bash
