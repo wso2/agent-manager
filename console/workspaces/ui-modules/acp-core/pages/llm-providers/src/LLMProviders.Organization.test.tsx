@@ -23,6 +23,9 @@ const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteProvider: vi.fn(),
   detachProvider: vi.fn(),
+  models: undefined as unknown,
+  modelsOnly: new Set<string>(),
+  modelsOnlyCalls: [] as { enabled?: boolean }[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -30,11 +33,23 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
+  // The Models a refused delete names.
+  useListModels: () => ({ data: hoisted.models, isLoading: false }),
+  useLLMProvidersModelsOnly: (_params: unknown, options: { enabled?: boolean }) => {
+    hoisted.modelsOnlyCalls.push(options);
+    return { modelsOnly: hoisted.modelsOnly, isLoading: false };
+  },
+  modelErrorFromError: (error: unknown) =>
+    error && typeof error === "object" && "code" in error ? error : undefined,
   useDetachLLMProvider: () => ({ mutate: hoisted.detachProvider }),
   useListLLMProviderTemplates: () => ({
     data: {
       templates: [
-        { id: "openai", name: "OpenAI", metadata: { logoUrl: "https://logos.example.com/openai.svg" } },
+        {
+          id: "openai",
+          name: "OpenAI",
+          metadata: { logoUrl: "https://logos.example.com/openai.svg" },
+        },
         { id: "anthropic", name: "Anthropic" },
       ],
     },
@@ -73,6 +88,10 @@ const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElemen
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.deleteProvider.mockReset();
+  hoisted.models = undefined;
+  hoisted.modelsOnly = new Set();
+  hoisted.modelsOnlyCalls.length = 0;
   hoisted.list = {
     data: { providers: [provider(1), provider(2, "anthropic")] },
     isLoading: false,
@@ -123,7 +142,54 @@ describe("LLMProvidersOrganization", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
     await waitFor(() =>
-      expect(hoisted.deleteProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
+      expect(hoisted.deleteProvider).toHaveBeenCalledWith(
+        { orgName: "acme", providerId: "provider-1" },
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("marks Models-only providers, from one list of handles", () => {
+    hoisted.modelsOnly = new Set(["provider-2"]);
+    renderPage();
+    expect(within(row("Provider 2")).getByText("Models only")).toBeInTheDocument();
+    expect(within(row("Provider 1")).queryByText("Models only")).not.toBeInTheDocument();
+    expect(hoisted.modelsOnlyCalls[hoisted.modelsOnlyCalls.length - 1]).toEqual({ enabled: true });
+  });
+
+  it("asks nothing of the gateway for users who can't read its provider settings", () => {
+    renderPage("/org/acme/llm-providers", { llm_provider_gateway_read: false });
+    expect(hoisted.modelsOnlyCalls[hoisted.modelsOnlyCalls.length - 1]).toEqual({ enabled: false });
+  });
+
+  it("names the Models that keep a provider from being deleted", async () => {
+    hoisted.models = {
+      list: [
+        {
+          metadata: { name: "support-router" },
+          spec: { displayName: "Support Router", modelName: "support-router", targets: [] },
+        },
+      ],
+    };
+    hoisted.deleteProvider.mockImplementation(
+      (_params: unknown, opts: { onError: (err: unknown) => void }) =>
+        opts.onError({
+          code: "LLM_PROVIDER_USED_BY_MODELS",
+          message: 'LLM provider "provider-1" is a target of Model(s) support-router',
+        }),
+    );
+    renderPage();
+    fireEvent.mouseEnter(row("Provider 1"));
+    fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+
+    expect(await screen.findByText("Can't delete Provider 1")).toBeInTheDocument();
+    expect(screen.getByText(/1 model targets it: Support Router/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Support Router" })).toHaveAttribute(
+      "href",
+      "/org/acme/models/view/support-router",
     );
   });
 
@@ -148,38 +214,54 @@ describe("LLMProvidersOrganization", () => {
       error: null,
     };
     renderPage();
-    expect(within(row("Provider 1")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
+    expect(
+      within(row("Provider 1")).getByText("Managed by AI Gateway · prod-eu"),
+    ).toBeInTheDocument();
     expect(within(row("Provider 2")).queryByText(/Managed by/)).not.toBeInTheDocument();
 
     fireEvent.mouseEnter(row("Provider 1"));
     expect(within(row("Provider 1")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Provider 2")).getByRole("button", { name: "Delete" })).toBeEnabled();
-    expect(within(row("Provider 2")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
+    expect(
+      within(row("Provider 2")).queryByRole("button", { name: "Detach" }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Detach" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Detach LLM Provider")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Detach" }));
     await waitFor(() =>
-      expect(hoisted.detachProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
+      expect(hoisted.detachProvider).toHaveBeenCalledWith({
+        orgName: "acme",
+        providerId: "provider-1",
+      }),
     );
   });
 
   it("offers detach only to users who may delete providers", () => {
     hoisted.list = {
-      data: { providers: [{ ...provider(1), managed: {
-        manager: "ai-gateway",
-        managerDisplayName: "AI Gateway",
-        managerActive: true,
-        sourceLabel: "prod-eu",
-        editableFields: ["description"],
-      } }] },
+      data: {
+        providers: [
+          {
+            ...provider(1),
+            managed: {
+              manager: "ai-gateway",
+              managerDisplayName: "AI Gateway",
+              managerActive: true,
+              sourceLabel: "prod-eu",
+              editableFields: ["description"],
+            },
+          },
+        ],
+      },
       isLoading: false,
       error: null,
     };
     renderPage("/org/acme/llm-providers", { llm_provider_delete: false });
     fireEvent.mouseEnter(row("Provider 1"));
-    expect(within(row("Provider 1")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
+    expect(
+      within(row("Provider 1")).queryByRole("button", { name: "Detach" }),
+    ).not.toBeInTheDocument();
   });
 
   it("pages through more than five providers", () => {
@@ -223,7 +305,9 @@ describe("LLMProvidersOrganization", () => {
     renderPage("/org/acme/llm-providers", { llm_provider_write: false });
     expect(screen.queryByRole("link", { name: "Add service provider" })).not.toBeInTheDocument();
     fireEvent.mouseEnter(row("Provider 1"));
-    expect(within(row("Provider 1")).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(
+      within(row("Provider 1")).queryByRole("button", { name: "Delete" }),
+    ).not.toBeInTheDocument();
   });
 
   it("routes to the edit page only for writers", () => {

@@ -123,12 +123,10 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       if (!orgId) {
         return;
       }
-      const outcome = await submit(
-        buildCreateLLMProviderRequest(values, templates),
-        gatewayOn ? buildLLMProviderGatewayConfig(values, guardrails) : undefined,
-      );
-      // A provider that was created but not deployed stays here, with a retry.
-      if (outcome && (outcome.deployed || !gatewayOn || !values.gatewayIds?.length)) {
+      const config = gatewayOn ? buildLLMProviderGatewayConfig(values, guardrails) : undefined;
+      const outcome = await submit(buildCreateLLMProviderRequest(values, templates), config);
+      // A provider whose gateway settings could not be saved stays here, with a retry.
+      if (outcome && (outcome.deployed || !config)) {
         openProvider(outcome.provider.id);
       }
     },
@@ -173,6 +171,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
         errorMessage={combinedErrorMessage}
         isSubmitting={isSubmitting}
         showGatewaySettings={gatewayOn}
+        showExposure={gatewayOn}
         onCancel={() => allowNavigation(() => navigate(backHref))}
         onDirtyChange={setIsDirty}
         onSubmit={(values, guardrails) => void handleSubmit(values, guardrails)}

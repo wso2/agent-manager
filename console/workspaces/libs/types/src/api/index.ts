@@ -51,3 +51,4 @@ export * from './subscription-plans';
 export * from './identity-providers';
 export * from './settings';
 export * from './oauth2-keys';
+export * from './models';

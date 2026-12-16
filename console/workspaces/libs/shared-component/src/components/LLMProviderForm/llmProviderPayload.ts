@@ -77,6 +77,8 @@ export function buildCreateLLMProviderRequest(
       : apiKey
     : "";
 
+  const apiVersion = values.apiVersion?.trim() || undefined;
+
   return {
     id: providerId,
     name: normalizedDisplayName || providerId,
@@ -84,6 +86,7 @@ export function buildCreateLLMProviderRequest(
     upstream: {
       main: {
         url: values.upstreamUrl?.trim(),
+        ...(apiVersion ? { apiVersion } : {}),
         auth: values.apiKey
           ? {
               type: authType,
@@ -101,11 +104,23 @@ export function buildCreateLLMProviderRequest(
  * The AI Gateway's settings the form chose, for PUT /llm-providers/{id}/gateway-config.
  * Undefined when no gateway was chosen: the provider is then left undeployed, as amctl
  * does without --gateways. The PUT replaces the whole config, so this is the full config.
+ *
+ * A Models-only provider (exposure "none") has no route: no context, security, access
+ * control, guardrails or placement. Its config is still saved, since a Model can only be
+ * deployed with a Models-only provider that has one; it goes to a gateway with each Model.
  */
 export function buildLLMProviderGatewayConfig(
   values: AddLLMProviderFormValues,
   guardrails: GuardrailSelection[],
 ): LLMProviderGatewayConfig | undefined {
+  const timeout = values.resilienceTimeout?.trim();
+  const idleTimeout = values.resilienceIdleTimeout?.trim();
+  const resilience =
+    timeout || idleTimeout
+      ? { timeout: timeout || undefined, idleTimeout: idleTimeout || undefined }
+      : undefined;
+
+  if (values.exposure === "none") return { exposure: "none", resilience };
   if (!values.gatewayIds || values.gatewayIds.length === 0) return undefined;
 
   const policies =
@@ -123,15 +138,9 @@ export function buildLLMProviderGatewayConfig(
         }))
       : undefined;
 
-  const timeout = values.resilienceTimeout?.trim();
-  const idleTimeout = values.resilienceIdleTimeout?.trim();
-
   return {
     context: values.context?.trim() || undefined,
-    resilience:
-      timeout || idleTimeout
-        ? { timeout: timeout || undefined, idleTimeout: idleTimeout || undefined }
-        : undefined,
+    resilience,
     security: values.apiKey
       ? {
           enabled: true,
@@ -150,5 +159,6 @@ export function buildLLMProviderGatewayConfig(
       mode: "allow_all",
     },
     gateways: values.gatewayIds,
+    ...(values.exposure ? { exposure: values.exposure } : {}),
   };
 }

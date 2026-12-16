@@ -22,6 +22,7 @@ import { describeHttpCases, type HttpMocks } from "../../test-utils/http-cases";
 import {
   createLLMProviderAPIKey,
   getLLMProviderGatewayConfig,
+  listModelsOnlyLLMProviders,
   getLLMProviderTemplateGatewayConfig,
   listAvailableLLMPolicies,
   listLLMDeployments,
@@ -52,11 +53,19 @@ const httpMocks = {
 } as unknown as HttpMocks;
 
 beforeEach(() => {
-  vi.mocked(httpGET).mockReset().mockImplementation(async () => json({}));
-  vi.mocked(httpPOST).mockReset().mockImplementation(async () => json({}, 201));
-  vi.mocked(httpPUT).mockReset().mockImplementation(async () => json({}));
+  vi.mocked(httpGET)
+    .mockReset()
+    .mockImplementation(async () => json({}));
+  vi.mocked(httpPOST)
+    .mockReset()
+    .mockImplementation(async () => json({}, 201));
+  vi.mocked(httpPUT)
+    .mockReset()
+    .mockImplementation(async () => json({}));
   const noContent = () => new Response(null, { status: 204 });
-  vi.mocked(httpDELETE).mockReset().mockImplementation(async () => noContent());
+  vi.mocked(httpDELETE)
+    .mockReset()
+    .mockImplementation(async () => noContent());
 });
 
 const BASE = "/api/v1/llm-providers";
@@ -69,29 +78,45 @@ describeHttpCases("LLM provider gateway config API", httpMocks, [
   {
     name: "getLLMProviderGatewayConfig",
     call: () => getLLMProviderGatewayConfig(prov, getToken),
-    method: "GET", url: `${PROV}/gateway-config`,
+    method: "GET",
+    url: `${PROV}/gateway-config`,
+  },
+  {
+    name: "listModelsOnlyLLMProviders",
+    call: () => listModelsOnlyLLMProviders(org, getToken),
+    method: "GET",
+    url: `${BASE}/models-only`,
   },
   {
     name: "updateLLMProviderGatewayConfig",
     call: () => updateLLMProviderGatewayConfig(prov, { context: "/ai", gateways: [] }, getToken),
-    method: "PUT", url: `${PROV}/gateway-config`, body: { context: "/ai", gateways: [] },
+    method: "PUT",
+    url: `${PROV}/gateway-config`,
+    body: { context: "/ai", gateways: [] },
   },
   {
     name: "getLLMProviderTemplateGatewayConfig",
     call: () => getLLMProviderTemplateGatewayConfig({ ...org, templateId: "t/1" }, getToken),
-    method: "GET", url: `${TEMPLATES}/t%2F1/gateway-config`,
+    method: "GET",
+    url: `${TEMPLATES}/t%2F1/gateway-config`,
   },
   {
     name: "updateLLMProviderTemplateGatewayConfig",
     call: () => updateLLMProviderTemplateGatewayConfig({ ...org, templateId: "t/1" }, {}, getToken),
-    method: "PUT", url: `${TEMPLATES}/t%2F1/gateway-config`, body: {},
+    method: "PUT",
+    url: `${TEMPLATES}/t%2F1/gateway-config`,
+    body: {},
   },
 ]);
 
 describe("updateLLMProviderGatewayConfig", () => {
   it("never sends the read-only warnings back", async () => {
     await updateLLMProviderGatewayConfig(prov, { context: "/ai", warnings: ["edge"] }, getToken);
-    expect(httpPUT).toHaveBeenCalledWith(`${PROV}/gateway-config`, { context: "/ai" }, { token: "jwt" });
+    expect(httpPUT).toHaveBeenCalledWith(
+      `${PROV}/gateway-config`,
+      { context: "/ai" },
+      { token: "jwt" },
+    );
   });
 
   it("keeps an absent gateways list apart from an empty one", async () => {
@@ -104,13 +129,17 @@ describeHttpCases("LLM policy availability API", httpMocks, [
   {
     name: "listAvailableLLMPolicies scoped to a provider",
     call: () => listAvailableLLMPolicies(org, { providerId: "openai" }, getToken),
-    method: "GET", url: `${BASE}/policies`, searchParams: { providerId: "openai" },
+    method: "GET",
+    url: `${BASE}/policies`,
+    searchParams: { providerId: "openai" },
     checksOk: false,
   },
   {
     name: "listAvailableLLMPolicies for the whole org",
     call: () => listAvailableLLMPolicies(org, undefined, getToken),
-    method: "GET", url: `${BASE}/policies`, checksOk: false,
+    method: "GET",
+    url: `${BASE}/policies`,
+    checksOk: false,
   },
 ]);
 
@@ -118,43 +147,58 @@ describeHttpCases("LLM deployment API", httpMocks, [
   {
     name: "listLLMDeployments filtered",
     call: () => listLLMDeployments(prov, { gatewayId: "gw", status: "DEPLOYED" }, getToken),
-    method: "GET", url: `${PROV}/deployments`, searchParams: { gatewayId: "gw", status: "DEPLOYED" },
+    method: "GET",
+    url: `${PROV}/deployments`,
+    searchParams: { gatewayId: "gw", status: "DEPLOYED" },
   },
   {
     name: "listLLMDeployments unfiltered",
     call: () => listLLMDeployments(prov, undefined, getToken),
-    method: "GET", url: `${PROV}/deployments`,
+    method: "GET",
+    url: `${PROV}/deployments`,
   },
   {
     name: "restoreLLMDeployment",
     call: () => restoreLLMDeployment(prov, { deploymentId: "d1", gatewayId: "gw" }, getToken),
-    method: "POST", url: `${PROV}/deployments/restore`, body: {},
+    method: "POST",
+    url: `${PROV}/deployments/restore`,
+    body: {},
     searchParams: { deploymentId: "d1", gatewayId: "gw" },
   },
   {
-    name: "listLLMProviderConsumers", call: () => listLLMProviderConsumers(prov, getToken),
-    method: "GET", url: `${PROV}/consumers`,
+    name: "listLLMProviderConsumers",
+    call: () => listLLMProviderConsumers(prov, getToken),
+    method: "GET",
+    url: `${PROV}/consumers`,
   },
 ]);
 
 describeHttpCases("LLM API key API", httpMocks, [
   {
-    name: "listLLMProviderAPIKeys", call: () => listLLMProviderAPIKeys(prov, getToken),
-    method: "GET", url: `${PROV}/api-keys`,
+    name: "listLLMProviderAPIKeys",
+    call: () => listLLMProviderAPIKeys(prov, getToken),
+    method: "GET",
+    url: `${PROV}/api-keys`,
   },
   {
     name: "createLLMProviderAPIKey",
     call: () => createLLMProviderAPIKey(prov, { name: "k" } as never, getToken),
-    method: "POST", url: `${PROV}/api-keys`, body: { name: "k" },
+    method: "POST",
+    url: `${PROV}/api-keys`,
+    body: { name: "k" },
   },
   {
     name: "rotateLLMProviderAPIKey",
     call: () => rotateLLMProviderAPIKey({ ...prov, keyName: "k 1" }, {} as never, getToken),
-    method: "PUT", url: `${PROV}/api-keys/k%201`, body: {},
+    method: "PUT",
+    url: `${PROV}/api-keys/k%201`,
+    body: {},
   },
   {
     name: "revokeLLMProviderAPIKey",
     call: () => revokeLLMProviderAPIKey({ ...prov, keyName: "k 1" }, getToken),
-    method: "DELETE", url: `${PROV}/api-keys/k%201`, returnsBody: false,
+    method: "DELETE",
+    url: `${PROV}/api-keys/k%201`,
+    returnsBody: false,
   },
 ]);

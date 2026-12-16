@@ -19,6 +19,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { modelErrorOptions, type ModelMutationOptions } from "../../shared/model-errors";
 import type {
   CreateLLMProviderPathParams,
   CreateLLMProviderRequest,
@@ -135,11 +136,16 @@ export function useUpdateLLMProvider() {
   });
 }
 
-export function useDeleteLLMProvider() {
+/**
+ * Pass quietCodes: ["LLM_PROVIDER_USED_BY_MODELS"] to explain a delete refused because Models
+ * target the provider in place of the snackbar.
+ */
+export function useDeleteLLMProvider(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteLLMProviderPathParams>({
     action: { verb: 'delete', target: 'llm provider' },
+    ...modelErrorOptions(options),
     mutationFn: (params) => deleteLLMProvider(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-providers"] });

@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   provider: { data: undefined as unknown, isLoading: false, error: null as unknown },
   update: { mutateAsync: vi.fn(), isPending: false },
+  models: { data: undefined as unknown, isLoading: false, error: null as unknown },
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -29,6 +30,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useGetLLMProvider: () => hoisted.provider,
   useUpdateLLMProvider: () => hoisted.update,
+  useListModels: () => hoisted.models,
   useListLLMProviderTemplates: () => ({
     data: {
       templates: [
@@ -181,6 +183,50 @@ describe("ViewLLMProvider", () => {
       fireEvent.click(screen.getByRole("tab", { name: tab }));
       expect(screen.getByText(content)).toBeInTheDocument();
     }
+  });
+
+  it("lists the Models that target the provider on its Models tab", () => {
+    hoisted.models = {
+      data: {
+        list: [
+          {
+            metadata: { name: "router" },
+            spec: {
+              displayName: "Router",
+              modelName: "support-router",
+              targets: [
+                { provider: provider.id, name: "gpt-4o", alias: "primary" },
+                { provider: "other", name: "claude" },
+              ],
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }));
+    expect(screen.getByText("Models that use this provider")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Router" })).toHaveAttribute(
+      "href",
+      "/org/acme/models/view/router",
+    );
+    expect(screen.getByText("support-router")).toBeInTheDocument();
+    expect(screen.getByText("primary · gpt-4o")).toBeInTheDocument();
+    expect(screen.queryByText("claude")).not.toBeInTheDocument();
+  });
+
+  it("says when no Models use the provider", () => {
+    hoisted.models = { data: { list: [] }, isLoading: false, error: null };
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }));
+    expect(screen.getByText("No models use this provider")).toBeInTheDocument();
+  });
+
+  it("hides the Models tab from users who can't read Models", () => {
+    renderPage({ model_read: false });
+    expect(screen.queryByRole("tab", { name: "Models" })).not.toBeInTheDocument();
   });
 
   it("jumps to the tab a panel asks for", () => {

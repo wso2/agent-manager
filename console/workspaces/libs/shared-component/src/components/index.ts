@@ -109,3 +109,8 @@ export {
 export { EnvironmentVariablesReference } from "./EnvironmentVariablesReference/EnvironmentVariablesReference";
 export * from './LLMProviderForm';
 export * from './MCPLogo';
+export {
+  ChoiceCardGroup,
+  type ChoiceCardGroupProps,
+  type ChoiceCardOption,
+} from "./ChoiceCardGroup/ChoiceCardGroup";

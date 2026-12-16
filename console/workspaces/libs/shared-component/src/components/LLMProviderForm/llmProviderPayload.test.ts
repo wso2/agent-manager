@@ -103,6 +103,15 @@ describe("mapLLMProviderTemplatesToCards", () => {
   });
 });
 
+describe("buildCreateLLMProviderRequest · API version", () => {
+  it("sends the upstream's API version when the form has one", () => {
+    const req = buildCreateLLMProviderRequest({ ...baseValues, apiVersion: " 2024-10-21 " }, []);
+    expect(req.upstream.main?.apiVersion).toBe("2024-10-21");
+    const without = buildCreateLLMProviderRequest(baseValues, []);
+    expect(without.upstream.main).not.toHaveProperty("apiVersion");
+  });
+});
+
 describe("buildCreateLLMProviderRequest", () => {
   it("builds the core provider: name, template and connection", () => {
     expect(buildCreateLLMProviderRequest(baseValues, [bearerTemplate])).toEqual({
@@ -143,6 +152,22 @@ describe("buildCreateLLMProviderRequest", () => {
 describe("buildLLMProviderGatewayConfig", () => {
   it("is undefined when no gateway was chosen, so the provider stays undeployed", () => {
     expect(buildLLMProviderGatewayConfig(baseValues, [])).toBeUndefined();
+  });
+
+  it("saves a Models-only provider's config with no route, security, guardrails or placement", () => {
+    const config = buildLLMProviderGatewayConfig(
+      { ...baseValues, exposure: "none", apiKey: "sk-1", context: "/x", gatewayIds: ["gw-1"] },
+      [{ name: "pii", version: "v1" }] as never,
+    );
+    expect(config).toEqual({ exposure: "none", resilience: undefined });
+  });
+
+  it("names a route exposure when the form chose one", () => {
+    const config = buildLLMProviderGatewayConfig(
+      { ...baseValues, exposure: "route", gatewayIds: ["gw-1"] },
+      [],
+    );
+    expect(config).toMatchObject({ exposure: "route", gateways: ["gw-1"] });
   });
 
   it("carries the whole config the user chose: placement, context, timeouts, guardrails, access", () => {
@@ -187,6 +212,8 @@ describe("addLLMProviderSchema", () => {
     [{ description: "x".repeat(513) }, "Description cannot exceed 512 characters"],
     [{ context: "/" }, expect.stringContaining("root path (/) is invalid")],
     [{ context: "no-slash" }, expect.stringContaining("Context must start with /")],
+    [{ context: "/OpenAI/v1" }, "Can't be /openai/v1: the default model endpoint uses it."],
+    [{ apiVersion: "x".repeat(65) }, "API version must be at most 64 characters"],
     [{ upstreamUrl: "not a url" }, "Enter a valid URL"],
     [{ resilienceTimeout: "5" }, "Enter a duration like 5s, 500ms, or 1m"],
     [{ resilienceIdleTimeout: "soon" }, "Enter a duration like 5s, 500ms, or 1m"],

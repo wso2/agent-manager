@@ -39,7 +39,10 @@ import {
   PageLayout,
   usePageTabs,
 } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import {
   Box,
   Button,
@@ -54,13 +57,16 @@ import { Edit, Lock } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { LLMProviderConnectionTab } from "./LLMProviderConnectionTab";
 import { LLMProviderOverviewTab } from "./LLMProviderOverviewTab";
+import { LLMProviderModelsUsingTab } from "./ModelUsage/LLMProviderModelsUsingTab";
 
 // The page's own tabs; modules add theirs after these (PLUGIN_PAGE_TABS.llmProvider), e.g.
 // the AI Gateway's Deployment and Security tabs, which show locked while the gateway is off.
-// Models is hidden until it is ready.
+// "Models" lists the Models that target the provider, for users who can read Models. The
+// provider's own model catalog (LLMProviderModelsTab) is hidden until it is ready.
 const OWN_TABS = [
   { id: "overview", label: "Overview" },
   { id: "connection", label: "Connection" },
+  { id: "models", label: "Models" },
 ] as const;
 
 export const ViewLLMProvider: React.FC = () => {
@@ -75,6 +81,8 @@ export const ViewLLMProvider: React.FC = () => {
     [confirmIfUnsaved, tabId],
   );
   const moduleTabs = usePageTabs(PLUGIN_PAGE_TABS.llmProvider);
+  const canReadModels = useFeatureAccess("model_read");
+  const ownTabs = OWN_TABS.filter((tab) => tab.id !== "models" || canReadModels);
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("llm_provider");
 
@@ -225,7 +233,7 @@ export const ViewLLMProvider: React.FC = () => {
             variant="scrollable"
             allowScrollButtonsMobile
           >
-            {OWN_TABS.map((tab) => (
+            {ownTabs.map((tab) => (
               <Tab key={tab.id} value={tab.id} label={tab.label} />
             ))}
             {moduleTabs.map((tab) => (
@@ -262,6 +270,9 @@ export const ViewLLMProvider: React.FC = () => {
                 onUpdate={updateProvider}
                 isUpdating={isUpdating}
               />
+            )}
+            {tabId === "models" && canReadModels && (
+              <LLMProviderModelsUsingTab providerData={providerData} orgName={orgId} />
             )}
             {selectedModuleTab &&
               (selectedModuleTab.Component ? (

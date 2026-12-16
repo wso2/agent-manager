@@ -23,7 +23,10 @@ import {
   useListLLMProviderTemplates,
   useUpdateLLMProviderGatewayConfig,
 } from "@agent-management-platform/api-client";
-import { getErrorMessage } from "@agent-management-platform/shared-component";
+import {
+  getErrorMessage,
+  PROVIDER_ROUTE_IN_USE,
+} from "@agent-management-platform/shared-component";
 import type {
   LLMProviderGatewayConfig,
   LLMProviderWithGatewayConfig,
@@ -38,7 +41,8 @@ export function useProviderWithGatewayConfig(orgName: string, providerId: string
   const params = { orgName, providerId };
   const provider = useGetLLMProvider(params);
   const config = useGetLLMProviderGatewayConfig(params);
-  const update = useUpdateLLMProviderGatewayConfig();
+  // The Deployment tab explains a refused switch to Models only itself.
+  const update = useUpdateLLMProviderGatewayConfig({ quietCodes: [PROVIDER_ROUTE_IN_USE] });
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const { data: templatesData } = useListLLMProviderTemplates({ orgName });

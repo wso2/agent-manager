@@ -344,7 +344,25 @@ export const PLUGIN_PAGE_TABS = {
   credentials: "credentials",
   /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
   mcpProxy: "mcp-proxy",
+  /** A Model's page. Props: ModelTabProps. */
+  model: "model",
+  /** A model endpoint's page. Props: ModelEndpointTabProps. */
+  modelEndpoint: "model-endpoint",
 } as const;
+
+/** What a Model's contributed tabs and Overview panels receive. */
+export interface ModelTabProps {
+  orgName: string;
+  /** The Model's handle (metadata.name). */
+  modelId: string;
+}
+
+/** What a model endpoint's contributed tabs and Overview panels receive. */
+export interface ModelEndpointTabProps {
+  orgName: string;
+  /** The endpoint's handle (metadata.name). */
+  endpointId: string;
+}
 
 /** What an organization MCP proxy's contributed tabs receive. */
 export interface MCPProxyTabProps {
@@ -393,6 +411,10 @@ export const PLUGIN_MOUNT_POINTS = {
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */
   llmProviderOverview: "llm-provider-overview",
+  /** A Model's Overview tab, below its own facts (e.g. where it runs). Props: ModelTabProps. */
+  modelOverview: "model-overview",
+  /** A model endpoint's Overview tab, below its own facts. Props: ModelEndpointTabProps. */
+  modelEndpointOverview: "model-endpoint-overview",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
   /**

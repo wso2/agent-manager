@@ -211,4 +211,51 @@ describe("LLMProviderConnectionTab", () => {
     expect(screen.queryByLabelText("Provider Endpoint")).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
   });
+  it("keeps and saves an Azure OpenAI provider's API version, which it requires", async () => {
+    const azure = makeProvider({
+      template: "azure-openai",
+      upstream: {
+        main: {
+          url: "https://acme.openai.azure.com",
+          apiVersion: "2024-10-21",
+          auth: { type: "api-key", header: "api-key", value: "********" },
+        },
+      },
+    } as never);
+    renderTab(azure);
+    const version = screen.getByLabelText("API version");
+    expect(version).toHaveValue("2024-10-21");
+
+    fireEvent.change(version, { target: { value: "" } });
+    fireEvent.click(save());
+    expect(screen.getAllByText("API version is required for Azure OpenAI").length).toBeGreaterThan(0);
+    expect(onUpdate).not.toHaveBeenCalled();
+
+    fireEvent.change(version, { target: { value: "2025-01-01" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith({
+        upstream: {
+          main: expect.objectContaining({
+            url: "https://acme.openai.azure.com",
+            apiVersion: "2025-01-01",
+          }),
+        },
+      }),
+    );
+  });
+
+  it("keeps a stored API version when another template saves its connection", async () => {
+    const withVersion = makeProvider();
+    withVersion.upstream.main = { ...withVersion.upstream.main, apiVersion: "v9" } as never;
+    renderTab(withVersion);
+    expect(screen.getByLabelText("API version (optional)")).toHaveValue("v9");
+    fireEvent.change(endpoint(), { target: { value: "https://llm.example.com" } });
+    fireEvent.click(save());
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledWith({
+        upstream: { main: expect.objectContaining({ apiVersion: "v9" }) },
+      }),
+    );
+  });
 });

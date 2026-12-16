@@ -19,7 +19,11 @@
 // The AI Gateway's tabs on an LLM provider's page. Each reads the provider with its gateway
 // settings; the page passes only which provider (LLMProviderTabProps).
 import { Alert, Stack } from "@wso2/oxygen-ui";
-import type { LLMProviderTabProps } from "@agent-management-platform/types";
+import { isModelsOnly } from "@agent-management-platform/shared-component";
+import type {
+  LLMProviderTabProps,
+  LLMProviderWithGatewayConfig,
+} from "@agent-management-platform/types";
 import type { ReactNode } from "react";
 import { useProviderWithGatewayConfig } from "./useProviderWithGatewayConfig";
 import { LLMProviderAccessControlTab } from "./subComponents/LLMProviderAccessControlTab";
@@ -30,6 +34,9 @@ import { LLMProviderGuardrailsTab } from "./subComponents/LLMProviderGuardrailsT
 import { LLMProviderRateLimitingTab } from "./subComponents/LLMProviderRateLimitingTab";
 import { LLMProviderResilienceSection } from "./subComponents/LLMProviderResilienceSection";
 import { LLMProviderSecurityTab } from "./subComponents/LLMProviderSecurityTab";
+import { ModelPathsNotice } from "./subComponents/ModelPathsNotice";
+import { ModelsOnlyNotice } from "./subComponents/ModelsOnlyNotice";
+import { ProviderExposureSection } from "./subComponents/ProviderExposureSection";
 
 function WithWarnings({ warnings, children }: { warnings: string[]; children: ReactNode }) {
   return (
@@ -44,18 +51,59 @@ function WithWarnings({ warnings, children }: { warnings: string[]; children: Re
   );
 }
 
+/**
+ * A tab that configures the provider's own route: a Models-only provider has none, so the tab
+ * says so instead.
+ */
+function RouteOnly({
+  providerData,
+  setting,
+  onSelectTab,
+  children,
+}: {
+  providerData: LLMProviderWithGatewayConfig | undefined;
+  setting: string;
+  onSelectTab?: (tabId: string) => void;
+  children: ReactNode;
+}) {
+  if (isModelsOnly(providerData?.exposure)) {
+    return (
+      <ModelsOnlyNotice
+        setting={setting}
+        onGoToDeployment={onSelectTab ? () => onSelectTab("deployment") : undefined}
+      />
+    );
+  }
+  return <>{children}</>;
+}
+
 export function DeploymentTab({ orgName, providerId }: LLMProviderTabProps) {
   const tab = useProviderWithGatewayConfig(orgName, providerId);
+  // A Models-only provider goes to gateways with its Models; its own placement shows only while
+  // it still has one to remove.
+  const showPlacement =
+    !isModelsOnly(tab.providerData?.exposure) || (tab.providerData?.gateways ?? []).length > 0;
   return (
     <WithWarnings warnings={tab.warnings}>
-      <LLMProviderDeploymentTab
-        providerData={tab.providerData}
-        orgName={orgName}
-        providerId={providerId}
-        isLoading={tab.isLoading}
-        onUpdate={tab.onUpdate}
-        isUpdating={tab.isUpdating}
-      />
+      {tab.providerData && (
+        <ProviderExposureSection
+          // A saved change re-seeds the draft.
+          key={tab.providerData.exposure ?? "route"}
+          providerData={tab.providerData}
+          onUpdate={tab.onUpdate}
+          isUpdating={tab.isUpdating}
+        />
+      )}
+      {showPlacement && (
+        <LLMProviderDeploymentTab
+          providerData={tab.providerData}
+          orgName={orgName}
+          providerId={providerId}
+          isLoading={tab.isLoading}
+          onUpdate={tab.onUpdate}
+          isUpdating={tab.isUpdating}
+        />
+      )}
       {tab.providerData && (
         <LLMProviderResilienceSection
           providerData={tab.providerData}
@@ -67,67 +115,84 @@ export function DeploymentTab({ orgName, providerId }: LLMProviderTabProps) {
   );
 }
 
-export function AccessControlTab({ orgName, providerId }: LLMProviderTabProps) {
+export function AccessControlTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
   const tab = useProviderWithGatewayConfig(orgName, providerId);
   return (
-    <WithWarnings warnings={tab.warnings}>
-      <LLMProviderAccessControlTab
-        providerData={tab.providerData}
-        openapiSpecUrl={tab.openapiSpecUrl}
-        isLoading={tab.isLoading}
-        onUpdate={tab.onUpdate}
-        isUpdating={tab.isUpdating}
-      />
-    </WithWarnings>
+    <RouteOnly providerData={tab.providerData} setting="access control" onSelectTab={onSelectTab}>
+      <WithWarnings warnings={tab.warnings}>
+        {tab.providerData && (
+          <ModelPathsNotice
+            orgName={orgName}
+            providerHandle={tab.providerData.id}
+            template={tab.providerData.template}
+            accessControl={tab.providerData.accessControl}
+          />
+        )}
+        <LLMProviderAccessControlTab
+          providerData={tab.providerData}
+          openapiSpecUrl={tab.openapiSpecUrl}
+          isLoading={tab.isLoading}
+          onUpdate={tab.onUpdate}
+          isUpdating={tab.isUpdating}
+        />
+      </WithWarnings>
+    </RouteOnly>
   );
 }
 
-export function SecurityTab({ orgName, providerId }: LLMProviderTabProps) {
+export function SecurityTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
   const tab = useProviderWithGatewayConfig(orgName, providerId);
   return (
-    <WithWarnings warnings={tab.warnings}>
-      <LLMProviderSecurityTab
-        providerData={tab.providerData}
-        isLoading={tab.isLoading}
-        onUpdate={tab.onUpdate}
-        isUpdating={tab.isUpdating}
-      />
-    </WithWarnings>
+    <RouteOnly providerData={tab.providerData} setting="security" onSelectTab={onSelectTab}>
+      <WithWarnings warnings={tab.warnings}>
+        <LLMProviderSecurityTab
+          providerData={tab.providerData}
+          isLoading={tab.isLoading}
+          onUpdate={tab.onUpdate}
+          isUpdating={tab.isUpdating}
+        />
+      </WithWarnings>
+    </RouteOnly>
   );
 }
 
 export function APIKeysTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
   const tab = useProviderWithGatewayConfig(orgName, providerId);
   return (
-    <LLMProviderAPIKeysTab
-      providerData={tab.providerData}
-      orgName={orgName}
-      providerId={providerId}
-      isLoading={tab.isLoading}
-      error={tab.error}
-      onGoToSecurityTab={onSelectTab ? () => onSelectTab("security") : undefined}
-    />
-  );
-}
-
-export function RateLimitingTab({ orgName, providerId }: LLMProviderTabProps) {
-  const tab = useProviderWithGatewayConfig(orgName, providerId);
-  return (
-    <WithWarnings warnings={tab.warnings}>
-      <LLMProviderRateLimitingTab
+    <RouteOnly providerData={tab.providerData} setting="API keys" onSelectTab={onSelectTab}>
+      <LLMProviderAPIKeysTab
         providerData={tab.providerData}
-        openapiSpecUrl={tab.openapiSpecUrl}
+        orgName={orgName}
+        providerId={providerId}
         isLoading={tab.isLoading}
-        onUpdate={tab.onUpdate}
-        isUpdating={tab.isUpdating}
+        error={tab.error}
+        onGoToSecurityTab={onSelectTab ? () => onSelectTab("security") : undefined}
       />
-    </WithWarnings>
+    </RouteOnly>
   );
 }
 
-export function GuardrailsTab({ orgName, providerId }: LLMProviderTabProps) {
+export function RateLimitingTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
   const tab = useProviderWithGatewayConfig(orgName, providerId);
   return (
+    <RouteOnly providerData={tab.providerData} setting="rate limiting" onSelectTab={onSelectTab}>
+      <WithWarnings warnings={tab.warnings}>
+        <LLMProviderRateLimitingTab
+          providerData={tab.providerData}
+          openapiSpecUrl={tab.openapiSpecUrl}
+          isLoading={tab.isLoading}
+          onUpdate={tab.onUpdate}
+          isUpdating={tab.isUpdating}
+        />
+      </WithWarnings>
+    </RouteOnly>
+  );
+}
+
+export function GuardrailsTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
+  const tab = useProviderWithGatewayConfig(orgName, providerId);
+  return (
+    <RouteOnly providerData={tab.providerData} setting="guardrails" onSelectTab={onSelectTab}>
     <WithWarnings warnings={tab.warnings}>
       <LLMProviderGuardrailsTab
         providerData={tab.providerData}
@@ -138,9 +203,15 @@ export function GuardrailsTab({ orgName, providerId }: LLMProviderTabProps) {
         isUpdating={tab.isUpdating}
       />
     </WithWarnings>
+    </RouteOnly>
   );
 }
 
-export function ConsumersTab({ orgName, providerId }: LLMProviderTabProps) {
-  return <LLMProviderConsumersTab orgName={orgName} providerId={providerId} />;
+export function ConsumersTab({ orgName, providerId, onSelectTab }: LLMProviderTabProps) {
+  const tab = useProviderWithGatewayConfig(orgName, providerId);
+  return (
+    <RouteOnly providerData={tab.providerData} setting="consumers" onSelectTab={onSelectTab}>
+      <LLMProviderConsumersTab orgName={orgName} providerId={providerId} />
+    </RouteOnly>
+  );
 }

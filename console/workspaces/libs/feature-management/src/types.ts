@@ -60,6 +60,18 @@ export interface FeatureAccessConfig {
   oauth2_key_update: boolean;
   oauth2_key_delete: boolean;
   oauth2_key_token_manage: boolean;
+  /** View Models and model endpoints. */
+  model_read: boolean;
+  /** Create, update and delete Models and model endpoints. */
+  model_write: boolean;
+  /** View Models' and model endpoints' gateway settings and where they are deployed. */
+  model_gateway_read: boolean;
+  /** Change Models' and model endpoints' gateway settings (policies, security, transformers). */
+  model_gateway_write: boolean;
+  /** Place Models and model endpoints on gateways. */
+  model_deploy: boolean;
+  /** Create, rotate and revoke model endpoint API keys. */
+  model_api_key_manage: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
   /** Delete an LLM provider; also needed to release one a module manages. */

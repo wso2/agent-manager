@@ -97,6 +97,11 @@ const custom: TemplateCard = {
   handle: "custom",
   name: "Custom",
 };
+const azure: TemplateCard = {
+  id: "azure-openai",
+  handle: "azure-openai",
+  name: "Azure OpenAI",
+};
 
 const field = (id: string) =>
   document.getElementById(id) as HTMLInputElement;
@@ -360,5 +365,67 @@ describe("AddLLMProviderForm", () => {
     type("upstreamUrl", "https://llm.internal/v1");
     fireEvent.click(submitButton());
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ gatewayIds: [] }), []);
+  });
+  it("offers Models only, which drops the route's context, guardrails and gateways", () => {
+    const { onSubmit } = setup({ showExposure: true });
+    expect(screen.getByRole("switch", { name: "Deploy API route" })).toBeChecked();
+    type("displayName", "Direct one");
+    fireEvent.click(screen.getByText("Custom"));
+    type("upstreamUrl", "https://llm.internal/v1");
+    fireEvent.click(screen.getAllByText("add pii")[0]);
+    fireEvent.click(screen.getByText("pick gateway"));
+
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
+    expect(screen.getByText(/Only models can use it/)).toBeInTheDocument();
+    expect(field("context")).toBeNull();
+    expect(screen.queryByTestId("guardrails")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("gateway-selector")).not.toBeInTheDocument();
+
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ exposure: "none", context: "", gatewayIds: [] }),
+      [],
+    );
+  });
+
+  it("sends the route choice only when it offers one", () => {
+    const { onSubmit } = setup();
+    expect(screen.queryByRole("switch", { name: "Deploy API route" })).not.toBeInTheDocument();
+    type("displayName", "Custom one");
+    fireEvent.click(screen.getByText("Custom"));
+    type("upstreamUrl", "https://llm.internal/v1");
+    fireEvent.click(submitButton());
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("exposure");
+  });
+
+  it("asks an Azure OpenAI provider for its API version", () => {
+    const { onSubmit } = setup({ templates: [openai, azure] });
+    type("displayName", "Azure prod");
+    fireEvent.click(screen.getByText("Azure OpenAI"));
+    type("upstreamUrl", "https://acme.openai.azure.com");
+    fireEvent.click(submitButton());
+    expect(screen.getByText("API version is required for this provider")).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    type("apiVersion", " 2024-10-21 ");
+    fireEvent.click(submitButton());
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ apiVersion: "2024-10-21" }),
+      [],
+    );
+  });
+
+  it("asks no other template for an API version", () => {
+    setup();
+    fireEvent.click(screen.getByText("OpenAI"));
+    expect(field("apiVersion")).toBeNull();
+  });
+
+  it("keeps a route off the default model endpoint's context", () => {
+    setup();
+    type("context", "/OpenAI/v1");
+    expect(
+      screen.getByText("Can't be /openai/v1: the default model endpoint uses it."),
+    ).toBeInTheDocument();
   });
 });
