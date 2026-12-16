@@ -27,6 +27,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +46,17 @@ const (
 	maxShadowConnectionsPerOrg  = 50
 	maxShadowNameLength         = 100
 	shadowConnectionTestTimeout = 2 * time.Minute
+	// maxShadowSourceTestsInFlight is how many source tests one server
+	// process runs at once. A test reads each platform reply whole, up to
+	// 32 MiB, and decodes it.
+	maxShadowSourceTestsInFlight = 4
 )
+
+// shadowSourceTestSlots are the source test slots of this server process:
+// every service shares them, and both test routes take one.
+var shadowSourceTestSlots = sync.OnceValue(func() chan struct{} {
+	return make(chan struct{}, maxShadowSourceTestsInFlight)
+})
 
 // ShadowConnectors are the connectors by platform.
 type ShadowConnectors map[string]sa.Connector
@@ -110,6 +121,12 @@ type ShadowAgentService interface {
 	// when every part is in.
 	PublishRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID,
 		req *models.PublishShadowScanRequest, bodySHA256 []byte) (*models.PublishShadowScanResponse, error)
+	// CheckRunnerScanToken fails with utils.ErrShadowScanNotFound when the
+	// organization has no scan scanID, and with
+	// utils.ErrShadowScanTokenNotForScan unless the request's scan token is
+	// the one issued for that scan. A publish calls it before it takes an
+	// upload slot; PublishRunnerScan checks the token again.
+	CheckRunnerScanToken(ctx context.Context, ouID string, scanID uuid.UUID) error
 	// UploadRunnerScanResults saves a source code scan's results file,
 	// uploaded by a signed-in user, as PublishRunnerScan saves a publish.
 	UploadRunnerScanResults(ctx context.Context, ouID string, scanID uuid.UUID,
@@ -136,14 +153,17 @@ type ShadowAgentService interface {
 	CancelRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error)
 
 	// CreateScan queues a scan of the given connections, or of every
-	// connection when none is given.
+	// connection when none is given. It fails with utils.ErrShadowScanLimit
+	// when the organization has started SHADOW_AGENTS_SCANS_PER_HOUR scans
+	// this hour.
 	CreateScan(ctx context.Context, ouID string, connectionIDs []uuid.UUID) (*models.ShadowScan, error)
 	// ListScans returns a page of the org's scans, newest first, and the
 	// count of all its scans.
 	ListScans(ctx context.Context, ouID string, limit, offset int) ([]models.ShadowScan, int, error)
 	GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
 	// ClearScans deletes the org's finished scans; a queued or running scan is
-	// kept. Agents are not changed.
+	// kept. Agents still found are kept; agents no longer found or deleted,
+	// not onboarded, that no scan left lists are removed.
 	ClearScans(ctx context.Context, ouID string) (int, error)
 	// DeleteScan deletes one finished scan like ClearScans does. A pending,
 	// queued or running scan fails with utils.ErrShadowScanActive.
@@ -155,8 +175,9 @@ type ShadowAgentService interface {
 	// Onboard links the agent to the externally-hosted agent registered for
 	// it (projectName/agentName, which must exist in the org).
 	Onboard(ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string) (*ShadowFindingView, error)
-	// DeleteFinding deletes an agent, on every connection that found it. A
-	// later scan lists it again if a platform still has it.
+	// DeleteFinding deletes an agent, on every connection that found it. The
+	// scans that found it keep only its name and source; a later scan or
+	// inventory file that lists it again adds it as a new agent.
 	DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) error
 	// DeleteFindings deletes every agent of the org and returns how many.
 	DeleteFindings(ctx context.Context, ouID string) (int, error)
@@ -178,10 +199,17 @@ type shadowAgentService struct {
 	runner        ShadowScanRunner
 	commands      scanCommandCount
 	tests         sourceTestCount
+	// testSlots holds a slot for each source test running.
+	testSlots chan struct{}
 	// inventoryUploads and resultUploads limit the uploads of each
 	// organization in an hour.
 	inventoryUploads *shadowUploadCount
 	resultUploads    *shadowUploadCount
+	// scans limits the platform scans each organization starts in an hour.
+	scans *shadowScanCount
+	// prunes counts the deletes of old scans still running in the
+	// background (see pruneScansLater).
+	prunes sync.WaitGroup
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code
@@ -298,31 +326,63 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 func (s *shadowAgentService) UpdateConnection(
 	ctx context.Context, ouID string, id uuid.UUID, in ShadowConnectionInput,
 ) (*ShadowConnectionView, error) {
-	c, err := s.loadConnection(ctx, ouID, id)
+	// The update applies to the connection as the repository reads it in
+	// its transaction, so it never writes back a credential or endpoint that
+	// another update has changed since.
+	var attempt *audit.Attempt
+	var refused error
+	c, err := s.repo.UpdateConnection(ctx, ouID, id, func(c *models.ShadowConnection) (bool, error) {
+		var credentialChanged bool
+		credentialChanged, attempt, refused = s.applyConnectionChange(ctx, ouID, c, in)
+		return credentialChanged, refused
+	})
+	switch {
+	case err == nil:
+	case refused != nil:
+		// Refused before the change was recorded.
+		return nil, refused
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		err = utils.ErrShadowConnectionNotFound
+	case errors.Is(err, utils.ErrShadowConnectionNameTaken),
+		errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
+	default:
+		err = fmt.Errorf("failed to update connection: %w", err)
+	}
+	attempt.Complete(ctx, err)
 	if err != nil {
 		return nil, err
 	}
+	v := viewOfConnection(c)
+	return &v, nil
+}
+
+// applyConnectionChange applies in to c, the connection as stored, and
+// begins its audit record. It reports whether the update changes the
+// credential or an endpoint.
+func (s *shadowAgentService) applyConnectionChange(
+	ctx context.Context, ouID string, c *models.ShadowConnection, in ShadowConnectionInput,
+) (bool, *audit.Attempt, error) {
 	if in.Provider == "" {
 		in.Provider = c.Provider
 	}
 	if in.Provider != c.Provider {
-		return nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
+		return false, nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
 	}
 	spec, err := validateConnectionBasics(in)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	endpoints, err := resolveEndpoints(spec, c.Config.Endpoints, in.Endpoints)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	stored, err := s.decryptSecret(c.SecretEncrypted)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	before, err := json.Marshal(stored)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the stored secret: %w", err)
+		return false, nil, fmt.Errorf("encoding the stored secret: %w", err)
 	}
 	// The stored credential is sent to the endpoints, so it is kept only while
 	// every endpoint stays on its origin: after a host change the credential
@@ -339,18 +399,19 @@ func (s *shadowAgentService) UpdateConnection(
 		if endpointsChanged {
 			// Name the cause when only the discarded credential is missing.
 			if _, _, kept := applyConnectionUpdate(spec, in, endpoints, stored, false); kept == nil {
-				return nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again", utils.ErrInvalidInput)
+				return false, nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again",
+					utils.ErrInvalidInput)
 			}
 		}
-		return nil, err
+		return false, nil, err
 	}
 	after, err := json.Marshal(secret)
 	if err != nil {
-		return nil, fmt.Errorf("encoding the secret: %w", err)
+		return false, nil, fmt.Errorf("encoding the secret: %w", err)
 	}
 	encrypted, err := s.sealSecret(spec, secret)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
 	secretChanged := string(before) != string(after)
 	// A queued or running scan may hold the stored credential and endpoints,
@@ -364,23 +425,9 @@ func (s *shadowAgentService) UpdateConnection(
 		append(connectionAuditOpts(ouID, c, secretChanged),
 			audit.Detail("endpointsChanged", endpointsChanged))...)
 	if err != nil {
-		return nil, err
+		return false, nil, err
 	}
-	if err := s.repo.UpdateConnection(ctx, c, credentialChanged); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			err = utils.ErrShadowConnectionNotFound
-		case errors.Is(err, utils.ErrShadowConnectionNameTaken),
-			errors.Is(err, utils.ErrShadowConnectionCredentialScanActive):
-		default:
-			err = fmt.Errorf("failed to update connection: %w", err)
-		}
-		attempt.Complete(ctx, err)
-		return nil, err
-	}
-	attempt.Complete(ctx, nil)
-	v := viewOfConnection(c)
-	return &v, nil
+	return credentialChanged, attempt, nil
 }
 
 // shadowCredentialConfigChanged reports whether an update changes any
@@ -503,6 +550,11 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.takeSourceTestSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	// Limit how often tests are run, before the platform is called.
 	if err := s.tests.take(ouID, c.ID, s.now()); err != nil {
 		return nil, err
@@ -526,6 +578,18 @@ func noCredentialToTest(spec sa.ProviderSpec) error {
 	}
 	return fmt.Errorf("%w: %s connections have no credential to test; %s",
 		utils.ErrInvalidInput, spec.DisplayName, instead)
+}
+
+// takeSourceTestSlot takes a source test slot without waiting, before the
+// test is counted. It fails with utils.ErrShadowSourceTestBusy when every
+// slot is taken. The caller defers the release it returns.
+func (s *shadowAgentService) takeSourceTestSlot() (func(), error) {
+	select {
+	case s.testSlots <- struct{}{}:
+		return func() { <-s.testSlots }, nil
+	default:
+		return nil, utils.ErrShadowSourceTestBusy
+	}
 }
 
 // testConnector is the platform connector that tests a provider's connections.
@@ -630,6 +694,11 @@ func (s *shadowAgentService) TestConnectionDraft(
 	if err != nil {
 		return nil, err
 	}
+	release, err := s.takeSourceTestSlot()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	// The same limit as testing a saved connection, before the platform is
 	// called: a saved connection's test counts for it and the organization, a
 	// new connection's for the organization only.
@@ -1450,6 +1519,13 @@ func (s *shadowAgentService) CreateScan(
 	if len(ids) == 0 {
 		return nil, utils.ErrShadowNoConnections
 	}
+	// Only a scan that is created counts: a request refused because a scan
+	// is already queued or running, or one that fails, does not. This is the
+	// only way a platform scan is created.
+	perOrg := max(config.GetConfig().ShadowAgentsScansPerHour, 1)
+	if err := s.scans.check(perOrg, ouID, s.now()); err != nil {
+		return nil, err
+	}
 	scan := &models.ShadowScan{
 		ID:            uuid.New(),
 		OUID:          ouID,
@@ -1465,6 +1541,7 @@ func (s *shadowAgentService) CreateScan(
 		}
 		return nil, fmt.Errorf("failed to queue the scan: %w", err)
 	}
+	s.scans.record(ouID, s.now())
 	return scan, nil
 }
 

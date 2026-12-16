@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -331,4 +332,80 @@ func TestShadowTestConnectionDraft_SharesTheSourceTestLimit(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, conn.tested, 1)
 	})
+}
+
+// blockingTestConnector holds each test until release is closed, and
+// panics while panicNext is set.
+type blockingTestConnector struct {
+	draftTestConnector
+	mu        sync.Mutex
+	started   chan struct{}
+	release   chan struct{}
+	panicNext bool
+}
+
+func (c *blockingTestConnector) Test(ctx context.Context, conn sa.Connection) models.ShadowConnectionTestInfo {
+	if c.panicNext {
+		panic("the test failed")
+	}
+	c.started <- struct{}{}
+	<-c.release
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.draftTestConnector.Test(ctx, conn)
+}
+
+// At most maxShadowSourceTestsInFlight source tests run at once, from both
+// test routes: another is refused at once and counts nothing. A slot is
+// given back however a test ends, a panic included.
+func TestShadowSourceTests_SlotsLimitTestsInFlight(t *testing.T) {
+	ctx := context.Background()
+	repo, stored := savedDraftConnection(t)
+	repo.SaveConnectionTestFunc = func(context.Context, string, uuid.UUID, time.Time, models.ShadowConnectionTestInfo) error {
+		return nil
+	}
+	conn := &blockingTestConnector{
+		draftTestConnector: draftTestConnector{provider: models.ShadowProviderOpenAI},
+		started:            make(chan struct{}), release: make(chan struct{}),
+	}
+	svc := NewShadowAgentService(repo, ShadowConnectors{models.ShadowProviderOpenAI: conn},
+		fakeAgentLookup{}, shadowTestKey, discardLogger()).(*shadowAgentService)
+	assert.Equal(t, maxShadowSourceTestsInFlight, cap(svc.testSlots))
+	assert.Equal(t, svc.testSlots, NewShadowAgentService(repo, nil, nil, nil, discardLogger()).(*shadowAgentService).testSlots,
+		"every service of the process shares the slots")
+	svc.testSlots = make(chan struct{}, 2)
+	id := stored.ID
+
+	done := make(chan error, 2)
+	go func() {
+		_, err := svc.TestConnection(ctx, shadowTestOU, id)
+		done <- err
+	}()
+	go func() {
+		_, err := svc.TestConnectionDraft(ctx, shadowTestOU, nil, openAIInput())
+		done <- err
+	}()
+	<-conn.started
+	<-conn.started
+
+	_, err := svc.TestConnection(ctx, shadowTestOU, id)
+	require.ErrorIs(t, err, utils.ErrShadowSourceTestBusy)
+	_, err = svc.TestConnectionDraft(ctx, shadowTestOU, &id, ShadowConnectionInput{})
+	require.ErrorIs(t, err, utils.ErrShadowSourceTestBusy)
+
+	close(conn.release)
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	assert.Empty(t, svc.testSlots, "both slots were given back")
+
+	// The busy answers counted nothing: the source has its tests left.
+	for i := 0; i < sourceTestsPerConnection-1; i++ {
+		go func() { <-conn.started }()
+		_, err := svc.TestConnection(ctx, shadowTestOU, id)
+		require.NoError(t, err)
+	}
+
+	conn.panicNext = true
+	assert.Panics(t, func() { _, _ = svc.TestConnectionDraft(ctx, shadowTestOU, nil, openAIInput()) })
+	assert.Empty(t, svc.testSlots, "a test that panics gives its slot back")
 }

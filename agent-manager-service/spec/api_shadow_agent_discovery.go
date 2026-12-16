@@ -191,8 +191,10 @@ func (r ApiClearShadowScansRequest) Execute() (*ShadowScanClearResponse, *http.R
 ClearShadowScans Clear the scans
 
 Deletes the organization's finished scans and their per-scan agent
-lists. A queued or running scan is kept. The agents and their evidence
-are not changed.
+lists. A queued or running scan is kept. Agents still found keep their
+data and evidence. Agents that are no longer found or were deleted,
+are not onboarded, and that no remaining scan lists are removed for
+good.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -664,7 +666,8 @@ CreateShadowScan Run a scan
 
 Queues a scan of the given connections (all of them when empty): each
 connection's platform agent listings are read. It runs in the
-background; poll the scan for its status.
+background; poll the scan for its status. An organization can start
+SHADOW_AGENTS_SCANS_PER_HOUR scans an hour (10 by default).
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -768,6 +771,17 @@ func (a *ShadowAgentDiscoveryAPIService) CreateShadowScanExecute(r ApiCreateShad
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 413 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 429 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -950,8 +964,14 @@ func (r ApiDeleteShadowFindingRequest) Execute() (*http.Response, error) {
 /*
 DeleteShadowFinding Delete an unmanaged agent
 
-Deletes the agent, with its evidence, on every connection that found
-it. A later scan lists it again if a platform still has it.
+Deletes the agent, on every connection that found it. Its evidence,
+reported data and onboarding link are removed. The scans that found
+it keep only its name, scope, sightings and, for a code agent,
+reviewedBy, and show it as deleted (deletedAt set); an agent no scan
+lists is removed for good. A deleted agent can no longer be opened or
+onboarded (404). A later scan or inventory file that lists it again
+adds it as a new agent, on the same row, so the older scans' lists
+show it live again.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -1067,9 +1087,10 @@ func (r ApiDeleteShadowFindingsRequest) Execute() (*ShadowFindingClearResponse, 
 /*
 DeleteShadowFindings Delete every unmanaged agent
 
-Deletes every agent of the organization, with its evidence, on every
-connection that found it. Platforms and scans are kept. A later scan
-lists the agents the platforms still have again.
+Deletes every agent of the organization like deleting one agent does,
+on every connection that found it. Platforms and scans are kept. A
+later scan or inventory file lists the agents the platforms still have
+again, as new agents.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -1185,8 +1206,10 @@ func (r ApiDeleteShadowScanRequest) Execute() (*http.Response, error) {
 DeleteShadowScan Delete a scan
 
 Deletes a finished scan and its per-scan agent list. A pending, queued
-or running scan cannot be deleted; cancel it first. The agents and
-their evidence are not changed.
+or running scan cannot be deleted; cancel it first. Agents still found
+keep their data and evidence. Agents that are no longer found or were
+deleted, are not onboarded, and that no remaining scan lists are
+removed for good.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -2202,7 +2225,7 @@ func (r ApiListShadowFindingsRequest) ConnectionId(connectionId string) ApiListS
 	return r
 }
 
-// Keep the agents this scan found
+// Keep the agents this scan found, including those no longer found or deleted
 func (r ApiListShadowFindingsRequest) ScanId(scanId string) ApiListShadowFindingsRequest {
 	r.scanId = &scanId
 	return r
@@ -2234,8 +2257,11 @@ ListShadowFindings List unmanaged agents
 The agents the platforms list, one row per agent however many
 connections found it (the same platform, kind and platform ID), most
 recently seen first. Without scanId, only the agents their connection's latest
-complete listing still returned; with scanId, the agents that scan
-found.
+complete listing still returned. With scanId, the agents that scan
+found: still found, no longer found (present false; only the name,
+scope, sightings and onboarding link are kept), or deleted (deletedAt
+set; only the name, scope and sightings are kept). Both keep a code
+agent's reviewedBy.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

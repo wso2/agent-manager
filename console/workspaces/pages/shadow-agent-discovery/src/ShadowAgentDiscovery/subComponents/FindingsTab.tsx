@@ -89,7 +89,8 @@ function sourceLabel(f: ShadowFindingSummary): string {
 /**
  * The unmanaged agents: every agent the platforms list, once however many
  * connections found it, most recently seen first. With scanId, the agents one
- * scan found.
+ * scan found, including those no longer listed and those deleted since: a
+ * deleted agent keeps only its name and source, and cannot be opened.
  */
 export function FindingsTab({
   orgName,
@@ -154,7 +155,8 @@ export function FindingsTab({
       title: `Delete ${f.displayName}?`,
       description:
         `The agent and its evidence are deleted from Agent Manager, for every connector that found it (${sourceLabel(f)}). ` +
-        "Nothing changes on the platform: a later scan lists the agent again if the platform still has it.",
+        "The scans that found it keep only its name and source. Nothing changes on the platform or repository, " +
+        "so a later scan or inventory file lists it again as a new agent if it is still there.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       onConfirm: () => remove.mutate(f.id),
@@ -165,7 +167,9 @@ export function FindingsTab({
       description:
         "Every agent and its evidence is deleted from Agent Manager, for every connector, whatever the filters show, " +
         "including the agents their platforms no longer list. " +
-        "Connectors and scan history are kept, and nothing changes on the platforms: a later scan lists the agents they still have again. " +
+        "Connectors and scan history are kept, and the scans that found an agent keep only its name and source. " +
+        "Nothing changes on the platforms or repositories, so a later scan or inventory file lists an agent again " +
+        "as a new agent if it is still there. " +
         "This can't be undone.",
       confirmButtonText: "Delete all",
       confirmButtonColor: "error",
@@ -293,84 +297,96 @@ export function FindingsTab({
           </ListingTable.Row>
         </ListingTable.Head>
         <ListingTable.Body>
-          {findings.map((f) => (
-            <ListingTable.Row
-              key={f.id}
-              hover
-              sx={{ cursor: "pointer" }}
-              onClick={() =>
-                navigate(unmanagedAgentPath(orgName ?? "", f.id), {
-                  state: returnToState(location),
-                })
-              }
-            >
-              <ListingTable.Cell sx={{ maxWidth: 360 }}>
-                {/* A long name (a code agent named with its file path) is cut to one line,
-                    with the full name on hover, so it never runs into the next column. */}
-                <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" fontWeight={500} noWrap title={f.displayName}>
-                    {f.displayName}
+          {findings.map((f) => {
+            const deleted = !!f.deletedAt;
+            return (
+              <ListingTable.Row
+                key={f.id}
+                hover={!deleted}
+                sx={deleted ? undefined : { cursor: "pointer" }}
+                onClick={
+                  deleted
+                    ? undefined
+                    : () =>
+                        navigate(unmanagedAgentPath(orgName ?? "", f.id), {
+                          state: returnToState(location),
+                        })
+                }
+              >
+                <ListingTable.Cell sx={{ maxWidth: 360 }}>
+                  {/* A long name (a code agent named with its file path) is cut to one line,
+                      with the full name on hover, so it never runs into the next column. */}
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={500} noWrap title={f.displayName}>
+                      {f.displayName}
+                    </Typography>
+                    <Box sx={{ flexShrink: 0, display: "flex" }}>
+                      <AiReviewChip reviewedBy={f.reviewedBy} />
+                    </Box>
+                  </Stack>
+                  {/* Only the type: scope, IDs and the rest are on the agent's page. Two agents
+                      that look alike also show their platform ID, so they do not read as one. */}
+                  <Typography variant="caption" color="text.secondary" component="p" noWrap>
+                    {kindLabel(f.kind, f.provider)}
+                    {lookalikes.has(lookalikeKey(f)) ? ` · ${f.externalId}` : ""}
                   </Typography>
-                  <Box sx={{ flexShrink: 0, display: "flex" }}>
-                    <AiReviewChip reviewedBy={f.reviewedBy} />
-                  </Box>
-                </Stack>
-                {/* Only the type: scope, IDs and the rest are on the agent's page. Two agents
-                    that look alike also show their platform ID, so they do not read as one. */}
-                <Typography variant="caption" color="text.secondary" component="p" noWrap>
-                  {kindLabel(f.kind, f.provider)}
-                  {lookalikes.has(lookalikeKey(f)) ? ` · ${f.externalId}` : ""}
-                </Typography>
-              </ListingTable.Cell>
-              <ListingTable.Cell>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <ProviderLogo provider={f.provider} size={18} />
-                  <Typography variant="body2" noWrap>
-                    {providerLabel(f.provider)}
-                  </Typography>
-                </Stack>
-              </ListingTable.Cell>
-              <ListingTable.Cell sx={{ maxWidth: 240 }}>
-                <Typography variant="body2" color="text.secondary" noWrap title={sourceLabel(f)}>
-                  {sourceLabel(f)}
-                </Typography>
-              </ListingTable.Cell>
-              <ListingTable.Cell>
-                <Typography variant="body2" color="text.secondary" noWrap>
-                  {formatRelativeTime(f.lastSeenAt)}
-                </Typography>
-                {!f.present && (
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    color="warning"
-                    label="No longer listed"
-                    sx={{ mt: 0.5 }}
-                  />
-                )}
-              </ListingTable.Cell>
-              <ListingTable.Cell>
-                <OnboardingChip onboarded={f.onboarded} />
-              </ListingTable.Cell>
-              {canDelete && (
-                <ListingTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
-                  <Tooltip title="Delete agent">
-                    <span>
-                      <IconButton
-                        size="small"
-                        color="error"
-                        aria-label={`Delete ${f.displayName}`}
-                        disabled={remove.isPending}
-                        onClick={() => handleDelete(f)}
-                      >
-                        <Trash2 size={16} />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
                 </ListingTable.Cell>
-              )}
-            </ListingTable.Row>
-          ))}
+                <ListingTable.Cell>
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <ProviderLogo provider={f.provider} size={18} />
+                    <Typography variant="body2" noWrap>
+                      {providerLabel(f.provider)}
+                    </Typography>
+                  </Stack>
+                </ListingTable.Cell>
+                <ListingTable.Cell sx={{ maxWidth: 240 }}>
+                  <Typography variant="body2" color="text.secondary" noWrap title={sourceLabel(f)}>
+                    {sourceLabel(f)}
+                  </Typography>
+                </ListingTable.Cell>
+                <ListingTable.Cell>
+                  <Typography variant="body2" color="text.secondary" noWrap>
+                    {formatRelativeTime(f.lastSeenAt)}
+                  </Typography>
+                  {!f.present && !deleted && (
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color="warning"
+                      label="No longer listed"
+                      sx={{ mt: 0.5 }}
+                    />
+                  )}
+                </ListingTable.Cell>
+                <ListingTable.Cell>
+                  {deleted ? (
+                    <Chip size="small" variant="outlined" label="Deleted" />
+                  ) : (
+                    <OnboardingChip onboarded={f.onboarded} />
+                  )}
+                </ListingTable.Cell>
+                {canDelete && (
+                  <ListingTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
+                    {!deleted && (
+                      <Tooltip title="Delete agent">
+                        <span>
+                          <IconButton
+                            size="small"
+                            color="error"
+                            aria-label={`Delete ${f.displayName}`}
+                            disabled={remove.isPending}
+                            onClick={() => handleDelete(f)}
+                          >
+                            <Trash2 size={16} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    )}
+                  </ListingTable.Cell>
+                )}
+              </ListingTable.Row>
+            );
+          })}
         </ListingTable.Body>
       </ListingTable>
       {total > ROWS_PER_PAGE_OPTIONS[0] && (

@@ -113,6 +113,15 @@ func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 	return msg
 }
 
+// errorCode returns the code of an error response.
+func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	code, _ := body["code"].(string)
+	return code
+}
+
 func TestShadowUploadInventory_ReadsTheFilePart(t *testing.T) {
 	svc := &inventoryService{}
 	body, ct := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n"), "note": []byte("x")}, "agents.csv")

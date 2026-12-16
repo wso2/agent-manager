@@ -84,7 +84,7 @@ func (s *shadowAgentService) PublishRunnerScan(
 	// The publish comes from a machine client with an organization's scan
 	// token and changes the organization's agents: no RBAC user is behind it.
 	scanToken := jwtassertion.GetJWTFromContext(ctx)
-	checkToken := func(scan *models.ShadowScan) error { return checkShadowScanToken(scan, scanToken) }
+	checkToken := func(scan *models.ShadowScan) error { return checkShadowScanToken(scan.ScanTokenSHA256, scanToken) }
 	return s.publishRunnerScan(ctx, ouID, scanID, req, s.now().UTC().Add(-shadowScanTokenLife), checkToken, bodySHA256,
 		audit.SurfaceOpt(audit.SurfacePublisher),
 		audit.Actor(audit.ActorService, buildTokenClientID(ctx), ""),
@@ -102,16 +102,30 @@ func (s *shadowAgentService) UploadRunnerScanResults(
 	return s.publishRunnerScan(ctx, ouID, scanID, req, time.Time{}, nil, nil)
 }
 
+// CheckRunnerScanToken checks the request's scan token against the token
+// hash the scan stores, as PublishRunnerScan does, reading only that hash.
+// An unknown scan is not found, as it is for PublishRunnerScan.
+func (s *shadowAgentService) CheckRunnerScanToken(ctx context.Context, ouID string, scanID uuid.UUID) error {
+	stored, err := s.repo.GetScanTokenSHA256(ctx, ouID, scanID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return utils.ErrShadowScanNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read the scan token: %w", err)
+	}
+	return checkShadowScanToken(stored, jwtassertion.GetJWTFromContext(ctx))
+}
+
 // checkShadowScanToken refuses a publish whose scan token was not issued for
-// scan: the scan stores the SHA-256 of its own token (none for a scan whose
-// results file is uploaded from the console), and a scan token otherwise
-// acts for every pending scan of its organization.
-func checkShadowScanToken(scan *models.ShadowScan, token string) error {
-	if token == "" || len(scan.ScanTokenSHA256) != sha256.Size {
+// the scan: stored is the SHA-256 of the scan's own token (none for a scan
+// whose results file is uploaded from the console), and a scan token
+// otherwise acts for every pending scan of its organization.
+func checkShadowScanToken(stored []byte, token string) error {
+	if token == "" || len(stored) != sha256.Size {
 		return utils.ErrShadowScanTokenNotForScan
 	}
 	sum := sha256.Sum256([]byte(token))
-	if subtle.ConstantTimeCompare(sum[:], scan.ScanTokenSHA256) != 1 {
+	if subtle.ConstantTimeCompare(sum[:], stored) != 1 {
 		return utils.ErrShadowScanTokenNotForScan
 	}
 	return nil
@@ -274,6 +288,8 @@ func (s *shadowAgentService) publishRunnerScan(
 	if err := correlateShadowOrg(saveCtx, s.repo, ouID, now); err != nil {
 		s.logger.Error("Failed to correlate agents across connections", "ouID", ouID, "scanId", scan.ID, "error", err)
 	}
+	// The scan has finished: the source's oldest finished scans may go.
+	s.pruneScansLater(saveCtx, ouID, scan.ConnectionIDs)
 	return resp, nil
 }
 

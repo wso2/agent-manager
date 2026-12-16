@@ -58,6 +58,7 @@ func inventoryRepo(c *models.ShadowConnection) *repomocks.ShadowAgentRepositoryM
 		},
 		CountStoredFindingsFunc: func(context.Context, string) (int64, error) { return 0, nil },
 		ListOrgFindingsFunc:     func(context.Context, string) ([]models.ShadowFinding, error) { return nil, nil },
+		PruneScansFunc:          func(context.Context, string, []uuid.UUID, int) (int64, error) { return 0, nil },
 		ApplyCorrelationFunc: func(context.Context, string, map[uuid.UUID][]models.ShadowFindingRelation,
 			map[uuid.UUID][]models.ShadowFindingSignal,
 		) error {

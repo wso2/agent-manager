@@ -896,6 +896,22 @@
                   "title": "resultUploadsPerHour",
                   "type": "integer"
                 },
+                "scansPerHour": {
+                  "default": 10,
+                  "description": "How many platform scans (Scan now) an organization can start in an hour (SHADOW_AGENTS_SCANS_PER_HOUR). One more is answered 429 with Retry-After. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansPerHour",
+                  "type": "integer"
+                },
+                "scansKeptPerSource": {
+                  "default": 50,
+                  "description": "How many finished scans of each source are kept (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE). When a scan of a source finishes, its older finished scans past this many are deleted, except the newest complete one and those an agent was last seen in.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansKeptPerSource",
+                  "type": "integer"
+                },
                 "maxStoredAgents": {
                   "default": 50000,
                   "description": "How many discovered agents an organization can store, once for each source that found an agent, present or not (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads and scan results uploads and publishes are answered 409; platform scans are never refused.",
@@ -944,8 +960,8 @@
                     },
                     "digest": {
                       "default": "sha256:c72f6734ac5d23d76b1d950f57f93f8e7c5251009e9e95e276c38e2b0edeb7ae",
-                      "description": "The digest of the image published for the tag, which the scan command pins. A mirror that rebuilds the image sets its own digest, or an empty string to use the tag alone.",
-                      "pattern": "^(sha256:[a-f0-9]{64})?$",
+                      "description": "The digest of the image published for the tag, which the scan command pins. Required. A mirror that rebuilds the image sets the digest it pushed.",
+                      "pattern": "^sha256:[a-f0-9]{64}$",
                       "title": "digest",
                       "type": "string"
                     }

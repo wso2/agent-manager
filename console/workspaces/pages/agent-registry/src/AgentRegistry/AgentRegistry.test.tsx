@@ -282,6 +282,10 @@ describe("AgentRegistry deleting unmanaged agents", () => {
     expect(lastConfirmation().description).toContain(
       "The agents and their evidence are deleted from Agent Manager.",
     );
+    expect(lastConfirmation().description).toContain(
+      "The scans that found them keep only their names and sources.",
+    );
+    expect(lastConfirmation().description).toContain("lists an agent again as a new agent");
     act(() => lastConfirmation().onConfirm());
     expect(hoisted.deleteSelection).toHaveBeenCalledWith(["f1", "f3"], expect.any(Object));
 

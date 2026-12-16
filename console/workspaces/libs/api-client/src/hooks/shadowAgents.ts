@@ -355,8 +355,12 @@ export function useUploadShadowScanResults(orgName: string | undefined) {
     mutationFn: ({ scanId, results }) =>
       uploadShadowScanResults(orgName, scanId, results, getToken),
     // The scan, its agents and the summary change; a 409 means the scan
-    // changed meanwhile: refresh it either way.
-    onSettled: () => invalidate(),
+    // changed meanwhile: refresh it either way. A 503 (Agent Manager busy,
+    // and the console tries again) changed nothing.
+    onSettled: (_data, error) => {
+      if ((error as { status?: number } | null)?.status === 503) return;
+      return invalidate();
+    },
   });
 }
 
@@ -426,7 +430,8 @@ function isQueryOfScan(key: QueryKey, orgName: string | undefined, scanId: strin
 
 /**
  * Deletes one finished scan, with its call results and its list of agents.
- * The agents found and their evidence are kept.
+ * Agents still found are kept; agents no longer found or deleted that no
+ * remaining scan lists are removed.
  */
 export function useDeleteShadowScan(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
@@ -452,7 +457,10 @@ export function useDeleteShadowScan(orgName: string | undefined) {
   });
 }
 
-/** Deletes the finished scans. Findings are not changed. */
+/**
+ * Deletes the finished scans. Agents still found are kept; agents no longer found or
+ * deleted that no remaining scan lists are removed.
+ */
 export function useClearShadowScans(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
   const invalidate = useInvalidateShadow();

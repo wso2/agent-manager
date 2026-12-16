@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestValidateShadowRunnerConfig(t *testing.T) {
@@ -405,7 +407,15 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "")
 	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "")
+	t.Setenv("SHADOW_AGENTS_SCANS_PER_HOUR", "")
+	t.Setenv("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", "")
 	loadEnvs()
+	if config.ShadowAgentsScansKeptPerSource != 50 {
+		t.Errorf("ShadowAgentsScansKeptPerSource = %d, want 50 by default", config.ShadowAgentsScansKeptPerSource)
+	}
+	if config.ShadowAgentsScansPerHour != 10 {
+		t.Errorf("ShadowAgentsScansPerHour = %d, want 10 by default", config.ShadowAgentsScansPerHour)
+	}
 	if config.ShadowAgentsMaxStoredAgents != 50000 {
 		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 50000 by default", config.ShadowAgentsMaxStoredAgents)
 	}
@@ -419,7 +429,15 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "4")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "50")
 	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "1000")
+	t.Setenv("SHADOW_AGENTS_SCANS_PER_HOUR", "25")
+	t.Setenv("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", "5")
 	loadEnvs()
+	if config.ShadowAgentsScansKeptPerSource != 5 {
+		t.Errorf("ShadowAgentsScansKeptPerSource = %d, want 5", config.ShadowAgentsScansKeptPerSource)
+	}
+	if config.ShadowAgentsScansPerHour != 25 {
+		t.Errorf("ShadowAgentsScansPerHour = %d, want 25", config.ShadowAgentsScansPerHour)
+	}
 	if config.ShadowAgentsMaxStoredAgents != 1000 {
 		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 1000", config.ShadowAgentsMaxStoredAgents)
 	}
@@ -433,24 +451,121 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 
 func TestValidateShadowAgentsUploadLimits(t *testing.T) {
 	for _, tc := range []struct {
-		inventory, results, stored int
-		wantErrs                   int
+		inventory, results, stored, scans, kept int
+		wantErrs                                int
 	}{
-		{10, 30, 50000, 0},
-		{1, 1, 1, 0},
-		{0, 30, 50000, 1},
-		{10, 0, 50000, 1},
-		{10, 30, 0, 1},
-		{-1, -1, -1, 3},
+		{10, 30, 50000, 10, 50, 0},
+		{1, 1, 1, 1, 1, 0},
+		{0, 30, 50000, 10, 50, 1},
+		{10, 0, 50000, 10, 50, 1},
+		{10, 30, 0, 10, 50, 1},
+		{10, 30, 50000, 0, 50, 1},
+		{10, 30, 50000, 10, 0, 1},
+		{-1, -1, -1, -1, -1, 5},
 	} {
 		r := &configReader{}
 		validateShadowAgentsUploadLimits(&Config{
 			ShadowAgentsInventoryUploadsPerHour: tc.inventory, ShadowAgentsResultUploadsPerHour: tc.results,
-			ShadowAgentsMaxStoredAgents: tc.stored,
+			ShadowAgentsMaxStoredAgents: tc.stored, ShadowAgentsScansPerHour: tc.scans,
+			ShadowAgentsScansKeptPerSource: tc.kept,
 		}, r)
 		if len(r.errors) != tc.wantErrs {
-			t.Errorf("inventory %d, results %d, stored %d: errors = %v, want %d",
-				tc.inventory, tc.results, tc.stored, r.errors, tc.wantErrs)
+			t.Errorf("inventory %d, results %d, stored %d, scans %d, kept %d: errors = %v, want %d",
+				tc.inventory, tc.results, tc.stored, tc.scans, tc.kept, r.errors, tc.wantErrs)
 		}
+	}
+}
+
+func TestImagePinnedByDigest(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	tests := map[string]bool{
+		"ghcr.io/wso2/amp-agent-discovery-scanner:0.1.1@" + digest: true,
+		"registry.example/r@" + digest:                             true,
+		"amp-agent-discovery-scanner:dev":                          false,
+		"registry.example/r:1":                                     false,
+		"registry.example/r:1@sha256:abc":                          false,
+		"registry.example/r:1@sha256:" + strings.Repeat("A", 64):   false,
+		"registry.example/r:1@" + digest + "x":                     false,
+		"":                                                         false,
+	}
+	for image, want := range tests {
+		if got := imagePinnedByDigest(image); got != want {
+			t.Errorf("imagePinnedByDigest(%q) = %v, want %v", image, got, want)
+		}
+	}
+	if !imagePinnedByDigest(shadowRunnerImage("", "v1.1.0")) {
+		t.Errorf("the default image of a published build is not pinned by digest")
+	}
+}
+
+// The Helm chart pins the same image as a published build, or an install by
+// Helm and one without it run different scanners.
+func TestShadowRunnerImageMatchesHelmChart(t *testing.T) {
+	chart := filepath.Join("..", "..", "deployments", "helm-charts", "wso2-agent-manager")
+
+	data, err := os.ReadFile(filepath.Join(chart, "values.yaml"))
+	if err != nil {
+		t.Fatalf("read values.yaml: %v", err)
+	}
+	var values struct {
+		AgentManagerService struct {
+			Config struct {
+				ShadowRunner struct {
+					Image struct {
+						Repository string `yaml:"repository"`
+						Tag        string `yaml:"tag"`
+						Digest     string `yaml:"digest"`
+					} `yaml:"image"`
+				} `yaml:"shadowRunner"`
+			} `yaml:"config"`
+		} `yaml:"agentManagerService"`
+	}
+	if err := yaml.Unmarshal(data, &values); err != nil {
+		t.Fatalf("parse values.yaml: %v", err)
+	}
+	img := values.AgentManagerService.Config.ShadowRunner.Image
+	if img.Repository != shadowRunnerRepository || img.Tag != shadowRunnerVersion || img.Digest != shadowRunnerDigest {
+		t.Errorf("values.yaml shadowRunner.image = %s:%s@%s, want %s:%s@%s; bump them together",
+			img.Repository, img.Tag, img.Digest, shadowRunnerRepository, shadowRunnerVersion, shadowRunnerDigest)
+	}
+
+	data, err = os.ReadFile(filepath.Join(chart, "values.schema.json"))
+	if err != nil {
+		t.Fatalf("read values.schema.json: %v", err)
+	}
+	type defaultOnly struct {
+		Default string `json:"default"`
+	}
+	var schema struct {
+		Properties struct {
+			AgentManagerService struct {
+				Properties struct {
+					Config struct {
+						Properties struct {
+							ShadowRunner struct {
+								Properties struct {
+									Image struct {
+										Properties struct {
+											Repository defaultOnly `json:"repository"`
+											Tag        defaultOnly `json:"tag"`
+											Digest     defaultOnly `json:"digest"`
+										} `json:"properties"`
+									} `json:"image"`
+								} `json:"properties"`
+							} `json:"shadowRunner"`
+						} `json:"properties"`
+					} `json:"config"`
+				} `json:"properties"`
+			} `json:"agentManagerService"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatalf("parse values.schema.json: %v", err)
+	}
+	def := schema.Properties.AgentManagerService.Properties.Config.Properties.ShadowRunner.Properties.Image.Properties
+	if def.Repository.Default != shadowRunnerRepository || def.Tag.Default != shadowRunnerVersion || def.Digest.Default != shadowRunnerDigest {
+		t.Errorf("values.schema.json shadowRunner.image defaults = %s:%s@%s, want %s:%s@%s; bump them together",
+			def.Repository.Default, def.Tag.Default, def.Digest.Default,
+			shadowRunnerRepository, shadowRunnerVersion, shadowRunnerDigest)
 	}
 }

@@ -149,6 +149,7 @@ func (s *shadowAgentService) UploadInventory(
 	}
 	s.logger.Info("Shadow agent inventory file uploaded", "ouID", ouID, "connectionId", c.ID, "scanId", scan.ID,
 		"format", file.Format, "agentsRead", file.AgentsRead, "agents", n, "leftOut", file.LeftOut)
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return &ShadowInventoryUpload{
 		Scan: scan, AgentsRead: file.AgentsRead, AgentsSaved: n, LeftOut: file.LeftOut,
 		Problems: file.Problems, ProblemCount: file.ProblemCount, IgnoredColumns: file.IgnoredColumns,

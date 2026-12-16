@@ -72,6 +72,9 @@ var migration060 = migration{
 				options        JSONB NOT NULL DEFAULT '{}',
 				scan_token_sha256 BYTEA,
 				publish_body_sha256 BYTEA,
+				parts_total    INTEGER,
+				results_id     TEXT,
+				coverage_sha256 BYTEA,
 				CONSTRAINT shadow_scans_status_check
 					CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed'))
 			)`,
@@ -90,10 +93,25 @@ var migration060 = migration{
 				// scan fails to save instead of binding both.
 				`CREATE UNIQUE INDEX IF NOT EXISTS idx_shadow_scans_token_sha256
 				ON shadow_scans (scan_token_sha256) WHERE scan_token_sha256 IS NOT NULL`,
+				// A source code scan can take its results in parts (up to eight,
+				// each within one publish's limits). The first part received
+				// records on the scan how many parts there are, the run they come
+				// from and the SHA-256 of their coverage; each part received is a
+				// row here, deleted with its scan.
+				`CREATE TABLE IF NOT EXISTS shadow_scan_parts (
+				ou_id          TEXT NOT NULL,
+				scan_id        UUID NOT NULL REFERENCES shadow_scans(id) ON DELETE CASCADE,
+				part           INTEGER NOT NULL,
+				body_sha256    BYTEA NOT NULL,
+				findings_count INTEGER NOT NULL DEFAULT 0,
+				received_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				PRIMARY KEY (scan_id, part)
+			)`,
 				// present is false once a complete listing of the connection no
 				// longer returns the agent. linked_* and onboarded_* record the
-				// external agent it was onboarded as; hidden_* removes an
-				// onboarded agent from the Unregistered Agents list.
+				// external agent it was onboarded as. deleted_at is set when an
+				// admin deletes an agent that a scan still lists; a deleted agent
+				// is never present, so a read of present agents leaves it out.
 				`CREATE TABLE IF NOT EXISTS shadow_findings (
 				id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id               TEXT NOT NULL,
@@ -118,9 +136,9 @@ var migration060 = migration{
 				linked_agent        TEXT NOT NULL DEFAULT '',
 				onboarded_at        TIMESTAMPTZ,
 				onboarded_by        TEXT NOT NULL DEFAULT '',
-				hidden_at           TIMESTAMPTZ,
-				hidden_by           TEXT NOT NULL DEFAULT '',
-				UNIQUE (ou_id, connection_id, kind, external_id)
+				deleted_at          TIMESTAMPTZ,
+				UNIQUE (ou_id, connection_id, kind, external_id),
+				CONSTRAINT shadow_findings_deleted_not_present CHECK (deleted_at IS NULL OR NOT present)
 			)`,
 				`CREATE INDEX IF NOT EXISTS idx_shadow_findings_agent
 				ON shadow_findings (ou_id, provider, kind, external_id)`,

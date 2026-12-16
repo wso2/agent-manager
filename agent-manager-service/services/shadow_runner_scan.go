@@ -201,6 +201,7 @@ func NewShadowAgentServiceWithScanRunner(
 	return &shadowAgentService{
 		repo: repo, connectors: connectors, agents: agents, encryptionKey: encryptionKey, logger: logger, now: time.Now,
 		runner: runner, inventoryUploads: newShadowUploadCount(), resultUploads: newShadowUploadCount(),
+		scans: newShadowScanCount(), testSlots: shadowSourceTestSlots(),
 	}
 }
 
@@ -355,6 +356,7 @@ func (s *shadowAgentService) cancelPendingScan(ctx context.Context, ouID string,
 		}
 		return nil, fmt.Errorf("failed to cancel the scan %s: it is still pending", scanID)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 
@@ -375,6 +377,7 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, ouID string, 
 		// It finished in the meantime.
 		return nil, shadowScanFinishedError(scan)
 	}
+	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil
 }
 

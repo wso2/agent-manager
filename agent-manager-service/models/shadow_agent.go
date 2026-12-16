@@ -395,7 +395,8 @@ type ShadowFinding struct {
 	LastScanID        *uuid.UUID              `gorm:"column:last_scan_id;type:uuid"`
 	// Present is false once a complete listing of its connection no longer
 	// returns the agent: it was deleted at the platform, or is out of the
-	// connection's scope now.
+	// connection's scope now. Such a finding keeps its name, scope, sightings,
+	// onboarding link and reviewedBy attribute only, and no evidence.
 	Present bool `gorm:"column:present;not null"`
 	// LinkedProject and LinkedAgent name the externally-hosted agent the
 	// agent was onboarded as (empty until it is onboarded); OnboardedAt and
@@ -405,8 +406,13 @@ type ShadowFinding struct {
 	LinkedAgent   string     `gorm:"column:linked_agent;not null"`
 	OnboardedAt   *time.Time `gorm:"column:onboarded_at"`
 	OnboardedBy   string     `gorm:"column:onboarded_by;not null"`
-	CreatedAt     time.Time  `gorm:"column:created_at;not null;default:NOW()"`
-	UpdatedAt     time.Time  `gorm:"column:updated_at;not null;default:NOW()"`
+	// DeletedAt is when an admin deleted the agent while a scan still lists
+	// it (nil otherwise). A deleted finding stays on those scans' pages with
+	// its name, scope, sightings and reviewedBy attribute only; Present is
+	// false. A finding no scan lists is removed instead.
+	DeletedAt *time.Time `gorm:"column:deleted_at"`
+	CreatedAt time.Time  `gorm:"column:created_at;not null;default:NOW()"`
+	UpdatedAt time.Time  `gorm:"column:updated_at;not null;default:NOW()"`
 }
 
 func (ShadowFinding) TableName() string { return "shadow_findings" }

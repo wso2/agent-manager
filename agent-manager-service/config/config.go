@@ -165,7 +165,8 @@ type Config struct {
 	// publishes, results uploads and inventory uploads one server process
 	// reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS, default
 	// 2). Each holds its decoded agents in memory until they are saved; one
-	// more is answered 503 with Retry-After.
+	// more is answered 503 with Retry-After. An organization has at most one
+	// in flight, on top of these slots.
 	ShadowAgentsMaxConcurrentUploads int
 	// ShadowAgentsInventoryUploadsPerHour is how many inventory file uploads
 	// an organization may make in an hour, in one server process
@@ -181,6 +182,15 @@ type Config struct {
 	// to the route's limit, and discarded. An upload answered 503 as busy
 	// does not count.
 	ShadowAgentsResultUploadsPerHour int
+	// ShadowAgentsScansPerHour is how many platform scans (Scan now) an
+	// organization may start in an hour, in one server process
+	// (SHADOW_AGENTS_SCANS_PER_HOUR, default 10). One more is answered 429.
+	ShadowAgentsScansPerHour int
+	// ShadowAgentsScansKeptPerSource is how many finished scans of each
+	// source are kept (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE, default 50). When
+	// a scan of a source finishes, its older finished scans past this many
+	// are deleted, except those that still say something about its agents.
+	ShadowAgentsScansKeptPerSource int
 	// ShadowAgentsMaxStoredAgents is how many discovered agents (finding
 	// rows, one for each source that found an agent, present or not) an
 	// organization may store before an inventory upload or a scan results

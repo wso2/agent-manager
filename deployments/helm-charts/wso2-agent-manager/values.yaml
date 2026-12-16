@@ -308,8 +308,8 @@ agentManagerService:
       # uploads each agent-manager-service pod reads and saves at once
       # (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS). Each holds its agents in
       # memory until they are saved; one more is answered 503 with
-      # Retry-After, and the scan command tries again. Raise it only with
-      # the pod's memory limit.
+      # Retry-After, and the scan command tries again. An organization has
+      # at most one in flight. Raise it only with the pod's memory limit.
       maxConcurrentUploads: 2
       # How many inventory file uploads an organization can make in an hour
       # (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429
@@ -323,6 +323,15 @@ agentManagerService:
       # discarded unread. An upload answered 503 as busy does not count.
       # Each pod keeps its own count.
       resultUploadsPerHour: 30
+      # How many platform scans (Scan now) an organization can start in an
+      # hour (SHADOW_AGENTS_SCANS_PER_HOUR). One more is answered 429 with
+      # Retry-After. Each pod keeps its own count.
+      scansPerHour: 10
+      # How many finished scans of each source are kept
+      # (SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE). When a scan of a source
+      # finishes, its older finished scans past this many are deleted, except
+      # the newest complete one and those an agent was last seen in.
+      scansKeptPerSource: 50
       # How many discovered agents an organization can store, once for each
       # source that found an agent, present or not
       # (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads
@@ -352,9 +361,9 @@ agentManagerService:
       # public registry and needs no sign-in: global.ampImageRegistry does not
       # apply. The tag is the runner's own version ("agent-discovery-scanner" in
       # .github/release-config.json), not the release's. A mirror can set
-      # repository and tag. The digest pins the command to the image published
-      # for that tag; a mirror that rebuilds the image sets its own digest, or
-      # "" to use the tag alone.
+      # repository and tag. The digest is required: it pins the command to the
+      # image published for that tag, so a tag pushed again later is never
+      # run. A mirror that rebuilds the image sets the digest it pushed.
       image:
         repository: ghcr.io/wso2/amp-agent-discovery-scanner
         tag: "0.1.1"

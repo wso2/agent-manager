@@ -46,6 +46,7 @@ import {
   type ShadowScanResultsUploadResponse,
 } from "@agent-management-platform/types";
 import { formatCount, partsUploadedLabel, SCAN_STATUS_LABELS } from "../shadowUi";
+import { busyKind, BusyWaitStatus, BusyWaitStopped, useBusyRetry } from "./BusyRetry";
 
 /** The largest results Agent Manager accepts (as the upload endpoint), as sent. */
 export const MAX_RESULTS_BYTES = 8 * 1024 * 1024;
@@ -139,7 +140,7 @@ export function uploadErrorMessage(e: unknown): string {
       return said || "This organization uploaded the most scan results it can in an hour. " +
         "Try again later.";
     case 503:
-      return /busy/i.test(said) ? said : "The results could not be uploaded. Try again.";
+      return busyKind(e) && said ? said : "The results could not be uploaded. Try again.";
     case 409:
       if (/discovered agents/i.test(said)) {
         return said; // The organization stores the most agents it can.
@@ -263,6 +264,7 @@ export function UploadResultsDialog({
   onClose: () => void;
 }) {
   const upload = useUploadShadowScanResults(orgName);
+  const retry = useBusyRetry();
   const inputRef = useRef<HTMLInputElement>(null);
   // The newest files read win when files are picked one after another.
   const readSeq = useRef(0);
@@ -339,15 +341,24 @@ export function UploadResultsDialog({
     reset();
     onClose();
   };
-  // Closing is held while the upload runs.
+  // Closing is held while the upload runs; it stops a wait for a busy Agent Manager.
   const close = () => {
-    if (!busy) finish();
+    if (busy && !retry.waiting) return;
+    retry.stop();
+    finish();
   };
 
-  const send = (scanId: string, results: ShadowScanResults) =>
-    new Promise<ShadowScanResultsUploadResponse | undefined>((resolve, reject) =>
-      upload.mutate({ scanId, results }, { onSuccess: resolve, onError: reject }),
-    );
+  // While Agent Manager is busy, the same part is sent again after a wait.
+  // All the parts of one upload share one time limit, from since.
+  const send = (scanId: string, results: ShadowScanResults, since: { at: number }) =>
+    retry.run(() => {
+      return new Promise<ShadowScanResultsUploadResponse | undefined>((resolve, reject) =>
+        upload.mutate({ scanId, results }, { onSuccess: resolve, onError: reject }),
+      ).catch((e: unknown) => {
+        if (busyKind(e) && !since.at) since.at = Date.now();
+        throw e;
+      });
+    }, since.at || undefined);
   const mark = (i: number, change: Partial<ChosenFile>) =>
     setChosen((list) => list.map((c, j) => (j === i ? { ...c, ...change } : c)));
 
@@ -355,10 +366,11 @@ export function UploadResultsDialog({
     if (!ready || !scan || busy) return;
     const seq = readSeq.current;
     setSending(true);
+    const since = { at: 0 };
     for (const { c, i } of toSend) {
       if (!c.file) continue;
       try {
-        const r = await send(scan.id, c.file.results);
+        const r = await send(scan.id, c.file.results, since);
         if (seq !== readSeq.current) return;
         mark(i, { uploaded: true, uploadError: undefined });
         if (r) setAnswer(r);
@@ -369,7 +381,11 @@ export function UploadResultsDialog({
         }
       } catch (e) {
         if (seq !== readSeq.current) return;
+        // Stopped waiting: this part and the rest can be uploaded later.
+        if (e instanceof BusyWaitStopped) break;
         mark(i, { uploadError: uploadErrorMessage(e) });
+        // Still busy after the time limit: the rest are not sent either.
+        if (busyKind(e)) break;
       }
     }
     setSending(false);
@@ -503,6 +519,7 @@ export function UploadResultsDialog({
           {partsLine && (
             <Alert severity="info">{partsLine}. Upload the remaining part files.</Alert>
           )}
+          {retry.waiting && <BusyWaitStatus waiting={retry.waiting} onStop={retry.stop} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ justifyContent: "flex-start", px: 3, pb: 2 }}>
@@ -513,7 +530,7 @@ export function UploadResultsDialog({
         >
           Upload
         </Button>
-        <Button variant="outlined" onClick={close} disabled={busy}>
+        <Button variant="outlined" onClick={close} disabled={busy && !retry.waiting}>
           Cancel
         </Button>
       </DialogActions>

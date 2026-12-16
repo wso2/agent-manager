@@ -1,6 +1,6 @@
 # Shadow Agent Runner
 
-`amp-shadow-runner` is the source code scan of Shadow Agent Discovery in WSO2 Agent Manager. It finds AI agents in GitHub repositories (including GitHub Enterprise Server) and saves the confirmed agents in a results file for Agent Manager.
+`amp-shadow-runner` is the source code scan of Shadow Agent Discovery in WSO2 Agent Manager. It finds AI agents in GitHub repositories on github.com and saves the confirmed agents in a results file for Agent Manager.
 
 It runs on the customer's machine, as the `docker run` command that the Agent Manager console builds for a source code platform. The command asks for the Git token only for private repositories, and for the LLM key only with AI-enhanced detection. It then fetches the repositories, scans them, deletes the code and saves the results. You upload the results file in Agent Manager, or, when the console's **Upload results directly** switch was on, the command offers to upload it for you. Agent Manager never stores the Git token and never pulls the code.
 
@@ -28,15 +28,15 @@ Agent Manager builds the `scan` command, so its options match what the console s
 | `--github-org <org>` | Scan a GitHub organization or user account. Required. |
 | `--all-repos` or `--repos a,b` | GitHub: every repository, or the named ones. |
 | `--include-private` | GitHub: also scan private repositories. |
-| `--github-api-url <url>` | GitHub: the API address of GitHub Enterprise. The default is `https://api.github.com`. |
+| `--github-api-url <url>` | GitHub: the GitHub API address. It must be `https://`. The default is `https://api.github.com`. |
 | `--read-ci` | Also read CI pipeline definitions. |
 | `--ai-review` | Use AI-enhanced detection: an LLM checks the agents the rules are not sure of. The command asks for the LLM settings (see below). |
 | `--max-ai-checks <n>` | The most AI checks in the scan, from 1 to 10,000 (default 1,000; also `AMP_AI_MAX_CHECKS`, which the option wins over). Needs `--ai-review`. |
 | `--yes` | Scan without asking to confirm the repository list, and with a scan token upload without asking (also `AMP_SHADOW_YES=1`; the older `AMP_SCAN_YES=1` still works). Needed without a terminal. |
 
-`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `AMP_URL` and `--github-api-url` accept `http://` or `https://` addresses.
+`--repos` takes at most 5000 names, given as `name` or `<org>/name`. `--github-api-url` accepts only `https://` addresses, so the GitHub token is never sent unencrypted. `AMP_URL` accepts `http://` or `https://` (local Docker Compose uses `http://host.docker.internal:9000`). When it is plain `http://`, `scan` and `upload` warn that the scan token will be sent to it unencrypted, before they use the token.
 
-The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it. When the GitHub address is plain `http://`, the command warns that the token will be sent to it unencrypted.
+The command asks in the terminal for the secrets Agent Manager never receives. In a terminal it shows one dot for each character typed or pasted (at most 24, then the count), never the characters, and then only how many it received; without key-by-key input it reads them like a password prompt. It asks for a GitHub token only with `--include-private` (a fine-grained token with read-only Contents access). `docker run -it` gives the command the terminal it needs. To skip the question, or to run without a terminal, export `GITHUB_TOKEN` in your shell and pass it to the container with `-e GITHUB_TOKEN`, which copies an exported variable into the container. A GitHub scan of public repositories also uses `GITHUB_TOKEN` when it is passed, for a higher API rate limit, but never asks for it.
 
 With `--ai-review`, the command then asks for the LLM it reviews with. In a terminal the provider is chosen from a menu (arrow keys, or `j`/`k`, and Enter); the other settings are typed, and Enter takes the default shown. Agent Manager never receives these settings or the key, and nothing is saved.
 
@@ -120,10 +120,18 @@ Without a scan token, the Done section ends with the next step instead:
 
 Colour is used only in a terminal, and not when `NO_COLOR` is set; the symbols become ASCII (`*`, `v`, `!`, `x`, `?`) when the terminal is not UTF-8. Without a terminal (`docker run` without `-t`, or CI), the output has the same sections in plain lines, with no colour, cursor movement or times, and each step of a repository (downloading, scanning, AI check) on a line of its own.
 
-`upload` uploads a saved `results-<scan id>.json`, one or more part files (sent in part order; they must be parts of the same results), or a `report.json` (from which it builds the same body, or byte-identical parts), with a scan token, such as after a network failure. After a direct upload stopped part-way, upload the part files it names, or `report.json` again: Agent Manager accepts a part it already has when it is identical. When the files given are only some of the parts, the command says how many parts Agent Manager has, and the scan stays pending until the rest are uploaded. It needs `AMP_URL` and `AMP_SCAN_TOKEN` (export it first, for example with `read -rs AMP_SCAN_TOKEN && export AMP_SCAN_TOKEN`, so it stays out of the shell history), with at least a minute left on the token, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
+`upload` uploads a saved `results-<scan id>.json`, one or more part files (sent in part order; they must be parts of the same results), or a `report.json` (from which it builds the same body, or byte-identical parts), with a scan token, such as after a network failure. After a direct upload stopped part-way, upload the part files it names, or `report.json` again: Agent Manager accepts a part it already has when it is identical. When the files given are only some of the parts, the command says how many parts Agent Manager has, and the scan stays pending until the rest are uploaded. It needs `AMP_URL`. After it checks the files, it asks for the scan token as `scan` does: with hidden input, shown as dots, so the token stays out of the shell history. A token already exported in `AMP_SCAN_TOKEN` and passed with `-e AMP_SCAN_TOKEN` is used without asking. Without a terminal, and on a terminal that would show the input, it stops and says to pass `-e AMP_SCAN_TOKEN`. The token needs at least a minute left, and the file must be for the scan ID given. Without a usable token, upload the results file in Agent Manager instead. In the folder that holds the file:
 
 ```bash
-docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… -e AMP_SCAN_TOKEN <image> upload --scan-id <id> /out/results-<id>.json
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/out" -e AMP_URL=… <image> upload --scan-id <id> /out/results-<id>.json
+```
+
+The question shows a dot for each character, and is then replaced by what it received:
+
+```text
+◆ Agent Manager
+  Scan token  ✓ received (846 characters)
+Uploaded to Agent Manager: scan succeeded, 6 agents saved.
 ```
 
 Only certain agents are in the results: those the rules prove, and, with AI-enhanced detection, those it confirms. Agents in test code never are. Each scan accepts results once.

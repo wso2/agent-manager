@@ -241,9 +241,10 @@ export async function cancelShadowScan(
 }
 
 /**
- * Deletes one finished scan, with its call results and its list of agents; the
- * agents found and their evidence are kept. A scan waiting for results, queued
- * or running gives 409.
+ * Deletes one finished scan, with its call results and its list of agents.
+ * Agents still found are kept; agents no longer found or deleted that no
+ * remaining scan lists are removed. A scan waiting for results, queued or
+ * running gives 409.
  */
 export async function deleteShadowScan(
   orgName: string | undefined,
@@ -290,7 +291,10 @@ export async function getShadowFinding(
   return res.json();
 }
 
-/** Deletes an agent, on every connection that found it. */
+/**
+ * Deletes an agent, on every connection that found it. The scans that found it keep only
+ * its name and source.
+ */
 export async function deleteShadowFinding(
   orgName: string | undefined,
   findingId: string,

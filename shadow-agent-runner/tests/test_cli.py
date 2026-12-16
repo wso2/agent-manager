@@ -173,6 +173,20 @@ def test_scan_of_another_provider_is_a_usage_error(
     assert message in capsys.readouterr().err
 
 
+def test_scan_with_a_plain_http_github_api_url_stops_before_any_prompt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def never(*args: object, **kwargs: object) -> int:
+        raise AssertionError("a plain http GitHub address must not start a scan or ask for a token")
+
+    monkeypatch.setattr("amp_shadow_runner.cli.run_scan", never)
+    monkeypatch.setenv("AMP_URL", "https://agent-manager.example.com")
+    monkeypatch.setenv("AMP_SCAN_TOKEN", _token(time.time() + 3600))
+    argv = ["scan", "--scan-id", "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f", "--github-org", "o", "--all-repos"]
+    assert main([*argv, "--include-private", "--github-api-url", "http://ghe.internal/api/v3"]) == ExitCode.CONFIG_ERROR
+    assert capsys.readouterr().err == "amp-shadow-runner: --github-api-url must start with https://.\n"
+
+
 @pytest.mark.parametrize(
     ("interrupt", "message"),
     [
