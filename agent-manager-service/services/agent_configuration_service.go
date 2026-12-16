@@ -4437,7 +4437,8 @@ func boundEnvironmentCount(config *models.AgentConfiguration) int {
 // config binds, as configProviderNames does for a request. An MCP config names the
 // proxy of each environment mapping and the environment-agnostic proxy it references
 // (MCPProxyRef), which is all it has when the proxy is not deployable anywhere yet. A
-// lookup that fails leaves that name out rather than failing the operation it records.
+// lookup that fails is logged and leaves that name out: the record is written after the
+// change, and a missing name must not fail an operation that already happened.
 func (s *agentConfigurationService) boundProviderNames(ctx context.Context, ouID string, config *models.AgentConfiguration) []string {
 	mappings := make(map[string]models.EnvModelConfigRequest)
 	for _, m := range config.EnvMCPMappings {
@@ -4446,23 +4447,38 @@ func (s *agentConfigurationService) boundProviderNames(ctx context.Context, ouID
 		}
 	}
 	if config.MCPProxyRef != nil && s.mcpProxyRepo != nil {
-		if proxy, err := s.mcpProxyRepo.GetByUUID(ctx, config.MCPProxyRef.MCPProxyUUID.String(), ouID); err == nil && proxy != nil {
+		proxy, err := s.mcpProxyRepo.GetByUUID(ctx, config.MCPProxyRef.MCPProxyUUID.String(), ouID)
+		switch {
+		case err == nil && proxy != nil:
 			mappings["mcp-ref"] = models.EnvModelConfigRequest{ProviderName: mcpProxyAuditName(proxy)}
+		case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
+			s.logger.Warn("Could not name the MCP proxy for the configuration's audit record",
+				"configUUID", config.UUID, "err", err)
 		}
 	}
-	handles := make(map[uuid.UUID]string)
+	providerIDs := make([]string, 0, len(config.EnvMappings))
 	for _, m := range config.EnvMappings {
-		if m.LLMProxy == nil || s.llmProviderRepo == nil {
-			continue
+		if m.LLMProxy != nil {
+			providerIDs = append(providerIDs, m.LLMProxy.ProviderUUID.String())
 		}
-		handle, seen := handles[m.LLMProxy.ProviderUUID]
-		if !seen {
-			if provider, err := s.llmProviderRepo.GetByUUID(m.LLMProxy.ProviderUUID.String(), ouID); err == nil && provider != nil && provider.Artifact != nil {
-				handle = provider.Artifact.Handle
+	}
+	handles := make(map[string]string)
+	if len(providerIDs) > 0 && s.llmProviderRepo != nil {
+		providers, err := s.llmProviderRepo.ListByUUIDs(ctx, providerIDs, ouID)
+		if err != nil {
+			s.logger.Warn("Could not name the LLM providers for the configuration's audit record",
+				"configUUID", config.UUID, "err", err)
+		}
+		for _, provider := range providers {
+			if provider.Artifact != nil {
+				handles[provider.UUID.String()] = provider.Artifact.Handle
 			}
-			handles[m.LLMProxy.ProviderUUID] = handle
 		}
-		mappings["llm:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: handle}
+	}
+	for _, m := range config.EnvMappings {
+		if m.LLMProxy != nil {
+			mappings["llm:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: handles[m.LLMProxy.ProviderUUID.String()]}
+		}
 	}
 	return configProviderNames(mappings)
 }
