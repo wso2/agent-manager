@@ -2611,6 +2611,7 @@ func (s *agentConfigurationService) processEnvRemoval(
 	agentName string,
 	policy placementPolicy,
 	existingVarNames map[string]string,
+	renamedAway []string,
 	isLastEnv bool,
 ) error {
 	proxyHandle := "<nil>"
@@ -2637,6 +2638,7 @@ func (s *agentConfigurationService) processEnvRemoval(
 			for _, t := range envConfigTemplates {
 				keysToRemove = append(keysToRemove, t.Name)
 			}
+			keysToRemove = append(keysToRemove, renamedAway...)
 			// Remove from the removed environment's ReleaseBinding.
 			if rbErr := s.ocClient.RemoveReleaseBindingEnvVars(ctx, ouID, projectName, agentName, envName, keysToRemove); rbErr != nil {
 				s.logger.Warn("failed to remove env vars from ReleaseBinding in Scenario D", "environment", envName, "err", rbErr)
@@ -3697,9 +3699,11 @@ func (s *agentConfigurationService) applyRenamedLLMEnvVars(
 			if !env.removed {
 				return nil, err
 			}
-			s.logger.Warn("Removing only the old LLM env var names from an environment the update removes",
+			// Left as it is: if the update fails before the removal step, the environment stays
+			// mapped and must keep working. The removal step clears its old names.
+			s.logger.Warn("Leaving the LLM env var names of an environment the update removes to the removal step",
 				"environment", env.envName, "err", err)
-			newVars = nil
+			continue
 		}
 		rewrites = append(rewrites, envRewrite{
 			envName: env.envName, newVars: newVars, touched: envVarKeysWith(changedOldKeys, newVars), saved: nil,
@@ -4379,9 +4383,15 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 
 	// Phase 1b — Rename env vars if requested (global rename across all environments).
 	// MCP configs never get here: Update hands them to updateMCPConfig above.
+	var namesBeforeRename map[string]string
 	if len(req.EnvironmentVariables) > 0 {
-		// Environments the request drops only lose the old names: processEnvRemoval below
-		// removes the new ones. Without EnvMappings every environment stays.
+		// An environment the request drops is renamed when it resolves and left as it is when
+		// it doesn't; processEnvRemoval below removes both its old and new names. Without
+		// EnvMappings every environment stays.
+		var err error
+		if namesBeforeRename, err = s.loadExistingVarNames(ctx, configUUID); err != nil {
+			return nil, err
+		}
 		var keptEnvs map[string]bool
 		if req.EnvMappings != nil {
 			keptEnvs = make(map[string]bool, len(req.EnvMappings))
@@ -4406,6 +4416,14 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if err != nil {
 		return nil, err
 	}
+	// Names the rename above replaced, which an environment it left as it is still holds.
+	var renamedAway []string
+	for key, name := range namesBeforeRename {
+		if existingVarNames[key] != name {
+			renamedAway = append(renamedAway, name)
+		}
+	}
+	sort.Strings(renamedAway)
 
 	// First env for internal-agent env var injection.
 	firstEnvName := ""
@@ -4524,7 +4542,7 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		}
 		removedEnvName := uuidToEnvName[mapping.EnvironmentUUID.String()]
 		isLastEnv := survivingEnvCount == 0
-		if err := s.processEnvRemoval(ctx, configUUID, mapping.EnvironmentUUID.String(), mapping, existingConfig.Name, removedEnvName, ouID, projectName, agentName, policy, existingVarNames, isLastEnv); err != nil {
+		if err := s.processEnvRemoval(ctx, configUUID, mapping.EnvironmentUUID.String(), mapping, existingConfig.Name, removedEnvName, ouID, projectName, agentName, policy, existingVarNames, renamedAway, isLastEnv); err != nil {
 			// HIGH-6: Phase 2-3 DB changes are already committed. Log enough information for manual reconciliation.
 			s.logger.Error(
 				"Partial update failure — manual reconciliation required",

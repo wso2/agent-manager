@@ -406,7 +406,8 @@ func TestLLMConfigRename_RemovedEnvironmentNeedsNoGateway(t *testing.T) {
 
 		require.Equal(t, 1, r.lastTx.commits)
 		requireVarNames(t, r.bindings["dev"], "LLM_BASE_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
-		requireVarNames(t, r.bindings["stage"], "OPENAI_API_KEY", "AGENT_OWN_VAR")
+		// Left for the removal step, so it keeps working if the update fails first.
+		requireVarNames(t, r.bindings["stage"], "OPENAI_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
 		requireVarNames(t, r.component, "LLM_BASE_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
 	})
 	t.Run("removed first environment: the Component keeps its own values", func(t *testing.T) {
