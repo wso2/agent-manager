@@ -15,7 +15,10 @@
 // under the License.
 package aigateway
 
-import "github.com/wso2/agent-manager/agent-manager-service/modkit"
+import (
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
+)
 
 // settings documents what the module reads with Runtime.Config, and what
 // "amp init ai-gateway" reads for the registration token it writes.
@@ -29,6 +32,7 @@ var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_SPAN_KEY_FILE", Description: "Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none."},
 	{Key: "SPAN_KEYS_FILE", Description: "Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none."},
 	{Key: "DEFAULT_GATEWAY_SECRET_DELIVERY", Default: "reference", Description: "The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts."},
+	{Key: "POLICY_HUB_BASE_URL", Default: gwconfig.DefaultPolicyHubBaseURL, Description: "The public policy hub's policies endpoint, merged into the LLM guardrail and MCP policy pickers; none disables it. Replaces the console's CONSOLE_GUARDRAILS_CATALOG_URL (console.guardrails_catalog_url), which is no longer read: move a custom hub URL here, or set none to turn the hub off."},
 	{Key: "A2A_CARD_FETCH_DIAL_ADDR", Description: "host:port every A2A agent card fetch dials instead of the card URL's host."},
 	{Key: "MANIFEST_CACHE_BACKEND", Default: "memory", Description: "Where deployment manifests are cached: memory or redis."},
 	{Key: "MANIFEST_CACHE_REDIS_HOST", Description: "Redis host for the manifest cache."},

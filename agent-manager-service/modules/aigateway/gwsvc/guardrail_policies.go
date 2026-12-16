@@ -50,6 +50,8 @@ var nonGuardrailPolicies = map[string]bool{
 	"request-rewrite":          true,
 	"set-headers":              true,
 	"subscription-validation":  true,
+	// MCP subscription-plan rate limiting, as subscription-validation.
+	"subscription-tool-ratelimit": true,
 	// Auth to the upstream, request transformation and routing.
 	"aws-authentication":                 true,
 	"oauth2-generator":                   true,

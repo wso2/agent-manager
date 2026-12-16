@@ -101,7 +101,7 @@ describeHttpCases("MCP proxy API", httpMocks, [
   },
   {
     name: "listAvailableMCPPolicies",
-    call: () => listAvailableMCPPolicies({ orgName: "acme corp" }, getToken),
+    call: () => listAvailableMCPPolicies({ orgName: "acme corp" }, undefined, getToken),
     method: "GET", url: `${PROXIES}/policies`,
   },
   {
@@ -325,5 +325,33 @@ describe("hydrateProxyFromServer", () => {
 
   it("leaves the proxy as it is without a server", () => {
     expect(hydrateProxyFromServer(flatProxy, undefined)).toEqual(flatProxy);
+  });
+});
+
+describe("listAvailableMCPPolicies", () => {
+  it("scopes the catalog to the proxy when given one", async () => {
+    await listAvailableMCPPolicies({ orgName: "org" }, { proxyId: "orders" });
+    expect(mockGET.mock.calls[0][1]?.searchParams).toEqual({ proxyId: "orders" });
+  });
+
+  it("treats an empty proxyId as no proxy", async () => {
+    await listAvailableMCPPolicies({ orgName: "org" }, { proxyId: "" });
+    expect(mockGET.mock.calls[0][1]?.searchParams).toBeUndefined();
+  });
+
+  it("sends environmentUuid together with proxyId", async () => {
+    await listAvailableMCPPolicies(
+      { orgName: "org" },
+      { proxyId: "orders", environmentUuid: "env-1" },
+    );
+    expect(mockGET.mock.calls[0][1]?.searchParams).toEqual({
+      proxyId: "orders",
+      environmentUuid: "env-1",
+    });
+  });
+
+  it("treats an empty environmentUuid as unset", async () => {
+    await listAvailableMCPPolicies({ orgName: "org" }, { environmentUuid: "" });
+    expect(mockGET.mock.calls[0][1]?.searchParams).toBeUndefined();
   });
 });

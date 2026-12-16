@@ -22,9 +22,10 @@ import type {
   GetMCPProxyPathParams,
   GetProjectMCPProxyPathParams,
   ListAvailableMCPPoliciesPathParams,
+  ListAvailableMCPPoliciesQuery,
+  PolicyCatalogResponse,
   ListMCPProxiesPathParams,
   ListMCPProxiesQuery,
-  MCPPolicyAvailabilityResponse,
   MCPProxy,
   MCPProxyDocument,
   MCPProxyDocumentList,
@@ -72,12 +73,22 @@ export async function listMCPProxies(
 
 export async function listAvailableMCPPolicies(
   _params: ListAvailableMCPPoliciesPathParams,
+  query?: ListAvailableMCPPoliciesQuery,
   getToken?: () => Promise<string>,
-): Promise<MCPPolicyAvailabilityResponse> {
+): Promise<PolicyCatalogResponse> {
   const token = getToken ? await getToken() : undefined;
+
+  const searchParams: Record<string, string> = {};
+  if (query?.proxyId) {
+    searchParams.proxyId = query.proxyId;
+  }
+  if (query?.environmentUuid) {
+    searchParams.environmentUuid = query.environmentUuid;
+  }
 
   const res = await httpGET(`${PROXIES}/policies`, {
     token,
+    searchParams: Object.keys(searchParams).length ? searchParams : undefined,
   });
   if (!res.ok) throw await res.json();
   return res.json();

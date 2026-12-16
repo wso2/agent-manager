@@ -39,16 +39,6 @@ export interface MCPProxyPolicy {
   params?: Record<string, unknown>;
 }
 
-export interface MCPPolicyAvailableItem {
-  name: string;
-  version: string;
-}
-
-export interface MCPPolicyAvailabilityResponse {
-  count: number;
-  list: MCPPolicyAvailableItem[];
-}
-
 /**
  * MCPEndpointConfig is the configuration of a single MCP proxy endpoint: the gateway settings
  * (resilience, policies, security) the proxy's MCP server is served with. The upstream, the
@@ -266,6 +256,15 @@ export type GetProjectMCPProxyPathParams = OrgProjPathParams & { proxyId: string
 export type UpdateMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type ListMCPProxiesPathParams = OrgPathParams;
 export type ListAvailableMCPPoliciesPathParams = OrgPathParams;
+export interface ListAvailableMCPPoliciesQuery {
+  /** MCP proxy handle; scopes availability to the gateways the proxy is deployed on. */
+  proxyId?: string;
+  /**
+   * Environment UUID; used with proxyId to scope availability to the gateways
+   * the proxy is deployed on in that environment.
+   */
+  environmentUuid?: string;
+}
 export type ListMCPProxiesQuery = ListQuery & {
   /**
    * OpenChoreo project name. When set, the list also includes that project's

@@ -23,13 +23,16 @@ const hoisted = vi.hoisted(() => ({
   catalog: [] as unknown[],
 }));
 
-vi.mock("@agent-management-platform/api-client", () => ({
+vi.mock("@agent-management-platform/api-client", async () => ({
+  normalizePolicyVersionToMajor: (
+    await import("../../../../../../libs/api-client/src/ai-gateway/utils/policyVersion")
+  ).normalizePolicyVersionToMajor,
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useLLMPoliciesCatalog: () => ({ data: { data: hoisted.catalog } }),
 }));
 
-// The real drawer fetches the catalog and policy definitions itself; this stub
+// The real drawer has its own tests (see LLMProviderGuardrailsTab.availability.test.tsx); this stub
 // shows what it was opened for and submits a fixed choice.
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -96,8 +99,8 @@ beforeEach(() => {
   onUpdate.mockReset();
   onUpdate.mockResolvedValue(makeProvider());
   hoisted.catalog = [
-    { name: "pii-masking", version: "v1.0.0", displayName: "PII Masking" },
-    { name: "word-count", version: "1.2.0", displayName: "Word Count" },
+    { name: "pii-masking", version: "v1.0.0", displayName: "PII Masking", status: "installed" },
+    { name: "word-count", version: "1.2.0", displayName: "Word Count", status: "installed" },
   ];
 });
 

@@ -96,7 +96,15 @@ type guardrailItem struct {
 type listLLMGuardrailsOutput struct {
 	Total      int             `json:"total"`
 	Guardrails []guardrailItem `json:"guardrails"`
+	// AvailabilityKnown is false when no gateway has reported its policies yet; the list is then the full catalog,
+	// whether or not a gateway has each guardrail installed.
+	AvailabilityKnown bool   `json:"availability_known"`
+	Note              string `json:"note,omitempty"`
 }
+
+const guardrailAvailabilityUnknownNote = "No gateway has reported its policies yet, so these are all known guardrails and it is not known " +
+	"which are installed. Availability is checked once a gateway reports."
+
 type providerDeploymentItem struct {
 	GatewayID string `json:"gateway_id"`
 	Success   bool   `json:"success"`
@@ -454,9 +462,21 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 		if err != nil {
 			return nil, wrapToolError("list_llm_guardrails", err)
 		}
-		var policies []gwmodels.LLMPolicyDefinition
+		var policies []gwmodels.PolicyCatalogItem
+		known := resp == nil || resp.AvailabilityKnown
+		note := ""
+		if !known {
+			note = guardrailAvailabilityUnknownNote
+		}
 		if resp != nil {
-			policies = resp.List
+			for _, p := range resp.List {
+				// The catalog also lists policies no gateway has installed; only
+				// installed ones can be attached, unless no gateway has reported
+				// yet and installed vs not is unknown.
+				if !known || p.Status == gwmodels.PolicyCatalogStatusInstalled {
+					policies = append(policies, p)
+				}
+			}
 		}
 
 		// One guardrail with its schema. The full list with every schema runs to
@@ -466,7 +486,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 			for _, p := range policies {
 				if p.Name == name && gwsvc.IsGuardrailPolicy(p.Name) {
 					item := guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description, ParamsSchema: p.Parameters}
-					return listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}}, nil
+					return listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}, AvailabilityKnown: known, Note: note}, nil
 				}
 			}
 			return nil, fmt.Errorf("list_llm_guardrails: no guardrail named %q. Call list_llm_guardrails without name to see valid guardrails", name)
@@ -479,7 +499,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 			}
 			items = append(items, guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description})
 		}
-		return listLLMGuardrailsOutput{Total: len(items), Guardrails: items}, nil
+		return listLLMGuardrailsOutput{Total: len(items), Guardrails: items, AvailabilityKnown: known, Note: note}, nil
 	}
 }
 
@@ -512,7 +532,9 @@ func validateGuardrails(guardrails []guardrailInput) error {
 // provider's gateways report; a provider placed on no gateway yet is checked
 // against the org's gateways, where it can be deployed. That choice is the
 // service's, by placement: a provider whose gateways report no guardrails is
-// not checked against the org's.
+// not checked against the org's. If no gateway has reported its policies at
+// all, installation is unknown and not checked: any catalog guardrail at a
+// matching major version is accepted.
 func requireAvailableGuardrails(
 	ctx context.Context, toolName string, handler LLMProviderToolsetHandler, ouID, providerID string, guardrails []gwmodels.LLMPolicy,
 ) error {
@@ -522,15 +544,23 @@ func requireAvailableGuardrails(
 	if handler == nil {
 		return fmt.Errorf("%s: guardrail lookup is not available", toolName)
 	}
-	resp, err := handler.ListDeployableLLMGuardrails(ctx, ouID, providerID)
+	resp, err := handler.ListLLMGuardrails(ctx, ouID, providerID)
 	if err != nil {
 		return wrapToolError(toolName, err)
+	}
+	// Availability is unknown because a gateway's manifest could not be read, not because none has reported:
+	// accepting a guardrail then could add one that gateway lacks.
+	if resp != nil && resp.ManifestReadFailed {
+		return fmt.Errorf("%s: could not read the policies of every gateway of the provider, so the guardrails "+
+			"cannot be checked. Try again shortly", toolName)
 	}
 	versions := map[string][]string{}
 	schemas := map[string]map[string]any{}
 	if resp != nil {
+		// When no gateway has reported yet, installed vs not is unknown: a catalog guardrail is accepted whatever its
+		// status, so a gateway that has not reported does not block the request.
 		for _, p := range resp.List {
-			if gwsvc.IsGuardrailPolicy(p.Name) {
+			if (!resp.AvailabilityKnown || p.Status == gwmodels.PolicyCatalogStatusInstalled) && gwsvc.IsGuardrailPolicy(p.Name) {
 				versions[p.Name] = append(versions[p.Name], p.Version)
 				schemas[p.Name+"@"+p.Version] = p.Parameters
 			}
@@ -545,11 +575,13 @@ func requireAvailableGuardrails(
 			return fmt.Errorf("%s: no guardrail named %q is available on the provider's gateways. "+
 				"Call list_llm_guardrails with provider_id to see valid guardrails", toolName, g.Name)
 		}
-		if !slices.Contains(available, g.Version) {
+		i := slices.IndexFunc(available, func(v string) bool { return sameMajorVersion(v, g.Version) })
+		if i < 0 {
 			return fmt.Errorf("%s: %s version %s is not available on the provider's gateways; available: %s version %s",
 				toolName, g.Name, g.Version, g.Name, strings.Join(available, ", "))
 		}
-		if err := validateGuardrailParams(schemas[g.Name+"@"+g.Version], g.Paths[0].Params); err != nil {
+		// The schema of the installed version of the same major the request matched.
+		if err := validateGuardrailParams(schemas[g.Name+"@"+available[i]], g.Paths[0].Params); err != nil {
 			return fmt.Errorf("%s: params of %s do not match its params_schema: %v. "+
 				"Call list_llm_guardrails with name %q to see the schema", toolName, g.Name, err, g.Name)
 		}
@@ -593,6 +625,20 @@ func compileParamsSchema(schema map[string]any) *jsonschema.Resolved {
 		return nil
 	}
 	return resolved
+}
+
+// sameMajorVersion reports whether two policy versions share a major version: "v1", "v1.0.2" and "1.3.0" all do.
+// The catalog lists one installed version per guardrail, and a gateway serves any version of the major it has.
+func sameMajorVersion(a, b string) bool {
+	return guardrailMajor(a) == guardrailMajor(b)
+}
+
+// guardrailMajor returns the major segment of a version, without any leading "v"/"V".
+func guardrailMajor(version string) string {
+	version = strings.TrimSpace(version)
+	version = strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V")
+	major, _, _ := strings.Cut(version, ".")
+	return major
 }
 
 // credentialParamNames are parameter names, lowercased with separators
