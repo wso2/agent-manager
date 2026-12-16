@@ -750,6 +750,29 @@ assert_cm "a large stored agents cap from a values file renders as an integer" \
   SHADOW_AGENTS_MAX_STORED_AGENTS "5000000" -f "$SHADOW_STORED_VALUES"
 rm -f "$SHADOW_STORED_VALUES"
 
+# --- shadow scan slots -----------------------------------------------------------
+assert_cm "each pod scans 8 connections at once by default" SHADOW_AGENTS_SCAN_SLOTS "8"
+assert_cm "an organization has 2 connections scanned at once by default" SHADOW_AGENTS_ORG_CONNECTION_LIMIT "2"
+assert_cm "an organization has 1 while another waits by default" SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY "1"
+assert_cm "an install can change the scan slots" SHADOW_AGENTS_SCAN_SLOTS "4" \
+  --set agentManagerService.config.shadowAgents.scanSlots=4
+SHADOW_SLOTS_VALUES="$(mktemp)"
+cat >"$SHADOW_SLOTS_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      scanSlots: 2000000
+      orgConnectionLimit: 3000000
+      orgConnectionLimitBusy: 1000000
+EOF
+assert_cm "large scan slots from a values file render as an integer" \
+  SHADOW_AGENTS_SCAN_SLOTS "2000000" -f "$SHADOW_SLOTS_VALUES"
+assert_cm "a large organization limit from a values file renders as an integer" \
+  SHADOW_AGENTS_ORG_CONNECTION_LIMIT "3000000" -f "$SHADOW_SLOTS_VALUES"
+assert_cm "a large busy organization limit from a values file renders as an integer" \
+  SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY "1000000" -f "$SHADOW_SLOTS_VALUES"
+rm -f "$SHADOW_SLOTS_VALUES"
+
 # --- Go memory limit -----------------------------------------------------------
 # The API gets its container's memory limit, in bytes, to set the Go memory
 # limit from; without a limit the downward API would give the node's memory,

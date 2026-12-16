@@ -329,6 +329,19 @@ agentManagerService:
       # and scan results uploads and publishes are answered 409; platform
       # scans are never refused.
       maxStoredAgents: 50000
+      # How many connections of platform scans each agent-manager-service
+      # pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS).
+      # Each holds what its platform returns in memory until it is saved, so
+      # raise it only with the pod's memory limit.
+      scanSlots: 8
+      # How many connections of one organization's scan are scanned at once,
+      # on all pods together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT).
+      orgConnectionLimit: 2
+      # The organization limit while another organization's scan waits with
+      # none of its connections being scanned
+      # (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY). At most orgConnectionLimit.
+      # Connections already being scanned are never stopped.
+      orgConnectionLimitBusy: 1
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

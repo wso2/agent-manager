@@ -299,6 +299,35 @@ type ShadowScanPart struct {
 
 func (ShadowScanPart) TableName() string { return "shadow_scan_parts" }
 
+// Scan task statuses.
+const (
+	ShadowScanTaskQueued  = "queued"
+	ShadowScanTaskRunning = "running"
+	ShadowScanTaskDone    = "done"
+)
+
+// ShadowScanTask is one connection's part of a queued or running cloud scan.
+// Scan workers claim tasks, not scans, so the connections of one scan can run
+// on several service replicas and organizations share the workers fairly.
+type ShadowScanTask struct {
+	ID     uuid.UUID `gorm:"column:id;primaryKey;type:uuid;default:gen_random_uuid()"`
+	ScanID uuid.UUID `gorm:"column:scan_id;type:uuid;not null"`
+	OUID   string    `gorm:"column:ou_id;not null"`
+	// ConnectionID is the connection as the scan's connection_ids lists it.
+	ConnectionID string `gorm:"column:connection_id;not null"`
+	Status       string `gorm:"column:status;not null"`
+	// Attempts counts the claims of the task. A worker passes the value of
+	// its claim with every write, a fencing token, so a worker whose lease
+	// ran out and was taken over changes nothing.
+	Attempts     int        `gorm:"column:attempts;not null"`
+	ClaimedUntil *time.Time `gorm:"column:claimed_until"`
+	CreatedAt    time.Time  `gorm:"column:created_at;not null"`
+	StartedAt    *time.Time `gorm:"column:started_at"`
+	FinishedAt   *time.Time `gorm:"column:finished_at"`
+}
+
+func (ShadowScanTask) TableName() string { return "shadow_scan_tasks" }
+
 // ShadowScanOptions are the choices made in Generate command for a source
 // code scan. Cloud scans have none.
 type ShadowScanOptions struct {

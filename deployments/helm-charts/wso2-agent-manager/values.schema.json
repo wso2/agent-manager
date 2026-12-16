@@ -903,6 +903,30 @@
                   "required": [],
                   "title": "maxStoredAgents",
                   "type": "integer"
+                },
+                "scanSlots": {
+                  "default": 8,
+                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scanSlots",
+                  "type": "integer"
+                },
+                "orgConnectionLimit": {
+                  "default": 2,
+                  "description": "How many connections of one organization's scan are scanned at once, on all pods together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT).",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "orgConnectionLimit",
+                  "type": "integer"
+                },
+                "orgConnectionLimitBusy": {
+                  "default": 1,
+                  "description": "The organization limit while another organization's scan waits with none of its connections being scanned (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY). At most orgConnectionLimit; connections already being scanned are never stopped.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "orgConnectionLimitBusy",
+                  "type": "integer"
                 }
               },
               "required": [],

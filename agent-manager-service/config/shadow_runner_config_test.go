@@ -454,3 +454,62 @@ func TestValidateShadowAgentsUploadLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadEnvs_ShadowAgentsScanLimits(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "")
+	loadEnvs()
+	if config.ShadowAgentsScanSlots != 8 || config.ShadowAgentsOrgConnectionLimit != 2 ||
+		config.ShadowAgentsOrgConnectionLimitBusy != 1 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 8, 2, 1 by default", config.ShadowAgentsScanSlots,
+			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	}
+
+	t.Setenv("SHADOW_AGENTS_SCAN_SLOTS", "3")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", "4")
+	t.Setenv("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", "2")
+	loadEnvs()
+	if config.ShadowAgentsScanSlots != 3 || config.ShadowAgentsOrgConnectionLimit != 4 ||
+		config.ShadowAgentsOrgConnectionLimitBusy != 2 {
+		t.Errorf("scan slots, org limit, busy limit = %d, %d, %d, want 3, 4, 2", config.ShadowAgentsScanSlots,
+			config.ShadowAgentsOrgConnectionLimit, config.ShadowAgentsOrgConnectionLimitBusy)
+	}
+}
+
+func TestValidateShadowAgentsScanLimits(t *testing.T) {
+	for _, tc := range []struct {
+		slots, limit, busy int
+		wantErrs           int
+	}{
+		{8, 2, 1, 0},
+		{1, 1, 1, 0},
+		{0, 2, 1, 1},
+		{8, 0, 1, 2}, // the busy limit is also above the usual one
+		{8, 2, 0, 1},
+		{8, 2, 3, 1},
+		{-1, -1, -1, 3},
+	} {
+		r := &configReader{}
+		validateShadowAgentsScanLimits(&Config{
+			ShadowAgentsScanSlots: tc.slots, ShadowAgentsOrgConnectionLimit: tc.limit,
+			ShadowAgentsOrgConnectionLimitBusy: tc.busy,
+		}, r)
+		if len(r.errors) != tc.wantErrs {
+			t.Errorf("slots %d, limit %d, busy %d: errors = %v, want %d", tc.slots, tc.limit, tc.busy, r.errors, tc.wantErrs)
+		}
+	}
+}

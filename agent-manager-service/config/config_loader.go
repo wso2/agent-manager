@@ -345,9 +345,13 @@ func loadEnvs() {
 	config.ShadowAgentsInventoryUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", 10))
 	config.ShadowAgentsResultUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", 30))
 	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
+	config.ShadowAgentsScanSlots = int(r.readOptionalInt64("SHADOW_AGENTS_SCAN_SLOTS", 8))
+	config.ShadowAgentsOrgConnectionLimit = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT", 2))
+	config.ShadowAgentsOrgConnectionLimitBusy = int(r.readOptionalInt64("SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", 1))
 	if config.ShadowAgentsEnabled {
 		validateShadowAgentsMaxConcurrentUploads(config, r)
 		validateShadowAgentsUploadLimits(config, r)
+		validateShadowAgentsScanLimits(config, r)
 	}
 
 	config.TLSConfig = TLSConfig{
@@ -793,6 +797,28 @@ func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
 		if l.n < 1 {
 			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
 		}
+	}
+}
+
+// validateShadowAgentsScanLimits refuses a platform scan limit below 1, which
+// would scan nothing, and a busy organization limit above the usual one.
+func validateShadowAgentsScanLimits(cfg *Config, r *configReader) {
+	for _, l := range []struct {
+		name string
+		n    int
+	}{
+		{"SHADOW_AGENTS_SCAN_SLOTS", cfg.ShadowAgentsScanSlots},
+		{"SHADOW_AGENTS_ORG_CONNECTION_LIMIT", cfg.ShadowAgentsOrgConnectionLimit},
+		{"SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY", cfg.ShadowAgentsOrgConnectionLimitBusy},
+	} {
+		if l.n < 1 {
+			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
+		}
+	}
+	if cfg.ShadowAgentsOrgConnectionLimitBusy > cfg.ShadowAgentsOrgConnectionLimit {
+		r.errors = append(r.errors, fmt.Errorf(
+			"SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY (%d) must not be above SHADOW_AGENTS_ORG_CONNECTION_LIMIT (%d)",
+			cfg.ShadowAgentsOrgConnectionLimitBusy, cfg.ShadowAgentsOrgConnectionLimit))
 	}
 }
 

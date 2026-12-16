@@ -1352,11 +1352,20 @@ func (f *fakeShadowConnector) Test(context.Context, sa.Connection) models.Shadow
 }
 
 type shadowScannerHarness struct {
-	mu       sync.Mutex
-	applied  map[string]repositories.ShadowConnectionApply
+	mu   sync.Mutex
+	scan models.ShadowScan
+	// tasks are the scan's tasks, one per connection that has no final
+	// result yet; claimed and done say which a worker claimed or ended.
+	tasks   []models.ShadowScanTask
+	claimed map[uuid.UUID]bool
+	done    map[uuid.UUID]bool
+	// results are the scan's stored results, by connection.
+	results map[string]models.ShadowScanConnectionResult
+	applied map[string]repositories.ShadowConnectionApply
+	// finished is the scan as its last task finished it.
 	finished *models.ShadowScan
 	// progress is every progress write, in order.
-	progress [][]models.ShadowScanConnectionResult
+	progress []models.ShadowScanConnectionResult
 	// cancelled makes the scan no longer running, as a user's cancel does.
 	cancelled bool
 	repo      *repomocks.ShadowAgentRepositoryMock
@@ -1368,17 +1377,78 @@ func (h *shadowScannerHarness) cancel() {
 	h.cancelled = true
 }
 
-// newShadowScannerHarness runs one claimed scan over conns with an in-memory
-// repository that records what each connection applied.
+// orderedResults returns the scan's results in its connections' order, a
+// connection with none queued. Call it with h.mu held.
+func (h *shadowScannerHarness) orderedResults() []models.ShadowScanConnectionResult {
+	out := make([]models.ShadowScanConnectionResult, 0, len(h.scan.ConnectionIDs))
+	for _, id := range h.scan.ConnectionIDs {
+		r, ok := h.results[id]
+		if !ok {
+			r = models.ShadowScanConnectionResult{ConnectionID: id, Outcome: models.ShadowConnectionQueued}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// newShadowScannerHarness runs one scan over conns with an in-memory
+// repository that hands out a task per connection the scan has no final
+// result for (claimed with the scan's attempts), and records what each
+// connection applied. Like the repository, the last task to finish finishes
+// the scan, and a connection keeps no more agents than the scan has left.
 func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConnection) *shadowScannerHarness {
-	h := &shadowScannerHarness{applied: map[string]repositories.ShadowConnectionApply{}}
+	h := &shadowScannerHarness{
+		scan: scan, claimed: map[uuid.UUID]bool{}, done: map[uuid.UUID]bool{},
+		results: map[string]models.ShadowScanConnectionResult{}, applied: map[string]repositories.ShadowConnectionApply{},
+	}
+	for _, r := range scan.Results {
+		h.results[r.ConnectionID] = r
+	}
+	for _, id := range scan.ConnectionIDs {
+		if r, ok := h.results[id]; ok && r.Outcome != models.ShadowConnectionQueued && r.Outcome != models.ShadowConnectionRunning {
+			continue
+		}
+		h.tasks = append(h.tasks, models.ShadowScanTask{
+			ID: uuid.New(), ScanID: scan.ID, OUID: scan.OUID, ConnectionID: id,
+			Status: models.ShadowScanTaskQueued, Attempts: scan.Attempts,
+		})
+	}
 	byID := map[uuid.UUID]models.ShadowConnection{}
 	for _, c := range conns {
 		byID[c.ID] = c
 	}
+	live := func(refs []repositories.ShadowScanTaskRef) []uuid.UUID {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		out := []uuid.UUID{}
+		for _, r := range refs {
+			if !h.cancelled && !h.done[r.ID] {
+				out = append(out, r.ID)
+			}
+		}
+		return out
+	}
 	h.repo = &repomocks.ShadowAgentRepositoryMock{
-		ClaimDueScansFunc: func(context.Context, time.Time, time.Duration, int) ([]models.ShadowScan, error) {
-			return []models.ShadowScan{scan}, nil
+		ClaimScanTasksFunc: func(
+			_ context.Context, _ time.Time, _ time.Duration, limits repositories.ShadowScanClaimLimits,
+		) ([]repositories.ShadowClaimedTask, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			out := []repositories.ShadowClaimedTask{}
+			for _, t := range h.tasks {
+				if len(out) == limits.Slots {
+					break
+				}
+				if h.claimed[t.ID] {
+					continue
+				}
+				h.claimed[t.ID] = true
+				t.Status = models.ShadowScanTaskRunning
+				s := h.scan
+				s.Results = h.orderedResults()
+				out = append(out, repositories.ShadowClaimedTask{Task: t, Scan: s})
+			}
+			return out, nil
 		},
 		GetConnectionFunc: func(_ context.Context, _ string, id uuid.UUID) (*models.ShadowConnection, error) {
 			c, ok := byID[id]
@@ -1393,14 +1463,49 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 		},
 		// As the repository does, a result of a scan no longer running is
 		// refused and nothing is written.
-		ApplyConnectionResultFunc: func(_ context.Context, in repositories.ShadowConnectionApply) (int, error) {
+		FinishScanTaskFunc: func(_ context.Context, in repositories.ShadowConnectionApply) (repositories.ShadowScanTaskFinish, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			if in.Result != nil && h.cancelled {
-				return 0, utils.ErrShadowScanNotRunning
+			if h.cancelled || h.done[in.Task.ID] {
+				return repositories.ShadowScanTaskFinish{}, utils.ErrShadowScanNotRunning
 			}
-			h.applied[in.ConnectionID.String()] = in
-			return len(in.Findings), nil
+			var connID string
+			for _, t := range h.tasks {
+				if t.ID == in.Task.ID {
+					connID = t.ConnectionID
+				}
+			}
+			out := repositories.ShadowScanTaskFinish{}
+			result := *in.Result
+			if in.MaxScanAgents > 0 {
+				other := 0
+				for id, r := range h.results {
+					if id != connID {
+						other += r.FindingsCount
+					}
+				}
+				if left := max(in.MaxScanAgents-other, 0); len(in.Findings) > left {
+					in.Findings, in.Complete, out.LimitReached = in.Findings[:left], false, true
+					if in.OverLimitResult != nil {
+						result = *in.OverLimitResult
+					}
+				}
+			}
+			result.FindingsCount = len(in.Findings)
+			out.Written = len(in.Findings)
+			h.results[connID] = result
+			h.applied[connID] = in
+			h.done[in.Task.ID] = true
+			if len(h.done) < len(h.tasks) {
+				return out, nil
+			}
+			finished := h.scan
+			finished.Results = h.orderedResults()
+			finished.Status = repositories.ShadowScanFinalStatus(finished.Results)
+			finished.FindingsCount = repositories.ShadowResultsFindingsCount(finished.Results)
+			h.finished = &finished
+			out.ScanFinished, out.ScanStatus, out.ScanFindings = true, finished.Status, finished.FindingsCount
+			return out, nil
 		},
 		ListOrgFindingsFunc: func(context.Context, string) ([]models.ShadowFinding, error) { return []models.ShadowFinding{}, nil },
 		ApplyCorrelationFunc: func(context.Context, string, map[uuid.UUID][]models.ShadowFindingRelation,
@@ -1408,35 +1513,23 @@ func newShadowScannerHarness(scan models.ShadowScan, conns ...models.ShadowConne
 		) error {
 			return nil
 		},
-		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) (bool, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if h.cancelled {
-				return false, nil
-			}
-			h.finished = s
-			return true, nil
+		RenewScanTaskLeasesFunc: func(_ context.Context, refs []repositories.ShadowScanTaskRef, _ time.Time) ([]uuid.UUID, error) {
+			return live(refs), nil
 		},
-		RenewScanLeaseFunc: func(context.Context, uuid.UUID, int, time.Time) (bool, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return !h.cancelled, nil
+		LiveScanTasksFunc: func(_ context.Context, refs []repositories.ShadowScanTaskRef) ([]uuid.UUID, error) {
+			return live(refs), nil
 		},
-		UpdateScanProgressFunc: func(
-			_ context.Context, _ uuid.UUID, _ int, results []models.ShadowScanConnectionResult,
+		UpdateScanTaskProgressFunc: func(
+			_ context.Context, ref repositories.ShadowScanTaskRef, result models.ShadowScanConnectionResult,
 		) (bool, error) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			if h.cancelled {
+			if h.cancelled || h.done[ref.ID] {
 				return false, nil
 			}
-			h.progress = append(h.progress, results)
+			h.progress = append(h.progress, result)
+			h.results[result.ConnectionID] = result
 			return true, nil
-		},
-		ScanRunningFunc: func(context.Context, uuid.UUID, int) (bool, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			return !h.cancelled, nil
 		},
 	}
 	return h
@@ -1526,36 +1619,40 @@ func TestShadowScannerCompleteListing(t *testing.T) {
 	}
 }
 
+// A connection whose task was claimed more than shadowScanMaxAttempts times
+// is given up: it fails without running, and as the scan's only connection
+// it fails the scan.
 func TestShadowScannerGivesUpAfterMaxAttempts(t *testing.T) {
-	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: shadowScanMaxAttempts + 1, ConnectionIDs: []string{uuid.New().String()}}
-	var finished *models.ShadowScan
-	repo := &repomocks.ShadowAgentRepositoryMock{
-		ClaimDueScansFunc: func(context.Context, time.Time, time.Duration, int) ([]models.ShadowScan, error) {
-			return []models.ShadowScan{scan}, nil
+	c := shadowTestConnection(t, "c")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: shadowScanMaxAttempts + 1, ConnectionIDs: []string{c.ID.String()}}
+	h := newShadowScannerHarness(scan, c)
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scan: func(sa.Connection) *sa.Result {
+			t.Error("a given up connection is not scanned")
+			return &sa.Result{}
 		},
-		FinishScanFunc: func(_ context.Context, s *models.ShadowScan) (bool, error) {
-			finished = s
-			return true, nil
-		},
-		ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
-			return []models.ShadowConnection{}, nil
-		},
-	}
-	NewShadowAgentScanner(repo, ShadowConnectors{}, shadowTestKey, discardLogger()).RunOnce(context.Background())
-	require.NotNil(t, finished)
-	assert.Equal(t, models.ShadowScanFailed, finished.Status)
+	}}
+	NewShadowAgentScanner(h.repo, connectors, shadowTestKey, discardLogger()).RunOnce(context.Background())
+	require.NotNil(t, h.finished)
+	assert.Equal(t, models.ShadowScanFailed, h.finished.Status)
+	assert.Contains(t, h.finished.Results[0].Message, "gave up")
+	assert.Equal(t, "c", h.finished.Results[0].ConnectionName, "a given up connection gets its name")
 }
 
-// TestShadowScannerLeavesPendingScans: a tick only claims queued (and
-// orphaned running) scans. A pending source code scan never expires; it waits
-// for its results until they are published or uploaded, or it is cancelled.
-// Every other repository func is nil, so any other call panics.
+// TestShadowScannerLeavesPendingScans: a run claims only tasks, which only
+// queued and running cloud scans have. A pending source code scan never
+// expires; it waits for its results until they are published or uploaded, or
+// it is cancelled. Every other repository func is nil, so any other call
+// panics.
 func TestShadowScannerLeavesPendingScans(t *testing.T) {
 	claimed := 0
 	repo := &repomocks.ShadowAgentRepositoryMock{
-		ClaimDueScansFunc: func(context.Context, time.Time, time.Duration, int) ([]models.ShadowScan, error) {
+		ClaimScanTasksFunc: func(
+			context.Context, time.Time, time.Duration, repositories.ShadowScanClaimLimits,
+		) ([]repositories.ShadowClaimedTask, error) {
 			claimed++
-			return nil, nil
+			return []repositories.ShadowClaimedTask{}, nil
 		},
 	}
 	scanner := NewShadowAgentScanner(repo, ShadowConnectors{}, shadowTestKey, discardLogger())

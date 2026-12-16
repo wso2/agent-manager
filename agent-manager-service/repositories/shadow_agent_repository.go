@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,17 +62,59 @@ type ShadowConnectionApply struct {
 	// repositories) the scan could not finish; when Complete, their agents
 	// and evidence are left as they are. Empty for cloud scans.
 	UnfinishedScopes []string
-	// Result, when set, is the connection's final result in a running cloud
-	// scan, stored at ResultIndex of the scan's results in the same
-	// transaction (its FindingsCount set to the agents written). The scan
-	// must still be running under Attempt: otherwise nothing is written and
-	// ApplyConnectionResult fails with utils.ErrShadowScanNotRunning.
-	Result      *models.ShadowScanConnectionResult
-	ResultIndex int
-	// Attempt is the scan's attempts value when the worker claimed it, used
-	// with Result as a fencing token: a worker whose lease another worker
-	// took over (which raised attempts) writes nothing.
+	// Task and Result are for FinishScanTask: the claimed task of a running
+	// cloud scan, and its connection's final result, stored in the scan's
+	// results in the same transaction (its FindingsCount set to the agents
+	// written). ApplyConnectionResult ignores them.
+	Task   *ShadowScanTaskRef
+	Result *models.ShadowScanConnectionResult
+	// MaxScanAgents, when above zero, is the most agents the scan keeps
+	// across its connections (FinishScanTask): the agents past what its other
+	// connections saved are not written, the listing is then not complete,
+	// and OverLimitResult (when set) is saved instead of Result.
+	MaxScanAgents   int
+	OverLimitResult *models.ShadowScanConnectionResult
+}
+
+// ShadowScanTaskRef names a claimed scan task. Attempt is the task's attempts
+// value when the worker claimed it, a fencing token: a worker whose lease
+// another worker took over (which raised attempts) writes nothing.
+type ShadowScanTaskRef struct {
+	ID      uuid.UUID
+	ScanID  uuid.UUID
 	Attempt int
+}
+
+// ShadowScanClaimLimits bound a claim of scan tasks.
+type ShadowScanClaimLimits struct {
+	// Slots is how many tasks to claim at most.
+	Slots int
+	// OrgLimit is how many tasks of one organization may run at once, on all
+	// replicas together.
+	OrgLimit int
+	// OrgBusyLimit replaces OrgLimit for an organization that runs a task
+	// while another organization has a task to claim and none running.
+	OrgBusyLimit int
+}
+
+// ShadowClaimedTask is a task a worker claimed, with its scan.
+type ShadowClaimedTask struct {
+	Task models.ShadowScanTask
+	Scan models.ShadowScan
+}
+
+// ShadowScanTaskFinish is what FinishScanTask did.
+type ShadowScanTaskFinish struct {
+	// Written is how many agents the connection saved.
+	Written int
+	// LimitReached is true when the scan's agent limit left some of the
+	// connection's agents out.
+	LimitReached bool
+	// ScanFinished is true when the task was its scan's last: the scan was
+	// finished in the same transaction, with ScanStatus and ScanFindings.
+	ScanFinished bool
+	ScanStatus   string
+	ScanFindings int
 }
 
 // ShadowScanPublish is what a source code scan command published for its
@@ -194,7 +237,9 @@ type ShadowAgentRepository interface {
 	// CreateScan fails with utils.ErrShadowScanInProgress while another scan
 	// of the org is queued or running, and with utils.ErrInvalidInput when one
 	// of its connections no longer exists. It share-locks the connections, so
-	// it is serialized with their deletes and credential changes.
+	// it is serialized with their deletes and credential changes. A queued or
+	// running scan gets a queued task for each of its connections in the
+	// same transaction.
 	CreateScan(ctx context.Context, s *models.ShadowScan) error
 	// CreatePendingScan records s, a pending source code scan of one
 	// connection, while it holds a share lock on that connection, so a delete
@@ -222,37 +267,62 @@ type ShadowAgentRepository interface {
 	// once. Connections that finished keep their results and agents (counted
 	// in findings_count); each connection still queued or running fails with
 	// models.ShadowConnectionCancelledMessage and keeps what it recorded so
-	// far. It returns false when the org has no queued or running scan id, and
-	// when every connection of a running scan has finished (its worker
-	// records it).
+	// far. Its tasks end, so their workers stop. It returns false when the
+	// org has no queued or running scan id. It also returns false for a
+	// running scan whose connections have all finished: only a replica from
+	// before scans were split into tasks, running the scan whole, leaves one
+	// so (during a rolling upgrade), and it finishes the scan itself.
 	CancelActiveScan(ctx context.Context, ouID string, id uuid.UUID, now time.Time) (bool, error)
 	// LatestScan returns the org's newest scan that is not pending (a pending
 	// source code scan must not hide a cloud scan that is running) and not an
 	// inventory file upload (finished when created, it must not hide one
 	// either), or gorm.ErrRecordNotFound when it has none.
 	LatestScan(ctx context.Context, ouID string) (*models.ShadowScan, error)
-	// ClaimDueScans leases queued scans, and running scans whose lease ran
-	// out (their worker died), across orgs. Each claim raises the scan's
-	// attempts; the worker passes the claimed value as attempt to the calls
-	// below, a fencing token, so a worker whose lease ran out and was taken
-	// over changes nothing.
-	ClaimDueScans(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error)
-	// RenewScanLease extends the lease of scan id. It returns false, and
-	// changes nothing, when the scan is no longer running under attempt (it
-	// was cancelled, or another worker took it over).
-	RenewScanLease(ctx context.Context, id uuid.UUID, attempt int, until time.Time) (bool, error)
-	// UpdateScanProgress writes the results of a running scan so far. It
-	// returns false, and changes nothing, when the scan is no longer running
-	// under attempt (it was cancelled, or another worker took it over).
-	UpdateScanProgress(
-		ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult,
-	) (bool, error)
-	// ScanRunning reports whether scan id is still running under attempt.
-	ScanRunning(ctx context.Context, id uuid.UUID, attempt int) (bool, error)
-	// FinishScan records the outcome of a scan running under s.Attempts. It
-	// returns false, and changes nothing, when the scan is no longer running
-	// under it (it was cancelled, or another worker took it over).
-	FinishScan(ctx context.Context, s *models.ShadowScan) (bool, error)
+	// ClaimScanTasks leases up to limits.Slots tasks of queued and running
+	// scans, across orgs: queued tasks, and running tasks whose lease ran out
+	// (their worker stopped). An org runs at most limits.OrgLimit tasks under
+	// a live lease, and at most limits.OrgBusyLimit while another org has a
+	// task to claim and none running; running tasks are never stopped, and a
+	// slot stays free rather than take an org past its limit. The orgs with
+	// the fewest running tasks go first, then the org whose oldest task has
+	// waited longest. Claims are serialized across replicas, so the limits
+	// hold for all replicas together. A queued task created after now is not
+	// claimed. Each claim raises the task's attempts (see ShadowScanTaskRef),
+	// and the first claim of a queued scan's task makes the scan running
+	// with started_at set. Each task comes with its scan.
+	//
+	// During a rolling upgrade, replicas from before scans were split into
+	// tasks still queue and claim whole scans. A scan such a replica queued,
+	// or claimed and stopped running (its lease ran out), gets its tasks here
+	// first, as migration 063 gave them; and claiming a task of a scan such a
+	// replica holds raises the scan's attempts and clears its lease, so that
+	// replica stops.
+	ClaimScanTasks(
+		ctx context.Context, now time.Time, lease time.Duration, limits ShadowScanClaimLimits,
+	) ([]ShadowClaimedTask, error)
+	// RenewScanTaskLeases extends the leases of tasks to until and returns
+	// the IDs of those it renewed. A task not renewed no longer runs under
+	// its claim: its scan was cancelled or deleted, or another worker took
+	// it over.
+	RenewScanTaskLeases(ctx context.Context, tasks []ShadowScanTaskRef, until time.Time) ([]uuid.UUID, error)
+	// LiveScanTasks returns the IDs of tasks that still run under their
+	// claim in a running scan.
+	LiveScanTasks(ctx context.Context, tasks []ShadowScanTaskRef) ([]uuid.UUID, error)
+	// UpdateScanTaskProgress writes result, the result so far of a running
+	// task's connection, into its scan's results. It returns false, and
+	// changes nothing, when the task no longer runs under its claim or the
+	// scan is not running.
+	UpdateScanTaskProgress(ctx context.Context, task ShadowScanTaskRef, result models.ShadowScanConnectionResult) (bool, error)
+	// FinishScanTask ends in.Task in one transaction: it saves in's agents
+	// and in.Result as the connection's final result, and marks the task
+	// done. When no task of the scan is left, it also finishes the scan:
+	// succeeded when every connection is ok or skipped, failed when none is
+	// ok or partial, partial otherwise, with the agents of all connections
+	// counted. The scan row is locked first, so the scan is finished exactly
+	// once. It fails with utils.ErrShadowScanNotRunning, and writes nothing,
+	// when the scan is not running or the task no longer runs under its
+	// claim.
+	FinishScanTask(ctx context.Context, in ShadowConnectionApply) (ShadowScanTaskFinish, error)
 
 	// ApplyConnectionResult writes one connection's scan in one transaction
 	// and returns how many agents it wrote.
@@ -526,7 +596,26 @@ func (r *shadowAgentRepository) CreateScan(ctx context.Context, s *models.Shadow
 		if len(found) != len(ids) {
 			return fmt.Errorf("%w: a connection of the scan no longer exists", utils.ErrInvalidInput)
 		}
-		return tx.Create(s).Error
+		if err := tx.Create(s).Error; err != nil {
+			return err
+		}
+		if s.Status != models.ShadowScanQueued && s.Status != models.ShadowScanRunning {
+			return nil
+		}
+		// One task per connection, which the scan workers claim. The tasks
+		// are a microsecond apart, so a scan's connections are claimed in
+		// order.
+		tasks := make([]models.ShadowScanTask, 0, len(s.ConnectionIDs))
+		for i, id := range s.ConnectionIDs {
+			tasks = append(tasks, models.ShadowScanTask{
+				ID: uuid.New(), ScanID: s.ID, OUID: s.OUID, ConnectionID: id,
+				Status: models.ShadowScanTaskQueued, CreatedAt: now.Add(time.Duration(i) * time.Microsecond),
+			})
+		}
+		if err := tx.Create(&tasks).Error; err != nil {
+			return fmt.Errorf("queueing the scan's connections: %w", err)
+		}
+		return nil
 	})
 	if pgErrorCode(err) == pgUniqueViolation {
 		return utils.ErrShadowScanInProgress
@@ -687,25 +776,224 @@ func (r *shadowAgentRepository) LatestScan(ctx context.Context, ouID string) (*m
 	return &s, nil
 }
 
-func (r *shadowAgentRepository) ClaimDueScans(
-	ctx context.Context, now time.Time, lease time.Duration, limit int,
-) ([]models.ShadowScan, error) {
-	var out []models.ShadowScan
-	err := r.db.WithContext(ctx).Raw(`
-		UPDATE shadow_scans s
-		SET status = 'running', claimed_until = ?, started_at = COALESCE(s.started_at, ?),
-			attempts = s.attempts + 1, updated_at = ?
-		WHERE s.id IN (
-			SELECT id FROM shadow_scans
-			WHERE status = 'queued' OR (status = 'running' AND claimed_until < ?)
-			ORDER BY created_at ASC
-			LIMIT ?
-			FOR UPDATE SKIP LOCKED
-		)
-		RETURNING s.*`,
-		now.Add(lease), now, now, now, limit,
-	).Scan(&out).Error
+// shadowTaskCandidate is a task a claim may take.
+type shadowTaskCandidate struct {
+	ID        uuid.UUID `gorm:"column:id"`
+	OUID      string    `gorm:"column:ou_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+// shadowScanClaimLockKey is the key, within shadowScanClaimLockNamespace, of
+// the lock that serializes claims of scan tasks.
+const shadowScanClaimLockKey = "claim"
+
+func (r *shadowAgentRepository) ClaimScanTasks(
+	ctx context.Context, now time.Time, lease time.Duration, limits ShadowScanClaimLimits,
+) ([]ShadowClaimedTask, error) {
+	out := []ShadowClaimedTask{}
+	if limits.Slots < 1 {
+		return out, nil
+	}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out = out[:0]
+		// One claim at a time, on every replica: the running counts read
+		// below stay true until this claim commits.
+		if err := advisoryXactLock(tx, shadowScanClaimLockNamespace, shadowScanClaimLockKey); err != nil {
+			return fmt.Errorf("locking the claim: %w", err)
+		}
+		if err := backfillShadowScanTasks(tx, now); err != nil {
+			return err
+		}
+		var counts []struct {
+			OUID string `gorm:"column:ou_id"`
+			N    int    `gorm:"column:n"`
+		}
+		if err := tx.Raw(`SELECT t.ou_id, COUNT(*) AS n FROM shadow_scan_tasks t
+				JOIN shadow_scans s ON s.id = t.scan_id AND s.status = ?
+				WHERE t.status = ? AND t.claimed_until >= ?
+				GROUP BY t.ou_id`,
+			models.ShadowScanRunning, models.ShadowScanTaskRunning, now).Scan(&counts).Error; err != nil {
+			return fmt.Errorf("counting the running tasks: %w", err)
+		}
+		running := make(map[string]int, len(counts))
+		for _, c := range counts {
+			running[c.OUID] = c.N
+		}
+		// Each org's oldest tasks to claim, no more than it may run.
+		var candidates []shadowTaskCandidate
+		if err := tx.Raw(`SELECT id, ou_id, created_at FROM (
+				SELECT t.id, t.ou_id, t.created_at,
+					ROW_NUMBER() OVER (PARTITION BY t.ou_id ORDER BY t.created_at, t.id) AS n
+				FROM shadow_scan_tasks t
+				JOIN shadow_scans s ON s.id = t.scan_id AND s.status IN (?, ?)
+				WHERE (t.status = ? AND t.created_at <= ?) OR (t.status = ? AND t.claimed_until < ?)
+			) c WHERE c.n <= ? ORDER BY c.ou_id, c.n`,
+			models.ShadowScanQueued, models.ShadowScanRunning,
+			models.ShadowScanTaskQueued, now, models.ShadowScanTaskRunning, now,
+			max(limits.OrgLimit, limits.OrgBusyLimit)).Scan(&candidates).Error; err != nil {
+			return fmt.Errorf("listing the tasks to claim: %w", err)
+		}
+		picked := pickShadowScanTasks(candidates, running, limits)
+		if len(picked) == 0 {
+			return nil
+		}
+		// The scans first, as a cancel locks them, then the tasks: a task a
+		// finishing worker holds is skipped, not waited for.
+		if err := tx.Exec(`UPDATE shadow_scans SET status = ?, started_at = COALESCE(started_at, ?), updated_at = ?
+				WHERE status = ? AND id IN (SELECT DISTINCT scan_id FROM shadow_scan_tasks WHERE id IN ?)`,
+			models.ShadowScanRunning, now, now, models.ShadowScanQueued, picked).Error; err != nil {
+			return fmt.Errorf("starting the scans: %w", err)
+		}
+		// Only a replica from before scans were split into tasks sets a
+		// scan's own lease: it claimed the scan whole (during a rolling
+		// upgrade). Raising the scan's attempts fences it out, as a
+		// take-over did, and with no lease it never claims the scan again.
+		if err := tx.Exec(`UPDATE shadow_scans SET attempts = attempts + 1, claimed_until = NULL, updated_at = ?
+				WHERE status = ? AND claimed_until IS NOT NULL
+					AND id IN (SELECT DISTINCT scan_id FROM shadow_scan_tasks WHERE id IN ?)`,
+			now, models.ShadowScanRunning, picked).Error; err != nil {
+			return fmt.Errorf("fencing out an older replica: %w", err)
+		}
+		var tasks []models.ShadowScanTask
+		if err := tx.Raw(`UPDATE shadow_scan_tasks t
+				SET status = ?, attempts = t.attempts + 1, claimed_until = ?, started_at = COALESCE(t.started_at, ?)
+				WHERE t.id IN (
+					SELECT id FROM shadow_scan_tasks
+					WHERE id IN ? AND (status = ? OR (status = ? AND claimed_until < ?))
+					FOR UPDATE SKIP LOCKED
+				)
+				RETURNING t.*`,
+			models.ShadowScanTaskRunning, now.Add(lease), now,
+			picked, models.ShadowScanTaskQueued, models.ShadowScanTaskRunning, now).Scan(&tasks).Error; err != nil {
+			return fmt.Errorf("claiming the tasks: %w", err)
+		}
+		if len(tasks) == 0 {
+			return nil
+		}
+		scanIDs := make([]uuid.UUID, 0, len(tasks))
+		for _, t := range tasks {
+			scanIDs = append(scanIDs, t.ScanID)
+		}
+		var scans []models.ShadowScan
+		if err := tx.Where("id IN ?", scanIDs).Find(&scans).Error; err != nil {
+			return fmt.Errorf("reading the claimed tasks' scans: %w", err)
+		}
+		byID := make(map[uuid.UUID]models.ShadowScan, len(scans))
+		for _, s := range scans {
+			byID[s.ID] = s
+		}
+		for _, t := range tasks {
+			out = append(out, ShadowClaimedTask{Task: t, Scan: byID[t.ScanID]})
+		}
+		return nil
+	})
 	return out, err
+}
+
+// shadowScanNeedsTasks matches a scan s that has no task but should: a
+// replica from before scans were split into tasks (during a rolling upgrade)
+// queued it, or claimed it whole and stopped (its lease ran out). Its one
+// argument is the claim's now.
+const shadowScanNeedsTasks = `(s.status = 'queued' OR (s.status = 'running' AND s.claimed_until < ?))
+	AND NOT EXISTS (SELECT 1 FROM shadow_scan_tasks t WHERE t.scan_id = s.id)`
+
+// shadowConnectionFinished matches a connection c.id that has a final
+// result in scan s.
+const shadowConnectionFinished = `EXISTS (
+	SELECT 1 FROM jsonb_array_elements(s.results) AS r(v)
+	WHERE r.v->>'connectionId' = c.id AND r.v->>'outcome' NOT IN ('queued', 'running'))`
+
+// backfillShadowScanTasks gives the scans shadowScanNeedsTasks matches a task
+// for each connection that has not finished, as migration 063 did for the
+// scans of its time. A queued scan's tasks are queued; a running scan's tasks
+// are running under the scan's expired lease and its attempts, so the claim
+// takes them over at once (and fences the old replica out). A running scan
+// whose connections had all finished runs again from the start.
+func backfillShadowScanTasks(tx *gorm.DB, now time.Time) error {
+	if err := tx.Exec(`UPDATE shadow_scans s SET results = '[]'::jsonb, updated_at = ?
+		WHERE s.status = 'running' AND `+shadowScanNeedsTasks+`
+			AND NOT EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(s.connection_ids) AS c(id)
+				WHERE NOT `+shadowConnectionFinished+`
+			)`, now, now).Error; err != nil {
+		return fmt.Errorf("resetting a finished scan to run again: %w", err)
+	}
+	if err := tx.Exec(`INSERT INTO shadow_scan_tasks
+			(scan_id, ou_id, connection_id, status, attempts, claimed_until, created_at, started_at)
+		SELECT s.id, s.ou_id, c.id,
+			CASE WHEN s.status = 'running' THEN 'running' ELSE 'queued' END,
+			CASE WHEN s.status = 'running' THEN s.attempts ELSE 0 END,
+			CASE WHEN s.status = 'running' THEN s.claimed_until END,
+			s.created_at + (c.n - 1) * INTERVAL '1 microsecond',
+			CASE WHEN s.status = 'running' THEN s.started_at END
+		FROM shadow_scans s
+		CROSS JOIN LATERAL jsonb_array_elements_text(s.connection_ids) WITH ORDINALITY AS c(id, n)
+		WHERE `+shadowScanNeedsTasks+` AND NOT `+shadowConnectionFinished+`
+		ON CONFLICT (scan_id, connection_id) DO NOTHING`, now).Error; err != nil {
+		return fmt.Errorf("queueing the connections of an older replica's scan: %w", err)
+	}
+	return nil
+}
+
+// pickShadowScanTasks picks up to limits.Slots of candidates (each org's in
+// claim order) for orgs running as many tasks as running says. Each pick
+// goes to the org with the fewest running tasks, then the one whose next
+// task is oldest, and only while the org stays within its limit: OrgLimit,
+// or OrgBusyLimit when it runs a task and another org with a task to claim
+// runs none.
+func pickShadowScanTasks(
+	candidates []shadowTaskCandidate, running map[string]int, limits ShadowScanClaimLimits,
+) []uuid.UUID {
+	queues := map[string][]shadowTaskCandidate{}
+	var orgs []string
+	for _, c := range candidates {
+		if _, ok := queues[c.OUID]; !ok {
+			orgs = append(orgs, c.OUID)
+		}
+		queues[c.OUID] = append(queues[c.OUID], c)
+	}
+	var picked []uuid.UUID
+	for len(picked) < limits.Slots {
+		waiting := 0 // orgs with a task to claim and none running
+		for _, org := range orgs {
+			if len(queues[org]) > 0 && running[org] == 0 {
+				waiting++
+			}
+		}
+		best := ""
+		for _, org := range orgs {
+			q := queues[org]
+			if len(q) == 0 {
+				continue
+			}
+			limit := limits.OrgLimit
+			if running[org] > 0 && waiting > 0 {
+				limit = limits.OrgBusyLimit
+			}
+			if running[org] >= limit {
+				continue
+			}
+			if best == "" || running[org] < running[best] ||
+				(running[org] == running[best] && shadowCandidateBefore(q[0], queues[best][0])) {
+				best = org
+			}
+		}
+		if best == "" {
+			break
+		}
+		picked = append(picked, queues[best][0].ID)
+		queues[best] = queues[best][1:]
+		running[best]++
+	}
+	return picked
+}
+
+// shadowCandidateBefore reports whether a has waited longer than b.
+func shadowCandidateBefore(a, b shadowTaskCandidate) bool {
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.ID.String() < b.ID.String()
 }
 
 func (r *shadowAgentRepository) CancelPendingScan(
@@ -759,7 +1047,11 @@ func (r *shadowAgentRepository) CancelActiveScan(
 		}
 		results, unfinished := FailUnfinishedScanResults(&scan, conns, models.ShadowConnectionCancelledMessage)
 		if scan.Status == models.ShadowScanRunning && unfinished == 0 {
-			// Every connection has finished: the worker records the scan.
+			// Every connection has finished, yet the scan runs: a task's
+			// final result finishes its scan in the same transaction, so only
+			// a replica from before scans were split into tasks, running the
+			// scan whole, leaves this (during a rolling upgrade). It
+			// finishes the scan.
 			return nil
 		}
 		js, err := toJSON(results)
@@ -775,6 +1067,13 @@ func (r *shadowAgentRepository) CancelActiveScan(
 			return fmt.Errorf("cancelling the scan: %w", res.Error)
 		}
 		cancelled = res.RowsAffected > 0
+		// Its tasks end: their workers stop at their next check, and nothing
+		// claims them again.
+		if err := tx.Exec(`UPDATE shadow_scan_tasks SET status = ?, finished_at = ?, claimed_until = NULL
+			WHERE scan_id = ? AND status <> ?`,
+			models.ShadowScanTaskDone, now, id, models.ShadowScanTaskDone).Error; err != nil {
+			return fmt.Errorf("ending the scan's tasks: %w", err)
+		}
 		return nil
 	})
 	return cancelled, err
@@ -834,95 +1133,228 @@ func FailUnfinishedScanResults(
 	return out, unfinished
 }
 
-func (r *shadowAgentRepository) RenewScanLease(
-	ctx context.Context, id uuid.UUID, attempt int, until time.Time,
-) (bool, error) {
-	res := r.db.WithContext(ctx).Model(&models.ShadowScan{}).
-		Where("id = ? AND status = ? AND attempts = ?", id, models.ShadowScanRunning, attempt).
-		Update("claimed_until", until)
-	return res.RowsAffected > 0, res.Error
-}
-
-func (r *shadowAgentRepository) UpdateScanProgress(
-	ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult,
-) (bool, error) {
-	js, err := toJSON(results)
-	if err != nil {
-		return false, err
+// shadowTaskRefValues is a VALUES list of tasks' IDs and attempts, with its
+// arguments.
+func shadowTaskRefValues(tasks []ShadowScanTaskRef) (string, []any) {
+	args := make([]any, 0, 2*len(tasks))
+	for _, t := range tasks {
+		args = append(args, t.ID, t.Attempt)
 	}
-	res := r.db.WithContext(ctx).Exec(`UPDATE shadow_scans SET results = ?::jsonb, updated_at = ?
-		WHERE id = ? AND status = ? AND attempts = ?`,
-		js, time.Now().UTC().Truncate(time.Microsecond), id, models.ShadowScanRunning, attempt)
-	return res.RowsAffected > 0, res.Error
+	return sqlValues("(?::uuid, ?::int)", len(tasks)), args
 }
 
-func (r *shadowAgentRepository) ScanRunning(ctx context.Context, id uuid.UUID, attempt int) (bool, error) {
-	var running bool
-	err := r.db.WithContext(ctx).Raw(
-		`SELECT EXISTS (SELECT 1 FROM shadow_scans WHERE id = ? AND status = ? AND attempts = ?)`,
-		id, models.ShadowScanRunning, attempt).Scan(&running).Error
-	return running, err
-}
-
-func (r *shadowAgentRepository) FinishScan(ctx context.Context, s *models.ShadowScan) (bool, error) {
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	results, err := toJSON(s.Results)
-	if err != nil {
-		return false, err
+func (r *shadowAgentRepository) RenewScanTaskLeases(
+	ctx context.Context, tasks []ShadowScanTaskRef, until time.Time,
+) ([]uuid.UUID, error) {
+	renewed := []uuid.UUID{}
+	if len(tasks) == 0 {
+		return renewed, nil
 	}
-	res := r.db.WithContext(ctx).Model(&models.ShadowScan{}).
-		Where("ou_id = ? AND id = ? AND status = ? AND attempts = ?", s.OUID, s.ID, models.ShadowScanRunning, s.Attempts).
-		Updates(map[string]any{
-			"status":         s.Status,
-			"results":        gorm.Expr("?::jsonb", results),
-			"findings_count": s.FindingsCount,
-			"finished_at":    s.FinishedAt,
-			"claimed_until":  nil,
-			"updated_at":     now,
-		})
-	return res.RowsAffected > 0, res.Error
+	values, args := shadowTaskRefValues(tasks)
+	err := r.db.WithContext(ctx).Raw(`UPDATE shadow_scan_tasks t SET claimed_until = ?
+		FROM shadow_scans s, (VALUES `+values+`) AS k(id, attempts)
+		WHERE t.id = k.id AND t.attempts = k.attempts AND t.status = ?
+			AND s.id = t.scan_id AND s.status = ?
+		RETURNING t.id`,
+		append(append([]any{until}, args...), models.ShadowScanTaskRunning, models.ShadowScanRunning)...).
+		Scan(&renewed).Error
+	return renewed, err
+}
+
+func (r *shadowAgentRepository) LiveScanTasks(ctx context.Context, tasks []ShadowScanTaskRef) ([]uuid.UUID, error) {
+	live := []uuid.UUID{}
+	if len(tasks) == 0 {
+		return live, nil
+	}
+	values, args := shadowTaskRefValues(tasks)
+	err := r.db.WithContext(ctx).Raw(`SELECT t.id FROM shadow_scan_tasks t
+		JOIN (VALUES `+values+`) AS k(id, attempts) ON t.id = k.id AND t.attempts = k.attempts
+		JOIN shadow_scans s ON s.id = t.scan_id AND s.status = ?
+		WHERE t.status = ?`,
+		append(args, models.ShadowScanRunning, models.ShadowScanTaskRunning)...).Scan(&live).Error
+	return live, err
+}
+
+// lockRunningScanTask locks task's scan and then the task (the order every
+// writer of a running scan's tasks takes), when the scan is running (and of
+// org ouID, unless it is empty) and the task still runs under its claim. It returns the scan, the task's connection ID, and false when
+// either is not running.
+func lockRunningScanTask(tx *gorm.DB, ouID string, task ShadowScanTaskRef) (*models.ShadowScan, string, bool, error) {
+	var scan models.ShadowScan
+	q := `SELECT * FROM shadow_scans WHERE id = ? AND status = ? FOR UPDATE`
+	args := []any{task.ScanID, models.ShadowScanRunning}
+	if ouID != "" {
+		q = `SELECT * FROM shadow_scans WHERE id = ? AND status = ? AND ou_id = ? FOR UPDATE`
+		args = append(args, ouID)
+	}
+	if err := tx.Raw(q, args...).Scan(&scan).Error; err != nil {
+		return nil, "", false, fmt.Errorf("locking the scan: %w", err)
+	}
+	if scan.ID == uuid.Nil {
+		return nil, "", false, nil
+	}
+	var connIDs []string
+	if err := tx.Raw(`SELECT connection_id FROM shadow_scan_tasks
+			WHERE id = ? AND scan_id = ? AND status = ? AND attempts = ? FOR UPDATE`,
+		task.ID, task.ScanID, models.ShadowScanTaskRunning, task.Attempt).Scan(&connIDs).Error; err != nil {
+		return nil, "", false, fmt.Errorf("locking the task: %w", err)
+	}
+	if len(connIDs) == 0 {
+		return nil, "", false, nil
+	}
+	return &scan, connIDs[0], true, nil
+}
+
+func (r *shadowAgentRepository) UpdateScanTaskProgress(
+	ctx context.Context, task ShadowScanTaskRef, result models.ShadowScanConnectionResult,
+) (bool, error) {
+	written := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scan, connID, ok, err := lockRunningScanTask(tx, "", task)
+		if err != nil || !ok {
+			return err
+		}
+		js, err := toJSON(scanResultsWith(scan, slices.Index(scan.ConnectionIDs, connID), result, result.FindingsCount))
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE shadow_scans SET results = ?::jsonb, updated_at = ? WHERE id = ?`,
+			js, time.Now().UTC().Truncate(time.Microsecond), scan.ID).Error; err != nil {
+			return fmt.Errorf("recording the progress: %w", err)
+		}
+		written = true
+		return nil
+	})
+	return written, err
+}
+
+func (r *shadowAgentRepository) FinishScanTask(ctx context.Context, in ShadowConnectionApply) (ShadowScanTaskFinish, error) {
+	if in.Task == nil || in.Result == nil {
+		return ShadowScanTaskFinish{}, errors.New("finishing a scan task needs the task and its connection's result")
+	}
+	// An agent that cannot be encoded fails the write after the scan's checks,
+	// so a scan that is no longer running still reports that.
+	rows, prepErr := prepareShadowApply(&in)
+	var out ShadowScanTaskFinish
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		out = ShadowScanTaskFinish{}
+		// The scan's row lock orders this with a cancel, the other tasks'
+		// finishes and a take-over: after a cancel or a take-over nothing is
+		// written, and only the last task to finish finishes the scan.
+		scan, connID, ok, err := lockRunningScanTask(tx, in.OUID, *in.Task)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return utils.ErrShadowScanNotRunning
+		}
+		if prepErr != nil {
+			return prepErr
+		}
+		apply, result := in, *in.Result
+		keep := rows
+		if in.MaxScanAgents > 0 {
+			// The scan keeps at most MaxScanAgents across its connections,
+			// which may run on other replicas: what this one keeps is what
+			// the others left.
+			left := max(in.MaxScanAgents-shadowOtherFindings(scan.Results, connID), 0)
+			if keep.count > left {
+				keep.findings = keep.findings[:min(len(keep.findings), left)]
+				keep.count = len(keep.findings)
+				apply.Complete = false // the agents left out are not gone
+				if in.OverLimitResult != nil {
+					result = *in.OverLimitResult
+				}
+				out.LimitReached = true
+			}
+		}
+		n, err := applyConnectionResult(tx, apply, keep)
+		if err != nil {
+			return err
+		}
+		out.Written = n
+		results := scanResultsWith(scan, slices.Index(scan.ConnectionIDs, connID), result, n)
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		if err := tx.Exec(`UPDATE shadow_scan_tasks SET status = ?, finished_at = ?, claimed_until = NULL WHERE id = ?`,
+			models.ShadowScanTaskDone, now, in.Task.ID).Error; err != nil {
+			return fmt.Errorf("ending the task: %w", err)
+		}
+		var left int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM shadow_scan_tasks WHERE scan_id = ? AND status <> ?`,
+			scan.ID, models.ShadowScanTaskDone).Scan(&left).Error; err != nil {
+			return fmt.Errorf("counting the scan's tasks: %w", err)
+		}
+		js, err := toJSON(results)
+		if err != nil {
+			return err
+		}
+		if left > 0 {
+			if err := tx.Exec(`UPDATE shadow_scans SET results = ?::jsonb, updated_at = ? WHERE id = ?`,
+				js, now, scan.ID).Error; err != nil {
+				return fmt.Errorf("recording the connection's result: %w", err)
+			}
+			return nil
+		}
+		status, total := ShadowScanFinalStatus(results), ShadowResultsFindingsCount(results)
+		if err := tx.Exec(`UPDATE shadow_scans SET status = ?, results = ?::jsonb, findings_count = ?, finished_at = ?,
+				claimed_until = NULL, updated_at = ?
+			WHERE id = ?`, status, js, total, now, now, scan.ID).Error; err != nil {
+			return fmt.Errorf("finishing the scan: %w", err)
+		}
+		out.ScanFinished, out.ScanStatus, out.ScanFindings = true, status, total
+		return nil
+	})
+	return out, err
+}
+
+// shadowOtherFindings is how many agents the connections of results other
+// than connID saved.
+func shadowOtherFindings(results []models.ShadowScanConnectionResult, connID string) int {
+	n := 0
+	for _, r := range results {
+		if r.ConnectionID != connID {
+			n += r.FindingsCount
+		}
+	}
+	return n
+}
+
+// ShadowScanFinalStatus is the status of a cloud scan whose connections
+// ended with results: succeeded when every connection is ok or skipped,
+// failed when none is ok, skipped or partial, partial otherwise.
+func ShadowScanFinalStatus(results []models.ShadowScanConnectionResult) string {
+	okCount, failCount := 0, 0
+	for _, r := range results {
+		switch r.Outcome {
+		case models.ShadowCallOK, models.ShadowCallSkipped:
+			okCount++
+		case models.ShadowScanPartial:
+		default:
+			failCount++
+		}
+	}
+	switch {
+	case okCount == len(results):
+		return models.ShadowScanSucceeded
+	case failCount == len(results):
+		return models.ShadowScanFailed
+	default:
+		return models.ShadowScanPartial
+	}
 }
 
 // ---- scan results ----
 
 func (r *shadowAgentRepository) ApplyConnectionResult(ctx context.Context, in ShadowConnectionApply) (int, error) {
-	// An agent that cannot be encoded fails the write after the scan's checks,
-	// so a scan that is no longer running still reports that.
-	rows, prepErr := prepareShadowApply(&in)
+	rows, err := prepareShadowApply(&in)
+	if err != nil {
+		return 0, err
+	}
 	written := 0
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var scan models.ShadowScan
-		if in.Result != nil {
-			// The row lock orders this with a cancel or a take-over: after
-			// either nothing is written, and a cancel after this sees the
-			// final result.
-			if err := tx.Raw(`SELECT * FROM shadow_scans
-				WHERE ou_id = ? AND id = ? AND status = ? AND attempts = ? FOR UPDATE`,
-				in.OUID, in.ScanID, models.ShadowScanRunning, in.Attempt).Scan(&scan).Error; err != nil {
-				return fmt.Errorf("locking the scan: %w", err)
-			}
-			if scan.ID == uuid.Nil {
-				return utils.ErrShadowScanNotRunning
-			}
-		}
-		if prepErr != nil {
-			return prepErr
-		}
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		n, err := applyConnectionResult(tx, in, rows)
 		written = n
-		if err != nil || in.Result == nil {
-			return err
-		}
-		results := scanResultsWith(&scan, in.ResultIndex, *in.Result, n)
-		js, err := toJSON(results)
-		if err != nil {
-			return err
-		}
-		if err := tx.Exec(`UPDATE shadow_scans SET results = ?::jsonb, updated_at = ? WHERE ou_id = ? AND id = ?`,
-			js, time.Now().UTC().Truncate(time.Microsecond), in.OUID, in.ScanID).Error; err != nil {
-			return fmt.Errorf("recording the connection's result: %w", err)
-		}
-		return nil
+		return err
 	})
 	return written, err
 }

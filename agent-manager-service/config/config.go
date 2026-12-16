@@ -189,6 +189,22 @@ type Config struct {
 	// running at once, may take the organization past it; platform scans are
 	// never refused.
 	ShadowAgentsMaxStoredAgents int
+	// ShadowAgentsScanSlots is how many connections of platform scans one
+	// server process scans at once, across organizations
+	// (SHADOW_AGENTS_SCAN_SLOTS, default 8). Each holds what its platform
+	// returns in memory until it is saved.
+	ShadowAgentsScanSlots int
+	// ShadowAgentsOrgConnectionLimit is how many connections of one
+	// organization's scan are scanned at once, on all server processes
+	// together (SHADOW_AGENTS_ORG_CONNECTION_LIMIT, default 2).
+	ShadowAgentsOrgConnectionLimit int
+	// ShadowAgentsOrgConnectionLimitBusy replaces
+	// ShadowAgentsOrgConnectionLimit for an organization while another
+	// organization's scan waits with none of its connections being scanned
+	// (SHADOW_AGENTS_ORG_CONNECTION_LIMIT_BUSY, default 1). Connections
+	// already being scanned are never stopped. At most
+	// ShadowAgentsOrgConnectionLimit.
+	ShadowAgentsOrgConnectionLimitBusy int
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string
