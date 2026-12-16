@@ -17,12 +17,13 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Button, SearchBar, Stack } from "@wso2/oxygen-ui";
+import { Box, Button, SearchBar, Stack, Tooltip } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  ManagedBadge,
   ResourceListShell,
   useConfirmationDialog,
   MCPLogo,
@@ -38,6 +39,8 @@ import {
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
+
+const DEPLOYED_ON_GATEWAY = "Deployed on its gateway: remove it there first";
 
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -123,6 +126,8 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
           {filteredProxies.map((proxy: MCPProxyListItem) => {
             const displayName = proxy.name ?? proxy.id ?? "MCP Proxy";
             const proxyId = proxy.id;
+            // The gateway still runs an imported proxy; it is removed there first.
+            const deployedOnGateway = Boolean(proxy.managed) && (proxy.gateways?.length ?? 0) > 0;
             return (
               <ResourceTable.Row
                 key={proxyId ?? displayName}
@@ -141,7 +146,10 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                 }}
               >
                 <ResourceTable.Cell>
-                  <ResourceTable.Name name={displayName} />
+                  <Stack direction="row" alignItems="center" spacing={1}>
+                    <ResourceTable.Name name={displayName} />
+                    <ManagedBadge managed={proxy.managed} />
+                  </Stack>
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>
                   <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>
@@ -152,31 +160,36 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                       {formatRelativeTime(proxy.updatedAt)}
                     </ResourceTable.Time>
                     {proxyId && canWrite ? (
-                      <Box className={RESOURCE_ROW_ACTIONS}>
-                        <Button
-                          variant="outlined"
-                          color="error"
-                          size="small"
-                          startIcon={<Trash size={14} />}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            addConfirmation({
-                              analytics: { entity: "mcp-proxy", action: "delete" },
-                              title: "Delete MCP Proxy",
-                              description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
-                              confirmButtonText: "Delete",
-                              confirmButtonColor: "error",
-                              confirmButtonIcon: <Trash size={16} />,
-                              onConfirm: () =>
-                                deleteMCPProxy({
-                                  orgName: orgId,
-                                  proxyId,
-                                }),
-                            });
-                          }}
-                        >
-                          Delete
-                        </Button>
+                      <Box className={RESOURCE_ROW_ACTIONS} onClick={(e) => e.stopPropagation()}>
+                        <Tooltip title={deployedOnGateway ? DEPLOYED_ON_GATEWAY : ""}>
+                          <span>
+                            <Button
+                              variant="outlined"
+                              color="error"
+                              size="small"
+                              startIcon={<Trash size={14} />}
+                              disabled={deployedOnGateway}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                addConfirmation({
+                                  analytics: { entity: "mcp-proxy", action: "delete" },
+                                  title: "Delete MCP Proxy",
+                                  description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                                  confirmButtonText: "Delete",
+                                  confirmButtonColor: "error",
+                                  confirmButtonIcon: <Trash size={16} />,
+                                  onConfirm: () =>
+                                    deleteMCPProxy({
+                                      orgName: orgId,
+                                      proxyId,
+                                    }),
+                                });
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          </span>
+                        </Tooltip>
                       </Box>
                     ) : null}
                   </Stack>

@@ -528,7 +528,9 @@ export const rootRouteMap: AppRoute = {
                                 agentId: {
                                     path: 'agent-id',
                                     index: true,
-                                    children: {},
+                                    children: {
+                                        edit: { path: 'edit', index: true, children: {} },
+                                    },
                                 },
                                 configure: {
                                     path: 'configure',
