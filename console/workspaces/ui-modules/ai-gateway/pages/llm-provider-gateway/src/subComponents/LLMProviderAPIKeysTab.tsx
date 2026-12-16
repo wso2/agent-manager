@@ -106,14 +106,19 @@ export function LLMProviderAPIKeysTab({
   }
 
   if (!apiKeyEnabled) {
+    const managed = providerData.managed;
     return (
       <ListingTable.Container>
         <ListingTable.EmptyState
           illustration={<ShieldOff size={48} />}
           title="API key authentication is disabled"
-          description="Enable API key authentication from the Security tab to manage API keys."
+          description={
+            managed
+              ? `${managed.sourceLabel ?? "The gateway"} sets authentication for this provider, so API keys cannot be managed here.`
+              : "Enable API key authentication from the Security tab to manage API keys."
+          }
           action={
-            onGoToSecurityTab ? (
+            onGoToSecurityTab && !managed ? (
               <Button variant="outlined" onClick={onGoToSecurityTab}>
                 Go to Security Tab
               </Button>

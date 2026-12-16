@@ -25,7 +25,10 @@ import {
 import { z } from "zod";
 import { TextInput } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  managedLockReason,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import {
   Alert,
   Button,
@@ -87,7 +90,9 @@ export function LLMProviderSecurityTab({
   onUpdate,
   isUpdating,
 }: LLMProviderSecurityTabProps) {
-  const { canWrite } = useResourceAccess("llm_provider_gateway");
+  const access = useResourceAccess("llm_provider_gateway");
+  // A provider an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !providerData?.managed;
 
   const [authenticationType, setAuthenticationType] = useState<
     "apiKey" | "none"
@@ -127,7 +132,7 @@ export function LLMProviderSecurityTab({
     setStatus(null);
   }, [resetToSaved]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(canWrite && isDirty);
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;
@@ -208,6 +213,9 @@ export function LLMProviderSecurityTab({
 
   return (
     <Stack spacing={2}>
+      {providerData.managed && (
+        <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+      )}
       <Typography variant="h6">
         Authentication
       </Typography>

@@ -742,7 +742,12 @@ func newCostTestService(rows []gwmodels.CostUsage) (*costService, *gwrepomocks.C
 		RecordFunc:              func(context.Context, string, []gwmodels.CostUsage) error { return nil },
 		DeleteBeforeAllOrgsFunc: func(context.Context, time.Time) (int64, error) { return 0, nil },
 	}
-	s := NewCostService(repo).(*costService)
+	noKeys := &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: func(string, []string) ([]gwmodels.StoredAPIKey, error) {
+			return []gwmodels.StoredAPIKey{}, nil
+		},
+	}
+	s := NewCostService(repo, noKeys, keyTestCore(), providerKeyPerms()).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	return s, repo
 }
@@ -1265,7 +1270,11 @@ const (
 )
 
 // recordingSender records the budgets sent to gateways.
-type recordingSender struct{ sent []string }
+type recordingSender struct {
+	sent []string
+	// last is the budget most recently sent, as the gateways got it.
+	last gwmodels.Budget
+}
 
 func (r *recordingSender) SendBudget(_ context.Context, b *gwmodels.Budget, created bool) {
 	event := "updated"
@@ -1273,6 +1282,7 @@ func (r *recordingSender) SendBudget(_ context.Context, b *gwmodels.Budget, crea
 		event = "created"
 	}
 	r.sent = append(r.sent, event+":"+b.Name+":"+b.Configuration.Status)
+	r.last = *b
 }
 
 func (r *recordingSender) SendBudgetDeleted(_ context.Context, b *gwmodels.Budget) {
@@ -1447,6 +1457,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 		},
 	}
 	core := &gwtest.Core{
+		GetEnvironmentFunc: keyTestEnv,
 		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
 			if name != "api-platform" && name != "billing" {
 				return nil, modkit.ErrNotFound
@@ -1465,7 +1476,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 	}
 	apiKeys := &gwrepomocks.APIKeyRepositoryMock{
 		ListPermanentByArtifactKindsFunc: func(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
-			if !slices.Equal(kinds, budgetAPIKeyKinds()) {
+			if !slices.Equal(kinds, budgetAPIKeyKinds()) && !slices.Equal(kinds, []string{gwmodels.KindLLMProvider}) {
 				return nil, errors.New("unexpected kinds")
 			}
 			return []gwmodels.StoredAPIKey{{Name: "ci-pipeline"}, {Name: "team-alpha-key"}}, nil
@@ -1495,7 +1506,10 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 	}
 	env.apiKeys = apiKeys
 	perms := NewPermissions()
-	perms.Use(func(_ context.Context, perm string) bool { return perm == "events:read" && env.channelAccess })
+	perms.Use(func(_ context.Context, perm string) bool {
+		// Lists provider keys, which are the two names the key repository returns.
+		return perm == "llm_provider_gateway:api_key_manage" || (perm == "events:read" && env.channelAccess)
+	})
 	env.svc = NewBudgetService(env.budgets, artifacts, apiKeys, core, env.sender, usageRepo, env.channels, perms)
 	env.svc.(*budgetService).now = func() time.Time { return budgetTestNow }
 	return env

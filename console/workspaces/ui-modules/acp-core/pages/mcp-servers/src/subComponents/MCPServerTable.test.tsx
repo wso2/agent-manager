@@ -22,7 +22,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteServer: vi.fn(),
-  detachServer: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -30,7 +29,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListMCPServers: () => hoisted.list,
   useDeleteMCPServer: () => ({ mutate: hoisted.deleteServer }),
-  useDetachMCPServer: () => ({ mutate: hoisted.detachServer }),
 }));
 
 import { renderWithProviders } from "../__test__/renderWithProviders";
@@ -70,30 +68,13 @@ beforeEach(() => {
 });
 
 describe("MCPServerTable", () => {
-  it("marks a managed server and keeps it from being deleted", () => {
+  it("marks a managed server and keeps it from being deleted, without Detach", () => {
     renderTable();
-    expect(within(row("Orders")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
-    expect(within(row("Weather")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("Orders")).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row("Weather")).queryByText("Gateway import")).not.toBeInTheDocument();
     expect(within(row("Orders")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Weather")).getByRole("button", { name: "Delete" })).toBeEnabled();
-    expect(within(row("Weather")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
-  });
-
-  it("detaches a managed server after confirmation", async () => {
-    renderTable();
-    fireEvent.click(within(row("Orders")).getByRole("button", { name: "Detach" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/AI Gateway stops managing this server/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Detach" }));
-    await waitFor(() =>
-      expect(hoisted.detachServer).toHaveBeenCalledWith({ orgName: "acme", mcpServerId: "orders" }),
-    );
-  });
-
-  it("offers detach only to users who may delete servers", () => {
-    renderTable({ mcp_server_delete: false });
     expect(within(row("Orders")).queryByRole("button", { name: "Detach" })).not.toBeInTheDocument();
-    expect(within(row("Orders")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
   });
 
   it("deletes a server it does not manage after confirmation", async () => {
