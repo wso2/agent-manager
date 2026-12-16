@@ -54,7 +54,6 @@ export function useTraceReaders(): (scope: TraceScope) => TraceReader {
           queryKey: ["observability-setup"],
           queryFn: () => getAgentSetup(getToken),
           ...CACHED,
-          staleTime: Infinity,
         }),
       ]);
       const projectId = project.metadata.uid;
