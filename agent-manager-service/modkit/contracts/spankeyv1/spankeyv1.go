@@ -32,6 +32,11 @@ import (
 // ID is the capability.
 var ID = modkit.Cap[Issuer]("observability.span-keys/v1")
 
+// AuditAction is the module's audit action for a span key. A caller that
+// hands a key to a user records it, with the details agentName and expiresIn,
+// before it returns the key.
+const AuditAction = "observability:span_key:create"
+
 var (
 	// ErrNoAnswer means the data plane didn't return the key in time.
 	ErrNoAnswer = errors.New("the observability data plane didn't answer")

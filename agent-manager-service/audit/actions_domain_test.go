@@ -42,7 +42,6 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 		perms   []rbac.Permission
 		action  Action
 	}{
-		{"POST /agents/{agentName}/token", nil, ActionAgentTokenMint},
 		{"PUT /agents/{agentName}/identities", nil, ActionAgentIdentityProvision},
 		{
 			"POST /agents/{agentName}/identities",
@@ -94,7 +93,6 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 // change to routine.
 func TestCredentialAndIdentityActionsAreCritical(t *testing.T) {
 	critical := []Action{
-		ActionAgentTokenMint,
 		ActionAgentIdentityProvision, ActionAgentIdentityRegenerateSecret, ActionAgentIdentityRevokeSecret,
 		ActionAgentIdentityRetryProvisioning,
 		ActionEventDestinationCreate, ActionEventDestinationUpdate, ActionEventDestinationDelete,

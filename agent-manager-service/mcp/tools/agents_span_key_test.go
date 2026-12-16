@@ -142,7 +142,7 @@ func TestCreateExternalAgentReturnsTheSpanKey(t *testing.T) {
 		t.Errorf("the tool waits %v for the key, want 5s", issuer.wait)
 	}
 	e := log.only(t)
-	if e.Action != audit.ActionAgentTokenMint || e.ResourceName != testAgentName || e.ProjectName != testProjectName {
+	if e.Action != spankeyv1.AuditAction || e.ResourceName != testAgentName || e.ProjectName != testProjectName {
 		t.Errorf("audit record: got %+v", e)
 	}
 }

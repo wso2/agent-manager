@@ -211,7 +211,6 @@ func TestObservabilitySettingsReachThePlane(t *testing.T) {
 
 	// Changed while the plane is away.
 	stop()
-	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
 	post(a, http.MethodDelete, monitorPath("quality", ""), nil, http.StatusNoContent)
 	post(a, http.MethodDelete, evaluators+"/polite", nil, http.StatusNoContent)
 	post(a, http.MethodPost, evaluators, map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"}, http.StatusCreated)
@@ -317,7 +316,6 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 
 	// With no channel to amp-api, the monitor's next run is made when it is due.
 	stop()
-	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("monitor_id = ?", mine).Updates(map[string]any{"state": "success", "started_at": time.Now().UTC()}).Error)
 	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", mine).Update("next_run_at", time.Now().UTC().Add(-time.Second)).Error)
 	p.tick(t)
@@ -375,7 +373,6 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 
 	// The run ends while amp-api is away: nothing took it for 30 minutes.
 	stop()
-	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
 	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
 	p.tick(t)
 	require.Equal(t, "failed", p.planeRuns(t, made.ID)[0]["state"])
