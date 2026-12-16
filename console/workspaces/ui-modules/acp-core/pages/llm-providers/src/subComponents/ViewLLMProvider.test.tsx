@@ -30,7 +30,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useGetLLMProvider: () => hoisted.provider,
   useUpdateLLMProvider: () => hoisted.update,
-  useListModels: () => hoisted.models,
+  useListAllModels: () => hoisted.models,
   useListLLMProviderTemplates: () => ({
     data: {
       templates: [

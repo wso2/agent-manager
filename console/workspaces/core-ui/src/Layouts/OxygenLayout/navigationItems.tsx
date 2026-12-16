@@ -63,6 +63,12 @@ interface NavSlot {
   collapsible?: boolean;
   /** Draw a divider line above the section. */
   dividerBefore?: boolean;
+  /**
+   * Shows the slot as one item inside this other slot, at order, with the slot's items nested
+   * under it (expanded and collapsed by its title).
+   */
+  parent?: string;
+  order?: number;
 }
 
 const NAV_LAYOUT: NavSlot[] = [
@@ -74,8 +80,9 @@ const NAV_LAYOUT: NavSlot[] = [
     collapsible: false,
     dividerBefore: true,
   },
-  // The model catalog and model endpoints.
-  { key: "models", title: "Models", icon: <Cpu size={20} /> },
+  // LLM providers and the model catalog, nested under one Models item in Resources, after MCP
+  // servers (20).
+  { key: "models", title: "Models", icon: <Cpu size={20} />, parent: "resources", order: 30 },
   { key: "agent-identities", title: "Identity & access", icon: <IdCard /> },
   { key: "observability", title: "Observability", icon: <Activity size={20} /> },
   { key: "evaluation", title: "Evaluation", icon: <EvaluationOutline /> },
@@ -161,11 +168,31 @@ export function useNavigationItems(): Array<
     ];
   };
 
+  const slotEntries = (key: string) =>
+    items
+      .filter((item) => item.section === key)
+      .flatMap((item) => toNavItem(item).map((nav) => ({ order: item.order ?? 0, nav })));
+
   const navigation: Array<NavigationSection | NavigationItem> = [];
   for (const slot of NAV_LAYOUT) {
-    const slotItems = items
-      .filter((item) => item.section === slot.key)
-      .flatMap(toNavItem);
+    if (slot.parent) continue;
+    const entries = slotEntries(slot.key);
+    for (const nested of NAV_LAYOUT.filter((s) => s.parent === slot.key)) {
+      const children = slotEntries(nested.key).map((entry) => entry.nav);
+      if (!children.length) continue;
+      entries.push({
+        order: nested.order ?? 0,
+        nav: {
+          // Its own id: a nested item may share the group's title (Models > Models).
+          id: `${nested.key}-group`,
+          label: nested.title ?? nested.key,
+          type: "item",
+          icon: nested.icon,
+          children,
+        },
+      });
+    }
+    const slotItems = entries.sort((a, b) => a.order - b.order).map((entry) => entry.nav);
     if (!slotItems.length) continue;
     if (slot.title) {
       navigation.push({

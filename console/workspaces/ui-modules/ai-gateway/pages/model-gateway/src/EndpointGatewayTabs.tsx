@@ -20,7 +20,7 @@
 // with its gateway config; the page passes only which endpoint (ModelEndpointTabProps).
 import { useState } from "react";
 import { Alert, AlertTitle, Stack } from "@wso2/oxygen-ui";
-import { useListModels } from "@agent-management-platform/api-client";
+import { useListAllModels } from "@agent-management-platform/api-client";
 import {
   currentGatewayIds,
   defaultEndpointGateways,
@@ -52,9 +52,9 @@ export function EndpointDeploymentTab({ orgName, endpointId }: ModelEndpointTabP
   const { canDeploy } = useModelsAccess();
   const { addConfirmation } = useConfirmationDialog();
   const placement = usePlacementGateways(orgName);
-  const modelsQuery = useListModels(
+  const modelsQuery = useListAllModels(
     { orgName },
-    { endpoint: endpointId, limit: 100 },
+    { endpoint: endpointId },
     { enabled: Boolean(tab.endpoint) },
   );
   const [refusal, setRefusal] = useState<{ title: string; refusal: Refusal }>();

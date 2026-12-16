@@ -46,7 +46,7 @@ const useResourcesNav = () => {
   );
 };
 
-/** The organization overview's LLM Service Providers card. */
+/** The organization overview's LLM providers card. */
 const useLLMProvidersSummary = (): ResourceSummaryState => {
   const { orgId = "" } = useParams();
   const { canWrite } = useResourceAccess("llm_provider");
@@ -66,11 +66,11 @@ export const llmProvidersPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
-      // Organization overview: the LLM Service Providers card.
+      // Organization overview: the LLM providers card.
       type: "resource-summary",
       id: "llm-providers-summary",
       order: 20,
-      title: "LLM Service Providers",
+      title: "LLM providers",
       description: "Model providers your agents call.",
       icon: Brain,
       alwaysShow: true,
@@ -100,8 +100,9 @@ export const llmProvidersPlugin: PluginManifest = {
       type: "nav-item",
       id: "nav",
       level: "org",
-      section: "resources",
-      order: 30,
+      // Under Resources > Models, before the model catalog (20).
+      section: "models",
+      order: 10,
       label: "LLM providers",
       icon: Network,
       route: orgNav.llmProviders,

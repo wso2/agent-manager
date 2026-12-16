@@ -79,12 +79,14 @@ export interface AddLLMConfigPanelProps {
 }
 
 /**
- * The "Add LLM Configuration" flow, as a right-side drawer like the tool
+ * The "Add model configuration" flow, as a right-side drawer like the tool
  * configuration's: pick a catalog LLM service provider, then the same drawer shows
  * it with its guardrails, the configuration name and the env var names. The
  * provider is mapped to every environment it is deployed in; a different provider
  * per environment is chosen afterwards on the configuration's own page.
  */
+// [agent-model-binding] Choosing a Model instead of a provider (ModelConfig/ModelConfigForm,
+// hooks/useModelsAvailable) is held for the next cut. Uncomment those files to restore.
 export function AddLLMConfigPanel({
   open,
   orgId,
@@ -371,13 +373,13 @@ export function AddLLMConfigPanel({
 
   return (
     <DrawerWrapper open={open} onClose={dismiss} minWidth={740}>
-      <DrawerHeader icon={<Link size={24} />} title="Add LLM Configuration" onClose={dismiss} />
+      <DrawerHeader icon={<Link size={24} />} title="Add model configuration" onClose={dismiss} />
       <DrawerContent>
         <Stack spacing={3}>
           {createConfig.isError ? (
             <Alert severity="error" icon={<AlertTriangle size={18} />} onClose={createConfig.reset}>
               {getErrorMessage(createConfig.error) ||
-                "Failed to create LLM configuration. Please try again."}
+                "Failed to create model configuration. Please try again."}
             </Alert>
           ) : null}
 

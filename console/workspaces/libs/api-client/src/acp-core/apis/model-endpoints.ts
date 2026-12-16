@@ -36,6 +36,7 @@ import {
   httpPUT,
   SERVICE_BASE,
 } from "../../shared/utils";
+import { readAllPages } from "../../shared/pagination";
 import { forceSearchParams } from "./models";
 
 // Model endpoints: the core's documents. Their security, transformers, policies, placement and
@@ -48,6 +49,25 @@ export function modelEndpointDocument(
   spec: ModelEndpointSpec,
 ): ModelEndpointDocument {
   return { apiVersion: API_VERSION, kind: "ModelEndpoint", metadata: { name }, spec };
+}
+
+/**
+ * Lists every model endpoint, reading the list page by page: the API returns at most 100 per
+ * request.
+ */
+export async function listAllModelEndpoints(
+  params: ListModelEndpointsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<ModelEndpointListResponse> {
+  const list = await readAllPages(async (limit, offset) => {
+    const page = await listModelEndpoints(params, { limit, offset }, getToken);
+    return { items: page.list ?? [], total: page.pagination?.total };
+  });
+  return {
+    count: list.length,
+    list,
+    pagination: { limit: list.length, offset: 0, total: list.length },
+  };
 }
 
 export async function listModelEndpoints(

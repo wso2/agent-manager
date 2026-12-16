@@ -64,10 +64,7 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
       }
       error={
         error
-          ? new Error(
-              "Endpoints could not be loaded. Reload the page; if it keeps failing, check " +
-                "that the AI Gateway module is enabled.",
-            )
+          ? new Error("Endpoints could not be loaded. Reload the page and try again.")
           : undefined
       }
       isLoading={isLoading}
@@ -75,7 +72,8 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
       emptyState={{
         illustration: <Network size={64} />,
         title: "No endpoints",
-        description: "The default openai endpoint appears once a gateway reports it.",
+        description:
+          "Endpoints created on an AI gateway appear here once the gateway reports them.",
       }}
     >
       <ResourceTable>

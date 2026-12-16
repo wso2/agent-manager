@@ -140,6 +140,13 @@ describeHttpCases("LLM policy availability API", httpMocks, [
     method: "GET",
     url: `${BASE}/policies`,
     checksOk: false,
+  },  {
+    name: "listAvailableLLMPolicies for Models, rate limits included",
+    call: () => listAvailableLLMPolicies(org, { for: "model" }, getToken),
+    method: "GET",
+    url: `${BASE}/policies`,
+    searchParams: { for: "model" },
+    checksOk: false,
   },
 ]);
 

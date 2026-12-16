@@ -220,7 +220,7 @@ describe("gateway config placement", () => {
     expect(placementOf(undefined)).toEqual({ gateways: undefined });
   });
 
-  it("names the gateways serving the default endpoint, else those with a base URL", () => {
+  it("names only the gateways that reported the default endpoint", () => {
     expect(defaultEndpointGateways({ deployments: [{ ...gw, status: "DEPLOYED" }] })).toEqual([
       "default",
     ]);
@@ -229,7 +229,7 @@ describe("gateway config placement", () => {
         deployments: [],
         baseUrls: [{ gatewayId: "g2", gatewayName: "edge", url: "http://edge/openai/v1" }],
       }),
-    ).toEqual(["edge"]);
+    ).toEqual([]);
     expect(defaultEndpointGateways(undefined)).toEqual([]);
   });
 });

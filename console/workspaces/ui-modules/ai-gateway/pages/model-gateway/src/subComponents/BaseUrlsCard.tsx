@@ -112,9 +112,10 @@ export function BaseUrlsCard({
             </>
           }
           renderRow={({ id, name, hosting, url, view }) => {
-            // The default endpoint is in effect where the gateway has reported it.
+            // The default endpoint is in effect only where the gateway has reported it; a base
+            // URL alone is where it will be served.
             const placed = reserved
-              ? Boolean(url || view?.serving)
+              ? Boolean(view?.serving)
               : Boolean(view && (view.serving || view.inFlight || view.failed));
             const label = reserved
               ? placed

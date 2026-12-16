@@ -31,7 +31,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { useListModels } from "@agent-management-platform/api-client";
+import { useListAllModels } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { joinNames, modelPath } from "@agent-management-platform/shared-component";
 
@@ -58,9 +58,9 @@ export function ProviderUsedByModelsDialog({
   onClose,
 }: ProviderUsedByModelsDialogProps) {
   const canSeeModels = useFeatureAccess("model_read");
-  const { data, isLoading } = useListModels(
+  const { data, isLoading } = useListAllModels(
     { orgName },
-    { provider: refusal?.providerHandle, limit: 100 },
+    { provider: refusal?.providerHandle },
     { enabled: !!refusal?.providerHandle && canSeeModels },
   );
   const models = canSeeModels ? (data?.list ?? []) : [];

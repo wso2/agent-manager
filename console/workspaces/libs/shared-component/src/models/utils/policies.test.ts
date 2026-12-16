@@ -27,25 +27,25 @@ import {
   rateLimitSummary,
 } from "./policies";
 
+// The Model policy catalog as the service sends it (GET /llm-providers/policies?for=model): the
+// guardrails and the Model rate limits. Auth, cost and routing policies never reach the console.
 const catalog = [
   "token-based-ratelimit",
   "basic-ratelimit",
-  "llm-cost-based-ratelimit",
   "content-length-guardrail",
-  "jwt-auth",
 ].map((name) => ({ name, version: "v1.0.0" }) as GuardrailDefinition);
 
 const names = (list: GuardrailDefinition[]) => list.map((p) => p.name);
 
 describe("Model policy catalog slices", () => {
-  it("offers token and request limits as rate limits, not cost limits", () => {
+  it("offers token and request limits as rate limits", () => {
     expect(names(filterModelRateLimitPolicies(catalog))).toEqual([
       "token-based-ratelimit",
       "basic-ratelimit",
     ]);
   });
 
-  it("offers guardrails without rate limits or infrastructure policies", () => {
+  it("offers guardrails without the rate limits", () => {
     expect(names(filterModelGuardrailPolicies(catalog))).toEqual(["content-length-guardrail"]);
   });
 

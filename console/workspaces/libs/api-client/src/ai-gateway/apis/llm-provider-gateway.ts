@@ -125,7 +125,8 @@ export async function updateLLMProviderTemplateGatewayConfig(
 
 export async function listAvailableLLMPolicies(
   _params: ListAvailableLLMPoliciesPathParams,
-  query?: { providerId?: string },
+  // for: "model" lists the policies a Model takes, its rate limits included.
+  query?: { providerId?: string; for?: "model" },
   getToken?: () => Promise<string>,
 ): Promise<LLMPolicyAvailabilityResponse> {
   const token = getToken ? await getToken() : undefined;
@@ -133,6 +134,9 @@ export async function listAvailableLLMPolicies(
   const searchParams: Record<string, string> = {};
   if (query?.providerId) {
     searchParams.providerId = query.providerId;
+  }
+  if (query?.for) {
+    searchParams.for = query.for;
   }
 
   // httpGET already throws on a non-OK response, so no !res.ok branch is needed.

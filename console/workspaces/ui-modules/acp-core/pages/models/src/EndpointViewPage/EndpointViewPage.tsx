@@ -20,7 +20,7 @@ import { useCallback, useState } from "react";
 import { Alert, AlertTitle, Box, Card, Chip, Divider, Stack, Tab, Tabs } from "@wso2/oxygen-ui";
 import { Lock } from "@wso2/oxygen-ui-icons-react";
 import { useParams } from "react-router-dom";
-import { useGetModelEndpoint, useListModels } from "@agent-management-platform/api-client";
+import { useGetModelEndpoint, useListAllModels } from "@agent-management-platform/api-client";
 import {
   clientFormat,
   endpointsPath,
@@ -68,9 +68,9 @@ export function EndpointViewPage() {
     orgName: orgId,
     endpointId,
   });
-  const modelsQuery = useListModels(
+  const modelsQuery = useListAllModels(
     { orgName: orgId },
-    { endpoint: endpoint?.metadata.name, limit: 100 },
+    { endpoint: endpoint?.metadata.name },
     { enabled: Boolean(endpoint) },
   );
 
@@ -135,9 +135,9 @@ export function EndpointViewPage() {
               {builtIn && (
                 <Alert severity="info">
                   <AlertTitle>Managed on the gateway</AlertTitle>
-                  Each AI gateway provisions this endpoint itself, so it can&apos;t be edited or
-                  deleted here. Edit it on the gateway; AMP shows the change once the gateway syncs
-                  it.
+                  This endpoint is provisioned by the AI Gateway and cannot be edited or deleted
+                  here. Changes made on the gateway are reflected in the Control Plane after
+                  synchronization.
                 </Alert>
               )}
               {managed && <ManagedNotice managed={endpoint.status?.managed} />}

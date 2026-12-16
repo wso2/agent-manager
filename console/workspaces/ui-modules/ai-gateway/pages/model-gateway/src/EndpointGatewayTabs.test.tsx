@@ -72,18 +72,33 @@ beforeEach(() => {
 });
 
 describe("Endpoint · Deployment tab", () => {
-  it("shows the built-in endpoint's URL on every gateway, with no deploy or undeploy", () => {
+  it("shows the built-in endpoint's URL on every gateway, deployed only where reported", () => {
     builtIn();
     api.endpointGateways.set("openai", {
       baseUrls: [
         { gatewayId: "gw-1", url: "http://default/openai/v1" },
         { gatewayId: "gw-2", url: "http://edge/openai/v1" },
       ],
+      // Only gw-1 has reported the endpoint.
+      deployments: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
     });
     render("openai", <EndpointDeploymentTab {...at("openai")} />, { model_deploy: true });
     expect(screen.getByText("http://edge/openai/v1")).toBeInTheDocument();
-    expect(screen.getAllByText("Deployed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Deployed")).toHaveLength(1);
+    expect(screen.getAllByText("Not deployed").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Undeploy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument();
+  });
+
+  it("claims no gateway for the built-in endpoint until one reports it", () => {
+    builtIn();
+    api.endpointGateways.set("openai", {
+      baseUrls: [{ gatewayId: "gw-1", url: "http://default/openai/v1" }],
+      deployments: [],
+    });
+    render("openai", <EndpointDeploymentTab {...at("openai")} />, { model_deploy: true });
+    expect(screen.getByText("http://default/openai/v1")).toBeInTheDocument();
+    expect(screen.queryByText("Deployed")).not.toBeInTheDocument();
   });
 
   it("shows the base URLs in a gateways table per environment", () => {
@@ -146,6 +161,7 @@ describe("Endpoint · Transformers tab", () => {
         { template: "gemini", type: "openai-to-gemini-transformer", version: "v0" },
       ],
       baseUrls: [{ gatewayId: "gw-1", url: "http://default/openai/v1" }],
+      deployments: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
     });
     render("openai", <EndpointTransformersTab {...at("openai")} />);
     expect(screen.getByText("anthropic providers")).toBeInTheDocument();
@@ -168,6 +184,7 @@ describe("Endpoint · API keys tab", () => {
     api.endpointGateways.set("openai", {
       security: { enabled: true },
       baseUrls: [{ gatewayId: "gw-1", url: "http://default/openai/v1" }],
+      deployments: [{ gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" }],
     });
   };
 
@@ -244,7 +261,11 @@ describe("Endpoint · API keys tab", () => {
 describe("Endpoint · Overview panel", () => {
   it("says the default endpoint isn't in effect when no gateway has provisioned it", () => {
     builtIn();
-    api.endpointGateways.set("openai", { baseUrls: [] });
+    // A connected gateway that hasn't reported the endpoint doesn't make it in effect.
+    api.endpointGateways.set("openai", {
+      baseUrls: [{ gatewayId: "gw-1", url: "http://default/openai/v1" }],
+      deployments: [],
+    });
     render("openai", <EndpointGatewaySummary {...at("openai")} />);
     expect(screen.getByText("Not in effect yet")).toBeInTheDocument();
     expect(screen.getByText("No gateway yet")).toBeInTheDocument();

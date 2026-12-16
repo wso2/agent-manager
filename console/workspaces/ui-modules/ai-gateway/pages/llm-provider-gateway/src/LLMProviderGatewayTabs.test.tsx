@@ -40,7 +40,7 @@ vi.mock("./useProviderWithGatewayConfig", () => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useListModels: () => ({ data: hoisted.models, isLoading: false }),
+  useListAllModels: () => ({ data: hoisted.models, isLoading: false }),
   modelErrorFromError: (error: unknown) =>
     error && typeof error === "object" && "code" in error ? error : undefined,
 }));
@@ -109,7 +109,7 @@ describe("route-only tabs of a Models-only provider", () => {
     expect(screen.getByText("Models only")).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`so ${setting} doesn't apply`))).toBeInTheDocument();
     expect(screen.queryByText(editor)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Open Deployment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open deployment" }));
     expect(onSelectTab).toHaveBeenCalledWith("deployment");
   });
 

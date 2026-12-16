@@ -26,6 +26,7 @@ import {
   deleteModel,
   forceSearchParams,
   getModel,
+  listAllModels,
   listModels,
   modelDocument,
   updateModel,
@@ -34,6 +35,7 @@ import {
   createModelEndpoint,
   deleteModelEndpoint,
   getModelEndpoint,
+  listAllModelEndpoints,
   listModelEndpoints,
   modelEndpointDocument,
   updateModelEndpoint,
@@ -165,6 +167,45 @@ describeHttpCases("Model endpoint API", mocks, [
     returnsBody: false,
   },
 ]);
+
+describe("listing every page", () => {
+  // A page of n items out of total, as the list routes answer.
+  const page = (n: number, total: number) => ({
+    ok: true,
+    json: async () => ({
+      count: n,
+      list: Array.from({ length: n }, (_, i) => ({ metadata: { name: `m${i}` } })),
+      pagination: { total },
+    }),
+  });
+
+  it("reads Models 100 at a time, keeping the filters, until the total", async () => {
+    vi.mocked(httpGET).mockReset();
+    vi.mocked(httpGET)
+      .mockResolvedValueOnce(page(100, 150) as never)
+      .mockResolvedValueOnce(page(50, 150) as never);
+    const all = await listAllModels(org, { provider: "openai-prod" }, getToken);
+
+    expect(all.list).toHaveLength(150);
+    expect(all.count).toBe(150);
+    const searches = vi.mocked(httpGET).mock.calls.map(([, options]) => options?.searchParams);
+    expect(searches).toEqual([
+      expect.objectContaining({ provider: "openai-prod", limit: "100", offset: "0" }),
+      expect.objectContaining({ provider: "openai-prod", limit: "100", offset: "100" }),
+    ]);
+  });
+
+  it("reads model endpoints 100 at a time", async () => {
+    vi.mocked(httpGET).mockReset();
+    vi.mocked(httpGET)
+      .mockResolvedValueOnce(page(100, 101) as never)
+      .mockResolvedValueOnce(page(1, 101) as never);
+    const all = await listAllModelEndpoints(org, getToken);
+
+    expect(all.list).toHaveLength(101);
+    expect(vi.mocked(httpGET).mock.calls[1][1]?.searchParams).toEqual({ limit: "100", offset: "100" });
+  });
+});
 
 describe("Model documents", () => {
   it("wraps specs in the document envelope", () => {

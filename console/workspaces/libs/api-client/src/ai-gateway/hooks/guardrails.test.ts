@@ -40,6 +40,7 @@ import {
   useGuardrailPolicyDefinition,
   useGuardrailsCatalog,
   useLLMPoliciesCatalog,
+  useModelPoliciesCatalog,
   type GuardrailDefinition,
 } from "./guardrails";
 
@@ -169,6 +170,22 @@ describe("useGuardrailPolicyDefinition", () => {
     modules.installed.clear();
     await settle(() => useGuardrailPolicyDefinition("p", "v1"));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("useModelPoliciesCatalog", () => {
+  it("asks for the Model catalog, rate limits included, under its own key", async () => {
+    vi.mocked(listAvailableLLMPolicies).mockResolvedValue({
+      list: [{ name: "token-based-ratelimit", version: "1.0.0" }],
+    } as never);
+    fetchMock.mockResolvedValue(ok({ data: [] }));
+    const { qc } = await settle(() => useModelPoliciesCatalog("o"));
+
+    expect(listAvailableLLMPolicies).toHaveBeenCalledWith({ orgName: "o" }, { for: "model" }, expect.any(Function));
+    const data = qc.getQueryData<{ count: number }>(
+      ["LLM gateway policies catalog", "o", undefined, "model", CATALOG],
+    );
+    expect(data?.count).toBe(1);
   });
 });
 

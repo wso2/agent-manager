@@ -100,10 +100,10 @@ describe("modelsPlugin nav item", () => {
     ]);
   });
 
-  it("is the Models section's model catalog, before LLM providers", () => {
+  it("is the Models section's model catalog, after LLM providers", () => {
     const nav = contribution<PluginNavItemContribution>("nav");
     expect(nav).toMatchObject({ level: "org", section: "models", label: "Model catalog" });
-    expect(nav.order).toBeLessThan(20);
+    expect(nav.order).toBeGreaterThan(10);
     expect(nav.route.path).toBe("/org/:orgId/models");
   });
 

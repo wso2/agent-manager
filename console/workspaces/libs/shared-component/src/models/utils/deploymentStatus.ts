@@ -292,11 +292,13 @@ export function placementSentence(
 /**
  * The gateways serving the default endpoint: each gateway provisions it itself and reports
  * it, and only then does it take effect there. None means it isn't in effect anywhere yet.
+ * A connected AI gateway that hasn't reported it doesn't count: its base URL is where the
+ * endpoint will be, not proof that it is there.
  */
 export function defaultEndpointGateways(config: ModelEndpointGatewayConfig | undefined): string[] {
-  const reported = placementViews(placementOf(config)).filter((v) => v.serving);
-  if (reported.length) return reported.map((v) => v.gatewayName);
-  return (config?.baseUrls ?? []).map((u) => u.gatewayName ?? u.gatewayId);
+  return placementViews(placementOf(config))
+    .filter((v) => v.serving)
+    .map((v) => v.gatewayName);
 }
 
 /** Where a gateway config says the Model or endpoint runs, as the placement helpers read it. */

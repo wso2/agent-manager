@@ -370,7 +370,9 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
       hasHardError = true;
     }
 
-    if (requiresApiVersion && !formData.apiVersion?.trim()) {
+    // Only a Models-only provider must have one: a provider with its own route works without it,
+    // as it always has, and Models that use it need it set before they deploy.
+    if (requiresApiVersion && isModelsOnly && !formData.apiVersion?.trim()) {
       setFieldError("apiVersion", "API version is required for this provider");
       hasHardError = true;
     }
@@ -634,7 +636,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
               <>
                 <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                   <TextInput
-                    label="API version"
+                    label={isModelsOnly ? "API version" : "API version (optional)"}
                     id="apiVersion"
                     maxLength={LLM_PROVIDER_API_VERSION_MAX_LENGTH}
                     hideCharacterCount={
@@ -646,7 +648,10 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
                     error={Boolean(errors.apiVersion)}
                     helperText={
                       errors.apiVersion ??
-                      "Required for Azure OpenAI. Sent with every request models make through this provider."
+                      (isModelsOnly
+                        ? "Required for Azure OpenAI. "
+                        : "Needed by Models that use this provider. ") +
+                        "Sent with every request models make through this provider."
                     }
                   />
                 </Grid>

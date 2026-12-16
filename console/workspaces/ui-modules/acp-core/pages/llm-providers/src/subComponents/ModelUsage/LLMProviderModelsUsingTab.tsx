@@ -19,7 +19,7 @@
 import { Link as RouterLink } from "react-router-dom";
 import { Alert, Link, ListingTable, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import { Cpu } from "@wso2/oxygen-ui-icons-react";
-import { useListModels } from "@agent-management-platform/api-client";
+import { useListAllModels } from "@agent-management-platform/api-client";
 import {
   getErrorMessage,
   modelPath,
@@ -44,9 +44,9 @@ export function LLMProviderModelsUsingTab({
   orgName,
 }: LLMProviderModelsUsingTabProps) {
   const handle = providerData?.id ?? "";
-  const { data, isLoading, error } = useListModels(
+  const { data, isLoading, error } = useListAllModels(
     { orgName },
-    { provider: handle, limit: 100 },
+    { provider: handle },
     { enabled: !!handle },
   );
 

@@ -106,8 +106,8 @@ export const modelsPlugin: PluginManifest = {
       id: "nav",
       level: "org",
       section: "models",
-      // Before LLM providers (20).
-      order: 10,
+      // Under Resources > Models, after LLM providers (10).
+      order: 20,
       label: "Model catalog",
       icon: Cpu,
       route: models,

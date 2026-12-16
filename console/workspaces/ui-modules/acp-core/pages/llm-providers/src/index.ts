@@ -22,7 +22,7 @@ import type { PageMetadata } from '@agent-management-platform/types';
 import { BrainCircuit } from '@wso2/oxygen-ui-icons-react';
 
 export const metaData: PageMetadata = {
-  title: 'LLM Service Providers',
+  title: 'LLM providers',
   description: 'A page component for LLM Service Provider management',
   icon: BrainCircuit,
   path: '/llm-providers',

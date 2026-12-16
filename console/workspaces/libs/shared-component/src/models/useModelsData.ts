@@ -21,8 +21,8 @@
 import { useMemo } from "react";
 import {
   useListGateways,
-  useListLLMProviders,
-  useListModelEndpoints,
+  useListAllLLMProviders,
+  useListAllModelEndpoints,
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
@@ -81,7 +81,8 @@ export function usePlacementGateways(orgId: string | undefined) {
 
 /** The organization's LLM providers, by handle (what a Model target names). */
 export function useProviders(orgId: string | undefined) {
-  const query = useListLLMProviders({ orgName: orgId }, { limit: 500 });
+  // Every page: the API takes at most 100 providers per request.
+  const query = useListAllLLMProviders({ orgName: orgId });
   const providers = useMemo<LLMProviderResponse[]>(
     () => (query.data?.providers ?? []) as LLMProviderResponse[],
     [query.data?.providers],
@@ -92,7 +93,7 @@ export function useProviders(orgId: string | undefined) {
 
 /** The organization's model endpoints, the reserved openai first. */
 export function useEndpoints(orgId: string | undefined, enabled = true) {
-  const query = useListModelEndpoints({ orgName: orgId }, { limit: 100 }, { enabled });
+  const query = useListAllModelEndpoints({ orgName: orgId }, { enabled });
   const endpoints = useMemo<ModelEndpointDocument[]>(() => {
     const list = query.data?.list ?? [];
     const isReserved = (e: ModelEndpointDocument) =>

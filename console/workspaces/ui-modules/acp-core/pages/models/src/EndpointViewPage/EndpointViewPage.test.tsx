@@ -70,6 +70,13 @@ describe("EndpointViewPage", () => {
     renderView("openai");
     expect(screen.getByText("Default")).toBeInTheDocument();
     expect(screen.getByText("Managed on the gateway")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /This endpoint is provisioned by the AI Gateway and cannot be edited or deleted/,
+      ),
+    ).toBeInTheDocument();
+    // In effect or not is the AI Gateway's Overview summary to say, not the core page's.
+    expect(screen.queryByText(/effective yet/)).not.toBeInTheDocument();
     expect(screen.getByText("/openai/v1")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Edit endpoint" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete endpoint" })).not.toBeInTheDocument();

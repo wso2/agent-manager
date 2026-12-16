@@ -34,7 +34,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
   // The Models a refused delete names.
-  useListModels: () => ({ data: hoisted.models, isLoading: false }),
+  useListAllModels: () => ({ data: hoisted.models, isLoading: false }),
   useLLMProvidersModelsOnly: (_params: unknown, options: { enabled?: boolean }) => {
     hoisted.modelsOnlyCalls.push(options);
     return { modelsOnly: hoisted.modelsOnly, isLoading: false };
@@ -102,7 +102,7 @@ beforeEach(() => {
 describe("LLMProvidersOrganization", () => {
   it("lists providers with their template names and an add action", () => {
     renderPage();
-    expect(screen.getByText("LLM Service Providers")).toBeInTheDocument();
+    expect(screen.getByText("LLM providers")).toBeInTheDocument();
     expect(screen.getByText("Provider 1")).toBeInTheDocument();
     expect(within(row("Provider 1")).getByText("OpenAI")).toBeInTheDocument();
     expect(within(row("Provider 1")).getByRole("img", { name: "openai" })).toBeInTheDocument();

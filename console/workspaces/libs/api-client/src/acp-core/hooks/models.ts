@@ -29,7 +29,14 @@ import type {
   UpdateModelPathParams,
 } from "@agent-management-platform/types";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
-import { createModel, deleteModel, getModel, listModels, updateModel } from "../apis/models";
+import {
+  createModel,
+  deleteModel,
+  getModel,
+  listAllModels,
+  listModels,
+  updateModel,
+} from "../apis/models";
 import { modelErrorOptions, type ModelMutationOptions } from "../../shared/model-errors";
 
 export function useListModels(
@@ -41,6 +48,20 @@ export function useListModels(
   return useApiQuery<ModelListResponse>({
     queryKey: ["models", params, query],
     queryFn: () => listModels(params, query, getToken),
+    enabled: (options.enabled ?? true) && !!params.orgName,
+  });
+}
+
+/** Every Model the filters match, for pages that show or check the whole list. */
+export function useListAllModels(
+  params: ListModelsPathParams,
+  filters?: Omit<ListModelsQuery, "limit" | "offset">,
+  options: { enabled?: boolean } = {},
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ModelListResponse>({
+    queryKey: ["models", "all", params, filters],
+    queryFn: () => listAllModels(params, filters, getToken),
     enabled: (options.enabled ?? true) && !!params.orgName,
   });
 }

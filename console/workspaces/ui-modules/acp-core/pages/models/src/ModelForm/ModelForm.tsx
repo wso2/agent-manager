@@ -19,7 +19,7 @@
 import { useState } from "react";
 import { Alert, AlertTitle, Box, Button, Form, Grid, Stack } from "@wso2/oxygen-ui";
 import { useNavigate } from "react-router-dom";
-import { modelDocument, useLLMPoliciesCatalog } from "@agent-management-platform/api-client";
+import { modelDocument, useModelPoliciesCatalog } from "@agent-management-platform/api-client";
 import {
   comparableModelForm,
   DeploySection,
@@ -102,7 +102,7 @@ export function ModelForm({ orgId }: ModelFormProps) {
     data: policyCatalog,
     isLoading: policyCatalogLoading,
     error: policyCatalogError,
-  } = useLLMPoliciesCatalog(orgId);
+  } = useModelPoliciesCatalog(orgId);
   // A new Model is served on the default endpoint, which each gateway provisions; other
   // endpoints are picked on the Model's Model endpoints tab.
   const placement = usePlacementGateways(orgId);

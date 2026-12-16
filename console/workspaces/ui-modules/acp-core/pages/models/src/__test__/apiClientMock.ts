@@ -117,16 +117,16 @@ export function apiClientMock() {
       metadata: { name },
       spec,
     }),
-    useListModels: (...args: unknown[]) => {
+    useListAllModels: (...args: unknown[]) => {
       listModelsCalls.push(args);
       return api.models;
     },
     useGetModel: () => api.model,
-    useListModelEndpoints: () => api.endpoints,
+    useListAllModelEndpoints: () => api.endpoints,
     useGetModelEndpoint: () => api.endpoint,
     useListGateways: () => api.gateways,
     useListEnvironments: () => api.environments,
-    useListLLMProviders: () => api.providers,
+    useListAllLLMProviders: () => api.providers,
     useListLLMProviderTemplates: () => api.templates,
     useCreateLLMProvider: () => api.createProvider,
     useUpdateLLMProviderGatewayConfig: () => api.createProviderGateway,
@@ -161,7 +161,7 @@ export function apiClientMock() {
     useCreateModelEndpointAPIKey: () => api.createKey,
     useRotateModelEndpointAPIKey: () => api.rotateKey,
     useRevokeModelEndpointAPIKey: () => api.revokeKey,
-    useLLMPoliciesCatalog: () => query({ count: 0, data: [] }),
+    useModelPoliciesCatalog: () => query({ count: 0, data: [] }),
     useGuardrailPolicyDefinition: () => query(),
     filterGuardrailPolicies: (policies: unknown[]) => policies,
     useTransformerPoliciesCatalog: () => api.transformers,

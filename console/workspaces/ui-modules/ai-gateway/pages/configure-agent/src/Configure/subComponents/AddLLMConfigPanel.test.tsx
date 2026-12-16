@@ -161,7 +161,7 @@ beforeEach(() => {
 describe("AddLLMConfigPanel", () => {
   it("starts by listing the catalog's providers, with nothing to save yet", () => {
     renderPanel();
-    expect(screen.getByText("Add LLM Configuration")).toBeInTheDocument();
+    expect(screen.getByText("Add model configuration")).toBeInTheDocument();
     expect(screen.getByText("Choose the LLM service provider for this agent.")).toBeInTheDocument();
     expect(screen.getByText("OpenAI")).toBeInTheDocument();
     expect(screen.getByText("Anthropic")).toBeInTheDocument();

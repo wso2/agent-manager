@@ -33,6 +33,7 @@ import {
   createModelEndpoint,
   deleteModelEndpoint,
   getModelEndpoint,
+  listAllModelEndpoints,
   listModelEndpoints,
   updateModelEndpoint,
 } from "../apis/model-endpoints";
@@ -47,6 +48,19 @@ export function useListModelEndpoints(
   return useApiQuery<ModelEndpointListResponse>({
     queryKey: ["model-endpoints", params, query],
     queryFn: () => listModelEndpoints(params, query, getToken),
+    enabled: (options.enabled ?? true) && !!params.orgName,
+  });
+}
+
+/** Every model endpoint, for pages that show or check the whole list. */
+export function useListAllModelEndpoints(
+  params: ListModelEndpointsPathParams,
+  options: { enabled?: boolean } = {},
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ModelEndpointListResponse>({
+    queryKey: ["model-endpoints", "all", params],
+    queryFn: () => listAllModelEndpoints(params, getToken),
     enabled: (options.enabled ?? true) && !!params.orgName,
   });
 }

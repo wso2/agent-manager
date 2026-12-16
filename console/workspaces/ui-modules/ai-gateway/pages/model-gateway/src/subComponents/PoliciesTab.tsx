@@ -18,7 +18,7 @@
 
 import { useEffect, useState } from "react";
 import { Box, Button, Grid, Stack } from "@wso2/oxygen-ui";
-import { useLLMPoliciesCatalog } from "@agent-management-platform/api-client";
+import { useModelPoliciesCatalog } from "@agent-management-platform/api-client";
 import {
   filterModelPolicies,
   isGatewayManaged,
@@ -70,7 +70,7 @@ const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 export function PoliciesTab({ orgId, model, config, onUpdate, isUpdating }: PoliciesTabProps) {
   const { canWriteGateway } = useModelsAccess();
   // The picker only fetches its catalog when it isn't filtered, so supply it here.
-  const catalog = useLLMPoliciesCatalog(orgId);
+  const catalog = useModelPoliciesCatalog(orgId);
   const managed = isGatewayManaged(model);
   const [saved, setSaved] = useState(() => draftOf(config));
   const [draft, setDraft] = useState(saved);

@@ -19,7 +19,7 @@
 import { Button, Stack, Tab, Tabs } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
 import { Link, useLocation, useMatch, useParams } from "react-router-dom";
-import { useListModels } from "@agent-management-platform/api-client";
+import { useListAllModels } from "@agent-management-platform/api-client";
 import { PageLayout, returnToState } from "@agent-management-platform/views";
 import { EndpointsTab } from "./subComponents/EndpointsTab";
 import { ModelsTab } from "./subComponents/ModelsTab";
@@ -31,7 +31,6 @@ import {
   useModelsAccess,
 } from "@agent-management-platform/shared-component";
 
-const MODELS_PAGE_SIZE = 100;
 
 /**
  * The Models section: Models and Model Endpoints tabs, each at its own route with its own add
@@ -44,7 +43,7 @@ export function ModelsPage() {
   const { canWrite } = useModelsAccess();
 
   // Fetched on both tabs: the Model Endpoints tab stays hidden until the first Model exists.
-  const modelsQuery = useListModels({ orgName: orgId }, { limit: MODELS_PAGE_SIZE });
+  const modelsQuery = useListAllModels({ orgName: orgId });
   const hasModels = (modelsQuery.data?.list?.length ?? 0) > 0;
 
   const addModel = (
@@ -59,7 +58,7 @@ export function ModelsPage() {
     </Button>
   );
   return (
-    <PageLayout title="Models" avatar={null}>
+    <PageLayout title="Model catalog" avatar={null}>
       <Stack spacing={3}>
         <Tabs value={onEndpoints ? "endpoints" : "models"} aria-label="Models section">
           <Tab label="Models" value="models" component={Link} to={modelsPath(orgId)} />

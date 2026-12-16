@@ -240,6 +240,22 @@ export function useLLMPoliciesCatalog(
   enabled = true,
   providerId?: string,
 ) {
+  return usePoliciesCatalog(orgName, enabled, { providerId });
+}
+
+/**
+ * The policies a Model takes: the guardrails plus the Model rate limits (token-based and
+ * request limits), which the guardrail catalog leaves out.
+ */
+export function useModelPoliciesCatalog(orgName?: string, enabled = true) {
+  return usePoliciesCatalog(orgName, enabled, { for: "model" });
+}
+
+function usePoliciesCatalog(
+  orgName: string | undefined,
+  enabled: boolean,
+  query: { providerId?: string; for?: "model" },
+) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
 
@@ -247,7 +263,9 @@ export function useLLMPoliciesCatalog(
     queryKey: [
       "LLM gateway policies catalog",
       orgName,
-      providerId,
+      query.providerId,
+      // Only the Model catalog adds an element, so the guardrail catalog keeps its key.
+      ...(query.for ? [query.for] : []),
       globalConfig.guardrailsCatalogUrl,
     ],
     enabled: gatewayPresent && enabled && Boolean(orgName),
@@ -260,7 +278,7 @@ export function useLLMPoliciesCatalog(
       // Run both in parallel: the hub lookup adds no latency beyond the slower call,
       // and a hub failure never blocks the (authoritative) gateway list.
       const [available, hubDisplayNames] = await Promise.all([
-        listAvailableLLMPolicies({ orgName }, { providerId }, async () => token),
+        listAvailableLLMPolicies({ orgName }, query, async () => token),
         fetchHubPolicyDisplayNames(token),
       ]);
       const data: GuardrailDefinition[] = (available.list ?? []).map((p) => ({

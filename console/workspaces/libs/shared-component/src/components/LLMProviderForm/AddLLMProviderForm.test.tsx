@@ -398,11 +398,23 @@ describe("AddLLMProviderForm", () => {
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("exposure");
   });
 
-  it("asks an Azure OpenAI provider for its API version", () => {
-    const { onSubmit } = setup({ templates: [openai, azure] });
+  it("creates an Azure OpenAI provider with its own route without an API version", () => {
+    const { onSubmit } = setup({ templates: [openai, azure], showExposure: true });
     type("displayName", "Azure prod");
     fireEvent.click(screen.getByText("Azure OpenAI"));
     type("upstreamUrl", "https://acme.openai.azure.com");
+    expect(field("apiVersion")).not.toBeNull();
+    fireEvent.click(submitButton());
+    expect(screen.queryByText("API version is required for this provider")).not.toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalled();
+  });
+
+  it("asks a Models-only Azure OpenAI provider for its API version", () => {
+    const { onSubmit } = setup({ templates: [openai, azure], showExposure: true });
+    type("displayName", "Azure prod");
+    fireEvent.click(screen.getByText("Azure OpenAI"));
+    type("upstreamUrl", "https://acme.openai.azure.com");
+    fireEvent.click(screen.getByRole("switch", { name: "Deploy API route" }));
     fireEvent.click(submitButton());
     expect(screen.getByText("API version is required for this provider")).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();

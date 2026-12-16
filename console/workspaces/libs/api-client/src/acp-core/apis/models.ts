@@ -36,6 +36,7 @@ import {
   httpPUT,
   SERVICE_BASE,
 } from "../../shared/utils";
+import { readAllPages } from "../../shared/pagination";
 
 // Models: the core's documents. Their gateway settings and placement are the AI Gateway's
 // (ai-gateway/apis/model-gateway).
@@ -72,6 +73,26 @@ export async function listModels(
   const res = await httpGET(MODELS, { token, searchParams: listSearchParams(query) });
   if (!res.ok) throw await res.json();
   return res.json();
+}
+
+/**
+ * Lists every Model the filters match, reading the list page by page: the API returns at most
+ * 100 per request.
+ */
+export async function listAllModels(
+  params: ListModelsPathParams,
+  filters?: Omit<ListModelsQuery, "limit" | "offset">,
+  getToken?: () => Promise<string>,
+): Promise<ModelListResponse> {
+  const list = await readAllPages(async (limit, offset) => {
+    const page = await listModels(params, { ...filters, limit, offset }, getToken);
+    return { items: page.list ?? [], total: page.pagination?.total };
+  });
+  return {
+    count: list.length,
+    list,
+    pagination: { limit: list.length, offset: 0, total: list.length },
+  };
 }
 
 export async function getModel(

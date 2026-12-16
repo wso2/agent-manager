@@ -25,7 +25,9 @@ export interface ModelsOnlyNoticeProps {
   onGoToDeployment?: () => void;
 }
 
-/** A Models-only provider has no API route, so a tab that configures the route has nothing to do. */
+/**
+ * A Models-only provider has no API route, so a tab that configures the route has nothing to do.
+ */
 export function ModelsOnlyNotice({ setting, onGoToDeployment }: ModelsOnlyNoticeProps) {
   return (
     <Alert
@@ -33,7 +35,7 @@ export function ModelsOnlyNotice({ setting, onGoToDeployment }: ModelsOnlyNotice
       action={
         onGoToDeployment ? (
           <Button color="inherit" size="small" onClick={onGoToDeployment}>
-            Open Deployment
+            Open deployment
           </Button>
         ) : undefined
       }

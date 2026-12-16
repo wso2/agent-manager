@@ -144,11 +144,12 @@ describe("ModelsPage · Models tab", () => {
     );
   });
 
-  it("has no provider or gateway filters", () => {
+  it("has no provider or gateway filters, and lists every Model", () => {
     api.models = query({ list: [makeModel()] }) as never;
     renderModels();
     expect(screen.queryByRole("combobox", { name: "Filter by provider" })).not.toBeInTheDocument();
-    expect(listModelsCalls[listModelsCalls.length - 1][1]).toEqual({ limit: 100 });
+    // useListAllModels reads every page; no filter narrows it.
+    expect(listModelsCalls[listModelsCalls.length - 1]).toEqual([{ orgName: "acme" }]);
   });
 });
 
@@ -180,5 +181,14 @@ describe("ModelsPage · Endpoints tab", () => {
     // Security and placement are the AI Gateway's, on the endpoint's page.
     expect(headers).not.toContain("Status");
     expect(headers).not.toContain("Security");
+  });
+
+  // Whether a gateway serves the default endpoint is the AI Gateway's to say, on the endpoint's
+  // Overview and Deployment tabs: the list makes no claim about it.
+  it("makes no deployment claim about the default endpoint", () => {
+    api.endpoints = query({ list: [makeEndpoint("openai")] }) as never;
+    renderEndpoints();
+    expect(screen.queryByText("Not deployed")).not.toBeInTheDocument();
+    expect(screen.queryByText(/effective yet/)).not.toBeInTheDocument();
   });
 });

@@ -18,7 +18,7 @@
 
 import { useMemo } from "react";
 import { Alert, AlertTitle, Box, Stack } from "@wso2/oxygen-ui";
-import { useListModels } from "@agent-management-platform/api-client";
+import { useListAllModels } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   accessControlAllows,
@@ -49,9 +49,9 @@ export function ModelPathsNotice({
   accessControl,
 }: ModelPathsNoticeProps) {
   const canReadModels = useFeatureAccess("model_read");
-  const { data } = useListModels(
+  const { data } = useListAllModels(
     { orgName },
-    { provider: providerHandle, limit: 100 },
+    { provider: providerHandle },
     { enabled: canReadModels && !!providerHandle },
   );
 

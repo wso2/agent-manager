@@ -23,7 +23,7 @@ import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import {
   MODEL_DIALOG_REFUSAL_CODES,
   useDeleteModel,
-  type useListModels,
+  type useListAllModels,
 } from "@agent-management-platform/api-client";
 import {
   addProviderPath,
@@ -50,7 +50,7 @@ import { RESERVED_MODEL_ENDPOINT, type ModelDocument } from "@agent-management-p
 
 export interface ModelsTabProps {
   orgId: string;
-  query: ReturnType<typeof useListModels>;
+  query: ReturnType<typeof useListAllModels>;
   /** The Add model button; absent without write access. */
   createAction?: ReactNode;
 }
@@ -141,10 +141,7 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
         toolbar={toolbar}
         error={
           query.error
-            ? new Error(
-                "Models could not be loaded. Reload the page; if it keeps failing, check that " +
-                  "the AI Gateway module is enabled.",
-              )
+            ? new Error("Models could not be loaded. Reload the page and try again.")
             : undefined
         }
         isLoading={query.isLoading}

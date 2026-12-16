@@ -76,7 +76,7 @@ export const LLMProvidersOrganization: React.FC = () => {
         index
         element={
           <PageLayout
-            title="LLM Service Providers"
+            title="LLM providers"
             description="Connect model providers once and share them with your teams."
             disableIcon
             actions={hasItems && canWrite ? createButton : undefined}
