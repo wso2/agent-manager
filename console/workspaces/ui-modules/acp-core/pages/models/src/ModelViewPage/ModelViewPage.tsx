@@ -23,6 +23,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { useGetModel } from "@agent-management-platform/api-client";
 import {
   editModelPath,
+  isGatewayManaged,
   ManagedBadge,
   modelsPath,
   ResourceLoadState,
@@ -102,7 +103,8 @@ export function ModelViewPage() {
         ) : undefined
       }
       actions={
-        canWrite ? (
+        // A Model a gateway created keeps the gateway's definition: there is nothing to edit here.
+        canWrite && !isGatewayManaged(model) ? (
           <Button
             variant="contained"
             startIcon={<Edit size={16} />}

@@ -191,6 +191,25 @@ describe("ModelViewPage · overview", () => {
   });
 });
 
+describe("ModelViewPage · Edit model", () => {
+  it("offers Edit model, except on a model a gateway created", () => {
+    api.model = query(makeModel()) as never;
+    const first = renderOverview({ model_write: true });
+    expect(screen.getByRole("link", { name: "Edit model" })).toBeInTheDocument();
+    first.unmount();
+    const managed = {
+      manager: "ai-gateway",
+      managerDisplayName: "AI Gateway",
+      managerActive: true,
+      sourceLabel: "default",
+      editableFields: ["description"],
+    };
+    api.model = query(makeModel({}, { managed })) as never;
+    renderOverview({ model_write: true });
+    expect(screen.queryByRole("link", { name: "Edit model" })).not.toBeInTheDocument();
+  });
+});
+
 describe("ModelViewPage · edit in place", () => {
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

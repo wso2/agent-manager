@@ -73,7 +73,7 @@ export async function listModelsOnlyLLMProviders(
   getToken?: () => Promise<string>,
 ): Promise<LLMProviderModelsOnlyResponse> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${PROVIDERS}/models-only`, { token });
+  const res = await httpGET(`${PROVIDERS}/models-only/handles`, { token });
   if (!res.ok) throw await res.json();
   return res.json();
 }

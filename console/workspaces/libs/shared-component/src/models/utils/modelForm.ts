@@ -34,7 +34,7 @@ import { ROUND_ROBIN_ROUTER, targetRef, WEIGHTED_ROUTER } from "./routing";
 export const DISPLAY_NAME_MAX = 100;
 export const IDENTIFIER_MAX = 50;
 export const MODEL_NAME_MAX = 256;
-export const DESCRIPTION_MAX = 1000;
+export const DESCRIPTION_MAX = 512;
 export const TARGET_NAME_MAX = 256;
 export const ALIAS_MAX = 100;
 

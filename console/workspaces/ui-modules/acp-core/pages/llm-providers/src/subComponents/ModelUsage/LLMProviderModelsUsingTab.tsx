@@ -16,8 +16,17 @@
  * under the License.
  */
 
+import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import { Alert, Link, ListingTable, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  Alert,
+  Link,
+  ListingTable,
+  Skeleton,
+  Stack,
+  TablePagination,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { Cpu } from "@wso2/oxygen-ui-icons-react";
 import { useListAllModels } from "@agent-management-platform/api-client";
 import {
@@ -49,6 +58,12 @@ export function LLMProviderModelsUsingTab({
     { provider: handle },
     { enabled: !!handle },
   );
+  const models = data?.list ?? [];
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(5);
+  useEffect(() => {
+    if (page !== 0 && page * rowsPerPage >= models.length) setPage(0);
+  }, [models.length, page, rowsPerPage]);
 
   if (!providerData) return null;
 
@@ -70,7 +85,7 @@ export function LLMProviderModelsUsingTab({
     );
   }
 
-  const models = data?.list ?? [];
+  const paged = models.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
   return (
     <Stack spacing={2}>
       <Stack spacing={0.5}>
@@ -97,7 +112,7 @@ export function LLMProviderModelsUsingTab({
               </ListingTable.Row>
             </ListingTable.Head>
             <ListingTable.Body>
-              {models.map((model) => (
+              {paged.map((model) => (
                 <ListingTable.Row key={model.metadata.name}>
                   <ListingTable.Cell>
                     <Link
@@ -132,6 +147,20 @@ export function LLMProviderModelsUsingTab({
               ))}
             </ListingTable.Body>
           </ListingTable>
+        )}
+        {models.length > 5 && (
+          <TablePagination
+            component="div"
+            count={models.length}
+            page={page}
+            rowsPerPage={rowsPerPage}
+            onPageChange={(_e, newPage) => setPage(newPage)}
+            onRowsPerPageChange={(e) => {
+              setRowsPerPage(parseInt(e.target.value, 10));
+              setPage(0);
+            }}
+            rowsPerPageOptions={[5, 10, 25]}
+          />
         )}
       </ListingTable.Container>
     </Stack>

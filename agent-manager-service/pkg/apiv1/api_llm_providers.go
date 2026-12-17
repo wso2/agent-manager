@@ -1298,7 +1298,7 @@ func (a *LLMProvidersAPIService) ListModelsOnlyLLMProvidersExecute(r ApiListMode
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/llm-providers/models-only"
+	localVarPath := localBasePath + "/llm-providers/models-only/handles"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}

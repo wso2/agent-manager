@@ -77,7 +77,8 @@ export function failureSentence(code: string): string {
     case "MODEL_VALIDATION_FAILED":
       return (
         "The gateway refused this definition. Fix what it reports below, in the model or in " +
-        "the endpoint it names, then deploy again."
+        "the endpoint it names, or rename a model on the gateway that serves the same model " +
+        "name, then deploy again."
       );
     case "DEPLOYMENT_TIMEOUT":
       return (

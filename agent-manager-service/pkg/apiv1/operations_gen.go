@@ -208,7 +208,7 @@ var Operations = []Operation{
 	{Method: "PUT", Path: "/llm-provider-templates/{templateId}/gateway-config", OperationID: "updateLLMProviderTemplateGatewayConfig", Module: "ai-gateway"},
 	{Method: "GET", Path: "/llm-providers", OperationID: "listLLMProviders"},
 	{Method: "POST", Path: "/llm-providers", OperationID: "createLLMProvider", Event: "llm_provider.created"},
-	{Method: "GET", Path: "/llm-providers/models-only", OperationID: "listModelsOnlyLLMProviders", Module: "ai-gateway"},
+	{Method: "GET", Path: "/llm-providers/models-only/handles", OperationID: "listModelsOnlyLLMProviders", Module: "ai-gateway"},
 	{Method: "GET", Path: "/llm-providers/policies", OperationID: "listAvailableLLMPolicies", Module: "ai-gateway"},
 	{Method: "DELETE", Path: "/llm-providers/{providerId}", OperationID: "deleteLLMProvider", Event: "llm_provider.deleted"},
 	{Method: "GET", Path: "/llm-providers/{providerId}", OperationID: "getLLMProvider"},

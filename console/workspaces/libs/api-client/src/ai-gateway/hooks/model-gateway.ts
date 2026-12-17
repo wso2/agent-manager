@@ -186,7 +186,7 @@ export function useCreateModelEndpointAPIKey(options?: ModelMutationOptions) {
     unknown,
     { params: CreateModelEndpointAPIKeyPathParams; body: CreateLLMAPIKeyRequest }
   >({
-    action: { verb: "generate", target: "model endpoint api key" },
+    action: { verb: "generate", target: "model endpoint API key" },
     ...modelErrorOptions(options),
     mutationFn: ({ params, body }) => createModelEndpointAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -203,7 +203,7 @@ export function useRotateModelEndpointAPIKey(options?: ModelMutationOptions) {
     unknown,
     { params: RotateModelEndpointAPIKeyPathParams; body: RotateLLMAPIKeyRequest }
   >({
-    action: { verb: "rotate", target: "model endpoint api key" },
+    action: { verb: "rotate", target: "model endpoint API key" },
     ...modelErrorOptions(options),
     mutationFn: ({ params, body }) => rotateModelEndpointAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -216,7 +216,7 @@ export function useRevokeModelEndpointAPIKey(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeModelEndpointAPIKeyPathParams>({
-    action: { verb: "revoke", target: "model endpoint api key" },
+    action: { verb: "revoke", target: "model endpoint API key" },
     ...modelErrorOptions(options),
     mutationFn: (params) => revokeModelEndpointAPIKey(params, getToken),
     onSuccess: () => {

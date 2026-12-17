@@ -6643,6 +6643,21 @@ type ModelEndpointBaseUrl struct {
 	Url         string  `json:"url"`
 }
 
+// ModelEndpointConflictResponse defines model for ModelEndpointConflictResponse.
+type ModelEndpointConflictResponse struct {
+	// AdditionalData additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models) or MODEL_ENDPOINT_IN_USE (Models still name the endpoint).
+	AdditionalData *EndpointModels `json:"additionalData,omitempty"`
+
+	// Code Machine-readable error code for programmatic handling
+	Code string `json:"code"`
+
+	// Message User-friendly error message for display in UI
+	Message string `json:"message"`
+
+	// Reason Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
+	Reason *string `json:"reason,omitempty"`
+}
+
 // ModelEndpointDocument A model endpoint as a document. metadata.name is its handle; `openai` is the built-in one.
 type ModelEndpointDocument struct {
 	ApiVersion ModelEndpointDocumentApiVersion `json:"apiVersion"`
@@ -6826,7 +6841,7 @@ type ModelSpec struct {
 	Description *string `json:"description,omitempty"`
 	DisplayName string  `json:"displayName"`
 
-	// Endpoints Handles of the model endpoints that serve the Model. Defaults to ["openai"], the built-in one.
+	// Endpoints Handles of the model endpoints that serve the Model. Omitted or empty, it is ["openai"], the built-in one.
 	Endpoints *[]string `json:"endpoints,omitempty"`
 
 	// ModelName The name clients send in `model`. Unique in the organization; case-sensitive.

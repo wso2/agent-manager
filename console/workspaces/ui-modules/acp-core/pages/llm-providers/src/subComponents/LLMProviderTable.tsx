@@ -148,8 +148,8 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
       isSearchEmpty={!filteredProviders.length}
       emptyState={{
         illustration: <ServerCog size={64} />,
-        title: "No LLM service providers yet",
-        description: "Add an LLM service provider for your agents to call.",
+        title: "No LLM providers yet",
+        description: "Add an LLM provider for your agents to call.",
         action: createAction,
       }}
       searchEmptyState={{

@@ -61,14 +61,19 @@ func WriteErrorResponseWithReason(w http.ResponseWriter, statusCode int, message
 	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message, Reason: reason, Code: code}) // Ignore encoding errors for response
 }
 
-// WriteErrorResponseWithData is WriteErrorResponseWithReason with additionalData.
+// WriteErrorResponseWithData is WriteErrorResponseWithReason with additionalData. The body is encoded before the
+// status is written: additionalData that cannot be encoded is left out, and the rest of the error still sent.
 func WriteErrorResponseWithData(w http.ResponseWriter, statusCode int, message, reason, code string, data any) {
 	if code == "" {
 		code = statusCodeToErrorCode(statusCode)
 	}
+	body, err := json.Marshal(ErrorResponse{Message: message, Reason: reason, Code: code, AdditionalData: data})
+	if err != nil {
+		body, _ = json.Marshal(ErrorResponse{Message: message, Reason: reason, Code: code})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
-	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message, Reason: reason, Code: code, AdditionalData: data})
+	_, _ = w.Write(append(body, '\n'))
 }
 
 // WriteValidationErrorResponse writes a validation error response.

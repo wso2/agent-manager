@@ -64,7 +64,7 @@ export function ModelsPage() {
           <Tab label="Models" value="models" component={Link} to={modelsPath(orgId)} />
           {(hasModels || onEndpoints) && (
             <Tab
-              label="Model Endpoints"
+              label="Model endpoints"
               value="endpoints"
               component={Link}
               to={endpointsPath(orgId)}

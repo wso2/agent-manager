@@ -115,7 +115,7 @@ export function useUpdateLLMProviderGatewayConfig(options?: ModelMutationOptions
     unknown,
     { params: LLMProviderGatewayConfigPathParams; body: LLMProviderGatewayConfig }
   >({
-    action: { verb: "update", target: "llm provider gateway settings" },
+    action: { verb: "update", target: "LLM provider gateway settings" },
     ...modelErrorOptions(options),
     mutationFn: ({ params, body }) => updateLLMProviderGatewayConfig(params, body, getToken),
     onSuccess: () => {
@@ -153,7 +153,7 @@ export function useRestoreLLMDeployment() {
     unknown,
     { params: RestoreLLMDeploymentPathParams; query: RestoreLLMDeploymentQuery }
   >({
-    action: { verb: "restore", target: "llm deployment" },
+    action: { verb: "restore", target: "LLM deployment" },
     mutationFn: ({ params, query }) => restoreLLMDeployment(params, query, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-deployments"] });
@@ -291,7 +291,7 @@ export function useCreateLLMProviderAPIKey() {
     unknown,
     { params: CreateLLMProviderAPIKeyPathParams; body: CreateLLMAPIKeyRequest }
   >({
-    action: { verb: "create", target: "llm provider api key" },
+    action: { verb: "create", target: "LLM provider API key" },
     mutationFn: ({ params, body }) => createLLMProviderAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
@@ -307,7 +307,7 @@ export function useRotateLLMProviderAPIKey() {
     unknown,
     { params: RotateLLMProviderAPIKeyPathParams; body: RotateLLMAPIKeyRequest }
   >({
-    action: { verb: "rotate", target: "llm provider api key" },
+    action: { verb: "rotate", target: "LLM provider API key" },
     mutationFn: ({ params, body }) => rotateLLMProviderAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
@@ -319,7 +319,7 @@ export function useRevokeLLMProviderAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeLLMProviderAPIKeyPathParams>({
-    action: { verb: "revoke", target: "llm provider api key" },
+    action: { verb: "revoke", target: "LLM provider API key" },
     mutationFn: (params) => revokeLLMProviderAPIKey(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });

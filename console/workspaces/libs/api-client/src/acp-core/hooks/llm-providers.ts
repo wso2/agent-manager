@@ -92,7 +92,7 @@ export function useCreateLLMProvider() {
     unknown,
     { params: CreateLLMProviderPathParams; body: CreateLLMProviderRequest }
   >({
-    action: { verb: 'create', target: 'llm provider' },
+    action: { verb: 'create', target: 'LLM provider' },
     mutationFn: async ({ params, body }) =>
       providerFromDocument(
         await createLLMProvider(params, documentFromCreateRequest(body), getToken),
@@ -112,7 +112,7 @@ export function useUpdateLLMProvider() {
     unknown,
     { params: UpdateLLMProviderPathParams; body: UpdateLLMProviderRequest }
   >({
-    action: { verb: 'update', target: 'llm provider' },
+    action: { verb: 'update', target: 'LLM provider' },
     mutationFn: async ({ params, body }) => {
       // metadata.name must be the handle; the path's providerId may be a UUID.
       if (!body.id) {
@@ -144,7 +144,7 @@ export function useDeleteLLMProvider(options?: ModelMutationOptions) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteLLMProviderPathParams>({
-    action: { verb: 'delete', target: 'llm provider' },
+    action: { verb: 'delete', target: 'LLM provider' },
     ...modelErrorOptions(options),
     mutationFn: (params) => deleteLLMProvider(params, getToken),
     onSuccess: () => {
@@ -158,7 +158,7 @@ export function useDetachLLMProvider() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<LLMProviderResponse, unknown, DeleteLLMProviderPathParams>({
-    action: { verb: "detach", target: "llm provider" },
+    action: { verb: "detach", target: "LLM provider" },
     mutationFn: (params) => detachLLMProvider(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-providers"] });

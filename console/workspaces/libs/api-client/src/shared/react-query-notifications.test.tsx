@@ -308,6 +308,17 @@ describe("useApiMutation success", () => {
     );
   });
 
+  it("keeps a target written with its own capitals", async () => {
+    const hook = await mutation({
+      action: { verb: "rotate", target: "model endpoint API key" },
+      mutationFn: async () => "ok",
+    });
+    await run(hook);
+    expect(ui.pushSnackBar.mock.calls[0][0].message).toBe(
+      "Model endpoint API key rotated successfully",
+    );
+  });
+
   it("prefers a caller's success message, static or computed", async () => {
     const hook = await mutation({
       action: { verb: "create", target: "agent" },

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   AlertTitle,
@@ -28,6 +28,7 @@ import {
   ListingTable,
   Skeleton,
   Stack,
+  TablePagination,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -87,6 +88,12 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
   const [shown, setShown] = useState<{ name: string; value: string; verb: string }>();
 
   const keyList = keys.data?.keys ?? [];
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(5);
+  useEffect(() => {
+    if (page !== 0 && page * rowsPerPage >= keyList.length) setPage(0);
+  }, [keyList.length, page, rowsPerPage]);
+  const pagedKeys = keyList.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 
   const generate = async ({ name, expiresAt }: { name: string; expiresAt?: string }) => {
     setDialogError(undefined);
@@ -133,7 +140,11 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
       confirmButtonText: "Revoke",
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash size={16} />,
-      onConfirm: () => revokeKey({ ...params, keyName: key.name }),
+      onConfirm: () => {
+        // A key shown after it was created or rotated is no longer the news once a key is revoked.
+        setShown(undefined);
+        revokeKey({ ...params, keyName: key.name });
+      },
     });
 
   if (uncheckable) {
@@ -212,7 +223,7 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
                 </ListingTable.Row>
               </ListingTable.Head>
               <ListingTable.Body>
-                {keyList.map((k) => {
+                {pagedKeys.map((k) => {
                   const project = k.managedBy?.projectName;
                   return (
                     <ListingTable.Row key={k.name}>
@@ -292,6 +303,20 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
                 })}
               </ListingTable.Body>
             </ListingTable>
+            {keyList.length > 5 && (
+              <TablePagination
+                component="div"
+                count={keyList.length}
+                page={page}
+                rowsPerPage={rowsPerPage}
+                onPageChange={(_e, newPage) => setPage(newPage)}
+                onRowsPerPageChange={(e) => {
+                  setRowsPerPage(parseInt(e.target.value, 10));
+                  setPage(0);
+                }}
+                rowsPerPageOptions={[5, 10, 25]}
+              />
+            )}
           </ListingTable.Container>
         )}
       </SectionCard>
