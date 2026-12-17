@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
 import { Alert, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { PageLayout } from "@agent-management-platform/views";
@@ -24,25 +24,44 @@ import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
+  type MonitorResponse,
   type UpdateMonitorRequest,
 } from "@agent-management-platform/types";
 import {
-  useApplyMonitorAlert,
   useGetMonitor,
-  useMonitorAlert,
-  useEventsEnabled,
   useUpdateMonitor,
 } from "@agent-management-platform/api-client";
-import {
-  MonitorFormWizard,
-  type MonitorAlertChoice,
-} from "./subComponents/MonitorFormWizard";
-import {
-  toAlertRequest,
-  alertSettingsFromResponse,
-  type AlertSettingsValue,
-} from "./subComponents/MonitorAlertSettings";
+import { MonitorFormWizard } from "./subComponents/MonitorFormWizard";
 import type { CreateMonitorFormValues } from "./form/schema";
+import {
+  evaluatorsWithRules,
+  sameChannels,
+  splitAlertRules,
+} from "./utils/monitorFormUtils";
+
+/** The edit form's values of a saved monitor. */
+function formValuesOf(monitorData: MonitorResponse): CreateMonitorFormValues {
+  const toDate = (value?: string) => (value ? new Date(value) : null);
+  const samplingRatePercent =
+    monitorData.samplingRate !== undefined
+      ? Math.min(100, Math.max(0, Math.round(monitorData.samplingRate * 100)))
+      : undefined;
+  const { evaluators, alertBelow } = splitAlertRules(monitorData.evaluators);
+
+  return {
+    displayName: monitorData.displayName ?? "",
+    name: monitorData.name,
+    description: monitorData.description ?? "",
+    type: monitorData.type,
+    traceStart: toDate(monitorData.traceStart),
+    traceEnd: toDate(monitorData.traceEnd),
+    intervalMinutes: monitorData.intervalMinutes ?? undefined,
+    samplingRate: samplingRatePercent,
+    evaluators,
+    alertChannels: monitorData.alertChannels ?? [],
+    alertBelow,
+  };
+}
 
 export const EditMonitorComponent: React.FC = () => {
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
@@ -77,21 +96,6 @@ export const EditMonitorComponent: React.FC = () => {
     agentName: agentId ?? "",
   });
 
-  const alertsEnabled = useEventsEnabled();
-  const { data: currentAlert, isLoading: isLoadingAlert, error: alertError } = useMonitorAlert(
-    { orgName: orgId, projName: projectId, agentName: agentId, monitorName: monitorId },
-    alertsEnabled,
-  );
-  const { mutate: applyAlert, isPending: isSavingAlert } = useApplyMonitorAlert({
-    orgName: orgId,
-    projName: projectId,
-    agentName: agentId,
-  });
-  const initialAlert = useMemo<AlertSettingsValue | null>(
-    () => (currentAlert?.enabled ? alertSettingsFromResponse(currentAlert) : null),
-    [currentAlert],
-  );
-
   const missingParamsMessage = useMemo(() => {
     if (!orgId) return "Organization is required to edit a monitor.";
     if (!projectId) return "Project context is required.";
@@ -111,57 +115,30 @@ export const EditMonitorComponent: React.FC = () => {
     );
   }, [agentId, orgId, projectId, envId]);
 
-  const initialValues = useMemo<CreateMonitorFormValues | null>(() => {
-    if (!monitorData) {
-      return null;
-    }
-
-    const toDate = (value?: string) => (value ? new Date(value) : null);
-    const samplingRatePercent =
-      monitorData.samplingRate !== undefined
-        ? Math.min(100, Math.max(0, Math.round(monitorData.samplingRate * 100)))
-        : undefined;
-
-    return {
-      displayName: monitorData.displayName ?? "",
-      name: monitorData.name,
-      description: "",
-      environmentName: monitorData.environmentName,
-      type: monitorData.type,
-      traceStart: toDate(monitorData.traceStart),
-      traceEnd: toDate(monitorData.traceEnd),
-      intervalMinutes: monitorData.intervalMinutes ?? undefined,
-      samplingRate: samplingRatePercent,
-      evaluators: monitorData.evaluators ?? [],
-      llmProvider: monitorData.llmProvider
-        ? { providerName: monitorData.llmProvider.providerName }
-        : undefined,
-    };
-  }, [monitorData]);
+  // Built once per monitor, so a refetch, as when a run ends, keeps unsaved edits.
+  const [initial, setInitial] = useState<{
+    id: string;
+    values: CreateMonitorFormValues;
+  } | null>(null);
+  if (monitorData && (!initial || monitorData.id !== initial.id)) {
+    setInitial({ id: monitorData.id, values: formValuesOf(monitorData) });
+  }
+  const initialValues = initial?.values ?? null;
 
   const handleUpdateMonitor = useCallback(
     (
       values: CreateMonitorFormValues,
       allowNavigation: (action: () => void) => void,
-      alert: MonitorAlertChoice,
     ) => {
       if (!orgId || !projectId || !agentId || !monitorId) {
         return;
       }
 
-      // Only include llmProvider in the PATCH when the user explicitly changed it.
-      // If the backend returned null (e.g. metadata resolution failure) and the user
-      // didn't touch the field, omitting it prevents accidental deprovisioning.
-      const initialProviderName = initialValues?.llmProvider?.providerName;
-      const currentProviderName = values.llmProvider?.providerName;
-      const llmProviderChanged = currentProviderName !== initialProviderName;
-
       const payload: UpdateMonitorRequest = {
         displayName: values.displayName.trim(),
-        evaluators: values.evaluators,
-        ...(llmProviderChanged
-          ? { llmProvider: values.llmProvider ?? null }
-          : {}),
+        description: values.description?.trim() ?? "",
+        // Each evaluator carries its rule; the whole list replaces the saved one.
+        evaluators: evaluatorsWithRules(values),
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart?.toISOString(),
         traceEnd: values.traceEnd?.toISOString(),
@@ -169,28 +146,28 @@ export const EditMonitorComponent: React.FC = () => {
           values.samplingRate !== undefined
             ? values.samplingRate / 100
             : undefined,
+        // Sent only when changed, so an unrelated save isn't refused for a removed channel.
+        alertChannels: sameChannels(
+          values.alertChannels,
+          monitorData?.alertChannels ?? [],
+        )
+          ? undefined
+          : values.alertChannels,
       };
 
-      // Only a changed alert is saved: an untouched form leaves it as it is.
-      const alertRequest = alert ? toAlertRequest(alert) : null;
-      const initialRequest = initialAlert ? toAlertRequest(initialAlert) : null;
-      const alertChanged =
-        alert !== undefined && JSON.stringify(alertRequest) !== JSON.stringify(initialRequest);
-
       updateMonitor(payload, {
-        onSuccess: () => {
-          const goBack = () => allowNavigation(() => navigate(backHref));
-          if (alertChanged) {
-            applyAlert({ monitorName: monitorId, alert: alertRequest }, { onSettled: goBack });
-            return;
-          }
-          goBack();
-        },
+        onSuccess: () => allowNavigation(() => navigate(backHref)),
       });
     },
     [
-      agentId, applyAlert, backHref, initialValues, initialAlert, monitorId, navigate, orgId,
-      projectId, updateMonitor,
+      agentId,
+      backHref,
+      monitorData?.alertChannels,
+      monitorId,
+      navigate,
+      orgId,
+      projectId,
+      updateMonitor,
     ],
   );
 
@@ -212,7 +189,7 @@ export const EditMonitorComponent: React.FC = () => {
     );
   }
 
-  if (isLoading || (alertsEnabled && isLoadingAlert)) {
+  if (isLoading) {
     return (
       <PageLayout
         title="Edit Monitor"
@@ -263,12 +240,9 @@ export const EditMonitorComponent: React.FC = () => {
       submitLabel="Save changes"
       initialValues={initialValues}
       onSubmit={handleUpdateMonitor}
-      isSubmitting={isUpdating || isSavingAlert}
+      isSubmitting={isUpdating}
       serverError={updateError}
       isTypeEditable={false}
-      initialAlert={initialAlert}
-      // A failed alert request disables only the Alerting section.
-      alertUnavailable={alertsEnabled && !!alertError}
     />
   );
 };

@@ -104,8 +104,9 @@ erDiagram
     }
     mcp_servers {
         id id PK
-        id org_id
+        id org_id FK
         text handle
+        id project_id FK "nullable"
         text display_name
         text description "nullable"
         text url
@@ -421,6 +422,7 @@ erDiagram
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
     agents ||--o| agent_external_identities : owns
+    projects ||--o{ mcp_servers : has
     models ||--o{ model_targets : owns
     models ||--o{ model_endpoint_refs : owns
     subscription_plans ||--o{ subscription_plan_conditions : owns

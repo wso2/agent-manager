@@ -30,8 +30,7 @@ export class RegisterAgentPage {
 }
 
 export class AgentOverviewPage {
-  // Reopens the setup drawer (?setup=true): in the setup checklist's title row while
-  // nothing is configured, then in the agent map's header.
+  // Reopens the setup drawer (?setup=true), from the agent map's header.
   readonly configureInstrumentation: Locator;
 
   constructor(readonly page: Page) {

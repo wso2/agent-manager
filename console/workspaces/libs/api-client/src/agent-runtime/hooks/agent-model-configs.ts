@@ -147,9 +147,9 @@ export function useUpdateAgentModelConfig() {
         "AgentModelConfig", params.projName ?? "", params.agentName ?? "", body as UpdateAgentModelConfigRequest, current);
       return agentConfigFromDocument(await updateAgentModelConfig(params, doc, getToken), params.agentName ?? "");
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
-    },
+    // The caller's own onSuccess runs once the configs are refetched, so a form it resets
+    // shows what was saved.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [QUERY_KEY] }),
   });
 }
 

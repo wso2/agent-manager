@@ -28,6 +28,7 @@ export const metaData: PageMetadata = {
   component: MCPServersOrganization,
   levels: {
     organization: MCPServersOrganization,
+    project: MCPServersOrganization,
   },
 };
 

@@ -53,7 +53,7 @@ var coreEvents = []string{
 	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
 	modkit.EventModelCreated, modkit.EventModelUpdated, modkit.EventModelDeleted,
 	modkit.EventModelEndpointCreated, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
-	modkit.EventSubscriptionPlanCreated, modkit.EventSubscriptionPlanUpdated,
+	modkit.EventSubscriptionPlanCreated, modkit.EventSubscriptionPlanUpdated, modkit.EventSubscriptionPlanDeleted,
 }
 
 const (

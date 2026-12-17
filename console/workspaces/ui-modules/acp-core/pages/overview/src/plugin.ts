@@ -21,7 +21,6 @@
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
 import {
-  BookOpen,
   ChartColumn,
   House,
   LayoutDashboard,
@@ -51,7 +50,6 @@ interface ComingSoonEntry {
 }
 
 const COMING_SOON: ComingSoonEntry[] = [
-  { id: "catalog", label: "Catalog", icon: BookOpen, route: orgNav.catalog, section: "main", order: 7 },
   { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
 ];
 

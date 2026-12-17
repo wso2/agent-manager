@@ -95,6 +95,7 @@ export function MCPProxyPoliciesTab({
   proxyId,
   environmentUuid,
   onUpdate,
+  isUpdating,
   managed,
 }: MCPProxyPoliciesTabProps) {
   const access = useResourceAccess("mcp_proxy");
@@ -112,7 +113,7 @@ export function MCPProxyPoliciesTab({
 
   const onPoliciesChange = useCallback(
     (nextPolicies: MCPProxyPolicy[]) => {
-      void onUpdate({ policies: nextPolicies });
+      void onUpdate({ policies: nextPolicies }).catch(() => undefined);
     },
     [onUpdate],
   );
@@ -168,7 +169,7 @@ export function MCPProxyPoliciesTab({
         onEdit={replacePolicy}
         onRemove={removePolicy}
         onReorder={reorderPolicies}
-        readOnly={!canWrite}
+        readOnly={!canWrite || isUpdating || !config}
         catalogData={mcpCatalog}
         matchApplied={matchApplied}
         isLoadingCatalog={isLoadingCatalog}

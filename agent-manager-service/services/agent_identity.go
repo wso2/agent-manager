@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,6 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -188,6 +190,38 @@ func (s *agentManagerService) refuseExternalIdentity(ctx context.Context, ouID, 
 	}
 	if excluded {
 		return utils.ErrAgentAccessDecidedByIdP
+	}
+	return nil
+}
+
+// requireAgentIDProvider refuses an identity that does not come from one of the organization's identity
+// providers enabled for agent identity, with that identity provider's claims and no others. The issuer and
+// the claim names are the identity provider's, read here, never taken from the caller on trust.
+func (s *agentManagerService) requireAgentIDProvider(ctx context.Context, ouID string, identity *models.AgentIdentity) error {
+	var idps []models.IdentityProvider
+	if s.idps != nil {
+		var err error
+		if idps, _, err = s.idps.List(ctx, ouID, repositories.Page{}); err != nil {
+			return fmt.Errorf("failed to read the organization's identity providers: %w", err)
+		}
+	}
+	var wanted [][]string
+	for i := range idps {
+		claims, enabled := idps[i].Config.AgentIDClaims()
+		if enabled && idps[i].Config.Issuer == identity.Issuer {
+			wanted = append(wanted, claims)
+		}
+	}
+	if len(wanted) == 0 {
+		return invalidIdentity("identity.issuer",
+			"Choose an identity provider that is enabled for agent identity. An administrator enables it in the identity provider's settings.",
+			"identity.issuer is not an identity provider enabled for agent identity in this organization")
+	}
+	// Claim names are sorted by Canonical, as the identity provider's are on save.
+	if !slices.ContainsFunc(wanted, func(claims []string) bool { return slices.Equal(claims, identity.ClaimKeys()) }) {
+		return invalidIdentity("identity.claims",
+			fmt.Sprintf("Provide exactly these claims: %s.", strings.Join(wanted[0], ", ")),
+			"identity.claims must name exactly the claims the identity provider is enabled with")
 	}
 	return nil
 }

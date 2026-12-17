@@ -23,7 +23,10 @@ import (
 	"fmt"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
@@ -113,4 +116,64 @@ func (s *MCPProxyService) RedeployProxiesOn(ctx context.Context, orgID, serverID
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// DeleteServerProxies is the mcp_server.deleted handler's work: it deletes the proxies of the deleted MCP server
+// serverID, which go with their server, taking them off their gateways, and then forgets a gateway's claim on the
+// server. A gateway that imported the server owns its own copy of the proxy, so only the gateways the control plane
+// sent the proxy to are told. The server's delete refused while agents used a proxy, and agents are refused a
+// proxy whose server is gone. A proxy already gone is no error; anything else is returned, so the event is retried.
+func (s *MCPProxyService) DeleteServerProxies(ctx context.Context, orgID, serverID string) error {
+	handles, total, err := gwrepo.MCPProxiesFronting(s.db.WithContext(ctx), orgID, serverID, maxServerProxies)
+	if err != nil {
+		return fmt.Errorf("list the MCP proxies of MCP server %s: %w", serverID, err)
+	}
+	sentOnly, err := s.guard.ServerClaimed(ctx, orgID, serverID)
+	if err != nil {
+		return err
+	}
+	// A server made before it had one proxy may have more than a delete handles at once; the rest are left for
+	// the event's retry, which lists them again.
+	var errs []error
+	if total > int64(len(handles)) {
+		errs = append(errs, fmt.Errorf("MCP server %s has %d more MCP proxies to delete", serverID, total-int64(len(handles))))
+	}
+	for _, handle := range handles {
+		proxy, err := s.repo.GetByHandle(gwmodels.LoadingToDelete(ctx), handle, orgID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("read MCP proxy %s: %w", handle, err))
+			continue
+		}
+		// A server deleted and recreated under the same handle has a proxy of its own.
+		if proxy.MCPServerID == nil || *proxy.MCPServerID != serverID {
+			continue
+		}
+		// The server is gone, so a proxy a gateway created is deleted as the gateway's server was: without waiting
+		// for the gateway to undeploy its own copy.
+		if err := s.deleteLoadedMCPProxy(ctx, orgID, proxy, false, sentOnly); err != nil &&
+			!errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+			errs = append(errs, fmt.Errorf("delete MCP proxy %s: %w", handle, err))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if err := s.guard.ForgetServer(ctx, orgID, serverID); err != nil {
+		return fmt.Errorf("forget the imports of MCP server %s: %w", serverID, err)
+	}
+	return nil
+}
+
+// maxServerProxies bounds the proxies of one server a delete handles at once; a server made now has one.
+var maxServerProxies = 100
+
+// SetMaxServerProxies sets how many proxies of one server a delete handles at once and returns what puts it back,
+// so a test can reach the bound without making a hundred proxies. Not for use outside tests.
+func SetMaxServerProxies(n int) (restore func()) {
+	prev := maxServerProxies
+	maxServerProxies = n
+	return func() { maxServerProxies = prev }
 }

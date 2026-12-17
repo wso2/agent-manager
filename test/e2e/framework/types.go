@@ -607,31 +607,18 @@ type MCPPolicy struct {
 	Params             map[string]any `json:"params,omitempty"`
 }
 
-// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, as the document's
-// status reports it.
+// MCPGatewayPlacement is one gateway an MCP proxy is placed on, as the document's status reports it.
 type MCPGatewayPlacement struct {
 	GatewayID   string `json:"gatewayId"`
 	GatewayName string `json:"gatewayName,omitempty"`
 	Status      string `json:"status"`
-	Endpoint    string `json:"endpoint,omitempty"`
 	Vhost       string `json:"vhost,omitempty"`
 }
 
-// MCPProxyStatus is the server-reported state of an MCP proxy: where each endpoint is placed.
+// MCPProxyStatus is the server-reported state of an MCP proxy: the gateways it is placed on.
 type MCPProxyStatus struct {
 	CreatedBy string                `json:"createdBy,omitempty"`
 	Gateways  []MCPGatewayPlacement `json:"gateways,omitempty"`
-}
-
-// MCPProxyEndpoint is one deployable endpoint of an MCP proxy: the gateway settings (policies, security) its MCP
-// server is served with on the gateways it lists; the server derives each gateway's environment. ID is unique within
-// the parent proxy, and a gateway carries one endpoint of a proxy.
-type MCPProxyEndpoint struct {
-	ID       string          `json:"id"`
-	Name     string          `json:"name,omitempty"`
-	Policies []MCPPolicy     `json:"policies,omitempty"`
-	Security *SecurityConfig `json:"security,omitempty"`
-	Gateways []string        `json:"gateways,omitempty"`
 }
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
@@ -641,20 +628,23 @@ const (
 	MCPProxyScopeKind  = "McpProxyScope"
 )
 
-// MCPProxySpec is the desired state of an MCP proxy. It fronts a core MCP server (McpServer), which gives it its
-// upstream and tools; the gateway settings live on each endpoint, and where each endpoint is placed is reported in
+// MCPProxySpec is the desired state of an MCP proxy. It fronts either a core MCP server (McpServer), which gives
+// it its upstream and tools, or a URL of its own (Upstream). A proxy over a server is named after it and is created
+// and deleted with it. The proxy is deployed to the gateways it lists, by handle; where it is placed is reported in
 // the document's status.
 type MCPProxySpec struct {
-	DisplayName string  `json:"displayName"`
-	Description *string `json:"description,omitempty"`
-	Version     string  `json:"version"`
-	Context     *string `json:"context,omitempty"`
-	Vhost       *string `json:"vhost,omitempty"`
-	McpServer   string  `json:"mcpServer,omitempty"`
-	InCatalog   bool    `json:"inCatalog,omitempty"`
-	// Endpoints are the deployable endpoint definitions. Each endpoint is deployed to the
-	// gateways listed in its Gateways block on create/update.
-	Endpoints   []MCPProxyEndpoint `json:"endpoints,omitempty"`
+	DisplayName string             `json:"displayName"`
+	Description *string            `json:"description,omitempty"`
+	Version     string             `json:"version"`
+	Context     *string            `json:"context,omitempty"`
+	Vhost       *string            `json:"vhost,omitempty"`
+	McpServer   string             `json:"mcpServer,omitempty"`
+	Upstream    *MCPServerUpstream `json:"upstream,omitempty"`
+	InCatalog   bool               `json:"inCatalog,omitempty"`
+	Policies    []MCPPolicy        `json:"policies,omitempty"`
+	Security    *SecurityConfig    `json:"security,omitempty"`
+	Gateways    []string           `json:"gateways,omitempty"`
+	Tools       []map[string]any   `json:"tools,omitempty"`
 	ProjectName *string            `json:"projectName,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers (needs the ai-hub module).
 	SubscriptionPlans []string `json:"subscriptionPlans,omitempty"`
@@ -669,7 +659,7 @@ type MCPProxyDocument struct {
 }
 
 // MCPProxyListResponse is the collection payload. List rows are sparsely populated: they
-// carry the shared metadata but no endpoints.
+// carry the shared metadata but not the full spec.
 type MCPProxyListResponse struct {
 	Count int                `json:"count"`
 	List  []MCPProxyDocument `json:"list"`

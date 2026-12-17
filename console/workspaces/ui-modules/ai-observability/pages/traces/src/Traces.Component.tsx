@@ -25,8 +25,9 @@ import {
   PageLayout,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
-import { useParams, useSearchParams } from "react-router-dom";
+import { generatePath, useParams, useSearchParams } from "react-router-dom";
 import {
+  absoluteRouteMap,
   GetTraceListPathParams,
   TraceExportResponse,
   TraceFilters,
@@ -44,6 +45,7 @@ import {
   useGetAgent,
   useGetOrganization,
   useListEnvironments,
+  useListMonitors,
   type TraceListWithRange,
   ConsoleAction,
   useTrack,
@@ -52,8 +54,10 @@ import {
   TraceColumnsMenu,
   TraceDetails,
   TraceFilterBar,
+  TraceTitleMeta,
   TracesView,
 } from "./subComponents";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
 import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
@@ -164,11 +168,51 @@ export const TracesComponent: React.FC = () => {
     return (raw === "asc" || raw === "desc") ? raw : "desc" as GetTraceListPathParams["sortOrder"];
   }, [searchParams]);
 
-  const filters = useMemo(() => parseTraceFilters(searchParams), [searchParams]);
+  // Scores show only to users who may read them; the list asks for them only then.
+  const canReadScores = useFeatureAccess("score_read");
+  const filters = useMemo(
+    () => parseTraceFilters(searchParams, canReadScores),
+    [searchParams, canReadScores],
+  );
   const hasActiveFilters = Object.keys(filters).length > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const visibleColumns = useMemo(() => parseTraceColumns(searchParams), [searchParams]);
+  // The score filter offers the evaluators of the agent's monitors.
+  const canReadMonitors = useFeatureAccess("monitor_read");
+  const { data: monitorList } = useListMonitors({
+    orgName: canReadScores && canReadMonitors ? organization : undefined,
+    projName: projectId,
+    agentName: agentId,
+  });
+  const scoreEvaluators = useMemo(
+    () =>
+      canReadScores
+        ? [...new Set((monitorList?.monitors ?? []).flatMap((m) =>
+            (m.evaluators ?? []).map((e) => e.displayName)))].sort()
+        : undefined,
+    [canReadScores, monitorList],
+  );
+  // Scores name their monitor only by ID.
+  const monitorNames = useMemo(
+    () => new Map((monitorList?.monitors ?? []).map((m) => [m.id, m.displayName || m.name])),
+    [monitorList],
+  );
+  // With no monitor, nothing scores the agent's traces: the trace drawer says so, and
+  // links to adding one for those who may.
+  const canWriteMonitors = useFeatureAccess("monitor_write");
+  const hasNoMonitors = canReadScores && monitorList?.monitors?.length === 0;
+  const createMonitorPath = useMemo(
+    () =>
+      canWriteMonitors && orgId && projectId && agentId && envId
+        ? generatePath(
+            absoluteRouteMap.children.org.children.projects.children.agents.children
+              .environment.children.evaluation.children.monitor.children.create.path,
+            { orgId, projectId, agentId, envId },
+          )
+        : undefined,
+    [canWriteMonitors, orgId, projectId, agentId, envId],
+  );
 
   const {
     data: traceData,
@@ -189,7 +233,7 @@ export const TracesComponent: React.FC = () => {
     sortOrder,
     customStartTime,
     customEndTime,
-    { filters, paged: true },
+    { filters, paged: true, includeScores: canReadScores },
   );
 
   // Resolved time range used by the TraceDetails drawer.
@@ -209,6 +253,13 @@ export const TracesComponent: React.FC = () => {
   const selectedTrace = useMemo(
     () => searchParams.get("selectedTrace"),
     [searchParams],
+  );
+
+  // The selected trace's row, for what the trace has as a whole: its conversation in
+  // the drawer's title, and its time, size and tokens in the summary.
+  const selectedTraceOverview = useMemo(
+    () => traceData?.traces.find((t) => t.traceId === selectedTrace),
+    [traceData, selectedTrace],
   );
 
   const handleTraceSelect = useCallback(
@@ -242,11 +293,13 @@ export const TracesComponent: React.FC = () => {
       const timeChanged = !sameTraceTime(nextTime, time);
       let next = withTraceFilters(searchParams, nextFilters);
       if (timeChanged) next = withTraceTime(next, nextTime);
-      else if (JSON.stringify(parseTraceFilters(next)) === JSON.stringify(filters)) return;
+      else if (JSON.stringify(parseTraceFilters(next, canReadScores)) === JSON.stringify(filters)) {
+        return;
+      }
       selectionCheckRef.current = selectedTrace ? { staleData: traceData } : null;
       setSearchParams(next);
     },
-    [searchParams, setSearchParams, filters, time, selectedTrace, traceData],
+    [searchParams, setSearchParams, filters, time, selectedTrace, traceData, canReadScores],
   );
 
   /** Filters the list to one conversation; closes the filters panel, whose draft lacks it. */
@@ -403,6 +456,7 @@ export const TracesComponent: React.FC = () => {
           open={filtersOpen && !selectedTrace}
           onOpenChange={setFiltersOpen}
           onTraceSearch={handleTraceSelect}
+          scoreEvaluators={scoreEvaluators}
           actions={
             <>
               <TraceColumnsMenu visibleColumns={visibleColumns} onChange={handleColumnsChange} />
@@ -452,6 +506,7 @@ export const TracesComponent: React.FC = () => {
             onConversationSelect={handleConversationSelect}
             sortOrder={sortOrder}
             onSortOrderChange={handleSortOrderChange}
+            showScores={canReadScores}
           />
         </TraceFilterBar>
         <DrawerWrapper
@@ -462,11 +517,20 @@ export const TracesComponent: React.FC = () => {
           fullscreen={drawerFullscreen}
         >
           <DrawerHeader
-            title="Trace Details"
+            title={selectedTrace ? "Trace Details:" : "Trace Details"}
             icon={<Workflow size={24} />}
             onClose={handleCloseDrawer}
             isFullscreen={drawerFullscreen}
             onToggleFullscreen={() => setDrawerFullscreen(v => !v)}
+            meta={
+              selectedTrace && (
+                <TraceTitleMeta
+                  traceId={selectedTrace}
+                  conversationId={selectedTraceOverview?.conversationId}
+                  onConversationSelect={handleConversationSelect}
+                />
+              )
+            }
           />
           <DrawerContent>
             {selectedTrace &&
@@ -483,6 +547,11 @@ export const TracesComponent: React.FC = () => {
                 environment={environmentName!}
                 startTime={resolvedTimeRange.startTime}
                 endTime={resolvedTimeRange.endTime}
+                includeScores={canReadScores}
+                overview={selectedTraceOverview}
+                monitorNames={monitorNames}
+                hasNoMonitors={hasNoMonitors}
+                createMonitorPath={createMonitorPath}
               />
             ) : null}
           </DrawerContent>

@@ -108,12 +108,15 @@ func keysOn(t *testing.T, db *gorm.DB, core *fakeCore, wait time.Duration, log *
 	return k, h
 }
 
-// fakePlane stands in for observability-query: it signs what a key.sign asks for with a key of its own, as the signer does.
+// fakePlane stands in for observability-query: it signs what a key.sign asks for with a key of its own, as the signer does, and confirms each key.cancel.
 type fakePlane struct {
-	key    *ecdsa.PrivateKey
-	mu     sync.Mutex
-	signed []string
-	asked  []string
+	key *ecdsa.PrivateKey
+	// gatewayClaims, when set, changes the claims of each gateway key it signs.
+	gatewayClaims func(jwt.MapClaims)
+	mu            sync.Mutex
+	signed        []string
+	asked         []string
+	cancels       []obsproto.KeyCancel
 }
 
 func newFakePlane(t *testing.T) *fakePlane {
@@ -150,7 +153,13 @@ func (p *fakePlane) answer(ws *websocket.Conn, msg obsproto.Message) error {
 	p.mu.Lock()
 	p.asked = append(p.asked, msg.ID)
 	p.mu.Unlock()
-	tok, err := p.sign(ask)
+	var tok string
+	var err error
+	if ask.Kind == obsproto.KeyKindGateway {
+		tok, err = p.signGateway(msg.ID, ask)
+	} else {
+		tok, err = p.sign(ask)
+	}
 	if err != nil {
 		return err
 	}
@@ -179,8 +188,12 @@ func (p *fakePlane) serve(t *testing.T, h *testHub, credential string) {
 	go func() {
 		var failed error
 		for msg := range conn.msgs {
-			if msg.Kind == obsproto.KindKeySign && failed == nil {
+			switch {
+			case failed != nil:
+			case msg.Kind == obsproto.KindKeySign:
 				failed = p.answer(conn.ws, msg)
+			case msg.Kind == obsproto.KindKeyCancel:
+				failed = p.cancel(conn.ws, msg)
 			}
 		}
 		done <- failed

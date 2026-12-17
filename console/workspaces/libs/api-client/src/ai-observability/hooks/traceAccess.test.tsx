@@ -30,7 +30,7 @@ import { useGetProject } from "../../acp-core/hooks/projects";
 import { getAgentSetup } from "../apis/setup";
 import type { TraceReader, TraceScope } from "../apis/traceAccess";
 import { useAgentSetup } from "./setup";
-import { useTraceReader } from "./traceAccess";
+import { useTraceReader, useTraceReadersById } from "./traceAccess";
 
 // The signed-in session useAuthHooks reports.
 const auth = vi.hoisted(() => ({ getToken: vi.fn<() => Promise<string>>() }));
@@ -65,7 +65,7 @@ const AGENT: AgentDocument = {
   metadata: { name: "bot", uid: "a-1" },
   spec: { displayName: "Bot", provisioning: { type: "external" }, agentType: { type: "external-agent-api" } },
 };
-const SETUP: AgentSetup = { otlpEndpoint: "http://localhost:4318", queryUrl: "http://localhost:9098" };
+const SETUP: AgentSetup = { plane: "shared", otlpEndpoint: "http://localhost:4318", queryUrl: "http://localhost:9098" };
 const ACCESS = { queryUrl: "http://localhost:9098", projectId: "p-1", agentId: "a-1" };
 
 const mockProject = vi.mocked(getProject);
@@ -155,20 +155,23 @@ describe("useTraceReader", () => {
     expect(mockProject).toHaveBeenCalledTimes(1);
   });
 
-  it("looks the project and the agent up again once 8 seconds old, but not the query URL", async () => {
+  it("looks the project, the agent and the query URL up again once 8 seconds old", async () => {
     render(SCOPE);
     await reader();
+    const own = "https://traces.acme.example.com";
     mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot", uid: "a-2" } });
+    // The organization moved to its own plane meanwhile.
+    mockSetup.mockResolvedValue({ ...SETUP, plane: "own", queryUrl: own });
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + 9000);
-      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2" });
+      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2", queryUrl: own });
     } finally {
       vi.useRealTimers();
     }
     expect(mockProject).toHaveBeenCalledTimes(2);
     expect(mockAgent).toHaveBeenCalledTimes(2);
-    expect(mockSetup).toHaveBeenCalledTimes(1);
+    expect(mockSetup).toHaveBeenCalledTimes(2);
   });
 
   it("fails with a lookup's error and looks it up again next time", async () => {
@@ -203,5 +206,40 @@ describe("useTraceReader", () => {
     expect(mockProject).not.toHaveBeenCalled();
     expect(mockAgent).not.toHaveBeenCalled();
     expect(mockSetup).not.toHaveBeenCalled();
+  });
+});
+
+describe("useTraceReadersById", () => {
+  /** A reader for the agent with this ID, in SCOPE's project. */
+  function readerById(agentId: string): TraceReader {
+    let readerFor: ReturnType<typeof useTraceReadersById> | undefined;
+    render(undefined, () => {
+      readerFor = useTraceReadersById();
+    });
+    return readerFor!({ organization: "org", project: "proj", agentId });
+  }
+
+  it("takes the agent's ID as given, looking only the project and the query URL up", async () => {
+    const byId = readerById("a-9");
+    await expect(byId()).resolves.toEqual({ ...ACCESS, agentId: "a-9", token: "user-token" });
+    await byId();
+    expect(mockAgent).not.toHaveBeenCalled();
+    expect(mockProject).toHaveBeenCalledTimes(1);
+    expect(mockProject).toHaveBeenCalledWith({ orgName: "org", projName: "proj" }, auth.getToken);
+    expect(mockSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails with the project lookup's own error", async () => {
+    const err = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
+    mockProject.mockRejectedValueOnce(err);
+    await expect(readerById("a-1")()).rejects.toBe(err);
+  });
+
+  it.each([
+    ["the project's ID", "a-1", () => mockProject.mockResolvedValue({ ...PROJECT, metadata: { name: "proj" } })],
+    ["the agent's ID", "", () => {}],
+  ])("fails without %s", async (_what, agentId, omit) => {
+    omit();
+    await expect(readerById(agentId)()).rejects.toThrow("gave no query URL");
   });
 });

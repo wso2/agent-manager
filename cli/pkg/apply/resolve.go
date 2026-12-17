@@ -76,7 +76,7 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 	}
 
 	var errs []error
-	// Directory -> substituted McpProxy name. A scope belongs to the proxy in
+	// Directory -> substituted MCP proxy name. A scope belongs to the proxy in
 	// its own directory (see assignScopeOwners), so two folders that write
 	// the proxy name the same way keep their own owners.
 	renamed := map[string]string{}
@@ -96,7 +96,7 @@ func Resolve(docs []Doc, o ResolveOptions) error {
 		}
 		before := d.Name
 		identityFromBody(d)
-		if d.Kind == KindMcpProxy && d.Name != before {
+		if DeclaresMcpProxy(*d) && d.Name != before {
 			renamed[filepath.Dir(d.File)] = d.Name
 		}
 		if d.Kind == KindAgent || AgentOwned(d.Kind) {
@@ -129,7 +129,7 @@ func identityFromBody(d *Doc) {
 	if p, _ := ann[AnnotationProject].(string); p != "" {
 		d.Project = p
 	}
-	if o, _ := ann[AnnotationAgent].(string); o != "" && d.Kind != KindMcpProxyScope {
+	if o, _ := ann[AnnotationAgent].(string); o != "" && d.Kind != KindMcpProxyScope && d.Kind != KindMcpProxy {
 		d.Owner = o
 	}
 }

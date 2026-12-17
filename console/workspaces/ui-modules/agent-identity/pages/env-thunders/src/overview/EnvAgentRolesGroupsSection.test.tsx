@@ -114,7 +114,7 @@ describe("EnvAgentRolesGroupsSection", () => {
     expect(screen.getByText("tid-1")).toBeInTheDocument();
     expect(screen.getByText("Roles: admin, viewer")).toBeInTheDocument();
     expect(screen.getByText("Groups: on-call")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "View" })).toHaveAttribute(
       "href",
       "/org/acme/project/shop/agents/support-bot/agent-id?identityEnv=dev",
     );

@@ -33,19 +33,30 @@ modules:
   # to read them; the observability data plane (the OTel collector,
   # observability-query and ClickHouse) runs outside this chart, for example
   # as deployments/compose/observability, at the two URLs below.
+  # gatewayOtlpUrl, optional, is the collector's port 4319 as AI gateways
+  # reach it.
   observability:
     enabled: false
     otlpUrl: ""
     queryUrl: ""
+    gatewayOtlpUrl: ""
   # The API portals MCP proxies are published to, and the subscriptions they
   # send by webhook (subscription plans are core resources). It runs no
   # workload of its own.
   ai-hub:
     enabled: false
+  # Finds AI agents the organization runs outside Agent Manager. The source
+  # code scan is a docker run command an admin runs on their own machine; it
+  # saves a results file that the admin uploads in the console. scannerImage
+  # is the image that command runs. No scanner image is released yet, so the
+  # console refuses to build the command until it is set.
+  shadow-ai-discovery:
+    enabled: false
+    scannerImage: ""
 
 # How operators sign in. Only file sign-in for now: accounts are kept by
-# Agent Manager, which issues the tokens. The bundled ThunderID that the
-# Compose stack runs is not part of this chart.
+# Agent Manager, which issues the tokens. The chart runs no identity
+# provider, like the Compose stack.
 auth:
   mode: file
   adminUsername: admin

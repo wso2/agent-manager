@@ -18,7 +18,8 @@
 
 // Subscription plans, core resources served at
 // /api/v1/subscription-plans (GET/POST /subscription-plans, GET/PUT/DELETE
-// /subscription-plans/{subscriptionPlanId}; DELETE deprecates the plan, a soft delete). The
+// /subscription-plans/{subscriptionPlanId}; DELETE deletes only a plan nothing uses, and
+// POST /subscription-plans/deprecate with the plan's id in the body deprecates one). The
 // API serves each plan as a document (SubscriptionPlanDocument); the UI works on the flat
 // SubscriptionPlan, and the API client converts between them.
 

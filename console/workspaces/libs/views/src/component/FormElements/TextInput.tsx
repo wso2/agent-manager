@@ -65,6 +65,7 @@ export const TextInput = ({
   ...props
 }: TextInputProps) => {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const handleCopy = async () => {
@@ -72,9 +73,10 @@ export const TextInput = ({
       try {
         await navigator.clipboard.writeText(value);
         setCopied(true);
+        setCopyFailed(false);
         setTimeout(() => setCopied(false), 2000);
       } catch {
-        // Failed to copy - silently fail
+        setCopyFailed(true);
       }
     }
   };
@@ -137,9 +139,20 @@ export const TextInput = ({
   // message (or a validation error) keeps its place on the left.
   const characterCount = typeof value === 'string' ? value.length : 0;
   const showCounter = maxLength != null && !hideCharacterCount && !props.disabled;
+  // Beside the helper text, never instead of it: that may be the field's validation error.
+  const message = copyFailed ? (
+    <>
+      {helperText}
+      <Box component="span" role="alert" sx={{ display: 'block' }}>
+        Couldn&apos;t copy. Select the text to copy it yourself.
+      </Box>
+    </>
+  ) : (
+    helperText
+  );
   const resolvedHelperText = showCounter ? (
     <Box component="span" sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-      <Box component="span">{helperText}</Box>
+      <Box component="span">{message}</Box>
       <Box
         component="span"
         sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}
@@ -148,7 +161,7 @@ export const TextInput = ({
       </Box>
     </Box>
   ) : (
-    helperText
+    message
   );
 
   return (

@@ -128,7 +128,7 @@ describe("A2AAgentCardPanel", () => {
     renderPanel();
     expect(screen.getByText("Trip Planner")).toBeInTheDocument();
     expect(screen.queryByText("Fetched")).not.toBeInTheDocument();
-    expect(screen.getByText(`Fetched ${new Date("2026-10-07T10:00:00Z").toLocaleString()}`)).toBeInTheDocument();
+    expect(screen.getByText(/^Fetched ./)).toBeInTheDocument();
     expect(screen.getByText("plan")).toBeInTheDocument();
     expect(screen.getByDisplayValue("https://gw/a/rpc")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy URL" })).toBeInTheDocument();
@@ -177,6 +177,22 @@ describe("A2AAgentCardPanel", () => {
     fireEvent.click(screen.getByLabelText("Route through gateway"));
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
   };
+
+  it("says the card URL is needed once routing is switched on without one", () => {
+    const needsUrl = "Enter the agent card URL to route this agent through the gateway";
+    mockCard(noSource);
+    renderPanel(true);
+    expect(screen.queryByText(needsUrl)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Route through gateway"));
+    expect(screen.getByText(needsUrl)).toBeInTheDocument();
+    expect(screen.getByLabelText("Agent card URL")).toBeInvalid();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Agent card URL"), {
+      target: { value: "https://agent.example/.well-known/agent-card.json" },
+    });
+    expect(screen.queryByText(needsUrl)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
 
   it("saves a new URL, then routes it through the gateway", async () => {
     const setProxy = vi.fn().mockResolvedValue(undefined);
@@ -232,7 +248,7 @@ describe("A2AAgentCardPanel", () => {
       data: a2aProxy({ state: "FAILED", reason: "the agent cannot be proxied through the gateway", gatewayUrl: "", header: "" }),
     });
     renderPanel(true);
-    expect(screen.getByText("Gateway deploy failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.queryByText("Pending")).not.toBeInTheDocument();
     expect(vi.mocked(useGetAgentCard))
       .toHaveBeenLastCalledWith(params, { poll: false });
@@ -343,7 +359,7 @@ describe("A2AAgentCardPanel", () => {
     expect(screen.getByText("Odd")).toBeInTheDocument();
     expect(screen.getByDisplayValue("https://x/rpc")).toBeInTheDocument();
     expect(screen.getAllByText("dup")).toHaveLength(2);
-    expect(screen.getByText("https://agent.example/.well-known/agent-card.json")).toBeInTheDocument();
+    expect(screen.getByLabelText("Agent card URL")).toHaveValue("https://agent.example/.well-known/agent-card.json");
     expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/agent-card\.json/)).not.toBeInTheDocument();
@@ -397,13 +413,37 @@ describe("A2AAgentCardPanel", () => {
     return screen.getByRole("textbox", { name: "Agent card URL" });
   };
 
+  it("says a routed agent needs its card URL when the field is emptied", () => {
+    mockCard({ data: registeredCard });
+    mockProxy({ isSuccess: true, data: a2aProxy({ state: "DEPLOYED" }) });
+    renderPanel(true);
+    fireEvent.click(screen.getByRole("button", { name: "Edit URL" }));
+    fireEvent.change(screen.getByLabelText("Agent card URL"), { target: { value: "" } });
+    expect(
+      screen.getByText("Enter the agent card URL to route this agent through the gateway"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save URL" })).toBeDisabled();
+  });
+
+  it("refetches and copies the registered URL from inside its field", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    mockCard({ data: registeredCard });
+    renderPanel(true);
+    fireEvent.click(screen.getByRole("button", { name: "Refetch" }));
+    expect(refresh).toHaveBeenCalledWith(params);
+    fireEvent.click(screen.getByRole("button", { name: "Copy agent card URL" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(registeredCard.sourceUrl));
+    vi.unstubAllGlobals();
+  });
+
   it("keeps a card with a stored header value on its origin", () => {
     const input = editStoredSecretUrl();
     expect(screen.getByText(/clear the stored value first/)).toBeInTheDocument();
     fireEvent.change(input, { target: { value: "https://other.example/.well-known/agent-card.json" } });
-    expect(screen.getByRole("button", { name: "Save agent card URL" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save URL" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "https://agent.example:443/v2/agent-card.json" } });
-    expect(screen.getByRole("button", { name: "Save agent card URL" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save URL" })).toBeEnabled();
   });
 
   it("lets a card with no stored header value move to another origin", () => {
@@ -415,7 +455,7 @@ describe("A2AAgentCardPanel", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Agent card URL" }), {
       target: { value: "https://other.example/.well-known/agent-card.json" },
     });
-    expect(screen.getByRole("button", { name: "Save agent card URL" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save URL" })).toBeEnabled();
   });
 
   it("refuses to send a header value to an http card URL", () => {

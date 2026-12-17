@@ -26,7 +26,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { Link as RouterLink } from "react-router-dom";
 import type { ModelDocument } from "@agent-management-platform/types";
-import { modelPath, routingLabel, SectionCard } from "@agent-management-platform/shared-component";
+import { modelPath, routingLabel, ViewSectionCard } from "@agent-management-platform/shared-component";
 
 export interface EndpointModelsCardProps {
   orgId: string;
@@ -38,7 +38,7 @@ export interface EndpointModelsCardProps {
 /** The Models that name the endpoint. */
 export function EndpointModelsCard({ orgId, models, isLoading, isError }: EndpointModelsCardProps) {
   return (
-    <SectionCard title="Models on this endpoint">
+    <ViewSectionCard title="Models on this endpoint">
       {isLoading ? (
         <Box
           sx={{ minHeight: 80, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -81,6 +81,6 @@ export function EndpointModelsCard({ orgId, models, isLoading, isError }: Endpoi
           </ListingTable>
         </ListingTable.Container>
       )}
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

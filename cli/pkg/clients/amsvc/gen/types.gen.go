@@ -438,6 +438,27 @@ func (e AgentPublicationSummaryState) Valid() bool {
 	}
 }
 
+// Defines values for AgentSetupPlane.
+const (
+	AgentSetupPlaneNone   AgentSetupPlane = "none"
+	AgentSetupPlaneOwn    AgentSetupPlane = "own"
+	AgentSetupPlaneShared AgentSetupPlane = "shared"
+)
+
+// Valid indicates whether the value is a known member of the AgentSetupPlane enum.
+func (e AgentSetupPlane) Valid() bool {
+	switch e {
+	case AgentSetupPlaneNone:
+		return true
+	case AgentSetupPlaneOwn:
+		return true
+	case AgentSetupPlaneShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentThunderStatus.
 const (
 	AgentThunderStatusCompleted  AgentThunderStatus = "completed"
@@ -711,6 +732,21 @@ const (
 func (e BuildpackBuildType) Valid() bool {
 	switch e {
 	case Buildpack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CatalogItemKind.
+const (
+	CatalogItemKindAgent CatalogItemKind = "agent"
+)
+
+// Valid indicates whether the value is a known member of the CatalogItemKind enum.
+func (e CatalogItemKind) Valid() bool {
+	switch e {
+	case CatalogItemKindAgent:
 		return true
 	default:
 		return false
@@ -1611,6 +1647,24 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
+// Defines values for LLMRoutingConfigStrategy.
+const (
+	RoundRobin LLMRoutingConfigStrategy = "roundRobin"
+	Weighted   LLMRoutingConfigStrategy = "weighted"
+)
+
+// Valid indicates whether the value is a known member of the LLMRoutingConfigStrategy enum.
+func (e LLMRoutingConfigStrategy) Valid() bool {
+	switch e {
+	case RoundRobin:
+		return true
+	case Weighted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmProviderDocumentApiVersion.
 const (
 	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -2042,19 +2096,19 @@ func (e ModelEndpointDocumentKind) Valid() bool {
 
 // Defines values for ModelEndpointSpecInboundFormat.
 const (
-	Anthropic ModelEndpointSpecInboundFormat = "anthropic"
-	Gemini    ModelEndpointSpecInboundFormat = "gemini"
-	Openai    ModelEndpointSpecInboundFormat = "openai"
+	ModelEndpointSpecInboundFormatAnthropic ModelEndpointSpecInboundFormat = "anthropic"
+	ModelEndpointSpecInboundFormatGemini    ModelEndpointSpecInboundFormat = "gemini"
+	ModelEndpointSpecInboundFormatOpenai    ModelEndpointSpecInboundFormat = "openai"
 )
 
 // Valid indicates whether the value is a known member of the ModelEndpointSpecInboundFormat enum.
 func (e ModelEndpointSpecInboundFormat) Valid() bool {
 	switch e {
-	case Anthropic:
+	case ModelEndpointSpecInboundFormatAnthropic:
 		return true
-	case Gemini:
+	case ModelEndpointSpecInboundFormatGemini:
 		return true
-	case Openai:
+	case ModelEndpointSpecInboundFormatOpenai:
 		return true
 	default:
 		return false
@@ -2193,6 +2247,24 @@ const (
 func (e OAuth2KeyDocumentKind) Valid() bool {
 	switch e {
 	case OAuth2Key:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObservabilityPlaneReportError.
+const (
+	Timeout     ObservabilityPlaneReportError = "timeout"
+	Unreachable ObservabilityPlaneReportError = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneReportError enum.
+func (e ObservabilityPlaneReportError) Valid() bool {
+	switch e {
+	case Timeout:
+		return true
+	case Unreachable:
 		return true
 	default:
 		return false
@@ -2346,24 +2418,249 @@ func (e RateLimitResetWindowUnit) Valid() bool {
 	}
 }
 
+// Defines values for ShadowConnectionRequestProvider.
+const (
+	ShadowConnectionRequestProviderAnthropic ShadowConnectionRequestProvider = "anthropic"
+	ShadowConnectionRequestProviderBedrock   ShadowConnectionRequestProvider = "bedrock"
+	ShadowConnectionRequestProviderCustom    ShadowConnectionRequestProvider = "custom"
+	ShadowConnectionRequestProviderFoundry   ShadowConnectionRequestProvider = "foundry"
+	ShadowConnectionRequestProviderGithub    ShadowConnectionRequestProvider = "github"
+	ShadowConnectionRequestProviderGoogle    ShadowConnectionRequestProvider = "google"
+	ShadowConnectionRequestProviderOpenai    ShadowConnectionRequestProvider = "openai"
+)
+
+// Valid indicates whether the value is a known member of the ShadowConnectionRequestProvider enum.
+func (e ShadowConnectionRequestProvider) Valid() bool {
+	switch e {
+	case ShadowConnectionRequestProviderAnthropic:
+		return true
+	case ShadowConnectionRequestProviderBedrock:
+		return true
+	case ShadowConnectionRequestProviderCustom:
+		return true
+	case ShadowConnectionRequestProviderFoundry:
+		return true
+	case ShadowConnectionRequestProviderGithub:
+		return true
+	case ShadowConnectionRequestProviderGoogle:
+		return true
+	case ShadowConnectionRequestProviderOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowFieldSpecKind.
+const (
+	Checkbox ShadowFieldSpecKind = "checkbox"
+	KeyMap   ShadowFieldSpecKind = "key_map"
+	List     ShadowFieldSpecKind = "list"
+	Secret   ShadowFieldSpecKind = "secret"
+	Text     ShadowFieldSpecKind = "text"
+	Textarea ShadowFieldSpecKind = "textarea"
+)
+
+// Valid indicates whether the value is a known member of the ShadowFieldSpecKind enum.
+func (e ShadowFieldSpecKind) Valid() bool {
+	switch e {
+	case Checkbox:
+		return true
+	case KeyMap:
+		return true
+	case List:
+		return true
+	case Secret:
+		return true
+	case Text:
+		return true
+	case Textarea:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowFindingDetailKind.
+const (
+	ShadowFindingDetailKindCodeAgent     ShadowFindingDetailKind = "code_agent"
+	ShadowFindingDetailKindPlatformAgent ShadowFindingDetailKind = "platform_agent"
+	ShadowFindingDetailKindRuntime       ShadowFindingDetailKind = "runtime"
+)
+
+// Valid indicates whether the value is a known member of the ShadowFindingDetailKind enum.
+func (e ShadowFindingDetailKind) Valid() bool {
+	switch e {
+	case ShadowFindingDetailKindCodeAgent:
+		return true
+	case ShadowFindingDetailKindPlatformAgent:
+		return true
+	case ShadowFindingDetailKindRuntime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowFindingSummaryKind.
+const (
+	ShadowFindingSummaryKindCodeAgent     ShadowFindingSummaryKind = "code_agent"
+	ShadowFindingSummaryKindPlatformAgent ShadowFindingSummaryKind = "platform_agent"
+	ShadowFindingSummaryKindRuntime       ShadowFindingSummaryKind = "runtime"
+)
+
+// Valid indicates whether the value is a known member of the ShadowFindingSummaryKind enum.
+func (e ShadowFindingSummaryKind) Valid() bool {
+	switch e {
+	case ShadowFindingSummaryKindCodeAgent:
+		return true
+	case ShadowFindingSummaryKindPlatformAgent:
+		return true
+	case ShadowFindingSummaryKindRuntime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowProviderSpecProvider.
+const (
+	ShadowProviderSpecProviderAnthropic ShadowProviderSpecProvider = "anthropic"
+	ShadowProviderSpecProviderBedrock   ShadowProviderSpecProvider = "bedrock"
+	ShadowProviderSpecProviderCustom    ShadowProviderSpecProvider = "custom"
+	ShadowProviderSpecProviderFoundry   ShadowProviderSpecProvider = "foundry"
+	ShadowProviderSpecProviderGithub    ShadowProviderSpecProvider = "github"
+	ShadowProviderSpecProviderGoogle    ShadowProviderSpecProvider = "google"
+	ShadowProviderSpecProviderOpenai    ShadowProviderSpecProvider = "openai"
+)
+
+// Valid indicates whether the value is a known member of the ShadowProviderSpecProvider enum.
+func (e ShadowProviderSpecProvider) Valid() bool {
+	switch e {
+	case ShadowProviderSpecProviderAnthropic:
+		return true
+	case ShadowProviderSpecProviderBedrock:
+		return true
+	case ShadowProviderSpecProviderCustom:
+		return true
+	case ShadowProviderSpecProviderFoundry:
+		return true
+	case ShadowProviderSpecProviderGithub:
+		return true
+	case ShadowProviderSpecProviderGoogle:
+		return true
+	case ShadowProviderSpecProviderOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowScanCallResultOutcome.
+const (
+	ShadowScanCallResultOutcomeAuthFailed          ShadowScanCallResultOutcome = "auth_failed"
+	ShadowScanCallResultOutcomeFailed              ShadowScanCallResultOutcome = "failed"
+	ShadowScanCallResultOutcomeNotFound            ShadowScanCallResultOutcome = "not_found"
+	ShadowScanCallResultOutcomeOk                  ShadowScanCallResultOutcome = "ok"
+	ShadowScanCallResultOutcomePermissionDenied    ShadowScanCallResultOutcome = "permission_denied"
+	ShadowScanCallResultOutcomeRateLimited         ShadowScanCallResultOutcome = "rate_limited"
+	ShadowScanCallResultOutcomeSkipped             ShadowScanCallResultOutcome = "skipped"
+	ShadowScanCallResultOutcomeUnsupportedResponse ShadowScanCallResultOutcome = "unsupported_response"
+)
+
+// Valid indicates whether the value is a known member of the ShadowScanCallResultOutcome enum.
+func (e ShadowScanCallResultOutcome) Valid() bool {
+	switch e {
+	case ShadowScanCallResultOutcomeAuthFailed:
+		return true
+	case ShadowScanCallResultOutcomeFailed:
+		return true
+	case ShadowScanCallResultOutcomeNotFound:
+		return true
+	case ShadowScanCallResultOutcomeOk:
+		return true
+	case ShadowScanCallResultOutcomePermissionDenied:
+		return true
+	case ShadowScanCallResultOutcomeRateLimited:
+		return true
+	case ShadowScanCallResultOutcomeSkipped:
+		return true
+	case ShadowScanCallResultOutcomeUnsupportedResponse:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowScanResponseStatus.
+const (
+	ShadowScanResponseStatusFailed    ShadowScanResponseStatus = "failed"
+	ShadowScanResponseStatusPartial   ShadowScanResponseStatus = "partial"
+	ShadowScanResponseStatusPending   ShadowScanResponseStatus = "pending"
+	ShadowScanResponseStatusQueued    ShadowScanResponseStatus = "queued"
+	ShadowScanResponseStatusRunning   ShadowScanResponseStatus = "running"
+	ShadowScanResponseStatusSucceeded ShadowScanResponseStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ShadowScanResponseStatus enum.
+func (e ShadowScanResponseStatus) Valid() bool {
+	switch e {
+	case ShadowScanResponseStatusFailed:
+		return true
+	case ShadowScanResponseStatusPartial:
+		return true
+	case ShadowScanResponseStatusPending:
+		return true
+	case ShadowScanResponseStatusQueued:
+		return true
+	case ShadowScanResponseStatusRunning:
+		return true
+	case ShadowScanResponseStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShadowScanResultsResponseStatus.
+const (
+	ShadowScanResultsResponseStatusFailed    ShadowScanResultsResponseStatus = "failed"
+	ShadowScanResultsResponseStatusPartial   ShadowScanResultsResponseStatus = "partial"
+	ShadowScanResultsResponseStatusSucceeded ShadowScanResultsResponseStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ShadowScanResultsResponseStatus enum.
+func (e ShadowScanResultsResponseStatus) Valid() bool {
+	switch e {
+	case ShadowScanResultsResponseStatusFailed:
+		return true
+	case ShadowScanResultsResponseStatusPartial:
+		return true
+	case ShadowScanResultsResponseStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubscriptionPlanConditionType.
 const (
-	SubscriptionPlanConditionTypeCustom        SubscriptionPlanConditionType = "custom"
-	SubscriptionPlanConditionTypeRequestCount  SubscriptionPlanConditionType = "request-count"
-	SubscriptionPlanConditionTypeTokenCount    SubscriptionPlanConditionType = "token-count"
-	SubscriptionPlanConditionTypeToolCallCount SubscriptionPlanConditionType = "tool-call-count"
+	Custom        SubscriptionPlanConditionType = "custom"
+	RequestCount  SubscriptionPlanConditionType = "request-count"
+	TokenCount    SubscriptionPlanConditionType = "token-count"
+	ToolCallCount SubscriptionPlanConditionType = "tool-call-count"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanConditionType enum.
 func (e SubscriptionPlanConditionType) Valid() bool {
 	switch e {
-	case SubscriptionPlanConditionTypeCustom:
+	case Custom:
 		return true
-	case SubscriptionPlanConditionTypeRequestCount:
+	case RequestCount:
 		return true
-	case SubscriptionPlanConditionTypeTokenCount:
+	case TokenCount:
 		return true
-	case SubscriptionPlanConditionTypeToolCallCount:
+	case ToolCallCount:
 		return true
 	default:
 		return false
@@ -2732,16 +3029,16 @@ func (e ListEvaluatorsParamsSource) Valid() bool {
 
 // Defines values for GetModelPricesParamsSort.
 const (
-	GetModelPricesParamsSortModel    GetModelPricesParamsSort = "model"
-	GetModelPricesParamsSortProvider GetModelPricesParamsSort = "provider"
+	Model    GetModelPricesParamsSort = "model"
+	Provider GetModelPricesParamsSort = "provider"
 )
 
 // Valid indicates whether the value is a known member of the GetModelPricesParamsSort enum.
 func (e GetModelPricesParamsSort) Valid() bool {
 	switch e {
-	case GetModelPricesParamsSortModel:
+	case Model:
 		return true
-	case GetModelPricesParamsSortProvider:
+	case Provider:
 		return true
 	default:
 		return false
@@ -2790,6 +3087,27 @@ func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	case ListProjectEventDeliveriesParamsStatusPending:
 		return true
 	case ListProjectEventDeliveriesParamsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetShadowInventoryTemplateParamsFormat.
+const (
+	Csv  GetShadowInventoryTemplateParamsFormat = "csv"
+	Json GetShadowInventoryTemplateParamsFormat = "json"
+	Xlsx GetShadowInventoryTemplateParamsFormat = "xlsx"
+)
+
+// Valid indicates whether the value is a known member of the GetShadowInventoryTemplateParamsFormat enum.
+func (e GetShadowInventoryTemplateParamsFormat) Valid() bool {
+	switch e {
+	case Csv:
+		return true
+	case Json:
+		return true
+	case Xlsx:
 		return true
 	default:
 		return false
@@ -3376,8 +3694,11 @@ type AgentModelConfigSpec struct {
 	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// Provider Handle of the LLM provider this configuration binds to.
+	// Provider Handle of the LLM provider this configuration binds to. With routing, this is the primary provider: the agent calls it through its API, and it must be OpenAI-compatible.
 	Provider string `json:"provider"`
+
+	// Routing Spreads the agent's chat completion requests across models of several providers. Omit it to send every request to providerName. A target that fails with 429 or 5xx is skipped for suspendDuration seconds; the failed request itself is not retried.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
 }
 
 // AgentProvisioning How the agent runs. Fixed at creation.
@@ -3634,13 +3955,30 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
-	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
-	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
-	OtlpEndpoint string `json:"otlpEndpoint"`
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
+	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
-	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
-	QueryUrl string `json:"queryUrl"`
+	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
+	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
+	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
+
+	// Plane The plane that serves the organization: `own` for one it connected or joined,
+	// `shared` for the install's, `none` for neither. With `none` the addresses are
+	// absent and traces can't be sent or read.
+	Plane AgentSetupPlane `json:"plane"`
+
+	// QueryUrl observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	QueryUrl *string `json:"queryUrl,omitempty"`
 }
+
+// AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
+// `shared` for the install's, `none` for neither. With `none` the addresses are
+// absent and traces can't be sent or read.
+type AgentSetupPlane string
 
 // AgentSpec defines model for AgentSpec.
 type AgentSpec struct {
@@ -4057,6 +4395,44 @@ type CORSConfig struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// CatalogAgent defines model for CatalogAgent.
+type CatalogAgent struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy The user who created the item, when known.
+	CreatedBy   *CatalogCreatedBy `json:"createdBy,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	DisplayName string            `json:"displayName"`
+
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
+
+	// Kind What the item is. Only agents are in the catalog for now.
+	Kind CatalogItemKind `json:"kind"`
+
+	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name The item's handle.
+	Name    string            `json:"name"`
+	Project CatalogProjectRef `json:"project"`
+
+	// UpdatedAt When the item last changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// CatalogItemKind What the item is. Only agents are in the catalog for now.
+type CatalogItemKind string
+
+// CatalogCreatedBy The user who created the item, when known.
+type CatalogCreatedBy struct {
+	// DisplayName The user's name, when it could be resolved.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Id Subject of the user who created the item.
+	Id string `json:"id"`
+}
+
 // CatalogDeploymentSummary defines model for CatalogDeploymentSummary.
 type CatalogDeploymentSummary struct {
 	// DeployedAt Timestamp when the resource was deployed
@@ -4107,6 +4483,39 @@ type CatalogEntry struct {
 
 // CatalogEntryKind Type of resource
 type CatalogEntryKind string
+
+// CatalogItem One entry of the organization's catalog.
+type CatalogItem struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy The user who created the item, when known.
+	CreatedBy   *CatalogCreatedBy `json:"createdBy,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	DisplayName string            `json:"displayName"`
+
+	// Kind What the item is. Only agents are in the catalog for now.
+	Kind CatalogItemKind `json:"kind"`
+
+	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
+	Labels *Labels `json:"labels,omitempty"`
+
+	// Name The item's handle.
+	Name    string            `json:"name"`
+	Project CatalogProjectRef `json:"project"`
+
+	// UpdatedAt When the item last changed.
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// CatalogItemListResponse defines model for CatalogItemListResponse.
+type CatalogItemListResponse struct {
+	// Count Number of items in this page.
+	Count int32         `json:"count"`
+	List  []CatalogItem `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
+}
 
 // CatalogLLMProviderEntry defines model for CatalogLLMProviderEntry.
 type CatalogLLMProviderEntry struct {
@@ -4183,6 +4592,14 @@ type CatalogListResponse_List_Item struct {
 	union json.RawMessage
 }
 
+// CatalogProjectRef defines model for CatalogProjectRef.
+type CatalogProjectRef struct {
+	DisplayName string `json:"displayName"`
+
+	// Name The project's handle.
+	Name string `json:"name"`
+}
+
 // ConfigResponse defines model for ConfigResponse.
 type ConfigResponse struct {
 	// ConsoleAnalyticsEnabled Whether this deployment accepts console usage analytics. The
@@ -4207,6 +4624,19 @@ type ConfigResponse struct {
 	// them otherwise. The list is read at boot and changes only with a
 	// restart.
 	Modules []string `json:"modules"`
+}
+
+// ConnectObservabilityPlaneRequest defines model for ConnectObservabilityPlaneRequest.
+type ConnectObservabilityPlaneRequest struct {
+	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+	Name                string `json:"name"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+	QueryUrl string `json:"queryUrl"`
 }
 
 // ConsoleAction One thing a user did in the console UI.
@@ -4404,9 +4834,13 @@ type CreateLLMProxyRequest struct {
 
 // CreateMonitorRequest defines model for CreateMonitorRequest.
 type CreateMonitorRequest struct {
-	Description *string            `json:"description,omitempty"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
 
 	// IntervalMinutes A future monitor's interval; 60 when left out.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -4546,6 +4980,12 @@ type DeploymentSummary struct {
 
 // DeploymentSummaryStatus The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 type DeploymentSummaryStatus string
+
+// DeprecateSubscriptionPlanRequest The plan to deprecate.
+type DeprecateSubscriptionPlanRequest struct {
+	// Id The plan's id (handle), as in GET and DELETE /subscription-plans/{subscriptionPlanId}.
+	Id string `json:"id"`
+}
 
 // DockerBuild defines model for DockerBuild.
 type DockerBuild struct {
@@ -5223,6 +5663,9 @@ type GatewaySpanKeyInfo struct {
 
 	// Id Gateway key ID
 	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
@@ -5465,6 +5908,24 @@ type HealthStatusResponse struct {
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
 
+// IdentityProviderAgentID Whether agents take their identity from this identity provider, and which claims name an agent
+// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+// identity provider's `issuer` and exactly these claims, each with a value. The identity
+// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+// Only one identity provider of an organization can have it enabled: enabling another is refused
+// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+// `enabled` cannot change.
+type IdentityProviderAgentID struct {
+	// Claims Names of the claims that identify an agent in this identity provider's tokens, for example
+	// `oid` and `tid` for Microsoft Entra ID. Required when `enabled`, and left out otherwise.
+	// Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups,
+	// permissions) cannot be used, and a claim can appear once.
+	Claims *[]string `json:"claims,omitempty"`
+
+	// Enabled Whether agents take their identity from this identity provider.
+	Enabled bool `json:"enabled"`
+}
+
 // IdentityProviderConfiguration An identity server product the platform can register applications on.
 type IdentityProviderConfiguration struct {
 	DisplayName string `json:"displayName"`
@@ -5617,6 +6078,15 @@ type IdentityProviderProvisioningAuthMethod string
 // `provision` identity provider has its applications created in the identity server, and only
 // their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
 type IdentityProviderSpec struct {
+	// AgentId Whether agents take their identity from this identity provider, and which claims name an agent
+	// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+	// identity provider's `issuer` and exactly these claims, each with a value. The identity
+	// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+	// Only one identity provider of an organization can have it enabled: enabling another is refused
+	// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+	// `enabled` cannot change.
+	AgentId *IdentityProviderAgentID `json:"agentId,omitempty"`
+
 	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
 	// never calls it.
 	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
@@ -5735,6 +6205,11 @@ type JWK struct {
 type JWKS struct {
 	// Keys Array of JSON Web Keys
 	Keys []JWK `json:"keys"`
+}
+
+// JoinObservabilityPlaneRequest defines model for JoinObservabilityPlaneRequest.
+type JoinObservabilityPlaneRequest struct {
+	Code string `json:"code"`
 }
 
 // JudgeConnectionRequest defines model for JudgeConnectionRequest.
@@ -6008,6 +6483,31 @@ type LLMRateLimitingConfig struct {
 	ProviderLevel *RateLimitingScopeConfig `json:"providerLevel,omitempty"`
 }
 
+// LLMRoutingConfig Spreads the agent's chat completion requests across models of several providers. Omit it to send every request to providerName. A target that fails with 429 or 5xx is skipped for suspendDuration seconds; the failed request itself is not retried.
+type LLMRoutingConfig struct {
+	// Strategy roundRobin cycles through the targets in order; weighted cycles in proportion to their weights.
+	Strategy LLMRoutingConfigStrategy `json:"strategy"`
+
+	// SuspendDuration Seconds a failed target is skipped. 0 turns suspension off.
+	SuspendDuration *int               `json:"suspendDuration,omitempty"`
+	Targets         []LLMRoutingTarget `json:"targets"`
+}
+
+// LLMRoutingConfigStrategy roundRobin cycles through the targets in order; weighted cycles in proportion to their weights.
+type LLMRoutingConfigStrategy string
+
+// LLMRoutingTarget defines model for LLMRoutingTarget.
+type LLMRoutingTarget struct {
+	// Model Model the request is sent with.
+	Model string `json:"model"`
+
+	// ProviderName Handle of the LLM provider that serves this target; may be the primary provider.
+	ProviderName string `json:"providerName"`
+
+	// Weight Relative share of requests. Used only by the weighted strategy.
+	Weight *int `json:"weight,omitempty"`
+}
+
 // Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 type Labels map[string]string
 
@@ -6239,25 +6739,6 @@ type MCPProxyDefinition struct {
 	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
-type MCPProxyEndpoint struct {
-	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
-	Gateways *[]string `json:"gateways,omitempty"`
-
-	// Id Endpoint handle, unique within the parent proxy
-	Id string `json:"id"`
-
-	// Name Human-readable endpoint name
-	Name     *string      `json:"name,omitempty"`
-	Policies *[]MCPPolicy `json:"policies,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-}
-
 // MCPProxyIssuerListResponse defines model for MCPProxyIssuerListResponse.
 type MCPProxyIssuerListResponse struct {
 	// Count Number of items in this page.
@@ -6485,7 +6966,7 @@ type ManagedStatus struct {
 	SourceLabel string `json:"sourceLabel"`
 }
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. The proxy is placed on the gateways in spec.gateways, and status.gateways reports each placement.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
 
@@ -6493,7 +6974,7 @@ type McpProxyDocument struct {
 	Kind     McpProxyDocumentKind    `json:"kind"`
 	Metadata GatewayDocumentMetadata `json:"metadata"`
 
-	// Spec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
+	// Spec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 	Spec McpProxySpec `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
@@ -6650,9 +7131,9 @@ type McpProxyScopeSpec struct {
 	Tools *[]string `json:"tools,omitempty"`
 }
 
-// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 type McpProxySpec struct {
-	// Context MCP proxy context path
+	// Context MCP proxy context path. A project proxy's context is relative to its project: the gateway serves it at /<project handle><context>. Two proxies served at the same path on one gateway are refused with 409 CONTEXT_IN_USE.
 	Context *string `json:"context,omitempty"`
 
 	// Description Description of the MCP proxy
@@ -6661,27 +7142,44 @@ type McpProxySpec struct {
 	// DisplayName Human-readable name of the MCP proxy
 	DisplayName string `json:"displayName"`
 
-	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
-	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
+	// Gateways Handles (metadata.name) of the egress gateways the proxy is placed on; a read returns handles too, and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. An unknown gateway, one listed twice, an ingress-only gateway, or two gateways of one environment, is refused with 400 before anything is written. Placement in an environment is fixed once deployed: to move the proxy to another gateway of the same environment, PUT it without that environment's gateway, then with the new one. Where the proxy is placed, and its state there, is reported in status.gateways. Omitted from list rows.
+	Gateways *[]string `json:"gateways,omitempty"`
 
 	// InCatalog Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
+	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown server is refused with 400. A server has at most one proxy, named after it: on create, metadata.name must equal this handle, and a second proxy of the server is refused with 409. A proxy created before that rule keeps its own name. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy. The proxy can't be deleted on its own while it is named after its server and has one endpoint; a proxy named differently from its server or with more than one endpoint (created before these rules), one whose server is gone and one a gateway created can.
 	McpServer *string `json:"mcpServer,omitempty"`
 
-	// ProjectName Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
-	ProjectName *string `json:"projectName,omitempty"`
+	// McpSpecVersions MCP specification versions the upstream of a URL proxy reported, when the proxy last fetched them. Absent for a proxy that fronts an MCP server, whose versions are the server's.
+	McpSpecVersions *[]string    `json:"mcpSpecVersions,omitempty"`
+	Policies        *[]MCPPolicy `json:"policies,omitempty"`
 
-	// SubscriptionPlans Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an
+	// Prompts The prompts of a URL proxy's upstream, as its prompts/list returned them.
+	Prompts *[]map[string]interface{} `json:"prompts,omitempty"`
+
+	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
+	Resilience *Resilience `json:"resilience,omitempty"`
+
+	// Resources The resources of a URL proxy's upstream, as its resources/list returned them.
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+
+	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// SubscriptionPlans Handles of the subscription plans the MCP proxy offers. Each added plan must be an
 	// active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is
 	// deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before
 	// the list can change otherwise. On
 	// update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module.
 	// A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call
-	// limits) are attached to the endpoint; once they are, calls without an active subscription get 403.
+	// limits) are attached to the proxy; once they are, calls without an active subscription get 403.
 	// Omitted from list rows.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
+
+	// Tools The tools of a URL proxy's upstream, as its tools/list returned them. Absent for a proxy that fronts an MCP server, whose tools are the server's.
+	Tools    *[]map[string]interface{} `json:"tools,omitempty"`
+	Upstream *McpServerUpstream        `json:"upstream,omitempty"`
 
 	// Version Version of the MCP proxy
 	Version string `json:"version"`
@@ -7022,6 +7520,10 @@ type ModuleDisabledResponseCode string
 
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
+	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+	// an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
+
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
@@ -7039,7 +7541,7 @@ type MonitorLatestRun struct {
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
 	Id           string    `json:"id"`
 
-	// Scores The run's totals for each evaluator.
+	// Scores Each evaluator's totals; empty for a user who may not read scores and traces.
 	Scores     []EvaluatorScoreSummary `json:"scores"`
 	StartedAt  *time.Time              `json:"startedAt,omitempty"`
 	Status     MonitorLatestRunStatus  `json:"status"`
@@ -7058,13 +7560,16 @@ type MonitorListResponse struct {
 
 // MonitorResponse defines model for MonitorResponse.
 type MonitorResponse struct {
-	AgentId     string             `json:"agentId"`
-	AgentName   string             `json:"agentName"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	Id          string             `json:"id"`
+	AgentId   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+
+	// AlertChannels The notification channels, by handle, that the monitor's alerts go to.
+	AlertChannels []string           `json:"alertChannels"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Description   string             `json:"description"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
+	Id            string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -7220,6 +7725,91 @@ type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 }
+
+// ObservabilityPlane An observability plane as its page shows it. Never its credential or a join code.
+type ObservabilityPlane struct {
+	// Connected Whether the plane's channel is open now.
+	Connected   bool      `json:"connected"`
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ConnectedBy The user who connected the plane. Only the organization that connected the plane sees it.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
+	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
+
+	// FirstOpenedAt When the plane first opened its channel. Absent until then.
+	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
+
+	// GatewayOtlpEndpoint The plane's OTLP/gRPC address, as AI gateways reach it.
+	GatewayOtlpEndpoint string             `json:"gatewayOtlpEndpoint"`
+	Id                  openapi_types.UUID `json:"id"`
+
+	// LastSeenAt When the plane was last seen connected.
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	Name       string     `json:"name"`
+
+	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
+	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL, as agents reach it.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// Owner Whether the caller's organization connected the plane, rather than joined it.
+	Owner bool `json:"owner"`
+
+	// QueryUrl The plane's observability-query URL, as browsers reach it.
+	QueryUrl string `json:"queryUrl"`
+
+	// Report The plane's newest report of its trace store's health.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+
+	// Serving Whether the plane serves the caller's organization now. A plane the organization
+	// connected serves it from when the plane first opens its channel.
+	Serving bool `json:"serving"`
+}
+
+// ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
+type ObservabilityPlaneCredential struct {
+	// Credential The credential the plane's observability-query opens its channel with. Shown only
+	// now; amp-api keeps only its hash.
+	Credential string `json:"credential"`
+
+	// Plane An observability plane as its page shows it. Never its credential or a join code.
+	Plane ObservabilityPlane `json:"plane"`
+}
+
+// ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
+type ObservabilityPlaneJoinCode struct {
+	// Code The join code. Shown only now; amp-api keeps only its hash.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ObservabilityPlaneOrganization defines model for ObservabilityPlaneOrganization.
+type ObservabilityPlaneOrganization struct {
+	Handle   *string            `json:"handle,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Owner Whether this organization connected the plane.
+	Owner bool `json:"owner"`
+}
+
+// ObservabilityPlaneReport The plane's newest report of its trace store's health.
+type ObservabilityPlaneReport struct {
+	// Error Why the store didn't answer.
+	Error *ObservabilityPlaneReportError `json:"error,omitempty"`
+
+	// NewestSpan When the newest span of the last day arrived.
+	NewestSpan     *time.Time `json:"newestSpan,omitempty"`
+	ReportedAt     time.Time  `json:"reportedAt"`
+	Store          string     `json:"store"`
+	StoreReachable *bool      `json:"storeReachable,omitempty"`
+}
+
+// ObservabilityPlaneReportError Why the store didn't answer.
+type ObservabilityPlaneReportError string
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -7700,6 +8290,607 @@ type Settings struct {
 	IdentityProviderConfiguration []IdentityProviderConfiguration `json:"identityProviderConfiguration"`
 }
 
+// ShadowAgentSummary defines model for ShadowAgentSummary.
+type ShadowAgentSummary struct {
+	ByProvider  map[string]int      `json:"byProvider"`
+	Connections int                 `json:"connections"`
+	LatestScan  *ShadowScanResponse `json:"latestScan,omitempty"`
+
+	// Onboarded How many of those agents are onboarded as external agents.
+	Onboarded int `json:"onboarded"`
+
+	// TotalFindings The agents found that their platforms still list, each agent once.
+	TotalFindings int `json:"totalFindings"`
+}
+
+// ShadowCapabilitySpec defines model for ShadowCapabilitySpec.
+type ShadowCapabilitySpec struct {
+	Description string `json:"description"`
+	Key         string `json:"key"`
+
+	// Needs Field or option keys that must all be present (a credential set, a key map with at least one key, or a ticked checkbox) for the scan to list this.
+	Needs []string `json:"needs"`
+
+	// Signals Evidence codes this capability can produce.
+	Signals []string `json:"signals"`
+	Title   string   `json:"title"`
+}
+
+// ShadowConnectionCheck defines model for ShadowConnectionCheck.
+type ShadowConnectionCheck struct {
+	Message *string `json:"message,omitempty"`
+	Name    string  `json:"name"`
+	Outcome string  `json:"outcome"`
+
+	// Unlocks The evidence this call provides, so a failed check says which agents a scan would miss.
+	Unlocks *[]string `json:"unlocks,omitempty"`
+}
+
+// ShadowConnectionListResponse defines model for ShadowConnectionListResponse.
+type ShadowConnectionListResponse struct {
+	Connections []ShadowConnectionResponse `json:"connections"`
+}
+
+// ShadowConnectionRequest defines model for ShadowConnectionRequest.
+type ShadowConnectionRequest struct {
+	// Endpoints Base URL per endpoint key; missing keys use the official default.
+	Endpoints *map[string]string              `json:"endpoints,omitempty"`
+	Name      string                          `json:"name"`
+	Provider  ShadowConnectionRequestProvider `json:"provider"`
+
+	// RemoveSecrets On update, optional secret fields whose stored value is removed (for example the AWS session token). Required secrets cannot be removed.
+	RemoveSecrets *[]string `json:"removeSecrets,omitempty"`
+
+	// Settings Field values by the platform's field keys (see ShadowFieldSpec). Secret fields are write-only; on update an empty or missing secret keeps the stored one.
+	Settings map[string]interface{} `json:"settings"`
+}
+
+// ShadowConnectionRequestProvider defines model for ShadowConnectionRequest.Provider.
+type ShadowConnectionRequestProvider string
+
+// ShadowConnectionResponse defines model for ShadowConnectionResponse.
+type ShadowConnectionResponse struct {
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy"`
+
+	// EndpointWarnings Endpoints whose host is not an official host of the platform.
+	EndpointWarnings []string              `json:"endpointWarnings"`
+	Endpoints        map[string]string     `json:"endpoints"`
+	Id               openapi_types.UUID    `json:"id"`
+	LastTest         *ShadowConnectionTest `json:"lastTest,omitempty"`
+	LastTestedAt     *time.Time            `json:"lastTestedAt,omitempty"`
+
+	// LastUploadAt For a Bring your own inventory connection, when a file was last uploaded and saved. Absent for other connections and before the first upload.
+	LastUploadAt *time.Time `json:"lastUploadAt,omitempty"`
+	Name         string     `json:"name"`
+	Provider     string     `json:"provider"`
+
+	// SecretHints A redacted hint per stored secret field (e.g. "sk-a…wxyz"); values are never returned.
+	SecretHints map[string]string `json:"secretHints"`
+
+	// Settings The non-secret field values.
+	Settings  map[string]interface{} `json:"settings"`
+	UpdatedAt time.Time              `json:"updatedAt"`
+}
+
+// ShadowConnectionTest defines model for ShadowConnectionTest.
+type ShadowConnectionTest struct {
+	Checks []ShadowConnectionCheck `json:"checks"`
+	Ok     bool                    `json:"ok"`
+}
+
+// ShadowCredentialChoice At least one of these fields must hold a credential (a value, or a stored secret).
+type ShadowCredentialChoice struct {
+	Fields  []string `json:"fields"`
+	Message string   `json:"message"`
+}
+
+// ShadowEndpointSpec defines model for ShadowEndpointSpec.
+type ShadowEndpointSpec struct {
+	// Advanced An endpoint the console keeps behind the "Advanced configuration" button.
+	Advanced *bool `json:"advanced,omitempty"`
+
+	// Default The official base URL, or the official pattern with placeholders such as {region}.
+	Default string `json:"default"`
+
+	// FillExclude Items of fillFrom the endpoint is not used for.
+	FillExclude *[]string `json:"fillExclude,omitempty"`
+
+	// FillFrom For an endpoint with one placeholder: the list field whose items fill it (e.g. regions). The URL of one value can be replaced; it is stored under the endpoint key "<key>@<value>".
+	FillFrom *string `json:"fillFrom,omitempty"`
+
+	// FillValues Fixed values that fill the placeholder, instead of fillFrom.
+	FillValues *[]string `json:"fillValues,omitempty"`
+
+	// Help When to change the endpoint; the console shows it under the input.
+	Help  *string `json:"help,omitempty"`
+	Key   string  `json:"key"`
+	Label string  `json:"label"`
+
+	// Option The checkbox that enables this endpoint, if any.
+	Option       *string  `json:"option,omitempty"`
+	Placeholders []string `json:"placeholders"`
+}
+
+// ShadowFieldSpec defines model for ShadowFieldSpec.
+type ShadowFieldSpec struct {
+	// Advanced An optional setting the console keeps behind an "Advanced configuration" button.
+	Advanced    *bool               `json:"advanced,omitempty"`
+	DefaultBool *bool               `json:"defaultBool,omitempty"`
+	Help        *string             `json:"help,omitempty"`
+	Key         string              `json:"key"`
+	Kind        ShadowFieldSpecKind `json:"kind"`
+	Label       string              `json:"label"`
+
+	// Option The checkbox that shows this field, if any; "!key" shows it while the checkbox is not ticked. A required field is required only while it is shown.
+	Option      *string `json:"option,omitempty"`
+	Placeholder *string `json:"placeholder,omitempty"`
+
+	// Recommended The field is optional but recommended.
+	Recommended *bool `json:"recommended,omitempty"`
+	Required    bool  `json:"required"`
+
+	// Section A heading the field is shown under, for example "Services to scan".
+	Section *string `json:"section,omitempty"`
+}
+
+// ShadowFieldSpecKind defines model for ShadowFieldSpec.Kind.
+type ShadowFieldSpecKind string
+
+// ShadowFindingClearResponse defines model for ShadowFindingClearResponse.
+type ShadowFindingClearResponse struct {
+	// Deleted How many agents were deleted.
+	Deleted int32 `json:"deleted"`
+}
+
+// ShadowFindingDetail defines model for ShadowFindingDetail.
+type ShadowFindingDetail struct {
+	// Attributes What the platform's agent listing reports about the agent (allow-listed fields only).
+	Attributes     map[string]interface{} `json:"attributes"`
+	ConnectionId   openapi_types.UUID     `json:"connectionId"`
+	ConnectionName string                 `json:"connectionName"`
+	DisplayName    string                 `json:"displayName"`
+
+	// ExternalId The platform's own ID of the agent (agent ID, ARN or resource name).
+	ExternalId  string    `json:"externalId"`
+	FirstSeenAt time.Time `json:"firstSeenAt"`
+
+	// FoundBy Every connection that found this agent.
+	FoundBy []ShadowFindingSource `json:"foundBy"`
+	Id      openapi_types.UUID    `json:"id"`
+
+	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
+	Kind       ShadowFindingDetailKind `json:"kind"`
+	LastSeenAt time.Time               `json:"lastSeenAt"`
+
+	// LinkedAgent The name of the agent it was onboarded as, in linkedProject. Absent when it is not onboarded.
+	LinkedAgent *string `json:"linkedAgent,omitempty"`
+
+	// LinkedAgentId The ID of the agent it was onboarded as. Absent when it is not onboarded.
+	LinkedAgentId *openapi_types.UUID `json:"linkedAgentId,omitempty"`
+
+	// LinkedProject The project of the agent it was onboarded as, so the console can link to it. Absent when it is not onboarded.
+	LinkedProject *string `json:"linkedProject,omitempty"`
+
+	// Onboarded Whether the agent is onboarded as an external agent.
+	Onboarded   bool       `json:"onboarded"`
+	OnboardedAt *time.Time `json:"onboardedAt,omitempty"`
+
+	// OnboardedBy Who onboarded the agent.
+	OnboardedBy *string `json:"onboardedBy,omitempty"`
+
+	// OwnerHint Who created the agent, only when its platform's agent listing says so (minimised personal data).
+	OwnerHint ShadowOwnerHint `json:"ownerHint"`
+
+	// Present False once a complete listing of its connection no longer returns the agent.
+	Present           bool       `json:"present"`
+	Provider          string     `json:"provider"`
+	ProviderCreatedAt *time.Time `json:"providerCreatedAt,omitempty"`
+
+	// Related Agents on other platforms that may be the same agent.
+	Related []ShadowFindingRelation `json:"related"`
+
+	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
+	ReviewedBy *string `json:"reviewedBy,omitempty"`
+
+	// Scope Where the agent lives at the platform (project, workspace, region or location).
+	Scope string `json:"scope"`
+
+	// Signals The evidence, one entry per listing that returned the agent.
+	Signals []ShadowFindingSignal `json:"signals"`
+
+	// State The agent's state as its platform reports it.
+	State string `json:"state"`
+}
+
+// ShadowFindingDetailKind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
+type ShadowFindingDetailKind string
+
+// ShadowFindingListResponse defines model for ShadowFindingListResponse.
+type ShadowFindingListResponse struct {
+	Findings []ShadowFindingSummary `json:"findings"`
+	Limit    int                    `json:"limit"`
+	Offset   int                    `json:"offset"`
+	Total    int                    `json:"total"`
+}
+
+// ShadowFindingRelation defines model for ShadowFindingRelation.
+type ShadowFindingRelation struct {
+	DisplayName *string `json:"displayName,omitempty"`
+	FindingId   string  `json:"findingId"`
+	Provider    *string `json:"provider,omitempty"`
+	Reason      *string `json:"reason,omitempty"`
+	Relation    string  `json:"relation"`
+}
+
+// ShadowFindingSignal Evidence that a platform lists the agent.
+type ShadowFindingSignal struct {
+	Code       string                 `json:"code"`
+	Condition  string                 `json:"condition"`
+	DetectedAt time.Time              `json:"detectedAt"`
+	Name       string                 `json:"name"`
+	Observed   map[string]interface{} `json:"observed"`
+	Source     string                 `json:"source"`
+}
+
+// ShadowFindingSource defines model for ShadowFindingSource.
+type ShadowFindingSource struct {
+	ConnectionId   openapi_types.UUID `json:"connectionId"`
+	ConnectionName string             `json:"connectionName"`
+	FindingId      openapi_types.UUID `json:"findingId"`
+	Present        bool               `json:"present"`
+}
+
+// ShadowFindingSummary One agent a platform lists. When several connections found the same agent, this is its finding in the connection that saw it last, and foundBy lists every connection.
+type ShadowFindingSummary struct {
+	ConnectionId   openapi_types.UUID `json:"connectionId"`
+	ConnectionName string             `json:"connectionName"`
+	DisplayName    string             `json:"displayName"`
+
+	// ExternalId The platform's own ID of the agent (agent ID, ARN or resource name).
+	ExternalId  string    `json:"externalId"`
+	FirstSeenAt time.Time `json:"firstSeenAt"`
+
+	// FoundBy Every connection that found this agent.
+	FoundBy []ShadowFindingSource `json:"foundBy"`
+	Id      openapi_types.UUID    `json:"id"`
+
+	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
+	Kind       ShadowFindingSummaryKind `json:"kind"`
+	LastSeenAt time.Time                `json:"lastSeenAt"`
+
+	// LinkedAgentId The ID of the agent it was onboarded as. Absent when it is not onboarded.
+	LinkedAgentId *openapi_types.UUID `json:"linkedAgentId,omitempty"`
+
+	// Onboarded Whether the agent is onboarded as an external agent.
+	Onboarded   bool       `json:"onboarded"`
+	OnboardedAt *time.Time `json:"onboardedAt,omitempty"`
+
+	// OwnerHint Who created the agent, only when its platform's agent listing says so (minimised personal data).
+	OwnerHint ShadowOwnerHint `json:"ownerHint"`
+
+	// Present False once a complete listing of its connection no longer returns the agent.
+	Present           bool       `json:"present"`
+	Provider          string     `json:"provider"`
+	ProviderCreatedAt *time.Time `json:"providerCreatedAt,omitempty"`
+
+	// ReviewedBy For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
+	ReviewedBy *string `json:"reviewedBy,omitempty"`
+
+	// Scope Where the agent lives at the platform (project, workspace, region or location).
+	Scope string `json:"scope"`
+
+	// State The agent's state as its platform reports it.
+	State string `json:"state"`
+}
+
+// ShadowFindingSummaryKind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
+type ShadowFindingSummaryKind string
+
+// ShadowInventoryField defines model for ShadowInventoryField.
+type ShadowInventoryField struct {
+	Description string `json:"description"`
+
+	// Example An example value as it is written in a CSV or Excel cell.
+	Example string `json:"example"`
+
+	// Name The exact column name (CSV and Excel) and JSON key.
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+}
+
+// ShadowInventoryProblem defines model for ShadowInventoryProblem.
+type ShadowInventoryProblem struct {
+	// LeftOut True when the problem left the agent out; false when the agent was saved without the value the message names.
+	LeftOut bool   `json:"leftOut"`
+	Message string `json:"message"`
+
+	// Row For CSV and Excel, the spreadsheet row number (the header is row 1, the first agent row 2); for JSON, the 1-based position in the agents array.
+	Row int32 `json:"row"`
+}
+
+// ShadowInventoryUploadResponse defines model for ShadowInventoryUploadResponse.
+type ShadowInventoryUploadResponse struct {
+	// AgentsRead The agent rows or objects in the file.
+	AgentsRead int32 `json:"agentsRead"`
+
+	// AgentsSaved The distinct agents saved.
+	AgentsSaved int32 `json:"agentsSaved"`
+
+	// IgnoredColumns Columns or keys that are not in the format, sorted (at most 100). They are ignored and never stored.
+	IgnoredColumns []string `json:"ignoredColumns"`
+
+	// LeftOut The rows or objects left out, because they were invalid or repeated an id.
+	LeftOut int32 `json:"leftOut"`
+
+	// ProblemCount Every problem found in the file, including those beyond the first 50.
+	ProblemCount int32 `json:"problemCount"`
+
+	// Problems The first 50 problems found in the file, in file order.
+	Problems []ShadowInventoryProblem `json:"problems"`
+	Scan     ShadowScanResponse       `json:"scan"`
+}
+
+// ShadowOnboardingRequest defines model for ShadowOnboardingRequest.
+type ShadowOnboardingRequest struct {
+	// AgentName The registered external agent's name.
+	AgentName string `json:"agentName"`
+
+	// ProjectName The project the external agent is registered in.
+	ProjectName string `json:"projectName"`
+}
+
+// ShadowOwnerHint Who created the agent, only when its platform's agent listing says so (minimised personal data).
+type ShadowOwnerHint struct {
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	Email     *string    `json:"email,omitempty"`
+	Name      *string    `json:"name,omitempty"`
+	Source    *string    `json:"source,omitempty"`
+	Type      *string    `json:"type,omitempty"`
+	Username  *string    `json:"username,omitempty"`
+}
+
+// ShadowPermissionSpec defines model for ShadowPermissionSpec.
+type ShadowPermissionSpec struct {
+	// Items How to create it and the permissions it needs.
+	Items []string `json:"items"`
+	Note  *string  `json:"note,omitempty"`
+
+	// Policy A ready-to-use role or policy document.
+	Policy *string `json:"policy,omitempty"`
+
+	// Reads What Agent Manager reads with it.
+	Reads *[]string `json:"reads,omitempty"`
+
+	// Summary In one or two plain sentences, what Agent Manager does with this credential or source.
+	Summary *string `json:"summary,omitempty"`
+	Title   string  `json:"title"`
+}
+
+// ShadowProviderListResponse defines model for ShadowProviderListResponse.
+type ShadowProviderListResponse struct {
+	Providers []ShadowProviderSpec `json:"providers"`
+
+	// Signals The evidence definitions, one per agent listing.
+	Signals []ShadowSignalDefinition `json:"signals"`
+}
+
+// ShadowProviderSpec defines model for ShadowProviderSpec.
+type ShadowProviderSpec struct {
+	// Capabilities What a scan lists, and the fields or options each capability needs.
+	Capabilities []ShadowCapabilitySpec `json:"capabilities"`
+
+	// CredentialChoice At least one of these fields must hold a credential (a value, or a stored secret).
+	CredentialChoice *ShadowCredentialChoice `json:"credentialChoice,omitempty"`
+	Description      string                  `json:"description"`
+	DisplayName      string                  `json:"displayName"`
+	Docs             []string                `json:"docs"`
+	Endpoints        []ShadowEndpointSpec    `json:"endpoints"`
+	Fields           []ShadowFieldSpec       `json:"fields"`
+
+	// FileUpload The platform's agents come from uploaded inventory files (Bring your own inventory): its connection holds no credential, and no cloud scan or Run scan reads it.
+	FileUpload *bool `json:"fileUpload,omitempty"`
+
+	// InventoryFields The inventory file format of a fileUpload platform, in column order: each field's exact column name (CSV and Excel) and JSON key.
+	InventoryFields *[]ShadowInventoryField `json:"inventoryFields,omitempty"`
+
+	// NotListed What a scan of the platform never reads or lists.
+	NotListed   *[]string                  `json:"notListed,omitempty"`
+	Permissions []ShadowPermissionSpec     `json:"permissions"`
+	Provider    ShadowProviderSpecProvider `json:"provider"`
+
+	// SetupSteps The steps to make the platform listable (Bring your own inventory), shown with what it lists.
+	SetupSteps *[]string `json:"setupSteps,omitempty"`
+
+	// SourceHost A source repository host (GitHub). Its connection test is real; its source code analysis is not available yet, so a scan records it as skipped.
+	SourceHost *bool `json:"sourceHost,omitempty"`
+}
+
+// ShadowProviderSpecProvider defines model for ShadowProviderSpec.Provider.
+type ShadowProviderSpecProvider string
+
+// ShadowRunnerScanRequest The choices made in Generate command for a source code scan.
+type ShadowRunnerScanRequest struct {
+	// AiReview Matches the rules cannot prove go to the customer's LLM for review.
+	AiReview bool `json:"aiReview"`
+}
+
+// ShadowRunnerScanResponse The pending scan and the parts of the scan command that runs it.
+type ShadowRunnerScanResponse struct {
+	// Image The scan command's container image.
+	Image  string             `json:"image"`
+	ScanId openapi_types.UUID `json:"scanId"`
+}
+
+// ShadowScanCallResult defines model for ShadowScanCallResult.
+type ShadowScanCallResult struct {
+	Call    string                      `json:"call"`
+	Items   int                         `json:"items"`
+	Message *string                     `json:"message,omitempty"`
+	Outcome ShadowScanCallResultOutcome `json:"outcome"`
+}
+
+// ShadowScanCallResultOutcome defines model for ShadowScanCallResult.Outcome.
+type ShadowScanCallResultOutcome string
+
+// ShadowScanClearResponse defines model for ShadowScanClearResponse.
+type ShadowScanClearResponse struct {
+	// Deleted How many scans were deleted.
+	Deleted int32 `json:"deleted"`
+}
+
+// ShadowScanConnectionResult defines model for ShadowScanConnectionResult.
+type ShadowScanConnectionResult struct {
+	Calls          []ShadowScanCallResult `json:"calls"`
+	ConnectionId   string                 `json:"connectionId"`
+	ConnectionName string                 `json:"connectionName"`
+
+	// FailedRepositories The repositories a source code scan command could not scan. Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+	FailedRepositories *[]ShadowScanFailedRepository `json:"failedRepositories,omitempty"`
+	FindingsCount      int                           `json:"findingsCount"`
+
+	// FinishedAt When this connection ended. Cloud scans only; a connection cancelled while it ran has none.
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Message    *string    `json:"message,omitempty"`
+
+	// Outcome The connection's outcome. While the scan runs: queued (not started
+	// yet; connectionName and provider are empty) or running (calls lists
+	// the calls made so far). When the connection ends: ok, partial,
+	// failed, auth_failed or skipped.
+	Outcome string `json:"outcome"`
+
+	// Provider Empty while the connection is queued.
+	Provider string `json:"provider"`
+
+	// ScannedRepositories The repositories a source code scan command scanned (GitHub repository names). Only the scan detail (GET a scan) includes them, never a list of scans. Cloud scans have none.
+	ScannedRepositories *[]string `json:"scannedRepositories,omitempty"`
+
+	// StartedAt When the scan worker started this connection. Cloud scans only.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+}
+
+// ShadowScanFailedRepository defines model for ShadowScanFailedRepository.
+type ShadowScanFailedRepository struct {
+	// Message Why the repository could not be scanned, scrubbed of anything credential-like.
+	Message string `json:"message"`
+	Name    string `json:"name"`
+}
+
+// ShadowScanListResponse defines model for ShadowScanListResponse.
+type ShadowScanListResponse struct {
+	Limit  int                  `json:"limit"`
+	Offset int                  `json:"offset"`
+	Scans  []ShadowScanResponse `json:"scans"`
+
+	// Total All the organization's scans.
+	Total int `json:"total"`
+}
+
+// ShadowScanOptions The choices made in Generate command for a source code scan. Cloud scans have none.
+type ShadowScanOptions struct {
+	// AiReview Matches the rules cannot prove go to the customer's LLM for review.
+	AiReview *bool `json:"aiReview,omitempty"`
+}
+
+// ShadowScanRequest defines model for ShadowScanRequest.
+type ShadowScanRequest struct {
+	// ConnectionIds Connections to scan; all of the organization's when empty.
+	ConnectionIds *[]openapi_types.UUID `json:"connectionIds,omitempty"`
+}
+
+// ShadowScanResponse defines model for ShadowScanResponse.
+type ShadowScanResponse struct {
+	ConnectionIds []string  `json:"connectionIds"`
+	CreatedAt     time.Time `json:"createdAt"`
+
+	// FindingsCount Agents found, counted per connection.
+	FindingsCount int                `json:"findingsCount"`
+	FinishedAt    *time.Time         `json:"finishedAt,omitempty"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// InventoryUpload True for a scan created by uploading a Bring your own inventory file. Such scans are finished when created and are never the summary's latestScan.
+	InventoryUpload bool `json:"inventoryUpload"`
+
+	// Options The choices made in Generate command for a source code scan. Cloud scans have none.
+	Options     *ShadowScanOptions           `json:"options,omitempty"`
+	RequestedBy string                       `json:"requestedBy"`
+	Results     []ShadowScanConnectionResult `json:"results"`
+	StartedAt   *time.Time                   `json:"startedAt,omitempty"`
+
+	// Status pending: a source code scan waiting for its results, until they are published or uploaded or the scan is cancelled; queued and running: a cloud scan in progress.
+	Status ShadowScanResponseStatus `json:"status"`
+}
+
+// ShadowScanResponseStatus pending: a source code scan waiting for its results, until they are published or uploaded or the scan is cancelled; queued and running: a cloud scan in progress.
+type ShadowScanResponseStatus string
+
+// ShadowScanResultsAgent defines model for ShadowScanResultsAgent.
+type ShadowScanResultsAgent struct {
+	// Attributes Allow-listed attributes; reviewedBy (rules or ai_review) is required.
+	Attributes map[string]interface{}      `json:"attributes"`
+	Evidence   []ShadowScanResultsEvidence `json:"evidence"`
+
+	// ExternalId The command's stable ID of the agent.
+	ExternalId string `json:"externalId"`
+	Name       string `json:"name"`
+
+	// Repository The repository the agent is in.
+	Repository string `json:"repository"`
+}
+
+// ShadowScanResultsEvidence defines model for ShadowScanResultsEvidence.
+type ShadowScanResultsEvidence struct {
+	// Code An evidence code of the platform's provider, such as github.d1_agent_dependency.
+	Code     string                 `json:"code"`
+	Observed map[string]interface{} `json:"observed"`
+
+	// Source The file the evidence was found in.
+	Source string `json:"source"`
+}
+
+// ShadowScanResultsFailedRepository defines model for ShadowScanResultsFailedRepository.
+type ShadowScanResultsFailedRepository struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
+}
+
+// ShadowScanResultsRequest The results of a source code scan: the results object of the results
+// file the scan command saves.
+type ShadowScanResultsRequest struct {
+	// Agents The confirmed code agents.
+	Agents []ShadowScanResultsAgent `json:"agents"`
+
+	// Complete The command listed every repository the platform's settings name.
+	Complete bool `json:"complete"`
+
+	// FailedRepositories The repositories the command could not scan.
+	FailedRepositories []ShadowScanResultsFailedRepository `json:"failedRepositories"`
+
+	// ScannedRepositories The repositories scanned to the end.
+	ScannedRepositories []string `json:"scannedRepositories"`
+}
+
+// ShadowScanResultsResponse defines model for ShadowScanResultsResponse.
+type ShadowScanResultsResponse struct {
+	// FindingsCount Agents saved.
+	FindingsCount int                             `json:"findingsCount"`
+	ScanId        openapi_types.UUID              `json:"scanId"`
+	Status        ShadowScanResultsResponseStatus `json:"status"`
+}
+
+// ShadowScanResultsResponseStatus defines model for ShadowScanResultsResponse.Status.
+type ShadowScanResultsResponseStatus string
+
+// ShadowSignalDefinition One kind of evidence that a platform lists an agent.
+type ShadowSignalDefinition struct {
+	Code string `json:"code"`
+
+	// Condition The listing call and the exact condition, in the platform's official field names.
+	Condition string `json:"condition"`
+	Name      string `json:"name"`
+	Provider  string `json:"provider"`
+}
+
 // StoredAPIKey defines model for StoredAPIKey.
 type StoredAPIKey struct {
 	// ArtifactUuid UUID of the artifact this key is bound to.
@@ -7958,6 +9149,8 @@ type UpdateLLMProxyRequest struct {
 
 // UpdateMonitorRequest defines model for UpdateMonitorRequest.
 type UpdateMonitorRequest struct {
+	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
 	Description     *string             `json:"description,omitempty"`
 	DisplayName     *string             `json:"displayName,omitempty"`
 	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
@@ -8804,6 +9997,27 @@ type ListCatalogResourcesParams struct {
 // ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
 type ListCatalogResourcesParamsKind string
 
+// ListCatalogItemsParams defines parameters for ListCatalogItems.
+type ListCatalogItemsParams struct {
+	// Project Project handle. Omit it to list every project's items.
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// Limit Maximum number of results to return
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Label Filter by label as key:value. Repeat the parameter to require multiple labels (AND semantics).
+	Label *[]string `form:"label,omitempty" json:"label,omitempty"`
+}
+
+// GetCatalogAgentParams defines parameters for GetCatalogAgent.
+type GetCatalogAgentParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // GetCostsParams defines parameters for GetCosts.
 type GetCostsParams struct {
 	GroupBy *GetCostsParamsGroupBy `form:"groupBy,omitempty" json:"groupBy,omitempty"`
@@ -9060,8 +10274,11 @@ type RestoreLLMProxyDeploymentParams struct {
 
 // ListMCPProxiesParams defines parameters for ListMCPProxies.
 type ListMCPProxiesParams struct {
-	// Project Also include this project's proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
+	// Project Also include this project's proxies. Without it, and without allProjects, only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// AllProjects Return the org-level proxies and those of every project. Sending it with project is refused with 400.
+	AllProjects *bool `form:"allProjects,omitempty" json:"allProjects,omitempty"`
 
 	// Limit Maximum number of results to return
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
@@ -9084,6 +10301,12 @@ type ListAvailableMCPPoliciesParams struct {
 
 // ListMCPServersParams defines parameters for ListMCPServers.
 type ListMCPServersParams struct {
+	// Project Also include this project's servers. Without it, and without allProjects, only org-level servers are returned. Unknown project returns 404 PROJECT_NOT_FOUND.
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// AllProjects Return the org-level servers and those of every project. Sending it with project is refused with 400.
+	AllProjects *bool `form:"allProjects,omitempty" json:"allProjects,omitempty"`
+
 	// Limit Maximum number of results to return
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -9288,6 +10511,47 @@ type ListProjectEventDeliveriesParams struct {
 
 // ListProjectEventDeliveriesParamsStatus defines parameters for ListProjectEventDeliveries.
 type ListProjectEventDeliveriesParamsStatus string
+
+// UploadShadowInventoryMultipartBody defines parameters for UploadShadowInventory.
+type UploadShadowInventoryMultipartBody struct {
+	// File The inventory file, with its file name
+	File openapi_types.File `json:"file"`
+}
+
+// ListShadowFindingsParams defines parameters for ListShadowFindings.
+type ListShadowFindingsParams struct {
+	// Provider Filter by platform
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+
+	// Onboarded Only the agents onboarded as external agents (true) or only the others (false)
+	Onboarded *bool `form:"onboarded,omitempty" json:"onboarded,omitempty"`
+
+	// ConnectionId Filter by connection
+	ConnectionId *string `form:"connectionId,omitempty" json:"connectionId,omitempty"`
+
+	// ScanId Keep the agents this scan found
+	ScanId *openapi_types.UUID `form:"scanId,omitempty" json:"scanId,omitempty"`
+
+	// Search Match the name, platform ID or scope
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetShadowInventoryTemplateParams defines parameters for GetShadowInventoryTemplate.
+type GetShadowInventoryTemplateParams struct {
+	// Format The file format
+	Format GetShadowInventoryTemplateParamsFormat `form:"format" json:"format"`
+}
+
+// GetShadowInventoryTemplateParamsFormat defines parameters for GetShadowInventoryTemplate.
+type GetShadowInventoryTemplateParamsFormat string
+
+// ListShadowScansParams defines parameters for ListShadowScans.
+type ListShadowScansParams struct {
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
 
 // ListSubscriptionPlansParams defines parameters for ListSubscriptionPlans.
 type ListSubscriptionPlansParams struct {
@@ -9583,6 +10847,12 @@ type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
 // SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
 type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
 
+// ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
+type ConnectObservabilityPlaneJSONRequestBody = ConnectObservabilityPlaneRequest
+
+// JoinObservabilityPlaneJSONRequestBody defines body for JoinObservabilityPlane for application/json ContentType.
+type JoinObservabilityPlaneJSONRequestBody = JoinObservabilityPlaneRequest
+
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument
 
@@ -9601,8 +10871,32 @@ type CreateProjectEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 // UpdateProjectEventSubscriptionJSONRequestBody defines body for UpdateProjectEventSubscription for application/json ContentType.
 type UpdateProjectEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 
+// CreateShadowConnectionJSONRequestBody defines body for CreateShadowConnection for application/json ContentType.
+type CreateShadowConnectionJSONRequestBody = ShadowConnectionRequest
+
+// UpdateShadowConnectionJSONRequestBody defines body for UpdateShadowConnection for application/json ContentType.
+type UpdateShadowConnectionJSONRequestBody = ShadowConnectionRequest
+
+// UploadShadowInventoryMultipartRequestBody defines body for UploadShadowInventory for multipart/form-data ContentType.
+type UploadShadowInventoryMultipartRequestBody UploadShadowInventoryMultipartBody
+
+// CreateShadowRunnerScanJSONRequestBody defines body for CreateShadowRunnerScan for application/json ContentType.
+type CreateShadowRunnerScanJSONRequestBody = ShadowRunnerScanRequest
+
+// OnboardShadowFindingJSONRequestBody defines body for OnboardShadowFinding for application/json ContentType.
+type OnboardShadowFindingJSONRequestBody = ShadowOnboardingRequest
+
+// CreateShadowScanJSONRequestBody defines body for CreateShadowScan for application/json ContentType.
+type CreateShadowScanJSONRequestBody = ShadowScanRequest
+
+// UploadShadowScanResultsJSONRequestBody defines body for UploadShadowScanResults for application/json ContentType.
+type UploadShadowScanResultsJSONRequestBody = ShadowScanResultsRequest
+
 // CreateSubscriptionPlanJSONRequestBody defines body for CreateSubscriptionPlan for application/json ContentType.
 type CreateSubscriptionPlanJSONRequestBody = SubscriptionPlanDocument
+
+// DeprecateSubscriptionPlanJSONRequestBody defines body for DeprecateSubscriptionPlan for application/json ContentType.
+type DeprecateSubscriptionPlanJSONRequestBody = DeprecateSubscriptionPlanRequest
 
 // UpdateSubscriptionPlanJSONRequestBody defines body for UpdateSubscriptionPlan for application/json ContentType.
 type UpdateSubscriptionPlanJSONRequestBody = SubscriptionPlanDocument

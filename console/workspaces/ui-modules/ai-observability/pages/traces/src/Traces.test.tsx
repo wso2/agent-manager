@@ -49,13 +49,23 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useListMonitors: vi.fn(() => ({ data: undefined })),
+}));
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useFeatureAccess: vi.fn(() => false),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   EnvironmentSelector: () => null,
   copyToClipboard: vi.fn(() => Promise.resolve(true)),
 }));
 
-import { useExportTraces, useTrace, useTraceList } from "@agent-management-platform/api-client";
+import {
+  useExportTraces,
+  useListMonitors,
+  useTrace,
+  useTraceList,
+} from "@agent-management-platform/api-client";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
 import { TracesComponent } from "./Traces.Component";
 import {
@@ -242,6 +252,120 @@ const toolFailedBox = () =>
 // Chips carry their full label as the title.
 const chip = (label: string) => screen.queryByTitle(label);
 const clearAllButton = () => screen.queryByRole("button", { name: "Clear all" });
+
+describe("trace score filter", () => {
+  it("reads the score params, drops bad ones, and writes them back", () => {
+    const parsed = parseTraceFilters(new URLSearchParams(
+      "minScore=0.5&maxScore=0.9&evaluator=%20Helpfulness%20&scoreLevel=span",
+    ));
+    expect(parsed).toEqual({
+      minScore: 0.5, maxScore: 0.9, evaluator: "Helpfulness", scoreLevel: "span",
+    });
+    expect(withTraceFilters(new URLSearchParams(), parsed).toString()).toBe(
+      "minScore=0.5&maxScore=0.9&evaluator=Helpfulness&scoreLevel=span",
+    );
+    for (const bad of ["minScore=2", "minScore=abc", "minScore=-0.1", "scoreLevel=other"]) {
+      expect(parseTraceFilters(new URLSearchParams(bad))).toEqual({});
+    }
+    expect(parseTraceFilters(new URLSearchParams("minScore=0.8&maxScore=0.2"))).toEqual({
+      minScore: 0.8,
+    });
+  });
+
+  it("shows the score fields as one chip that clears them all", () => {
+    const chips = traceFilterChips({ minScore: 0.5, evaluator: "Helpfulness", scoreLevel: "span" });
+    expect(chips).toHaveLength(1);
+    expect(chips[0].label).toBe("Score: ≥ 50%, Helpfulness, any span");
+    expect(chips[0].alsoClears).toEqual(["maxScore", "evaluator", "scoreLevel"]);
+  });
+});
+
+describe("trace scores on the page", () => {
+  /** Grants the given access keys, and only those. */
+  const grant = (...keys: string[]) =>
+    vi.mocked(useFeatureAccess).mockImplementation((key) => keys.includes(key));
+  const SCORED = makeTrace("t-scored", 0, {
+    scores: {
+      mean: 0.8,
+      count: 1,
+      skippedCount: 0,
+      evaluators: [{ monitorId: "m-1", evaluatorName: "Helpfulness", level: "trace", mean: 0.8, count: 1, skippedCount: 0 }],
+    },
+  });
+
+  afterEach(() => {
+    vi.mocked(useFeatureAccess).mockImplementation(() => false);
+    vi.mocked(useListMonitors).mockImplementation(
+      () => ({ data: undefined }) as unknown as ReturnType<typeof useListMonitors>,
+    );
+  });
+
+  it("drops a score filter in the address for a user who may not read scores", () => {
+    renderPage("?timeRange=1h&minScore=0.5&evaluator=Helpfulness");
+    expect(lastFilters()).toEqual({});
+    expect(mockUseTraceList.mock.lastCall?.[9]?.includeScores).toBe(false);
+    expect(screen.queryByTitle(/^Score:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Score" })).not.toBeInTheDocument();
+    openFilters();
+    expect(within(drawer()).queryByRole("group", { name: "Score at least" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the score filter, asks for scores and shows the Score column with score_read", () => {
+    grant("score_read");
+    hookOverrides = {
+      data: {
+        traces: [SCORED],
+        totalCount: 1,
+        fetchedRange: { startTime: "2026-10-01T09:00:00Z", endTime: "2026-10-01T11:00:00Z" },
+      },
+    };
+    renderPage("?timeRange=1h&minScore=0.5&evaluator=Helpfulness");
+    expect(lastFilters()).toEqual({ minScore: 0.5, evaluator: "Helpfulness" });
+    expect(mockUseTraceList.mock.lastCall?.[9]?.includeScores).toBe(true);
+    expect(chip("Score: ≥ 50%, Helpfulness")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Score" })).toBeInTheDocument();
+    expect(within(screen.getByText("t-scored").closest("tr")!).getByText("80%")).toBeInTheDocument();
+  });
+
+  it("offers the evaluators of the agent's monitors, and writes the picked filter to the URL", () => {
+    grant("score_read", "monitor_read");
+    vi.mocked(useListMonitors).mockImplementation(
+      () =>
+        ({
+          data: { monitors: [{ evaluators: [{ identifier: "h", displayName: "Helpfulness" }] }] },
+        }) as unknown as ReturnType<typeof useListMonitors>,
+    );
+    renderPage("?timeRange=1h");
+    openFilters();
+    expect(pillLabels("Evaluator")).toEqual(["Any", "Helpfulness"]);
+    pickPill("Score at least", "≥ 70%");
+    pickPill("Evaluator", "Helpfulness");
+    pickPill("Scores of", "Any span");
+    applyFilters();
+    expect(currentParams().get("minScore")).toBe("0.7");
+    expect(currentParams().get("evaluator")).toBe("Helpfulness");
+    expect(currentParams().get("scoreLevel")).toBe("span");
+  });
+
+  it("blocks Filter while the lowest score is above the highest", () => {
+    grant("score_read");
+    renderPage("?timeRange=1h");
+    openFilters();
+    pickPill("Score at least", "≥ 90%");
+    pickPill("Score at most", "≤ 30%");
+    expect(within(drawer()).getByText("The lowest score is above the highest")).toBeInTheDocument();
+    expect(applyButton()).toBeDisabled();
+  });
+
+  it("clears every score field with the Score chip's ×", () => {
+    grant("score_read");
+    renderPage("?timeRange=1h&minScore=0.5&maxScore=0.9&evaluator=Helpfulness&scoreLevel=span");
+    fireEvent.click(screen.getByRole("button", { name: /^Remove Score:/ }));
+    for (const key of ["minScore", "maxScore", "evaluator", "scoreLevel"]) {
+      expect(currentParams().has(key)).toBe(false);
+    }
+  });
+});
 
 describe("trace filter URL parsing", () => {
   it("keeps valid params and drops ones the API would reject", () => {
@@ -439,9 +563,13 @@ describe("TracesComponent filters", () => {
 
   it("keeps the trace drawer open when its trace is still in the filtered list", () => {
     renderPage("?selectedTrace=t-err");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Filter by conversation conv-1", hidden: true }),
-    );
+    // The drawer's summary links the trace's conversation too; both filter alike.
+    const links = screen.getAllByRole("button", {
+      name: "Filter by conversation conv-1",
+      hidden: true,
+    });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[1]);
     expect(currentParams().get("conversationId")).toBe("conv-1");
     expect(currentParams().get("selectedTrace")).toBe("t-err");
   });
@@ -972,7 +1100,8 @@ describe("TracesComponent tool and MCP server filters", () => {
     renderPage("?timeRange=1h");
 
     expect(mockUseTraceList.mock.lastCall).toEqual([
-      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined, { filters: {}, paged: true },
+      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined,
+      { filters: {}, paged: true, includeScores: false },
     ]);
     expect(currentParams().toString()).toBe("timeRange=1h");
   });
@@ -1190,6 +1319,7 @@ describe("TracesComponent trace ID search", () => {
       "not-in-the-list",
       "2026-10-01T09:00:00Z",
       "2026-10-01T11:00:00Z",
+      false,
     ]);
     expect(lastFilters()).toEqual({});
   });

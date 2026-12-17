@@ -25,6 +25,7 @@ import type {
   GetMCPServerPathParams,
   ListMCPServersPathParams,
   ListMCPServersQuery,
+  ListProjectMCPServersPathParams,
   MCPServer,
   MCPServerInfoFetchRequest,
   MCPServerInfoFetchResponse,
@@ -63,6 +64,24 @@ export function useListAllMCPServers(params: ListMCPServersPathParams) {
     queryFn: () =>
       readAllPages(async (limit, offset) => {
         const page = await listMCPServers(params, { limit, offset }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => mcpServerListFromDocuments({ list, pagination: { total: list.length } })),
+    enabled: !!params.orgName,
+  });
+}
+
+/**
+ * The MCP servers a listing page shows: in a project, the organization's and the project's;
+ * without one, the organization's and every project's.
+ */
+export function useListScopedMCPServers(params: ListProjectMCPServersPathParams) {
+  const { getToken } = useAuthHooks();
+  const scope = params.projName ? { project: params.projName } : { allProjects: true };
+  return useApiQuery<MCPServerListResponse>({
+    queryKey: ["mcp-servers", params, "scoped"],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPServers(params, { limit, offset, ...scope }, getToken);
         return { items: page.list, total: page.pagination?.total };
       }).then((list) => mcpServerListFromDocuments({ list, pagination: { total: list.length } })),
     enabled: !!params.orgName,

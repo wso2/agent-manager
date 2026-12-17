@@ -84,15 +84,28 @@ export const rootRouteMap: AppRoute = {
                 catalog: {
                     path: 'catalog',
                     index: true,
-                    children: {},
+                    children: {
+                        agent: {
+                            path: 'projects/:catalogProjectId/agents/:catalogAgentId',
+                            index: true,
+                            children: {},
+                        },
+                        // An unmanaged agent that Shadow AI Discovery found, and onboarding it.
+                        unmanagedAgent: {
+                            path: 'unmanaged/:findingId',
+                            index: true,
+                            children: {
+                                onboard: {
+                                    path: 'onboard',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
                 },
                 analytics: {
                     path: 'analytics',
-                    index: true,
-                    children: {},
-                },
-                traces: {
-                    path: 'traces',
                     index: true,
                     children: {},
                 },
@@ -162,6 +175,17 @@ export const rootRouteMap: AppRoute = {
                                     children: {},
                                 },
                             },
+                        },
+                    },
+                },
+                observabilityPlane: {
+                    path: 'observability-plane',
+                    index: true,
+                    children: {
+                        connect: {
+                            path: 'connect',
+                            index: true,
+                            children: {},
                         },
                     },
                 },
@@ -366,6 +390,27 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
+                shadowAiDiscovery: {
+                    path: 'shadow-ai-discovery',
+                    index: true,
+                    children: {
+                        scan: {
+                            path: 'scans/:scanId',
+                            index: true,
+                            children: {},
+                        },
+                        newConnection: {
+                            path: 'platforms/new',
+                            index: true,
+                            children: {},
+                        },
+                        editConnection: {
+                            path: 'platforms/:connectionId/edit',
+                            index: true,
+                            children: {},
+                        },
+                    },
+                },
                 apiPortals: {
                     path: 'ai-hubs',
                     index: true,
@@ -546,6 +591,55 @@ export const rootRouteMap: AppRoute = {
                                     },
                                 },
                             },
+                        },
+                        mcpServers: {
+                            path: 'mcp-servers',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:mcpServerId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        mcpProxies: {
+                            path: 'mcp-proxies',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:proxyId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        a2aProxies: {
+                            path: 'a2a-proxies',
+                            index: true,
+                            children: {},
                         },
                         agentListing: {
                             path: 'agents',

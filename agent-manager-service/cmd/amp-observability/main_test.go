@@ -218,7 +218,7 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"query/reader-password", "query/cleaner-password", "migrate/migrator-password", "collector/writer-password"} {
+	for _, f := range []string{"query/reader-password", "query/cleaner-password", "query/scorer-password", "migrate/migrator-password", "collector/writer-password"} {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil || len(b) != 64 {
 			t.Fatalf("%s: %d bytes, %v; want a generated password", f, len(b), err)
@@ -377,7 +377,7 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "collector/writer-password"} {
+	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "query/scorer-password", "collector/writer-password"} {
 		if b, _ := os.ReadFile(filepath.Join(dir, f)); bytes.Contains(conf, b) {
 			t.Errorf("the collector's config holds %s", f)
 		}
@@ -394,40 +394,30 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	}
 }
 
-// TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile: the collector checks
-// gateway keys against the configured file, and has no gateway intake unset.
-func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
+// TestInitAlwaysTakesGatewaySpans: the collector checks gateway keys on port
+// 4319 against the same keys URL as agent keys, with the gateway issuer and
+// audience.
+func TestInitAlwaysTakesGatewaySpans(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://query.example/keys")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	c := collectorConfig(t, dir)
-	if _, ok := c["extensions"].(map[string]any)["oidc/gateway"]; ok {
-		t.Error("unset, the collector still checks gateway keys")
-	}
-	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; ok {
-		t.Error("unset, the collector still takes gateway spans")
-	}
-
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE", "/amp/gateway-keys/jwks.json")
-	dir = t.TempDir()
-	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	c = collectorConfig(t, dir)
 	providers := c["extensions"].(map[string]any)["oidc/gateway"].(map[string]any)["providers"].([]any)
-	if len(providers) != 1 || providers[0].(map[string]any)["public_keys_file"] != "/amp/gateway-keys/jwks.json" {
-		t.Errorf("gateway key providers = %v, want the configured file", providers)
+	want := map[string]any{"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://query.example/keys"}
+	if len(providers) != 1 || !reflect.DeepEqual(providers[0], want) {
+		t.Errorf("gateway key providers = %v, want %v", providers, want)
 	}
 	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; !ok {
-		t.Error("set, the collector takes no gateway spans")
+		t.Error("the collector takes no gateway spans")
 	}
 }
 
 // TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
-// the reader and cleaner passwords, the schema step's only the migrator's,
+// the reader, cleaner and scorer passwords, the schema step's only the migrator's,
 // the collector's only the writer's, and the store's none. Init makes no
 // signing folder: observability-query's image does.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
@@ -438,7 +428,7 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for folder, want := range map[string][]string{
-		"query":     {"cleaner-password", "reader-password"},
+		"query":     {"cleaner-password", "reader-password", "scorer-password"},
 		"migrate":   {"migrator-password"},
 		"collector": {"writer-password"},
 		"store":     nil,

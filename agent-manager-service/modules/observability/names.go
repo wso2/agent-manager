@@ -37,14 +37,15 @@ const (
 // names answers the names.lookup messages of planes' MCP tools.
 type names struct {
 	core modkit.CoreAPI
+	hub  *hub
 	log  *slog.Logger
 	// slots holds one token per running lookup.
 	slots chan struct{}
 }
 
 // newNames answers lookups with core.
-func newNames(core modkit.CoreAPI, log *slog.Logger) names {
-	return names{core: core, log: log, slots: make(chan struct{}, maxLookups)}
+func newNames(core modkit.CoreAPI, h *hub, log *slog.Logger) names {
+	return names{core: core, hub: h, log: log, slots: make(chan struct{}, maxLookups)}
 }
 
 // lookup answers a names.lookup on the connection it came on, beside the
@@ -81,7 +82,16 @@ func (n names) answer(ctx context.Context, from *planeConn, found obsproto.Names
 // find is the IDs ask names, for plane: only in an organization plane serves.
 func (n names) find(ctx context.Context, plane string, ask obsproto.NamesLookup) obsproto.NamesFound {
 	found := obsproto.NamesFound{ID: ask.ID}
-	if !isUUID(ask.OrgID) || planeFor(ask.OrgID) != plane || ask.Project == "" || ask.Agent == "" {
+	if !isUUID(ask.OrgID) || ask.Project == "" || ask.Agent == "" {
+		found.Error = obsproto.NamesNotFound
+		return found
+	}
+	switch serving, err := n.hub.planeFor(ctx, n.hub.db(), ask.OrgID); {
+	case err != nil:
+		n.log.WarnContext(ctx, "observability: reading which plane serves an organization failed", "plane", plane, "org", ask.OrgID, "error", err)
+		found.Error = obsproto.NamesUnavailable
+		return found
+	case serving != plane:
 		found.Error = obsproto.NamesNotFound
 		return found
 	}

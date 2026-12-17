@@ -18,7 +18,7 @@
 
 import { ListingTable, Tooltip, Typography } from "@wso2/oxygen-ui";
 import type { ModelEndpointTransformer } from "@agent-management-platform/types";
-import { SectionCard } from "@agent-management-platform/shared-component";
+import { ViewSectionCard } from "@agent-management-platform/shared-component";
 import { truncateName } from "@agent-management-platform/views";
 
 export interface TransformersCardProps {
@@ -28,7 +28,7 @@ export interface TransformersCardProps {
 /** What a request is converted to for each provider the endpoint reaches. */
 export function TransformersCard({ transformers = [] }: TransformersCardProps) {
   return (
-    <SectionCard
+    <ViewSectionCard
       title="Transformers"
       description="Requests reach providers of these kinds converted to their API. OpenAI-compatible providers need none."
     >
@@ -72,6 +72,6 @@ export function TransformersCard({ transformers = [] }: TransformersCardProps) {
           </ListingTable>
         </ListingTable.Container>
       )}
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

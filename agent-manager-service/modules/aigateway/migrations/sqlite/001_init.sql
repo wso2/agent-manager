@@ -652,12 +652,12 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
     gateway_id TEXT NOT NULL,
-    public_key TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
+    sent INTEGER NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
-    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+    CONSTRAINT ck_mod_ai_gateway_gateway_span_keys_1 CHECK (sent IN (0, 1))
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
 
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id TEXT NOT NULL,
@@ -723,3 +723,15 @@ CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
     CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (json_valid(claims))
 );
+
+CREATE TABLE mod_ai_gateway_llm_proxy_providers (
+    org_id TEXT NOT NULL,
+    proxy_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    key_name TEXT,
+    releasing INTEGER NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_proxy_providers PRIMARY KEY (proxy_id, provider_id),
+    CONSTRAINT fk_mod_ai_gateway_llm_proxy_providers_org_id_proxy_id FOREIGN KEY (org_id, proxy_id) REFERENCES mod_ai_gateway_llm_proxies (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_llm_proxy_providers_1 CHECK (releasing IN (0, 1))
+);
+CREATE INDEX idx_mod_ai_gateway_llm_proxy_providers_provider_id ON mod_ai_gateway_llm_proxy_providers (provider_id);

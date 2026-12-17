@@ -69,9 +69,9 @@ export interface MCPEndpointEnvironment {
   gatewayId?: string;
 }
 
-/** One gateway an MCP proxy endpoint is placed on, as the document's status reports it. */
+/** One gateway an MCP proxy is placed on, as the document's status reports it. */
 export interface MCPGatewayPlacement extends GatewayPlacement {
-  /** The id of the endpoint placed on this gateway. */
+  /** Sent by older servers only: the id of the endpoint placed on this gateway. */
   endpoint?: string;
 }
 
@@ -141,7 +141,7 @@ export interface MCPProxy {
    * only.
    */
   subscriptionPlans?: string[];
-  /** Set for a project-owned proxy (read only on the org routes). Absent for an org proxy. */
+  /** The project the proxy lives in, fixed once created. Absent for an org proxy. */
   projectName?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -207,16 +207,53 @@ export interface MCPProxyListItem {
   updatedAt?: string;
 }
 
+/** A URL proxy's upstream credential, as the document carries it; the value is never read back. */
+export interface MCPProxyUpstreamAuth {
+  type: string;
+  header?: string;
+  value?: string;
+}
+
+/** A URL proxy's upstream: the URL it fronts, instead of an MCP server. */
+export interface MCPProxyUpstream {
+  url: string;
+  auth?: MCPProxyUpstreamAuth;
+}
+
 /**
- * The proxy's desired state. metadata.name carries the handle and spec.displayName the label,
- * so neither `id` nor `name` appears here; the record fields live on metadata.
+ * The proxy's desired state, as the API document carries it. A proxy has one endpoint, so its
+ * gateway settings sit on the spec; the console reads them as the UI's one endpoint (see
+ * proxyFromDocument). metadata.name carries the handle and spec.displayName the label, and the
+ * project is the metadata annotation AMP_PROJECT_ANNOTATION.
  */
 export type MCPProxySpec = Omit<
   MCPProxy,
-  "id" | "name" | "createdBy" | "managed" | "createdAt" | "updatedAt" | "endpoints" | "mcpServerUnreadable"
+  | "id"
+  | "name"
+  | "createdBy"
+  | "managed"
+  | "createdAt"
+  | "updatedAt"
+  | "endpoints"
+  | "mcpServerUnreadable"
+  | "projectName"
 > & {
   displayName: string;
-  endpoints?: MCPProxyEndpointSpec[];
+  /** The source when there is no mcpServer: exactly one of the two is set. */
+  upstream?: MCPProxyUpstream;
+  resilience?: Resilience;
+  policies?: MCPProxyPolicy[];
+  security?: SecurityConfig;
+  /**
+   * Handles of the egress gateways the proxy is placed on. Absent on a PUT keeps the placement;
+   * [] undeploys it.
+   */
+  gateways?: string[];
+  /** What the proxy serves, read only: the URL's, fetched by the server. */
+  mcpSpecVersions?: string[];
+  tools?: Record<string, unknown>[];
+  prompts?: Record<string, unknown>[];
+  resources?: Record<string, unknown>[];
 };
 
 /** A PUT keeps any spec field it leaves out, so only displayName is required. */
@@ -255,6 +292,7 @@ export type GetMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type GetProjectMCPProxyPathParams = OrgProjPathParams & { proxyId: string };
 export type UpdateMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type ListMCPProxiesPathParams = OrgPathParams;
+export type ListProjectMCPProxiesPathParams = OrgProjPathParams;
 export type ListAvailableMCPPoliciesPathParams = OrgPathParams;
 export interface ListAvailableMCPPoliciesQuery {
   /** MCP proxy handle; scopes availability to the gateways the proxy is deployed on. */
@@ -277,4 +315,6 @@ export type ListMCPProxiesQuery = ListQuery & {
    * project-scoped MCP proxies alongside the org-level ones.
    */
   project?: string;
+  /** Also list every project's proxies. The API refuses it along with `project`. */
+  allProjects?: boolean;
 };

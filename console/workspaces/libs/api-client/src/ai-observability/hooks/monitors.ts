@@ -16,33 +16,30 @@
  * under the License.
  */
 
+import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import  {
   type CreateMonitorPathParams,
   type CreateMonitorRequest,
+  type BreakdownLevel,
   type DeleteMonitorPathParams,
-  type EvaluationLevel,
   type GetMonitorPathParams,
-  type GroupedScoresPathParams,
+  type GroupedScoresQueryParams,
   type GroupedScoresResponse,
-  type ListMonitorRunsPathParams,
   type ListMonitorRunsQueryParams,
   type ListMonitorsPathParams,
-  type ListMonitorsQueryParams,
-  type LogsResponse,
   type MonitorListResponse,
+  type MonitorPathParams,
+  type MonitorReadParams,
   type MonitorResponse,
   type MonitorRunListResponse,
-  type MonitorRunLogsPathParams,
+  type MonitorRunReadParams,
   type MonitorRunResponse,
-  type MonitorRunScoresResponse,
-  type MonitorRunPathParams,
-  type MonitorScoresPathParams,
   type MonitorScoresQueryParams,
   type MonitorScoresResponse,
-  type MonitorScoresTimeSeriesPathParams,
   type MonitorScoresTimeSeriesQueryParams,
   type RerunMonitorPathParams,
   type StartMonitorPathParams,
@@ -58,8 +55,7 @@ import {
   deleteMonitor,
   getGroupedScores,
   getMonitor,
-  getMonitorRunLogs,
-  getMonitorRunScores,
+  getMonitorRun,
   getMonitorScores,
   getMonitorScoresTimeSeries,
   listMonitorRuns,
@@ -69,29 +65,48 @@ import {
   stopMonitor,
   updateMonitor,
 } from "../apis/monitors";
+import { isQueryUnreachable } from "../apis/traces";
+import { useTraceReadersById } from "./traceAccess";
 
-export function useListMonitors(
-  params: ListMonitorsPathParams,
-  queryParams?: ListMonitorsQueryParams
-) {
+/** Whether every part of a monitor's address is set. */
+function hasMonitor(params: MonitorPathParams): boolean {
+  return !!params.orgName && !!params.projName && !!params.agentName && !!params.monitorName;
+}
+
+/** Whether the monitor's project, agent ID and own ID are all set. */
+function hasMonitorIds(params: MonitorReadParams): boolean {
+  return !!params.orgName && !!params.projName && !!params.agentId && !!params.monitorId;
+}
+
+// Run and score queries stay quiet when observability-query doesn't answer; their pages say so.
+
+/** Readers of a monitor's runs and scores in observability-query, by its agent's ID. */
+function useMonitorReaders() {
+  const readerFor = useTraceReadersById();
+  return useCallback(
+    ({ orgName, projName, agentId }: MonitorReadParams) =>
+      readerFor({ organization: orgName, project: projName, agentId: agentId ?? "" }),
+    [readerFor],
+  );
+}
+
+export function useListMonitors(params: ListMonitorsPathParams) {
   const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
   return useApiQuery<MonitorListResponse>({
-    queryKey: ["monitors", params, queryParams],
-    queryFn: () => listMonitors(params, queryParams, getToken),
-    enabled: !!params.orgName && !!params.projName && !!params.agentName,
+    queryKey: ["monitors", params],
+    queryFn: () => listMonitors(params, getToken),
+    enabled: present && !!params.orgName && !!params.projName && !!params.agentName,
   });
 }
 
 export function useGetMonitor(params: GetMonitorPathParams) {
   const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
   return useApiQuery<MonitorResponse>({
     queryKey: ["monitor", params],
     queryFn: () => getMonitor(params, getToken),
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName,
+    enabled: present && hasMonitor(params),
   });
 }
 
@@ -165,26 +180,37 @@ export function useStartMonitor() {
 }
 
 export function useListMonitorRuns(
-  params: ListMonitorRunsPathParams,
+  params: MonitorReadParams,
   queryParams?: ListMonitorRunsQueryParams
 ) {
-  const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
+  const readerFor = useMonitorReaders();
   return useApiQuery<MonitorRunListResponse>({
     queryKey: ["monitor-runs", params, queryParams],
-    queryFn: () => listMonitorRuns(params, queryParams, getToken),
+    queryFn: () => listMonitorRuns(params.monitorId ?? "", queryParams, readerFor(params)),
+    silent: isQueryUnreachable,
     refetchInterval: 30000,
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName,
+    enabled: present && hasMonitorIds(params),
+  });
+}
+
+export function useGetMonitorRun(params: MonitorRunReadParams) {
+  const present = useUIModulePresent("ai-observability");
+  const readerFor = useMonitorReaders();
+  return useApiQuery<MonitorRunResponse>({
+    queryKey: ["monitor-runs", params],
+    queryFn: () =>
+      getMonitorRun(params.monitorId ?? "", params.runId ?? "", readerFor(params)),
+    silent: isQueryUnreachable,
+    refetchInterval: 30000,
+    enabled: present && hasMonitorIds(params) && !!params.runId,
   });
 }
 
 export function useRerunMonitor() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
-  return useApiMutation<MonitorRunResponse, unknown, RerunMonitorPathParams>({
+  return useApiMutation<void, unknown, RerunMonitorPathParams>({
     action: { verb: 'rerun', target: 'monitor' },
     mutationFn: (params) => rerunMonitor(params, getToken),
     onSuccess: () => {
@@ -193,59 +219,31 @@ export function useRerunMonitor() {
   });
 }
 
-export function useMonitorRunLogs(params: MonitorRunLogsPathParams) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<LogsResponse>({
-    queryKey: ["monitor-run-logs", params],
-    queryFn: () => getMonitorRunLogs(params, getToken),
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName &&
-      !!params.runId,
-  });
-}
-
-export function useMonitorRunScores(params: MonitorRunPathParams) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<MonitorRunScoresResponse>({
-    queryKey: ["monitor-run-scores", params],
-    queryFn: () => getMonitorRunScores(params, getToken),
-    refetchInterval: 30000,
-    enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName &&
-      !!params.runId,
-  });
-}
-
 export function useMonitorScores(
-  params: MonitorScoresPathParams,
+  params: MonitorReadParams,
   query: MonitorScoresQueryParams & { timeRange?: TraceListTimeRange },
+  options?: { enabled?: boolean },
 ) {
-  const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
+  const readerFor = useMonitorReaders();
   return useApiQuery<MonitorScoresResponse>({
     queryKey: ["monitor-scores", params, query],
-    queryFn: async () => {
+    queryFn: () => {
       const { timeRange, ...rest } = query;
       let finalQuery: MonitorScoresQueryParams = rest;
       if (timeRange) {
         const { startTime, endTime } = getTimeRange(timeRange);
         finalQuery = { ...finalQuery, startTime, endTime };
       }
-      return getMonitorScores(params, finalQuery, getToken);
+      return getMonitorScores(params.monitorId ?? "", finalQuery, readerFor(params));
     },
+    silent: isQueryUnreachable,
     refetchInterval: 30000,
     enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName &&
-      (!!(query as { timeRange?: TraceListTimeRange }).timeRange ||
-        (!!query.startTime && !!query.endTime)),
+      present &&
+      (options?.enabled ?? true) &&
+      hasMonitorIds(params) &&
+      (!!query.timeRange || (!!query.startTime && !!query.endTime)),
   });
 }
 
@@ -257,70 +255,68 @@ type MultiEvaluatorTimeSeriesQuery = {
 };
 
 export function useMonitorScoresTimeSeriesForEvaluators(
-  params: MonitorScoresTimeSeriesPathParams,
+  params: MonitorReadParams,
   query: MultiEvaluatorTimeSeriesQuery,
+  options?: { enabled?: boolean },
 ) {
-  const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
+  const readerFor = useMonitorReaders();
+  // Each named evaluator once; nothing is asked until one is named.
+  const named = Array.from(new Set(query.evaluators)).filter(Boolean);
   return useApiQuery<BatchTimeSeriesResponse>({
     queryKey: ["monitor-scores-timeseries-batch", params, query],
-    queryFn: async () => {
-      const { evaluators, timeRange, ...rest } = query;
-      const uniqueEvaluators = Array.from(new Set(evaluators)).filter(Boolean);
-      if (uniqueEvaluators.length === 0) {
-        return { monitorName: params.monitorName ?? "", granularity: "trace", evaluators: [] };
-      }
+    queryFn: () => {
+      const { timeRange, ...rest } = query;
       let baseQuery: MonitorScoresTimeSeriesQueryParams = {
         ...rest,
-        evaluators: uniqueEvaluators,
+        evaluators: named,
       };
       if (timeRange) {
         const { startTime, endTime } = getTimeRange(timeRange);
         baseQuery = { ...baseQuery, startTime, endTime };
       }
-      return getMonitorScoresTimeSeries(params, baseQuery, getToken);
+      return getMonitorScoresTimeSeries(params.monitorId ?? "", baseQuery, readerFor(params));
     },
+    silent: isQueryUnreachable,
     refetchInterval: 30000,
     enabled:
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName &&
-      Array.isArray(query.evaluators) &&
-      query.evaluators.length > 0 &&
+      present &&
+      (options?.enabled ?? true) &&
+      hasMonitorIds(params) &&
+      named.length > 0 &&
       (!!query.timeRange || (!!query.startTime && !!query.endTime)),
   });
 }
 
 export function useGroupedScores(
-  params: GroupedScoresPathParams,
+  params: MonitorReadParams,
   query: {
-    level: EvaluationLevel;
+    level: BreakdownLevel;
     timeRange?: TraceListTimeRange;
     startTime?: string;
     endTime?: string;
   },
   options?: { enabled?: boolean },
 ) {
-  const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
+  const readerFor = useMonitorReaders();
   return useApiQuery<GroupedScoresResponse>({
     queryKey: ["grouped-scores", params, query],
-    queryFn: async () => {
+    queryFn: () => {
       const { timeRange, ...rest } = query;
-      let finalQuery = rest as { level: EvaluationLevel; startTime?: string; endTime?: string };
+      let finalQuery: GroupedScoresQueryParams = rest;
       if (timeRange) {
         const { startTime, endTime } = getTimeRange(timeRange);
         finalQuery = { ...finalQuery, startTime, endTime };
       }
-      return getGroupedScores(params, finalQuery, getToken);
+      return getGroupedScores(params.monitorId ?? "", finalQuery, readerFor(params));
     },
+    silent: isQueryUnreachable,
     refetchInterval: 30000,
     enabled:
+      present &&
       (options?.enabled ?? true) &&
-      !!params.orgName &&
-      !!params.projName &&
-      !!params.agentName &&
-      !!params.monitorName &&
+      hasMonitorIds(params) &&
       (!!query.timeRange || (!!query.startTime && !!query.endTime)),
   });
 }
-

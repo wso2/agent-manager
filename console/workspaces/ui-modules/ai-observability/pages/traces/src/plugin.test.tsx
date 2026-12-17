@@ -16,34 +16,20 @@
  * under the License.
  */
 
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   PLUGIN_MOUNT_POINTS,
   type PluginPanelContribution,
-  type PluginRouteContribution,
 } from "@agent-management-platform/types";
-import { tracesPlugin } from "./plugin";
+import { observabilityPlanePlugin, tracesPlugin, useObservabilityModule } from "./plugin";
 import { ConfigureInstrumentationButton } from "./overview/ConfigureInstrumentationButton";
 
 describe("tracesPlugin", () => {
   const byId = Object.fromEntries(tracesPlugin.contributions.map((c) => [c.id, c]));
 
-  it("owns the org-wide Traces menu item, locked, with a coming-soon page behind it", () => {
-    expect(byId["org-coming-soon-nav"]).toMatchObject({
-      type: "nav-item",
-      level: "org",
-      section: "observability",
-      label: "Traces",
-      locked: true,
-      route: { path: "/org/:orgId/traces" },
-    });
-    expect(byId["org-coming-soon-page"]).toMatchObject({
-      type: "route",
-      level: "org",
-      path: "/org/:orgId/traces",
-    });
+  it("adds Traces to agents only, not to the organization's menu", () => {
+    expect(byId.nav).toMatchObject({ type: "agent-tab", label: "Traces" });
+    expect(tracesPlugin.contributions.filter((c) => c.type === "nav-item")).toEqual([]);
   });
 
   it("adds Configure instrumentation to agent overviews only while the module is on", async () => {
@@ -59,16 +45,21 @@ describe("tracesPlugin", () => {
     const { default: Button } = await action.load();
     expect(Button).toBe(ConfigureInstrumentationButton);
   });
+});
 
-  it("loads the coming-soon page without a further chunk", async () => {
-    const route = byId["org-coming-soon-page"] as PluginRouteContribution;
-    const { default: Page } = await route.load();
-    render(
-      <MemoryRouter>
-        <Page />
-      </MemoryRouter>,
-    );
-    expect(await screen.findByText("Traces is on its way. Check back in a later release."))
-      .toBeInTheDocument();
+describe("observabilityPlanePlugin", () => {
+  const byId = Object.fromEntries(observabilityPlanePlugin.contributions.map((c) => [c.id, c]));
+
+  it("puts the Observability plane page in the Infrastructure menu, beside Gateways, while the module is on", () => {
+    expect(byId.nav).toMatchObject({
+      type: "nav-item",
+      level: "org",
+      section: "infrastructure",
+      label: "Observability plane",
+      route: { path: "/org/:orgId/observability-plane" },
+    });
+    expect(byId.page).toMatchObject({ type: "route", level: "org", path: "/org/:orgId/observability-plane/*" });
+    expect(byId.nav.useActivation).toBe(useObservabilityModule);
+    expect(byId.page.useActivation).toBe(useObservabilityModule);
   });
 });

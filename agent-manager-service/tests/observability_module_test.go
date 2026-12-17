@@ -126,8 +126,23 @@ func (l *logBuffer) String() string {
 	return l.b.String()
 }
 
+// sharedPlaneEnv are the settings of a shared plane on this machine, which a test that sets none of them gets.
+var sharedPlaneEnv = map[string]string{
+	"MODULE_OBSERVABILITY_OTLP_ENDPOINT": "http://localhost:4318", "MODULE_OBSERVABILITY_QUERY_URL": "http://localhost:9098",
+}
+
 func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
+	set := false
+	for k := range sharedPlaneEnv {
+		_, ok := os.LookupEnv(k)
+		set = set || ok
+	}
+	for k, v := range sharedPlaneEnv {
+		if !set {
+			t.Setenv(k, v)
+		}
+	}
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
 	logs := &logBuffer{}
@@ -194,7 +209,8 @@ func newObsWorld(t *testing.T) obsWorld {
 		// Emptied, so the next test finds none of this one's rows, waiting messages or live credentials.
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
 		for _, table := range []string{
-			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_reports", "mod_observability_key_requests",
+			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_plane_orgs", "mod_observability_planes",
+			"mod_observability_reports", "mod_observability_key_requests",
 			"mod_observability_last_runs", "mod_observability_monitor_evaluators", "mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
 		} {
 			_ = database.Exec("DELETE FROM " + table).Error
@@ -278,7 +294,7 @@ func TestObservabilitySetup(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, string(body))
 		var setup map[string]string
 		require.NoError(t, json.Unmarshal(body, &setup))
-		assert.Equal(t, map[string]string{"otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com"}, setup)
+		assert.Equal(t, map[string]string{"plane": "shared", "otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com"}, setup)
 	}
 
 	w = w.restart()
@@ -453,7 +469,7 @@ func (w obsWorld) channelLine(t *testing.T) any {
 	return h.Detail["channel"]
 }
 
-// TestObservabilityQueryWorkload: the module is degraded until an observability-query instance opens the channel with its credential; its report on the channel is the module's health detail.
+// TestObservabilityQueryWorkload: the channel line says the shared plane is not connected until an observability-query instance opens the channel with its credential; its report on the channel is the module's health detail.
 func TestObservabilityQueryWorkload(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
@@ -461,13 +477,13 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 
 	h, err := w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
-	assert.Equal(t, "degraded", h.Status)
+	assert.Equal(t, "ok", h.Status, "no workload is required, so an install with no shared plane is no fault")
 	assert.Equal(t, "not connected", h.Detail["channel"])
 	names := map[string]bool{}
 	for _, wl := range h.Workloads {
 		names[wl.Name] = wl.Required
 	}
-	assert.Equal(t, map[string]bool{observability.QueryWorkload: true}, names)
+	assert.Equal(t, map[string]bool{observability.QueryWorkload: false, observability.PlaneWorkload: false}, names)
 
 	credential := w.credential(t)
 	for name, authorization := range map[string]string{
@@ -476,9 +492,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	} {
 		assert.Equal(t, http.StatusUnauthorized, w.channelStatus(t, authorization), name)
 	}
-	h, err = w.host.Health(ctx, observability.Name)
-	require.NoError(t, err)
-	assert.Equal(t, "degraded", h.Status, "a refused channel connects nothing")
+	assert.Equal(t, "not connected", w.channelLine(t), "a refused channel connects nothing")
 
 	plane := w.connect(t, credential, "q-0", nil)
 	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
@@ -662,7 +676,7 @@ func claimsOf(t *testing.T, token string) map[string]any {
 // verifiesAt reports whether the keys URL's key set verifies token as a span key.
 func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
 	t.Helper()
-	set, err := signer.KeySet()
+	set, err := signer.KeySet(context.Background())
 	require.NoError(t, err)
 	var keys struct {
 		Keys []struct{ Kid, X, Y string } `json:"keys"`
@@ -695,7 +709,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	w.withAgents(t)
 	_, on = coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
 	assert.True(t, on, "no span key capability with the module on")
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 
 	route := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
@@ -804,7 +818,7 @@ func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
 	w.withAgents(t)
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	srv := httptest.NewServer(w.handler(withoutHandle(moduleAuth(w.a.id, w.a.handle))))
 	t.Cleanup(srv.Close)

@@ -94,6 +94,24 @@ func TestReadScopeOwnerIsFolderProxy(t *testing.T) {
 	}
 }
 
+// An McpProxy's owner is only ever the McpServer that expanded it: an agent annotation on a standalone proxy does
+// not let it pass as a server's proxy.
+func TestReadIgnoresAgentAnnotationOnMcpProxy(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "proxy.yaml")
+	body := "apiVersion: " + APIVersion + "\nkind: McpProxy\nmetadata:\n  name: github\n  annotations:\n    " +
+		AnnotationAgent + ": github\nspec:\n  mcpServer: github\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docs := mustRead(t, p)
+	if len(docs) != 1 || docs[0].Owner != "" {
+		t.Fatalf("got %+v", docs)
+	}
+	if err := Validate(docs); err == nil || !strings.Contains(err.Error(), "spec.mcpProxy") {
+		t.Fatalf("Validate = %v, want the standalone server proxy refused", err)
+	}
+}
+
 func TestReadWalksDirectoriesRecursively(t *testing.T) {
 	docs := mustRead(t, td("tree"))
 	if len(docs) != 2 || docs[0].Name != "openai-main" || docs[1].Name != "triage-bot" {

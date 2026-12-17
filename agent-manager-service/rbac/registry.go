@@ -43,6 +43,7 @@ var CorePermissions = []Permission{
 	MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
 	ModelCreate, ModelRead, ModelUpdate, ModelDelete,
 	ModelEndpointCreate, ModelEndpointRead, ModelEndpointUpdate, ModelEndpointDelete,
+	CatalogItemRead,
 	SubscriptionPlanCreate, SubscriptionPlanRead, SubscriptionPlanUpdate, SubscriptionPlanDelete,
 	EventsRead, EventsManage,
 	RoleCreate, RoleRead, RoleUpdate, RoleDelete,

@@ -40,6 +40,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
 		ModelCreate, ModelRead, ModelUpdate, ModelDelete,
 		ModelEndpointCreate, ModelEndpointRead, ModelEndpointUpdate, ModelEndpointDelete,
+		CatalogItemRead,
 		SubscriptionPlanCreate, SubscriptionPlanRead, SubscriptionPlanUpdate, SubscriptionPlanDelete,
 		EventsRead, EventsManage,
 		RoleCreate, RoleRead, RoleUpdate, RoleDelete,
@@ -57,6 +58,7 @@ var PredefinedRolePermissions = map[string][]Permission{
 		AgentSuspend, AgentTokenManage,
 		LLMProviderTemplateRead, LLMProviderRead, MCPServerRead, ModelRead, ModelEndpointRead,
 		SubscriptionPlanRead,
+		CatalogItemRead,
 		ProfileRead, ProfileUpdateAttributes,
 	},
 

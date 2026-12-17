@@ -66,7 +66,7 @@ func mcpProxySpec() map[string]any {
 		"displayName": "GitHub MCP",
 		"version":     "v1",
 		"mcpServer":   "github-server",
-		"endpoints":   []any{map[string]any{"id": "main", "gateways": []any{"blue"}}},
+		"gateways":    []any{"blue"},
 	}
 }
 
@@ -166,42 +166,91 @@ func TestMcpProxyCreate(t *testing.T) {
 	}
 }
 
-func TestMcpProxyRequiresServer(t *testing.T) {
-	c, s := newServer(t, map[string]route{})
-	spec := mcpProxySpec()
-	delete(spec, "mcpServer")
-	_, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(spec), false)
-	var ce clierr.CLIError
-	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp") {
-		t.Fatalf("err = %v", err)
-	}
-	if s.count(mcpPxGet) != 0 {
-		t.Errorf("a request was sent")
-	}
-}
-
-func TestMcpProxyUpdateIgnoresEndpointOrderAndExtras(t *testing.T) {
+// The server orders gateways as it likes and adds what it fetched from a URL
+// proxy's upstream, which a write ignores: neither is drift.
+func TestMcpProxyUpdateIgnoresGatewayOrderAndFetchedKeys(t *testing.T) {
+	want := mcpProxySpec()
+	want["gateways"] = []any{"green", "blue"}
 	have := mcpProxySpec()
-	have["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"}, "policies": []any{}}}
+	have["gateways"] = []any{"blue", "green"}
+	have["tools"] = []any{map[string]any{"name": "lookup"}}
+	have["mcpSpecVersions"] = []any{"2025-06-18"}
 	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(have), noProject: true}})
-	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(mcpProxySpec()), false)
+	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("change = %+v, err = %v", ch, err)
 	}
 
-	want := mcpProxySpec()
-	want["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue", "green"}}}
 	var put map[string]any
 	c, s := newServer(t, map[string]route{
 		mcpPxGet: {status: 200, body: mcpProxyBody(mcpProxySpec()), noProject: true},
 		mcpPxPut: {status: 200, body: mcpProxyBody(want), capture: &put, noProject: true},
 	})
 	ch, _, err = planApply(t, NewMcpProxy(c), mcpProxyDoc(want), false)
-	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.endpoints.main.gateways"}) {
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"spec.gateways"}) {
 		t.Fatalf("change = %+v, err = %v", ch, err)
 	}
 	if got := s.writes(); !reflect.DeepEqual(got, []string{mcpPxPut}) {
 		t.Errorf("writes = %v", got)
+	}
+	if spec, _ := put["spec"].(map[string]any); !reflect.DeepEqual(spec["gateways"], []any{"green", "blue"}) {
+		t.Errorf("put = %v", put)
+	}
+}
+
+// A proxy's project is fixed at create. A file that names another project, or none for a project proxy, is refused
+// at plan, even when its spec matches, rather than reported unchanged.
+func TestMcpProxyPlanRefusesAnotherProject(t *testing.T) {
+	inAlpha := mcpProxyBody(mcpProxySpec())
+	inAlpha["metadata"] = map[string]any{"name": "github-mcp",
+		"annotations": map[string]any{apply.AnnotationProject: "alpha"}}
+	for name, project := range map[string]string{"another project": "beta", "the organization": ""} {
+		t.Run(name, func(t *testing.T) {
+			c, s := newServer(t, map[string]route{mcpPxGet: {status: 200, body: inAlpha, noProject: true}})
+			d := mcpProxyDoc(mcpProxySpec())
+			d.Project = project
+			_, err := NewMcpProxy(c).Plan(context.Background(), d, false)
+			if err == nil || !strings.Contains(err.Error(), `in project "alpha"`) || !strings.Contains(err.Error(), "can't change") {
+				t.Fatalf("err = %v", err)
+			}
+			if len(s.writes()) != 0 {
+				t.Errorf("writes = %v", s.writes())
+			}
+		})
+	}
+	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: inAlpha, noProject: true}})
+	d := mcpProxyDoc(mcpProxySpec())
+	d.Project = "alpha"
+	if ch, err := NewMcpProxy(c).Plan(context.Background(), d, false); err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("same project: change = %+v, err = %v", ch, err)
+	}
+}
+
+// A server's project is fixed at create too: a file that moves it is refused at plan, and one that keeps it is
+// unchanged.
+func TestMcpServerPlanRefusesAnotherProject(t *testing.T) {
+	inAlpha := mcpServerBody(mcpServerSpec("***REDACTED***"))
+	inAlpha["metadata"] = map[string]any{"name": "github-server",
+		"annotations": map[string]any{apply.AnnotationProject: "alpha"}}
+	for name, project := range map[string]string{"another project": "beta", "the organization": ""} {
+		t.Run(name, func(t *testing.T) {
+			c, s := newServer(t, map[string]route{mcpSrvGet: {status: 200, body: inAlpha, noProject: true}})
+			d := mcpServerDoc(mcpServerSpec("tok"))
+			d.Project = project
+			_, err := NewMcpServer(c).Plan(context.Background(), d, false)
+			if err == nil || !strings.Contains(err.Error(), `McpServer "github-server" is in project "alpha"`) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(s.writes()) != 0 {
+				t.Errorf("writes = %v", s.writes())
+			}
+		})
+	}
+	c, _ := newServer(t, map[string]route{mcpSrvGet: {status: 200, body: inAlpha, noProject: true}})
+	d := mcpServerDoc(mcpServerSpec("tok"))
+	d.Project = "alpha"
+	if ch, err := NewMcpServer(c).Plan(context.Background(), d, false); err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("same project: change = %+v, err = %v", ch, err)
 	}
 }
 
@@ -211,10 +260,7 @@ func mkGw(name, status string) map[string]any {
 
 func TestMcpProxySettle(t *testing.T) {
 	spec := mcpProxySpec()
-	spec["endpoints"] = []any{
-		map[string]any{"id": "main", "gateways": []any{"blue"}},
-		map[string]any{"id": "alt", "gateways": []any{"green"}},
-	}
+	spec["gateways"] = []any{"blue", "green"}
 	cases := []struct {
 		name   string
 		gws    []map[string]any
@@ -243,25 +289,11 @@ func TestMcpProxySettle(t *testing.T) {
 	}
 	// A file naming no gateways has nothing to wait for.
 	none := mcpProxySpec()
-	none["endpoints"] = []any{map[string]any{"id": "main"}}
+	delete(none, "gateways")
 	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(none), noProject: true}})
 	st, err := NewMcpProxy(c).Settle(context.Background(), mcpProxyDoc(none))
 	if err != nil || !st.Done || st.Failed {
 		t.Fatalf("no gateways: settle = %+v, err = %v", st, err)
-	}
-}
-
-func TestMcpProxyEndpointNeedsID(t *testing.T) {
-	c, s := newServer(t, map[string]route{})
-	spec := mcpProxySpec()
-	spec["endpoints"] = []any{map[string]any{"gateways": []any{"blue"}}}
-	_, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(spec), false)
-	var ce clierr.CLIError
-	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp") {
-		t.Fatalf("err = %v", err)
-	}
-	if s.count(mcpPxGet) != 0 {
-		t.Errorf("a request was sent")
 	}
 }
 
@@ -369,29 +401,3 @@ func TestMcpScopeDelete(t *testing.T) {
 
 // The server requires at least one endpoint on a create and an update, so
 // `endpoints: []` can never be applied; it is refused before any request.
-func TestMcpProxyEmptyEndpointsIsRefused(t *testing.T) {
-	c, s := newServer(t, map[string]route{})
-	want := mcpProxySpec()
-	want["endpoints"] = []any{}
-	_, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
-	var ce clierr.CLIError
-	if !asCLI(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp") ||
-		!strings.Contains(ce.Message, "at least one endpoint") {
-		t.Fatalf("err = %v", err)
-	}
-	if len(s.order) != 0 {
-		t.Errorf("requests sent: %v", s.order)
-	}
-}
-
-func TestMcpProxyServerEndpointWithoutIDFallsBackToWholeCompare(t *testing.T) {
-	have := mcpProxySpec()
-	have["endpoints"] = []any{map[string]any{"gateways": []any{"blue"}}}
-	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(have), noProject: true}})
-	want := mcpProxySpec()
-	want["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"}}}
-	ch, err := NewMcpProxy(c).Plan(context.Background(), mcpProxyDoc(want), false)
-	if err != nil || ch.Action != apply.Updated || !contains(ch.Fields, "spec.endpoints") {
-		t.Fatalf("a keyless server endpoint must show as a change: %+v, %v", ch, err)
-	}
-}

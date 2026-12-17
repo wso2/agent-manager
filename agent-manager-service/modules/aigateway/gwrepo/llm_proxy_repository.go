@@ -29,6 +29,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // LLMProxyRepository defines the interface for LLM proxy persistence
@@ -64,6 +65,12 @@ type LLMProxyRepository interface {
 	Delete(proxyID, ouID string) error
 	DeleteInProject(ctx context.Context, proxyID, ouID, projectUUID string) error
 	DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxyID, ouID, projectUUID string) error
+	// MarkDroppedProviders marks each additional provider the proxy keeps a record of but no longer routes to as
+	// being released, and returns every record so marked, this time or before. The caller revokes each record's key,
+	// then calls ForgetProviders for those whose key is gone. It ends an update that KeepDroppedProviders marked.
+	MarkDroppedProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error)
+	// ForgetProviders deletes the record and stored key of each of providerUUIDs that is still being released.
+	ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error
 	Exists(proxyID, ouID string) (bool, error)
 	// IsAgentOrMonitorProxy reports whether AMS created the proxy for an agent's LLM configuration or a monitor.
 	IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error)
@@ -147,6 +154,9 @@ func (r *LLMProxyRepo) Create(ctx context.Context, p *gwmodels.LLMProxy, handle,
 	if err != nil {
 		return err
 	}
+	if ctx, err = prepareAdditionalProviders(ctx, r.secrets, ouID, p.UUID, p.Configuration.AdditionalProviders); err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return r.CreateInTx(ctx, tx, p, handle, name, version, ouID)
 	})
@@ -182,9 +192,15 @@ func (r *LLMProxyRepo) CreateInTx(
 	if err := gwsecret.Seal(ctx, r.secrets.In(tx), ouID, gwsecret.LLMProxy(p.UUID), p.Configuration.UpstreamAuth); err != nil {
 		return err
 	}
+	if err := sealAdditionalProviders(ctx, r.secrets.In(tx), ouID, p.UUID, p.Configuration.AdditionalProviders); err != nil {
+		return err
+	}
 
 	// Insert into llm_proxies table
-	return tx.WithContext(ctx).Create(p).Error
+	if err := tx.WithContext(ctx).Create(p).Error; err != nil {
+		return err
+	}
+	return syncAdditionalProviders(ctx, tx.WithContext(ctx), r.secrets.In(tx), ouID, p.UUID, p.Configuration.AdditionalProviders)
 }
 
 // GetByID retrieves an LLM proxy by ID (handle)
@@ -343,6 +359,9 @@ func (r *LLMProxyRepo) Update(ctx context.Context, p *gwmodels.LLMProxy, handle 
 	if err != nil {
 		return err
 	}
+	if ctx, err = prepareAdditionalProviders(ctx, r.secrets, ouID, proxyUUID, p.Configuration.AdditionalProviders); err != nil {
+		return err
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		current, err := r.getProxyUUIDByHandle(tx, handle, ouID)
 		if err != nil {
@@ -370,7 +389,21 @@ func (r *LLMProxyRepo) UpdateInTx(ctx context.Context, tx *gorm.DB, p *gwmodels.
 }
 
 func (r *LLMProxyRepo) update(ctx context.Context, tx *gorm.DB, proxyUUID uuid.UUID, p *gwmodels.LLMProxy, ouID string) error {
+	// Concurrent updates of one proxy each reconcile its additional-provider rows; locking the proxy row first
+	// keeps one from adding a provider the other's configuration does not have.
+	if _, err := dbx.LockRows(tx.WithContext(ctx), "mod_ai_gateway_llm_proxies", "provider_id", "id = ?", proxyUUID); err != nil {
+		return fmt.Errorf("lock proxy %s: %w", proxyUUID, err)
+	}
+	if err := checkRecordedProviders(tx.WithContext(ctx), proxyUUID, p.Configuration.AdditionalProviders); err != nil {
+		return err
+	}
 	if err := gwsecret.Seal(ctx, r.secrets.In(tx), ouID, gwsecret.LLMProxy(proxyUUID), p.Configuration.UpstreamAuth); err != nil {
+		return err
+	}
+	if err := sealAdditionalProviders(ctx, r.secrets.In(tx), ouID, proxyUUID, p.Configuration.AdditionalProviders); err != nil {
+		return err
+	}
+	if err := syncAdditionalProviders(ctx, tx.WithContext(ctx), r.secrets.In(tx), ouID, proxyUUID, p.Configuration.AdditionalProviders); err != nil {
 		return err
 	}
 
@@ -414,6 +447,9 @@ func (r *LLMProxyRepo) Delete(proxyID, ouID string) error {
 			return err
 		}
 
+		if err := syncAdditionalProviders(tx.Statement.Context, tx, r.secrets.In(tx), ouID, proxyUUID, nil); err != nil {
+			return err
+		}
 		// Delete from llm_proxies first
 		if err := tx.Where("id = ?", proxyUUID).Delete(&gwmodels.LLMProxy{}).Error; err != nil {
 			return err
@@ -462,6 +498,9 @@ func (r *LLMProxyRepo) DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxy
 		if err != nil {
 			return fmt.Errorf("resolve proxy for deletion: %w", err)
 		}
+		if err := syncAdditionalProviders(ctx, tx, r.secrets.In(tx), ouID, proxy.UUID, nil); err != nil {
+			return err
+		}
 		// A configuration's mapping to the proxy goes with it.
 		if err := tx.Where("llm_proxy_id = ?", proxy.UUID).Delete(&gwmodels.EnvAgentModelMapping{}).Error; err != nil {
 			return fmt.Errorf("delete proxy mappings: %w", err)
@@ -478,4 +517,203 @@ func (r *LLMProxyRepo) DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxy
 		}
 		return r.artifactRepo.Delete(tx, proxy.UUID.String())
 	})
+}
+
+// MarkDroppedProviders marks the proxy's record of each additional provider its configuration no longer names as
+// being released, and returns every record being released. A record keeps its key name, so a key whose revocation
+// fails is found again by the next release; an update may neither keep nor re-add a provider being released.
+func (r *LLMProxyRepo) MarkDroppedProviders(
+	ctx context.Context, ouID string, proxyUUID uuid.UUID,
+) ([]gwmodels.LLMProxyProvider, error) {
+	var marked []gwmodels.LLMProxyProvider
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := dbx.LockRows(tx, "mod_ai_gateway_llm_proxies", "provider_id", "id = ?", proxyUUID); err != nil {
+			return fmt.Errorf("lock proxy %s: %w", proxyUUID, err)
+		}
+		var proxy gwmodels.LLMProxy
+		if err := tx.Where("id = ?", proxyUUID).Take(&proxy).Error; err != nil {
+			return fmt.Errorf("read proxy %s: %w", proxyUUID, err)
+		}
+		routed := make([]string, 0, len(proxy.Configuration.AdditionalProviders))
+		for _, ap := range proxy.Configuration.AdditionalProviders {
+			routed = append(routed, ap.ProviderUUID)
+		}
+		mark := tx.Model(&gwmodels.LLMProxyProvider{}).Where("proxy_id = ? AND org_id = ?", proxyUUID, ouID)
+		if len(routed) > 0 {
+			mark = mark.Where("provider_id NOT IN ?", routed)
+		}
+		if err := mark.Update("releasing", true).Error; err != nil {
+			return fmt.Errorf("mark the dropped providers of proxy %s: %w", proxyUUID, err)
+		}
+		return tx.Where("proxy_id = ? AND releasing = ?", proxyUUID, true).Find(&marked).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return marked, nil
+}
+
+// ForgetProviders deletes the record and stored key of each of providerUUIDs the proxy is still releasing. It
+// changes nothing unless it can forget all of them.
+func (r *LLMProxyRepo) ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
+	if len(providerUUIDs) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := dbx.LockRows(tx, "mod_ai_gateway_llm_proxies", "provider_id", "id = ?", proxyUUID); err != nil {
+			return fmt.Errorf("lock proxy %s: %w", proxyUUID, err)
+		}
+		for _, id := range providerUUIDs {
+			res := tx.Where("proxy_id = ? AND provider_id = ? AND releasing = ?", proxyUUID, id, true).
+				Delete(&gwmodels.LLMProxyProvider{})
+			if res.Error != nil {
+				return fmt.Errorf("forget additional provider %s of proxy %s: %w", id, proxyUUID, res.Error)
+			}
+			if res.RowsAffected == 0 {
+				continue
+			}
+			if err := r.secrets.In(tx).Delete(ctx, ouID, gwsecret.LLMProxyProvider(proxyUUID, id.String())); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// prepareAdditionalProviders stages each additional provider's key before the owning transaction.
+func prepareAdditionalProviders(
+	ctx context.Context, store modkit.Secrets, ouID string, proxyUUID uuid.UUID, providers []gwmodels.LLMProxyAdditionalProvider,
+) (context.Context, error) {
+	for _, ap := range providers {
+		var err error
+		if ctx, err = gwsecret.Prepare(ctx, store, ouID, gwsecret.LLMProxyProvider(proxyUUID, ap.ProviderUUID), ap.Auth); err != nil {
+			return ctx, err
+		}
+	}
+	return ctx, nil
+}
+
+// sealAdditionalProviders stores each additional provider's key and leaves its secretRef in the configuration.
+func sealAdditionalProviders(
+	ctx context.Context, store modkit.Secrets, ouID string, proxyUUID uuid.UUID, providers []gwmodels.LLMProxyAdditionalProvider,
+) error {
+	for i := range providers {
+		if providers[i].Auth == nil {
+			continue
+		}
+		if err := gwsecret.Seal(ctx, store, ouID, gwsecret.LLMProxyProvider(proxyUUID, providers[i].ProviderUUID), providers[i].Auth); err != nil {
+			return fmt.Errorf("additional provider %s: %w", providers[i].Handle, err)
+		}
+	}
+	return nil
+}
+
+type keepDroppedProvidersKey struct{}
+
+// KeepDroppedProviders marks ctx so that an update keeps its record of each additional provider it drops, and the
+// stored key. A caller that can still restore the prior configuration uses it, then calls ReleaseDroppedProviders
+// once it no longer can. Until then the record is what says the key is still to be deleted, so deleting the proxy
+// deletes it too.
+func KeepDroppedProviders(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepDroppedProvidersKey{}, true)
+}
+
+// syncAdditionalProviders makes the proxy's additional-provider rows match providers. A provider the proxy no longer
+// routes to loses its row and stored key, unless ctx keeps them. Nil providers clears them all, as on delete.
+func syncAdditionalProviders(
+	ctx context.Context, tx *gorm.DB, store modkit.Secrets, ouID string, proxyUUID uuid.UUID,
+	providers []gwmodels.LLMProxyAdditionalProvider,
+) error {
+	var current []gwmodels.LLMProxyProvider
+	if err := tx.Where("proxy_id = ?", proxyUUID).Find(&current).Error; err != nil {
+		return fmt.Errorf("read the additional providers of proxy %s: %w", proxyUUID, err)
+	}
+	have := make(map[uuid.UUID]bool, len(current))
+	for _, row := range current {
+		have[row.ProviderUUID] = true
+	}
+	for _, ap := range providers {
+		id, err := uuid.Parse(ap.ProviderUUID)
+		if err != nil {
+			return fmt.Errorf("invalid additional provider id %q: %w", ap.ProviderUUID, err)
+		}
+		if have[id] {
+			// checkRecordedProviders refused any provider whose recorded key this would lose.
+			if err := tx.Model(&gwmodels.LLMProxyProvider{}).Where("proxy_id = ? AND provider_id = ?", proxyUUID, id).
+				Updates(map[string]any{"key_name": ap.KeyName, "releasing": false}).Error; err != nil {
+				return fmt.Errorf("record the key of additional provider %s of proxy %s: %w", id, proxyUUID, err)
+			}
+			continue
+		}
+		row := gwmodels.LLMProxyProvider{OrgID: ouID, ProxyUUID: proxyUUID, ProviderUUID: id, KeyName: ap.KeyName}
+		if err := tx.Create(&row).Error; err != nil {
+			return fmt.Errorf("record additional provider %s of proxy %s: %w", id, proxyUUID, err)
+		}
+		have[id] = true
+	}
+	if ctx.Value(keepDroppedProvidersKey{}) != nil {
+		return nil
+	}
+	return removeUnroutedProviders(ctx, tx, store, ouID, proxyUUID, providers)
+}
+
+// checkRecordedProviders refuses an update that would lose track of a key the proxy holds on an additional provider:
+//   - a provider carried with its key as a reference that the proxy no longer records, or is releasing: another
+//     update released it, and revoked or is revoking that key, after this one read the configuration;
+//   - a provider given a new key while the proxy still records another one for it, which an earlier release has not
+//     revoked yet.
+//
+// Call it before sealing, which turns a new key into a reference as well.
+func checkRecordedProviders(tx *gorm.DB, proxyUUID uuid.UUID, providers []gwmodels.LLMProxyAdditionalProvider) error {
+	for _, ap := range providers {
+		if ap.Auth == nil || (ap.Auth.Value == nil && ap.Auth.SecretRef == nil) {
+			continue
+		}
+		var rows []gwmodels.LLMProxyProvider
+		if err := tx.Where("proxy_id = ? AND provider_id = ?", proxyUUID, ap.ProviderUUID).Find(&rows).Error; err != nil {
+			return fmt.Errorf("check additional provider %s of proxy %s: %w", ap.ProviderUUID, proxyUUID, err)
+		}
+		if ap.Auth.Value == nil {
+			if len(rows) == 0 || rows[0].Releasing {
+				return fmt.Errorf("%w: routing provider %s was removed by another update; reload and save again",
+					httpx.ErrConflict, ap.Handle)
+			}
+			continue
+		}
+		if len(rows) > 0 && rows[0].KeyName != "" && rows[0].KeyName != ap.KeyName {
+			return fmt.Errorf("%w: routing provider %s is still being removed from this proxy; try again shortly",
+				httpx.ErrConflict, ap.Handle)
+		}
+	}
+	return nil
+}
+
+// removeUnroutedProviders deletes the row and stored key of each additional provider of the proxy that providers
+// does not name.
+func removeUnroutedProviders(
+	ctx context.Context, tx *gorm.DB, store modkit.Secrets, ouID string, proxyUUID uuid.UUID,
+	providers []gwmodels.LLMProxyAdditionalProvider,
+) error {
+	var current []gwmodels.LLMProxyProvider
+	if err := tx.Where("proxy_id = ?", proxyUUID).Find(&current).Error; err != nil {
+		return fmt.Errorf("read the additional providers of proxy %s: %w", proxyUUID, err)
+	}
+	routed := make(map[string]bool, len(providers))
+	for _, ap := range providers {
+		routed[ap.ProviderUUID] = true
+	}
+	for _, row := range current {
+		id := row.ProviderUUID.String()
+		if routed[id] {
+			continue
+		}
+		if err := tx.Where("proxy_id = ? AND provider_id = ?", proxyUUID, row.ProviderUUID).
+			Delete(&gwmodels.LLMProxyProvider{}).Error; err != nil {
+			return fmt.Errorf("remove additional provider %s of proxy %s: %w", id, proxyUUID, err)
+		}
+		if err := store.Delete(ctx, ouID, gwsecret.LLMProxyProvider(proxyUUID, id)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

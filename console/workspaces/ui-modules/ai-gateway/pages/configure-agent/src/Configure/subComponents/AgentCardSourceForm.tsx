@@ -17,48 +17,56 @@
  */
 
 import { useState } from "react";
-import { Box, Button, IconButton, TextField, Tooltip } from "@wso2/oxygen-ui";
-import { Check, X } from "@wso2/oxygen-ui-icons-react";
+import { Alert, Box, Button, Divider, Stack } from "@wso2/oxygen-ui";
 import { useSetA2AProxy, useSetAgentCardSource } from "@agent-management-platform/api-client";
 import { INPUT_LIMITS, type AgentCardPathParams } from "@agent-management-platform/types";
 import { validateEndpointUrl } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
-import { A2AProxyFields } from "./A2AProxyFields";
+import { A2AProxyFields, RoutingHeader } from "./A2AProxyFields";
 import { draftFromProxy, KEEP_ORIGIN_HINT, originOf, proxyRequestOf, upstreamAuthError } from "./a2aProxyDraft";
 
 interface AgentCardSourceFormProps {
   params: AgentCardPathParams;
   currentUrl?: string;
-  /** Compact header editor with tick/X; requires onDone. */
-  inline?: boolean;
-  /** Called after a successful save or on cancel. */
+  /** Called after a successful save or on cancel; the form offers Cancel when it is set. */
   onDone?: () => void;
   /** Offers gateway routing with the new URL; only once the environment is known to be direct. */
   offerRouting?: boolean;
+  /** The agent is already routed through the gateway, which needs the URL. */
+  routed?: boolean;
   /** A stored upstream secret pins the card to the origin of currentUrl. */
   keepOrigin?: boolean;
 }
 
 const INVALID_HINT = "Enter a public http(s) URL";
+const ROUTING_NEEDS_URL = "Enter the agent card URL to route this agent through the gateway";
 
 // useApiMutation already shows the failure in a snackbar.
 const alreadyReported = () => undefined;
 
 /** Card URL for an external agent in one environment. */
 export function AgentCardSourceForm({
-  params, currentUrl, inline, onDone, offerRouting = false, keepOrigin = false,
+  params, currentUrl, onDone, offerRouting = false, routed = false, keepOrigin = false,
 }: AgentCardSourceFormProps) {
   const [url, setUrl] = useState(currentUrl ?? "");
   const { mutateAsync: saveSource, isPending: isSaving } = useSetAgentCardSource();
   const { mutateAsync: saveProxy, isPending: isRouting } = useSetA2AProxy();
   const [proxyDraft, setProxyDraft] = useState(() => draftFromProxy(undefined));
-  const routes = !inline && offerRouting && proxyDraft.enabled;
+  const routes = offerRouting && proxyDraft.enabled;
 
   const trimmed = url.trim();
   const proxyError = routes ? upstreamAuthError(proxyDraft, undefined, trimmed) : null;
   const invalid = trimmed !== "" && validateEndpointUrl(trimmed) !== null;
   const leavesOrigin =
     keepOrigin && trimmed !== "" && !invalid && originOf(trimmed) !== originOf(currentUrl ?? "");
+  const missing = trimmed === "" && (routes || routed);
+  const urlError = missing
+    ? ROUTING_NEEDS_URL
+    : invalid
+      ? INVALID_HINT
+      : leavesOrigin
+        ? "Keep the same scheme, host and port"
+        : undefined;
   const busy = isSaving || isRouting;
   const canSave =
     !!trimmed && !invalid && !leavesOrigin && trimmed !== currentUrl && !busy && !proxyError;
@@ -76,83 +84,63 @@ export function AgentCardSourceForm({
     }
   };
 
-  if (inline) {
-    return (
-      <Box display="flex" alignItems="center" gap={0.5} sx={{ flex: 1, minWidth: 0 }}>
-        <TextField
-          size="small"
-          autoFocus
-          fullWidth
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void submit();
-            if (e.key === "Escape") onDone?.();
-          }}
-          error={invalid}
-          inputProps={{
-            "aria-label": "Agent card URL",
-            maxLength: INPUT_LIMITS.URL,
-            style: { fontFamily: "monospace" },
-          }}
-        />
-        <Tooltip title={invalid ? INVALID_HINT : leavesOrigin ? KEEP_ORIGIN_HINT : "Save"}>
-          <span>
-            <IconButton
-              size="small"
-              color="primary"
-              aria-label="Save agent card URL"
-              disabled={!canSave}
-              onClick={() => void submit()}
-            >
-              <Check size={16} />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="Cancel">
-          <IconButton size="small" aria-label="Cancel" onClick={onDone}>
-            <X size={16} />
-          </IconButton>
-        </Tooltip>
-      </Box>
-    );
-  }
-
   return (
-    <Box
+    <Stack
       component="form"
+      spacing={2.5}
       onSubmit={(e: React.FormEvent) => {
         e.preventDefault();
         void submit();
       }}
-      sx={{ mb: 1 }}
+      onKeyDown={(e: React.KeyboardEvent) => {
+        if (e.key === "Escape") onDone?.();
+      }}
     >
-      <Box display="flex" gap={1} alignItems="flex-start">
+      {keepOrigin && <Alert severity="info">{KEEP_ORIGIN_HINT}</Alert>}
+      {/* Editing keeps the width of the field it replaces. */}
+      <Box sx={onDone ? undefined : { maxWidth: { lg: "66%" } }}>
         <TextInput
           label="Agent card URL"
-          placeholder="https://agent.example.com/.well-known/agent-card.json"
+          placeholder="e.g. https://agent.example.com/.well-known/agent-card.json"
+          size="small"
+          autoFocus={!!onDone}
           value={url}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUrl(e.target.value)}
-          error={invalid}
-          helperText={invalid ? INVALID_HINT : undefined}
+          error={!!urlError}
+          helperText={urlError}
           maxLength={INPUT_LIMITS.URL}
+          hideCharacterCount
           fullWidth
         />
-        <Button type="submit" variant="contained" size="small" disabled={!canSave} sx={{ mt: 3 }}>
-          Save
-        </Button>
       </Box>
       {offerRouting && (
-        <Box sx={{ mt: 1 }}>
-          <A2AProxyFields
-            draft={proxyDraft}
-            onChange={setProxyDraft}
-            hasStoredSecret={false}
-            error={proxyError}
+        <>
+          <Divider />
+          <RoutingHeader
+            enabled={proxyDraft.enabled}
+            onToggle={(enabled) => setProxyDraft((d) => ({ ...d, enabled }))}
             disabled={busy}
           />
-        </Box>
+          {proxyDraft.enabled && (
+            <Box sx={{ maxWidth: { lg: "66%" } }}>
+              <A2AProxyFields
+                draft={proxyDraft}
+                onChange={setProxyDraft}
+                hasStoredSecret={false}
+                error={proxyError}
+                disabled={busy}
+              />
+            </Box>
+          )}
+        </>
       )}
-    </Box>
+      <Stack direction="row" spacing={1}>
+        {onDone && <Button variant="text" onClick={onDone}>Cancel</Button>}
+        {/* While editing, the routing section below has the card's contained Save. */}
+        <Button type="submit" variant={onDone ? "outlined" : "contained"} disabled={!canSave}>
+          {onDone ? "Save URL" : "Save"}
+        </Button>
+      </Stack>
+    </Stack>
   );
 }

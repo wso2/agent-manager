@@ -19,12 +19,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 )
 
 // TestInitWritesTheQueryServicesSettings: observability-query's folder gets
@@ -50,6 +55,11 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"clickhouse.database":             "otel",
 		"clickhouse.user":                 "amp_reader",
 		"query.listen":                    ":8080",
+		"query.runner-listen":             ":8081",
+		"query.runner-token-file":         "/amp/query/runner-token",
+		"clickhouse.ttl-days":             "30",
+		"query.runner-batch-traces":       "20",
+		"query.runner-batch-mb":           "8",
 		"query.signing-key-file":          "/amp/signing/signing-key.pem",
 		"query.encryption-key-file":       "/amp/signing/encryption-key",
 		"query.database-file":             "/amp/data/observability.db",
@@ -60,6 +70,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"query.credential-file":           "/amp/credential/credential",
 		"query.core-insecure-skip-verify": "true",
 		"clickhouse.cleaner-user":         "amp_cleaner",
+		"clickhouse.scorer-user":          "amp_scorer",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("query's %s = %q, want %q", key, got, want)
@@ -201,12 +212,14 @@ func TestServeRefusals(t *testing.T) {
 	}
 	base := map[string]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":    filepath.Join(dir, "signing-key.pem"),
-		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE": filepath.Join(dir, "encryption-key"),
-		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":       filepath.Join(dir, "data", "observability.db"),
-		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":            "http://127.0.0.1:1/jwks.json",
-		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":         "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
-		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":     credential,
+		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER":     "amp_scorer",
+		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": "scorer-password",
+		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":     filepath.Join(dir, "signing-key.pem"),
+		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE":  filepath.Join(dir, "encryption-key"),
+		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":        filepath.Join(dir, "data", "observability.db"),
+		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":             "http://127.0.0.1:1/jwks.json",
+		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":          "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
+		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":      credential,
 	}
 	for name, tc := range map[string]struct {
 		env  map[string]string
@@ -215,6 +228,8 @@ func TestServeRefusals(t *testing.T) {
 		"no store":          {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
+		"no scorer login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER"},
+		"half a scorer":     {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
 		"no channel URL": {
 			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": ""},
@@ -313,6 +328,8 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD", "scorer-password")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(filepath.Dir(signingKey), "encryption-key"))
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(filepath.Dir(signingKey), "observability.db"))
@@ -351,6 +368,71 @@ func TestServeWarnsOnceOfAnHTTPStore(t *testing.T) {
 		}
 		if got := strings.Count(out.String(), warning); got != want {
 			t.Errorf("%s: the warning was logged %d times, want %d:\n%s", url, got, want, out.String())
+		}
+	}
+}
+
+// newRunnerToken is a runner token made when the test runs.
+func newRunnerToken(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// TestRunnerSettings: serve reads the runner token from its file and refuses one that is missing, blank or short
+// without printing it; the batch limits are numbers within their range.
+func TestRunnerSettings(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	config := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
+	token := newRunnerToken(t)
+	dir := t.TempDir()
+	good, blank, short := filepath.Join(dir, "good"), filepath.Join(dir, "blank"), filepath.Join(dir, "short")
+	for path, content := range map[string]string{good: token + "\n", blank: "\n", short: token[:16]} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := newRunners(config(map[string]string{"query.runner-token-file": good}), log); err != nil {
+		t.Errorf("a runner token file was refused: %v", err)
+	}
+	for _, path := range []string{blank, short, filepath.Join(dir, "missing")} {
+		_, err := newRunners(config(map[string]string{"query.runner-token-file": path}), log)
+		if err == nil {
+			t.Errorf("the runner token file %s was accepted", filepath.Base(path))
+		} else if strings.Contains(err.Error(), token[:16]) {
+			t.Errorf("the error holds the token: %v", err)
+		}
+	}
+	if _, err := newRunners(config(nil), log); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE") {
+		t.Errorf("no runner token file: %v, want an error naming the setting", err)
+	}
+
+	cfg, err := workerSettings(config(nil))
+	if err != nil || cfg.BatchTraces != query.DefaultRunnerBatchTraces || cfg.BatchBytes != query.DefaultRunnerBatchBytes {
+		t.Errorf("batch settings = %+v, %v; want the defaults", cfg, err)
+	}
+	cfg, err = workerSettings(config(map[string]string{"query.runner-batch-traces": "5", "query.runner-batch-mb": "2"}))
+	if err != nil || cfg.BatchTraces != 5 || cfg.BatchBytes != 2<<20 {
+		t.Errorf("batch settings = %+v, %v; want 5 traces and 2 MiB", cfg, err)
+	}
+	for _, bad := range []map[string]string{{"query.runner-batch-traces": "0"}, {"query.runner-batch-traces": "many"}, {"query.runner-batch-mb": "65"}} {
+		if _, err := workerSettings(config(bad)); err == nil {
+			t.Errorf("batch settings %v were accepted", bad)
+		}
+	}
+	if len(cfg.JudgeHosts) != 0 {
+		t.Errorf("judge hosts = %v; want none when unset", cfg.JudgeHosts)
+	}
+	cfg, err = workerSettings(config(map[string]string{"query.judge-hosts": "Gateway.Example.com:443, [::1]:19080"}))
+	if want := map[string]bool{"gateway.example.com:443": true, "[::1]:19080": true}; err != nil || !maps.Equal(cfg.JudgeHosts, want) {
+		t.Errorf("judge hosts = %v, %v; want %v", cfg.JudgeHosts, err, want)
+	}
+	for _, bad := range []string{"gateway.example.com", "https://gateway.example.com:443", ":443", "gateway.example.com:0", "gateway.example.com:http"} {
+		if _, err := workerSettings(config(map[string]string{"query.judge-hosts": bad})); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_JUDGE_HOSTS") {
+			t.Errorf("judge hosts %q: %v, want an error naming the setting", bad, err)
 		}
 	}
 }

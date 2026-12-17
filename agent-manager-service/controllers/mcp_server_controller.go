@@ -22,6 +22,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -29,6 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -65,6 +68,10 @@ func writeMCPServerError(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrMCPServerExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"MCP server already exists", err.Error(), utils.ErrCodeMCPServerAlreadyExists)
+	case errors.Is(err, utils.ErrProjectNotFound):
+		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound, "Project not found", err.Error(), utils.ErrCodeProjectNotFound)
+	case errors.Is(err, utils.ErrMCPServerProjectFixed):
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
 	default:
 		HandleCommonErrors(w, err, fallbackMsg)
 	}
@@ -76,7 +83,11 @@ func (c *mcpServerController) ListMCPServers(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	servers, total, err := c.servers.List(ctx, middleware.OUIDFromRequest(r), int32(limit), int32(offset))
+	filter, ok := mcpServerListFilter(w, r)
+	if !ok {
+		return
+	}
+	servers, total, err := c.servers.List(ctx, middleware.OUIDFromRequest(r), filter, int32(limit), int32(offset))
 	if err != nil {
 		logger.GetLogger(ctx).Error("ListMCPServers: failed to list MCP servers", "error", err)
 		writeMCPServerError(w, err, "Failed to list MCP servers")
@@ -229,4 +240,24 @@ func (c *mcpServerController) DetachMCPServer(w http.ResponseWriter, r *http.Req
 	}
 	managed := map[string]*models.ManagedStatus{}
 	httpx.WriteSuccessResponse(w, http.StatusOK, mcpServerDocument(s, managed))
+}
+
+// mcpServerListFilter reads ?project= and ?allProjects=: no parameter lists organization-level servers, project adds
+// that project's, allProjects adds every project's. Giving both is refused.
+func mcpServerListFilter(w http.ResponseWriter, r *http.Request) (repositories.MCPServerListFilter, bool) {
+	q := r.URL.Query()
+	f := repositories.MCPServerListFilter{Project: strings.TrimSpace(q.Get("project"))}
+	if raw := q.Get("allProjects"); raw != "" {
+		all, err := strconv.ParseBool(raw)
+		if err != nil {
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", "allProjects must be true or false", httpx.ErrCodeBadRequest)
+			return f, false
+		}
+		f.AllProjects = all
+	}
+	if f.AllProjects && f.Project != "" {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", "give project or allProjects, not both", httpx.ErrCodeBadRequest)
+		return f, false
+	}
+	return f, true
 }

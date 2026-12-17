@@ -147,6 +147,7 @@ CREATE TABLE mcp_servers (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
     handle TEXT NOT NULL,
+    project_id TEXT,
     display_name TEXT NOT NULL,
     description TEXT,
     url TEXT NOT NULL,
@@ -163,12 +164,14 @@ CREATE TABLE mcp_servers (
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
     CONSTRAINT ck_mcp_servers_1 CHECK (spec_versions IS NULL OR json_valid(spec_versions)),
     CONSTRAINT ck_mcp_servers_2 CHECK (tools IS NULL OR json_valid(tools)),
     CONSTRAINT ck_mcp_servers_3 CHECK (prompts IS NULL OR json_valid(prompts)),
     CONSTRAINT ck_mcp_servers_4 CHECK (resources IS NULL OR json_valid(resources)),
     CONSTRAINT ck_mcp_servers_5 CHECK (server_info IS NULL OR json_valid(server_info))
 );
+CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
 
 CREATE TABLE models (
     id TEXT NOT NULL,

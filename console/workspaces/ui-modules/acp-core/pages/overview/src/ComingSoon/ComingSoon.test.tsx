@@ -60,12 +60,14 @@ describe("coming-soon pages", () => {
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
-        "Home", "Catalog", "Analytics",
+        "Home", "Analytics",
       ]),
     );
     expect(byLabel.Skills).toBeUndefined();
     // The models plugin serves /models and its menu items: no "Coming soon" page in its way.
     expect(byLabel.Models).toBeUndefined();
+    // The Catalog is its own page (acp-core/pages/catalog), no longer a placeholder.
+    expect(byLabel.Catalog).toBeUndefined();
     // Budgets and the price catalog are the AI Gateway module's cost pages.
     expect(byLabel.Budgets).toBeUndefined();
     expect(byLabel["Price catalog"]).toBeUndefined();
@@ -81,7 +83,7 @@ describe("coming-soon pages", () => {
       .filter((c) => c.type === "route")
       .map((c) => c.id);
     for (const id of [
-      "catalog", "analytics",
+      "analytics",
     ]) {
       expect(routeIds).toContain(`${id}-page`);
     }

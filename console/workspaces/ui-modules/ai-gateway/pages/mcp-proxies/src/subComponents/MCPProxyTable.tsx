@@ -19,19 +19,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, SearchBar, Stack, Tooltip } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
+import { useNavigate, useParams } from "react-router-dom";
+import { useDeleteMCPProxy, useListScopedMCPProxies } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
   ManagedBadge,
+  mcpProxyPaths,
   ResourceListShell,
   useConfirmationDialog,
+  useOriginColumn,
   MCPLogo,
 } from "@agent-management-platform/shared-component";
-import {
-  absoluteRouteMap,
-  type MCPProxyListItem,
-} from "@agent-management-platform/types";
+import type { MCPProxyListItem } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   RESOURCE_ROW_ACTIONS,
@@ -41,6 +40,17 @@ import {
 } from "@agent-management-platform/views";
 
 const DEPLOYED_ON_GATEWAY = "Deployed on its gateway: remove it there first";
+const OWNED_BY_SERVER = "Created from an MCP server: delete the MCP server to remove it";
+
+/** Why the API would refuse to delete the proxy; undefined when it can be deleted. */
+function deleteBlockedReason(proxy: MCPProxyListItem): string | undefined {
+  if (proxy.managed) {
+    // The gateway still runs an imported proxy; it is removed there first.
+    return proxy.gateways?.length ? DEPLOYED_ON_GATEWAY : undefined;
+  }
+  // A server's proxy goes with its server. One named differently predates that rule.
+  return proxy.mcpServer && proxy.mcpServer === proxy.id ? OWNED_BY_SERVER : undefined;
+}
 
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -50,10 +60,14 @@ interface MCPProxyTableProps {
 }
 
 export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProps) {
-  const { orgId } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   const [searchValue, setSearchValue] = useState("");
-  const { data, isLoading, error } = useListMCPProxies({ orgName: orgId });
+  const { data, isLoading, error } = useListScopedMCPProxies({
+    orgName: orgId,
+    projName: projectId,
+  });
+  const { title: originTitle, originOf } = useOriginColumn(orgId, projectId);
   const { mutate: deleteMCPProxy } = useDeleteMCPProxy();
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_proxy");
@@ -69,13 +83,14 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
         proxy.version,
         proxy.context,
         proxy.description,
+        originOf(proxy.projectName),
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
         .includes(term),
     );
-  }, [proxies, searchValue]);
+  }, [proxies, searchValue, originOf]);
 
   return (
     <ResourceListShell
@@ -103,7 +118,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
       emptyState={{
         illustration: <MCPLogo size={64} />,
         title: "No MCP Proxies Yet",
-        description: "Add an MCP proxy to serve a registered MCP server through the AI Gateway.",
+        description: "Add an MCP proxy to serve an MCP server through the AI Gateway.",
         action: createAction,
       }}
       searchEmptyState={{
@@ -116,6 +131,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
         <ResourceTable.Head>
           <ResourceTable.Row variant="table">
             <ResourceTable.Cell>Name</ResourceTable.Cell>
+            <ResourceTable.Cell width="180px">{originTitle}</ResourceTable.Cell>
             <ResourceTable.Cell width="160px">Version</ResourceTable.Cell>
             <ResourceTable.Cell width="160px" align="right">
               Last Updated
@@ -126,8 +142,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
           {filteredProxies.map((proxy: MCPProxyListItem) => {
             const displayName = proxy.name ?? proxy.id ?? "MCP Proxy";
             const proxyId = proxy.id;
-            // The gateway still runs an imported proxy; it is removed there first.
-            const deployedOnGateway = Boolean(proxy.managed) && (proxy.gateways?.length ?? 0) > 0;
+            const blockedReason = deleteBlockedReason(proxy);
             return (
               <ResourceTable.Row
                 key={proxyId ?? displayName}
@@ -136,13 +151,8 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                 sx={proxyId && canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 onClick={() => {
                   if (!proxyId) return;
-                  navigate(
-                    generatePath(
-                      absoluteRouteMap.children.org.children.mcpProxies
-                        .children.view.path,
-                      { orgId, proxyId },
-                    ),
-                  );
+                  // Opens where the proxy lives, whichever page lists it.
+                  navigate(mcpProxyPaths(orgId, proxy.projectName).view(proxyId));
                 }}
               >
                 <ResourceTable.Cell>
@@ -150,6 +160,9 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                     <ResourceTable.Name name={displayName} />
                     <ManagedBadge managed={proxy.managed} />
                   </Stack>
+                </ResourceTable.Cell>
+                <ResourceTable.Cell>
+                  <ResourceTable.Text>{originOf(proxy.projectName)}</ResourceTable.Text>
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>
                   <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>
@@ -161,20 +174,28 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                     </ResourceTable.Time>
                     {proxyId && canWrite ? (
                       <Box className={RESOURCE_ROW_ACTIONS} onClick={(e) => e.stopPropagation()}>
-                        <Tooltip title={deployedOnGateway ? DEPLOYED_ON_GATEWAY : ""}>
+                        <Tooltip title={blockedReason ?? ""}>
                           <span>
                             <Button
                               variant="outlined"
                               color="error"
                               size="small"
                               startIcon={<Trash size={14} />}
-                              disabled={deployedOnGateway}
+                              disabled={Boolean(blockedReason)}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 addConfirmation({
                                   analytics: { entity: "mcp-proxy", action: "delete" },
                                   title: "Delete MCP Proxy",
-                                  description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                                  description: [
+                                    `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                                    // Listed in a project, but not only the project's.
+                                    projectId && !proxy.projectName
+                                      ? "It belongs to the organization, so every project loses it."
+                                      : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" "),
                                   confirmButtonText: "Delete",
                                   confirmButtonColor: "error",
                                   confirmButtonIcon: <Trash size={16} />,

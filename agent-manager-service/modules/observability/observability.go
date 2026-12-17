@@ -26,6 +26,8 @@ import (
 	"slices"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
@@ -59,12 +61,19 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: append([]modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
+			{
+				Name: PermPlaneManage, DisplayName: "Manage Observability Plane",
+				Description: "Connect, read, join, leave and disconnect the observability plane the organization uses, and make its credential and join codes",
+			},
 		}, evaluationPermissions...),
+		Events: []modkit.EventType{
+			{Name: spankeyv1.PlaneChanged.Name(), Description: "An organization moved to another observability plane."},
+		},
 		Subscribes:   []string{modkit.EventAgentDeleted},
 		RoleGrants:   roleGrants(),
 		Workloads:    workloads,
 		Settings:     controlSettings,
-		AuditActions: append(slices.Clone(auditActions), evaluationAuditActions...),
+		AuditActions: slices.Concat(auditActions, planeAuditActions, evaluationAuditActions),
 	}
 }
 
@@ -76,25 +85,34 @@ var auditActions = []modkit.AuditAction{
 	},
 }
 
-// roleGrants gives every role trace:read and its evaluation permissions.
+// roleGrants gives every role trace:read and its evaluation permissions; only the admin manages the plane.
 func roleGrants() map[string][]string {
 	grants := map[string][]string{}
 	for role, perms := range evaluationGrants {
 		grants[role] = append([]string{PermTracesRead}, perms...)
 	}
+	grants["Agent Manager Admin"] = append(grants["Agent Manager Admin"], PermPlaneManage)
 	return grants
 }
 
 // QueryWorkload is observability-query, the data plane's query service.
 const QueryWorkload = "observability-query"
 
-// workloads is observability-query, the plane's one workload: required, so the module is degraded while none is connected.
+// workloads are observability-query of the shared plane and of a connected plane: the same program, told apart by the
+// credential. Neither is required, so an install with no shared plane is not degraded; the channel line shows whether
+// the shared plane is connected.
 var workloads = []modkit.WorkloadSpec{
 	{
-		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
+		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys agents ask amp-api for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own; the only holder of the store's reader and cleaner logins and of the signing key",
+		Description: "The shared plane's observability-query: serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
+	},
+	{
+		Name: PlaneWorkload, Kind: modkit.WorkloadService, Trusted: true,
+		Scopes:      []string{obsproto.ScopeChannel},
+		Protocols:   []string{obsproto.Protocol},
+		Description: "observability-query of a plane an organization's admin connected from the console, with a credential the console made: it does for the organizations on that plane what the shared plane's does for the rest",
 	},
 }
 
@@ -118,34 +136,52 @@ func (module) DeleteHooks(h modkit.Hooks) {
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	warnStoreSettings(rt.Config, rt.Logger())
-	setup, err := agentSetup(rt.Config)
+	shared, err := agentSetup(rt.Config)
 	if err != nil {
 		return err
 	}
 	h := newHub(rt.DB, rt.Logger(), rt.CheckIn)
+	h.shared = shared.Plane == setupShared
+	setup := setupRoute{shared: shared, db: rt.DB, hub: h, log: rt.Logger()}
 	keys := keyRequests{db: rt.DB, core: rt.Core(), hub: h, log: rt.Logger(), wait: keyWait, poll: keyPoll}
 	observabilityControlRoutes(rt, setup, keys)
 	settings := settingsCopy{db: rt.DB, secrets: rt.Secrets, hub: h}
+	h.moved = func(ctx context.Context, tx *gorm.DB, org, from string) error {
+		if err := settings.moved(ctx, tx, org, from); err != nil {
+			return err
+		}
+		return modkit.PublishTx(rt, ctx, tx, spankeyv1.PlaneChanged, spankeyv1.PlaneChange{OrgID: org})
+	}
+	planeRoutes(rt, planes{db: rt.DB, host: rt, core: rt.Core, hub: h, log: rt.Logger()})
 	evaluationRoutes(rt, settings)
 	h.addCopy(obsproto.CopySettings, settings.full)
 	h.completeOnSend(obsproto.KindSettingChanged, settings.current)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
 	h.on(obsproto.KindKeySigned, keys.signed)
-	h.on(obsproto.KindRunReport, lastRuns{db: rt.DB, log: rt.Logger()}.report)
-	h.on(obsproto.KindNamesLookup, newNames(rt.Core(), rt.Logger()).lookup)
+	alerts := monitorAlerts{core: rt.Core, notify: notifierOf(rt)}
+	h.on(obsproto.KindRunReport, lastRuns{db: rt.DB, hub: h, log: rt.Logger(), alerts: alerts}.report)
+	h.on(obsproto.KindNamesLookup, newNames(rt.Core(), h, rt.Logger()).lookup)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, copy: settings, log: rt.Logger()}.agentDeleted)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
+	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(gatewayKeys{keyRequests: keys, setup: setup}))
 	return nil
 }
 
 var _ modkit.HealthReporter = module{}
 
-// Health is observability-query's newest report of the trace store, and whether its channel is open.
+// Health is the shared plane's: its observability-query's newest report of the trace store, and whether its channel is
+// open. A connected plane's shows on its page.
 func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
+	if shared, err := agentSetup(rt.Config); err == nil && shared.Plane == setupNone {
+		return map[string]any{channelLine: noSharedPlane}
+	}
 	now := time.Now()
 	detail := reports{db: rt.DB, log: rt.Logger()}.health(ctx, now)
 	detail[channelLine] = channelHealth(ctx, rt.DB(), now)
 	return detail
 }
+
+// noSharedPlane is Health's channel line with no shared plane.
+const noSharedPlane = "no shared plane: otlp-endpoint and query-url are unset, so only planes organizations connect serve traces"

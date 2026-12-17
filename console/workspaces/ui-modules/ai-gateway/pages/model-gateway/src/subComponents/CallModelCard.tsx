@@ -37,7 +37,7 @@ import { CopyableSnippet } from "./CopyableSnippet";
 import {
   clientFormat,
   endpointPath,
-  SectionCard,
+  ViewSectionCard,
 } from "@agent-management-platform/shared-component";
 
 export interface CallModelGateway {
@@ -78,7 +78,7 @@ export function CallModelCard({ orgId, model, endpointsByName, gateways }: CallM
     : undefined;
 
   return (
-    <SectionCard
+    <ViewSectionCard
       title="Call this model"
       description={
         gatewayName
@@ -164,6 +164,6 @@ export function CallModelCard({ orgId, model, endpointsByName, gateways }: CallM
           </Typography>
         </Stack>
       )}
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

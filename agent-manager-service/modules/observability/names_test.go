@@ -52,7 +52,7 @@ func ask(t *testing.T, p *testPlane, org, project, agent string) obsproto.NamesF
 func TestNamesLookupAnswersOnTheConnection(t *testing.T) {
 	core := &fakeCore{}
 	h := startHub(t, queueDB(t), core, func(h *hub) {
-		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, slog.New(slog.DiscardHandler)).lookup)
+		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, h, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
 	p.fullCopy()
@@ -69,13 +69,15 @@ func TestNamesLookupAnswersOnTheConnection(t *testing.T) {
 // TestNamesLookupOnlyForTheOrganizationsThePlaneServes: a plane gets not
 // found for an organization another plane serves.
 func TestNamesLookupOnlyForTheOrganizationsThePlaneServes(t *testing.T) {
+	db := queueDB(t)
 	core := &fakeCore{}
-	h := startHub(t, queueDB(t), core, func(h *hub) {
-		h.planeOf = func(wl modkit.Workload) (string, bool) { return "own-" + wl.OrgID, wl.OrgID != "" }
-		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, slog.New(slog.DiscardHandler)).lookup)
+	_, credential := addPlane(t, db, core, orgB)
+	h := startHub(t, db, core, func(h *hub) {
+		h.on(obsproto.KindNamesLookup, newNames(keysCore{}, h, slog.New(slog.DiscardHandler)).lookup)
 	})
-	p := h.connect(t, core.newCredential(QueryWorkload, orgB), "q-1", true)
+	p := h.connect(t, credential, "q-1", true)
 	p.fullCopy()
+	require.Equal(t, obsproto.KindPlaneOrgs, p.next().Kind, "the owner moved onto its plane")
 
 	assert.Equal(t, obsproto.NamesFound{Error: obsproto.NamesNotFound}, without(ask(t, p, orgA, "shop", "bot")))
 }
@@ -97,7 +99,7 @@ func TestNamesLookupThatFailsIsUnavailable(t *testing.T) {
 	core := &fakeCore{}
 	failing := failingCore{asked: make(chan string, 1)}
 	h := startHub(t, queueDB(t), core, func(h *hub) {
-		h.on(obsproto.KindNamesLookup, newNames(failing, slog.New(slog.DiscardHandler)).lookup)
+		h.on(obsproto.KindNamesLookup, newNames(failing, h, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
 	p.fullCopy()
@@ -125,7 +127,7 @@ func TestNamesLookupsRunBesideTheReads(t *testing.T) {
 	core := &fakeCore{}
 	blocked := blockedCore{started: make(chan struct{}, maxLookups), release: make(chan struct{})}
 	h := startHub(t, queueDB(t), core, func(h *hub) {
-		h.on(obsproto.KindNamesLookup, newNames(blocked, slog.New(slog.DiscardHandler)).lookup)
+		h.on(obsproto.KindNamesLookup, newNames(blocked, h, slog.New(slog.DiscardHandler)).lookup)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
 	p.fullCopy()

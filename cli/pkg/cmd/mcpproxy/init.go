@@ -18,10 +18,12 @@ package mcpproxy
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/spf13/cobra"
 
 	"github.com/wso2/agent-manager/cli/pkg/apply/scaffold"
+	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
@@ -29,11 +31,12 @@ import (
 
 // InitOptions carries the init command's flags and output.
 type InitOptions struct {
-	IO        *iostreams.IOStreams
-	Scope     render.Scope
-	Name      string
-	MCPServer string
-	Dir       string
+	IO      *iostreams.IOStreams
+	Scope   render.Scope
+	Name    string
+	URL     string
+	Project string
+	Dir     string
 }
 
 // NewInitCmd builds "mcp-proxy init", which writes a starter folder for
@@ -41,9 +44,11 @@ type InitOptions struct {
 func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &InitOptions{IO: f.IOStreams}
 	cmd := &cobra.Command{
-		Use:     "init <name>",
-		Short:   "Create a starter folder for an MCP proxy",
-		Example: "  amctl mcp-proxy init github-mcp --mcp-server github",
+		Use:   "init <name>",
+		Short: "Create a starter folder for an MCP proxy that calls a URL",
+		Long: "Create a starter folder for an MCP proxy that calls an MCP server's URL. " +
+			"To front an MCP server you manage, add spec.mcpProxy to its McpServer file instead (amctl mcp-server init).",
+		Example: "  amctl mcp-proxy init weather --url https://mcp.example.com/mcp\n  amctl mcp-proxy init weather --url https://mcp.example.com/mcp --project shop",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
@@ -51,9 +56,10 @@ func NewInitCmd(f *cmdutil.Factory) *cobra.Command {
 			return runInit(cmd.Context(), opts)
 		},
 	}
-	cmd.Flags().StringVar(&opts.MCPServer, "mcp-server", "", "Handle of the MCP server the proxy fronts (required)")
+	cmd.Flags().StringVar(&opts.URL, "url", "", "URL of the MCP server the proxy calls (required)")
+	cmd.Flags().StringVar(&opts.Project, "project", "", "Project the proxy belongs to (default: the organization)")
 	cmd.Flags().StringVar(&opts.Dir, "dir", "", "Folder to create (default ./<name>)")
-	_ = cmd.MarkFlagRequired("mcp-server")
+	_ = cmd.MarkFlagRequired("url")
 	return cmd
 }
 
@@ -62,8 +68,8 @@ func runInit(_ context.Context, o *InitOptions) error {
 	if err := cmdutil.ValidateProxyHandle("name", o.Name); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	if err := cmdutil.ValidateServerHandle("--mcp-server", o.MCPServer); err != nil {
-		return render.Error(o.IO, o.Scope, err)
+	if u, err := url.Parse(o.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Validation, "--url must be an http or https URL, got %q", o.URL))
 	}
-	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.McpProxy(o.Name, o.MCPServer))
+	return cmdutil.RunInit(o.IO, o.Scope, o.Name, o.Dir, scaffold.McpProxy(o.Name, o.URL, o.Project))
 }

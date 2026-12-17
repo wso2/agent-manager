@@ -244,6 +244,8 @@ var actionOverrides = map[string]Action{
 	"POST /mcp-servers/{mcpServerId}/detach":           ActionManagedResourceDetach,
 	"POST /models/{modelId}/detach":                    ActionManagedResourceDetach,
 	"POST /model-endpoints/{endpointId}/detach":        ActionManagedResourceDetach,
+	// Deprecating a plan is gated by subscription_plan:delete, which also deletes one nothing uses.
+	"POST /subscription-plans/deprecate": ActionSubscriptionPlanDeprecate,
 	// Discovery is gated by identity-provider create or update, since it fills the form for either; it only
 	// reads a document and stores nothing.
 	"POST /identity-providers/discover": "identity_provider:discover",

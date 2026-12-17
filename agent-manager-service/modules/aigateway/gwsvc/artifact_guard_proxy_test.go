@@ -391,7 +391,7 @@ func TestImportedMCPProxyReportsEveryGatewayOfAnEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{f.gateway.Name, twin.Name}, dto.Gateways)
 
-	list, err := svc.List(ctx, f.ouID, nil, 20, 0)
+	list, err := svc.List(ctx, f.ouID, nil, false, 20, 0)
 	require.NoError(t, err)
 	require.Len(t, list.List, 1)
 	assert.Len(t, list.List[0].Placement, 2)

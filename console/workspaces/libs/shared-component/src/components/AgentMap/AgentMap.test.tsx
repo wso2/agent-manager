@@ -91,6 +91,22 @@ describe("AgentMap", () => {
     expect(screen.getByText("MCP servers · 1")).toBeInTheDocument();
   });
 
+  it("draws a resource's several logos, each named", () => {
+    renderMap({
+      models: [
+        {
+          id: "m1",
+          name: "chat",
+          subtitle: "Main, Backup",
+          avatars: [{ name: "Main" }, { name: "Backup" }],
+        },
+      ],
+    });
+    expect(screen.getByLabelText("Main")).toHaveTextContent("M");
+    expect(screen.getByLabelText("Backup")).toHaveTextContent("B");
+    expect(screen.getByTitle("Main, Backup")).toBeInTheDocument();
+  });
+
   it("opens a resource and adds one from the map", () => {
     const onOpen = vi.fn();
     const onAddModel = vi.fn();
@@ -100,7 +116,7 @@ describe("AgentMap", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Open openai-gpt4o" }));
     expect(onOpen).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add LLM" }));
     expect(onAddModel).toHaveBeenCalled();
   });
 
@@ -115,7 +131,7 @@ describe("AgentMap", () => {
     expect(open).toHaveAttribute("tabindex", "0");
     fireEvent.keyDown(open, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Add" }), { key: " " });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add LLM" }), { key: " " });
     expect(onAddModel).toHaveBeenCalledTimes(1);
   });
 
@@ -188,12 +204,10 @@ describe("AgentMap", () => {
   });
 });
 
-describe("AgentMapSkeleton", () => {
-  it("is announced as loading the agent map", async () => {
-    const { AgentMapSkeleton } = await import("./AgentMapSkeleton");
-    render(<AgentMapSkeleton />);
-    const card = screen.getByLabelText("Loading the agent map");
-    expect(card).toHaveAttribute("aria-busy", "true");
-    expect(card.querySelectorAll(".MuiSkeleton-root").length).toBeGreaterThan(5);
+describe("AgentMapLoading", () => {
+  it("shows a labelled spinner in place of the map", async () => {
+    const { AgentMapLoading } = await import("./AgentMapLoading");
+    render(<AgentMapLoading />);
+    expect(screen.getByRole("progressbar", { name: "Loading the agent map" })).toBeInTheDocument();
   });
 });

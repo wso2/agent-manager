@@ -62,6 +62,7 @@ type agentManagerService struct {
 	tokenManagerService      AgentTokenManagerService
 	agentThunderProvisioning AgentThunderProvisioningService
 	identityClient           thundersvc.IdentityClient
+	idps                     repositories.IdentityProviderRepository
 	logger                   *slog.Logger
 }
 
@@ -74,6 +75,7 @@ func NewAgentManagerService(
 	tokenManagerService AgentTokenManagerService,
 	agentThunderProvisioning AgentThunderProvisioningService,
 	identityClient thundersvc.IdentityClient,
+	idps repositories.IdentityProviderRepository,
 	logger *slog.Logger,
 ) AgentManagerService {
 	return &agentManagerService{
@@ -82,6 +84,7 @@ func NewAgentManagerService(
 		tokenManagerService:      tokenManagerService,
 		agentThunderProvisioning: agentThunderProvisioning,
 		identityClient:           identityClient,
+		idps:                     idps,
 		logger:                   logger,
 	}
 }
@@ -139,12 +142,17 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 		agent.CreatedBy = createdBy
 		return
 	}
-	if username, ok := user.Attributes["username"].(string); ok && username != "" {
-		createdBy.Display = username
-	} else {
-		createdBy.Display = user.Display
-	}
+	createdBy.Display = userDisplayName(user)
 	agent.CreatedBy = createdBy
+}
+
+// userDisplayName is the name to show for a user: the username attribute when
+// set, else the identity provider's display name.
+func userDisplayName(user *thundersvc.ThunderUser) string {
+	if username, ok := user.Attributes["username"].(string); ok && username != "" {
+		return username
+	}
+	return user.Display
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -276,11 +284,15 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	}
 	if requested := req.Identity.Get(); requested != nil {
 		identity, err := validateAgentIdentity(requested)
+		if err == nil {
+			err = s.requireAgentIDProvider(ctx, ouID, identity)
+		}
 		if err != nil {
 			s.logger.Debug("CreateAgent: invalid agent identity", "agentName", req.Name, "field", identityFieldOf(err))
 			return err
 		}
 		in.Identity = identity
+		in.IdentityGuard = repositories.AgentIDProviderGuard
 	}
 	if _, err := s.platform.CreateAgent(ctx, ouID, projectName, in); err != nil {
 		return err
@@ -289,55 +301,11 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	if in.Identity != nil {
 		recordExternalIdentityChange(ctx, ouID, projectName, req.Name, in.Identity)
 	}
-	if in.Identity != nil && in.Identity.ExcludesThunder() {
-		// Its identity provider decides its access: nothing is created in Thunder.
-		s.logger.Info("CreateAgent: agent has an external identity; Thunder provisioning skipped",
-			"agentName", req.Name, "claimCount", len(in.Identity.Claims))
-	} else {
-		s.provisionAgentIdentities(ctx, ouID, projectName, req, "")
-	}
+	// Agent creation only stores the identity supplied by the caller. An
+	// optional AgentID module may provision a managed identity later; core must
+	// not create Thunder credentials for agents without an identity.
 	s.logger.Info("Agent created", "agentName", req.Name, "ouID", ouID, "projectName", projectName)
 	return nil
-}
-
-// provisionAgentIdentities starts AgentID provisioning for the agent: one Thunder
-// identity per org-level environment (not just this project's deployment
-// pipeline — see the AgentID architecture doc, which project-level UIs filter
-// down to their own pipeline environments when displaying bindings). A Thunder
-// hiccup never fails agent creation; the write-ahead + retry reconciler make it
-// durable. awaitEnv, when set, is provisioned inline (see
-// AgentThunderProvisioningService.ProvisionForAgent). Returns whether
-// provisioning was started, false when this deployment injects no provisioning
-// implementation or the environments could not be listed.
-func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID, projectName string, req *apiv1.CreateAgentRequest, awaitEnv string) bool {
-	if s.agentThunderProvisioning == nil {
-		return false
-	}
-	envs, envErr := s.platform.ListEnvironments(ctx, ouID)
-	if envErr != nil {
-		s.logger.Warn("Failed to list org environments for agent thunder provisioning", "agentName", req.Name, "error", envErr)
-		return false
-	}
-	if len(envs) == 0 {
-		return false
-	}
-	envNames := make([]string, 0, len(envs))
-	for _, e := range envs {
-		envNames = append(envNames, e.Name)
-	}
-	ownership := models.AgentProvisioningType(req.Provisioning.Type)
-	// requestedBy is captured now, synchronously, because the retry reconciler
-	// may not attempt some of these bindings until minutes or hours later, long
-	// after this request's own caller identity would otherwise be gone. It is
-	// AMS's own audit record only — never sent to Thunder (see
-	// models.AgentThunderClient.RequestedBy for why Thunder's own "owner" field
-	// cannot carry this).
-	var requestedBy string
-	if callerClaims := jwtassertion.GetTokenClaims(ctx); callerClaims != nil {
-		requestedBy = callerClaims.Sub
-	}
-	s.agentThunderProvisioning.ProvisionForAgent(ctx, ouID, projectName, req.Name, ownership, envNames, requestedBy, awaitEnv)
-	return true
 }
 
 // AgentIdentityUpdate says what an agent update does to the agent's identity
@@ -358,11 +326,15 @@ func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID str
 	in := repositories.UpdateAgentInput{DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels, SetIdentity: identity.Set}
 	if identity.Set && identity.Identity != nil {
 		validated, err := validateAgentIdentity(identity.Identity)
+		if err == nil {
+			err = s.requireAgentIDProvider(ctx, ouID, validated)
+		}
 		if err != nil {
 			s.logger.Debug("UpdateAgent: invalid agent identity", "agentName", agentName, "field", identityFieldOf(err))
 			return nil, err
 		}
 		in.Identity = validated
+		in.IdentityGuard = repositories.AgentIDProviderGuard
 	}
 	identityChanged, err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, in)
 	if err != nil {

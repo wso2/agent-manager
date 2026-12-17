@@ -19,7 +19,7 @@
 import type { ReactNode } from "react";
 import { Box, Card, CardContent, Stack, Typography } from "@wso2/oxygen-ui";
 
-export interface SectionCardProps {
+export interface ViewSectionCardProps {
   title: ReactNode;
   description?: ReactNode;
   /** Right of the title, e.g. a button that belongs to the card. */
@@ -28,7 +28,7 @@ export interface SectionCardProps {
 }
 
 /** An outlined card with a title and a lead line, as the view pages' sections. */
-export function SectionCard({ title, description, action, children }: SectionCardProps) {
+export function ViewSectionCard({ title, description, action, children }: ViewSectionCardProps) {
   return (
     <Card variant="outlined">
       <CardContent>

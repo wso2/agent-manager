@@ -33,9 +33,10 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/ampinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the full distribution's routes
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the full distribution's routes
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"         // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"             // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability"     // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery" // the full distribution's routes
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -101,8 +102,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"signing key, which the collector reads with no credential.",
 	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and judge connection routes, mounted with modkit.Runtime.Handle: " +
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
-		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
+	{"planeRoutes", "Handle", "r.method"}: "the observability module's plane routes, mounted with modkit.Runtime.Handle: the module host registers each " +
+		"route through RouteRegistrar.HandleModuleRoute, which applies the plane permission every one of them names.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace and score routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and scores for a score route, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "route.method route.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
@@ -110,6 +113,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
 		"configured console origins and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-query's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +
+		"each is wrapped in Runners.withToken, which refuses a request without the runner token.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:  "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}: "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
 	{"mcpRoutes", "Handle", "mcpPath"}: "observability-query's MCP server, in the amp-observability binary, never linked into amp: " +
 		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
 	{"mcpRoutes", "Handle", "metadataPath"}: "observability-query's protected-resource metadata (RFC 9728), outside amp: it names only the public sign-in server " +
@@ -182,12 +189,12 @@ var gatewayInternalRoutes = []string{
 	"GET /secrets/{handle}/value",
 }
 
-// observabilityHostEnforced are the evaluation permissions, which TestObservabilityRoutesAreAuthorized pins per route.
+// observabilityHostEnforced are the evaluation and plane permissions, which TestObservabilityRoutesAreAuthorized pins per route.
 var observabilityHostEnforced = []string{
 	"observability.EvaluatorRead", "observability.EvaluatorCreate", "observability.EvaluatorUpdate",
 	"observability.EvaluatorDelete", "observability.MonitorRead", "observability.MonitorCreate",
 	"observability.MonitorUpdate", "observability.MonitorDelete", "observability.MonitorExecute",
-	"observability.JudgeManage",
+	"observability.JudgeManage", "observability.PlaneManage",
 }
 
 func init() {
@@ -264,6 +271,8 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
+	"observability.ScoreRead": "ENFORCED BY OBSERVABILITY-QUERY: its score routes, includeScores and the score filter " +
+		"refuse a user token without the scope, and TestUserScoresScope checks the scope is this permission's.",
 
 	// --- ENFORCED BY A MODULE ROUTE ----------------------------------------
 	"AgentTokenManage": "ENFORCED BY THE OBSERVABILITY MODULE: its span key route checks it, and " +

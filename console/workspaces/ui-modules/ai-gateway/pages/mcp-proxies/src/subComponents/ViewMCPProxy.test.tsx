@@ -16,7 +16,13 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,19 +31,23 @@ vi.setConfig({ testTimeout: 30000 });
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
-  proxy: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  refetch: vi.fn(),
+  proxy: {
+    data: undefined as unknown,
+    isLoading: false,
+    error: null as unknown,
+  },
   environments: { data: [] as unknown[] },
   gateways: { data: { gateways: [] as unknown[] } },
   update: { mutateAsync: vi.fn(), isPending: false },
   pushSnackBar: vi.fn(),
-  copyToClipboard: vi.fn(),
   securityProps: [] as Record<string, unknown>[],
   aihub: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useGetMCPProxy: () => hoisted.proxy,
+  useGetMCPProxy: () => ({ ...hoisted.proxy, refetch: hoisted.refetch }),
   useListEnvironments: () => hoisted.environments,
   useListGateways: () => hoisted.gateways,
   useUpdateMCPProxy: () => hoisted.update,
@@ -48,16 +58,13 @@ vi.mock("@agent-management-platform/feature-management", () => ({
 vi.mock("@agent-management-platform/views", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useSnackBar: () => ({ pushSnackBar: hoisted.pushSnackBar }),
-  useIsUIModuleInstalled: (name: string) => (name === "ai-hub" ? hoisted.aihub : false),
-}));
-vi.mock("@agent-management-platform/shared-component", async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  copyToClipboard: hoisted.copyToClipboard,
+  useIsUIModuleInstalled: (name: string) =>
+    name === "ai-hub" ? hoisted.aihub : false,
 }));
 
 type TabProps = {
   config?: { id?: string; name?: string };
-  envChips?: { label: string; status?: string }[];
+  envChips?: { label: string; status?: string; url?: string }[];
   onUpdate?: (fields: unknown) => Promise<unknown>;
   onDirtyChange?: (dirty: boolean) => void;
   isOnSelfHostedGateway?: boolean;
@@ -71,7 +78,7 @@ vi.mock("./MCPProxyOverviewTab", () => ({
   MCPProxyOverviewTab: ({ config, envChips }: TabProps) => (
     <div>
       overview of {config?.id}:{" "}
-      {envChips?.map((chip) => `${chip.label} ${chip.status ?? ""}`).join(", ")}
+      {envChips?.map((chip) => [chip.label, chip.status, chip.url].filter(Boolean).join(" ")).join(", ")}
     </div>
   ),
 }));
@@ -79,6 +86,13 @@ vi.mock("./MCPProxyConnectionTab", () => ({
   MCPProxyConnectionTab: (props: TabProps) => (
     <button onClick={() => void props.onUpdate?.({ resilience: { timeout: "5s" } })}>
       save connection{lock(props)}
+    </button>
+  ),
+}));
+vi.mock("./MCPProxyDeploymentTab", () => ({
+  MCPProxyDeploymentTab: (props: TabProps) => (
+    <button onClick={() => void props.onUpdate?.((on: string[]) => [...on, "added"])}>
+      save deployment{lock(props)}
     </button>
   ),
 }));
@@ -109,7 +123,9 @@ vi.mock("./MCPProxySubscriptionPlansTab", () => ({
     <div>
       plans tab{proxy.managed ? " locked" : ""}
       <button onClick={() => void onSave(["gold"])}>save plans</button>
-      <button onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}>
+      <button
+        onClick={() => void onSave(["gold"], [{ id: "primary", policies: [] }])}
+      >
         save plans and policies
       </button>
     </div>
@@ -124,7 +140,9 @@ import { ViewMCPProxy } from "./ViewMCPProxy";
 
 const Location = () => {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname + location.search}</div>;
+  return (
+    <div data-testid="location">{location.pathname + location.search}</div>
+  );
 };
 
 const renderPage = (search = "", tabs: PageTabOption[] = []) =>
@@ -165,8 +183,18 @@ const proxy = {
       capabilities: { tools: [{ name: "search" }] },
       gateways: ["self", "new"],
       placements: [
-        { gatewayId: "gw-self", gatewayName: "self", status: "DEPLOYED", endpoint: "primary" },
-        { gatewayId: "gw-new", gatewayName: "new", status: "FAILED", endpoint: "primary" },
+        {
+          gatewayId: "gw-self",
+          gatewayName: "self",
+          status: "DEPLOYED",
+          endpoint: "primary",
+        },
+        {
+          gatewayId: "gw-new",
+          gatewayName: "new",
+          status: "FAILED",
+          endpoint: "primary",
+        },
       ],
     },
     {
@@ -180,6 +208,10 @@ const proxy = {
 };
 
 beforeEach(() => {
+  hoisted.refetch.mockReset().mockImplementation(async () => ({
+    data: hoisted.proxy.data,
+    error: null,
+  }));
   hoisted.aihub = false;
   hoisted.canWrite = true;
   hoisted.proxy = { data: proxy, isLoading: false, error: null };
@@ -189,34 +221,46 @@ beforeEach(() => {
   hoisted.gateways = {
     data: {
       gateways: [
-        { uuid: "gw-self", name: "self", hosting: "SELF_HOSTED", environments: [] },
+        {
+          uuid: "gw-self",
+          name: "self",
+          displayName: "Self-hosted GW",
+          vhost: "gw.example.com",
+          hosting: "SELF_HOSTED",
+          environments: [],
+        },
       ],
     },
   };
-  hoisted.update = { mutateAsync: vi.fn().mockResolvedValue({}), isPending: false };
+  hoisted.update = {
+    mutateAsync: vi.fn().mockResolvedValue({}),
+    isPending: false,
+  };
   hoisted.pushSnackBar.mockReset();
-  hoisted.copyToClipboard.mockReset().mockResolvedValue(true);
   hoisted.securityProps = [];
 });
 
 describe("ViewMCPProxy", () => {
   it("shows the load error", () => {
-    hoisted.proxy = { data: undefined, isLoading: false, error: new Error("not allowed") };
+    hoisted.proxy = {
+      data: undefined,
+      isLoading: false,
+      error: new Error("not allowed"),
+    };
     renderPage();
 
     expect(screen.getByText("not allowed")).toBeInTheDocument();
-    expect(screen.queryByText("Context")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
   it("shows nothing but the skeleton while loading", () => {
     hoisted.proxy = { data: undefined, isLoading: true, error: null };
     renderPage();
 
-    expect(screen.queryByText("Context")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
-  it("explains how to add an endpoint when there are none", () => {
+  it("says so when the proxy has no endpoints", () => {
     hoisted.proxy = {
       data: { ...proxy, endpoints: [], context: undefined },
       isLoading: false,
@@ -227,7 +271,6 @@ describe("ViewMCPProxy", () => {
     expect(
       screen.getByText(/This MCP proxy has no endpoints configured/),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy Context" })).not.toBeInTheDocument();
   });
 
   it("shows the proxy details and the first endpoint's overview", async () => {
@@ -235,13 +278,17 @@ describe("ViewMCPProxy", () => {
 
     expect(screen.getByText("GitHub")).toBeInTheDocument();
     expect(screen.getByText("Repository tools")).toBeInTheDocument();
-    expect(screen.getByText("/default/github")).toBeInTheDocument();
-    expect(await screen.findByText("2025-06-18")).toBeInTheDocument();
+    expect(await screen.findByText("MCP 2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(
-      screen.getByText(/overview of primary: self Deployed, new Failed/),
+      screen.getByText(
+        "overview of primary: Self-hosted GW Deployed " +
+          "https://gw.example.com/default/github/mcp, new Failed",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("endpoint=primary");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "endpoint=primary",
+    );
   });
 
   it("switches endpoints from the endpoint selector", async () => {
@@ -250,8 +297,12 @@ describe("ViewMCPProxy", () => {
     fireEvent.mouseDown(await screen.findByRole("combobox"));
     fireEvent.click(within(screen.getByRole("listbox")).getByText("Secondary"));
 
-    expect(await screen.findByText(/overview of secondary/)).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("endpoint=secondary");
+    expect(
+      await screen.findByText(/overview of secondary/),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "endpoint=secondary",
+    );
   });
 
   it("opens the tab named in the URL and switches tabs", async () => {
@@ -261,7 +312,9 @@ describe("ViewMCPProxy", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Manage Tools" }));
     expect(screen.getByText("manage tools tab")).toBeInTheDocument();
-    expect(screen.getByTestId("location")).toHaveTextContent("tab=manage-tools");
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "tab=manage-tools",
+    );
 
     fireEvent.click(screen.getByRole("tab", { name: "Rewrite" }));
     expect(screen.getByText("rewrite tab")).toBeInTheDocument();
@@ -276,9 +329,13 @@ describe("ViewMCPProxy", () => {
   it("saves a tab's change into the selected endpoint of the whole proxy", async () => {
     renderPage("?tab=connection");
 
-    fireEvent.click(await screen.findByRole("button", { name: "save connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "save connection" }),
+    );
 
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1),
+    );
     const call = hoisted.update.mutateAsync.mock.calls[0][0];
     expect(call.params).toEqual({ orgName: "acme", proxyId: "github" });
     expect(call.body.endpoints[0]).toEqual({
@@ -286,6 +343,18 @@ describe("ViewMCPProxy", () => {
       resilience: { timeout: "5s" },
     });
     expect(call.body.endpoints[1]).toEqual(proxy.endpoints[1]);
+  });
+
+  it("deploys by saving the whole proxy with the endpoint's new gateways", async () => {
+    renderPage("?tab=deployment");
+
+    fireEvent.click(await screen.findByRole("button", { name: "save deployment" }));
+
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    const { body } = hoisted.update.mutateAsync.mock.calls[0][0];
+    expect(body).toMatchObject({ id: "github", mcpServer: "github", version: "1.0.0" });
+    expect(body.endpoints[0]).toEqual({ ...proxy.endpoints[0], gateways: [...(proxy.endpoints[0].gateways ?? []), "added"] });
+    expect(body.endpoints[1]).toEqual(proxy.endpoints[1]);
   });
 
   it("gives the security tab the other endpoints' tools and the gateway hosting", async () => {
@@ -303,15 +372,23 @@ describe("ViewMCPProxy", () => {
   it("asks before leaving the security tab with unsaved changes", async () => {
     renderPage("?tab=security");
 
-    fireEvent.click(await screen.findByRole("button", { name: "edit security" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "edit security" }),
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
 
-    expect(await screen.findByText("You have unsaved changes")).toBeInTheDocument();
+    expect(
+      await screen.findByText("You have unsaved changes"),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stay" }));
     await waitFor(() =>
-      expect(screen.queryByText("You have unsaved changes")).not.toBeInTheDocument(),
+      expect(
+        screen.queryByText("You have unsaved changes"),
+      ).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: "edit security" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "edit security" }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
@@ -338,34 +415,6 @@ describe("ViewMCPProxy", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("copies the context and confirms it", async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Context" }));
-
-    expect(hoisted.copyToClipboard).toHaveBeenCalledWith("/default/github");
-    await waitFor(() =>
-      expect(hoisted.pushSnackBar).toHaveBeenCalledWith({
-        message: "Context copied to clipboard",
-        type: "success",
-      }),
-    );
-  });
-
-  it("reports a failed copy", async () => {
-    hoisted.copyToClipboard.mockResolvedValue(false);
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Context" }));
-
-    await waitFor(() =>
-      expect(hoisted.pushSnackBar).toHaveBeenCalledWith({
-        message: "Failed to copy Context",
-        type: "error",
-      }),
-    );
-  });
-
   it("has the Subscription Plans tab without the AI Hub: plans are the core's", () => {
     renderPage("?tab=subscription-plans");
     expect(screen.getByRole("tab", { name: "Subscription Plans" })).toBeInTheDocument();
@@ -382,12 +431,85 @@ describe("ViewMCPProxy", () => {
     expect(first.body.subscriptionPlans).toEqual(["gold"]);
     expect(first.body.endpoints).toEqual(proxy.endpoints);
 
-    fireEvent.click(screen.getByRole("button", { name: "save plans and policies" }));
-    await waitFor(() =>
-      expect(hoisted.update.mutateAsync.mock.lastCall?.[0].body.endpoints).toEqual([
-        { id: "primary", policies: [] },
-      ]),
+    fireEvent.click(
+      screen.getByRole("button", { name: "save plans and policies" }),
     );
+    await waitFor(() =>
+      expect(
+        hoisted.update.mutateAsync.mock.lastCall?.[0].body.endpoints,
+      ).toEqual([{ id: "primary", policies: [] }]),
+    );
+  });
+  it("preserves newer settings on other endpoints when saving security", async () => {
+    renderPage("?tab=security");
+    await screen.findByRole("button", { name: "edit security" });
+    const fresh = structuredClone(proxy) as { endpoints: Record<string, unknown>[] };
+    fresh.endpoints[1] = {
+      ...fresh.endpoints[1],
+      policies: [{ name: "new-policy", version: "v1", parameters: {} }],
+    };
+    hoisted.refetch.mockResolvedValue({ data: fresh, error: null });
+    const onUpdate = hoisted.securityProps.slice(-1)[0].onUpdate as (
+      fields: unknown,
+    ) => Promise<unknown>;
+    await onUpdate({ security: { enabled: true } });
+    expect(
+      hoisted.update.mutateAsync.mock.lastCall?.[0].body.endpoints[1],
+    ).toEqual(fresh.endpoints[1]);
+  });
+  it("refuses a stale selected endpoint or failed refresh without writing", async () => {
+    renderPage("?tab=security");
+    await screen.findByRole("button", { name: "edit security" });
+    const onUpdate = hoisted.securityProps.slice(-1)[0].onUpdate as (
+      fields: unknown,
+    ) => Promise<unknown>;
+    const fresh = structuredClone(proxy) as { endpoints: Record<string, unknown>[] };
+    fresh.endpoints[0] = {
+      ...fresh.endpoints[0],
+      security: { enabled: false },
+    };
+    hoisted.refetch.mockResolvedValue({ data: fresh, error: null });
+    await expect(onUpdate({ security: { enabled: true } })).rejects.toThrow(
+      "changed on the server",
+    );
+    hoisted.refetch.mockResolvedValue({ error: new Error("offline") });
+    await expect(onUpdate({ security: { enabled: true } })).rejects.toThrow(
+      "Could not refresh",
+    );
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
+  });
+  it("refuses to save another proxy, open by the time a change is confirmed, over this one", async () => {
+    renderPage("?tab=security");
+    await screen.findByRole("button", { name: "edit security" });
+    const onUpdate = hoisted.securityProps.slice(-1)[0].onUpdate as (
+      fields: unknown,
+    ) => Promise<unknown>;
+    // The same endpoint settings, so only the id tells them apart.
+    hoisted.refetch.mockResolvedValue({ data: { ...proxy, id: "jira" }, error: null });
+    await expect(onUpdate({ gateways: [] })).rejects.toThrow("Another MCP proxy is open now");
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dirty draft baseline across background refreshes", async () => {
+    renderPage("?tab=security");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "edit security" }),
+    );
+    const fresh = structuredClone(proxy) as { endpoints: Record<string, unknown>[] };
+    fresh.endpoints[0] = {
+      ...fresh.endpoints[0],
+      security: { enabled: false },
+    };
+    hoisted.proxy.data = fresh;
+    hoisted.refetch.mockResolvedValue({ data: fresh, error: null });
+    fireEvent.click(screen.getByRole("tab", { name: "Connection" }));
+    const onUpdate = hoisted.securityProps.slice(-1)[0].onUpdate as (
+      fields: unknown,
+    ) => Promise<unknown>;
+    await expect(onUpdate({ security: { enabled: true } })).rejects.toThrow(
+      "changed on the server",
+    );
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
   });
 
   describe("tabs of other modules", () => {

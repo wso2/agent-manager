@@ -34,6 +34,10 @@ COPY --from=builder /out/amp-observability /usr/local/bin/amp-observability
 # owner and mode, so no other container mounts it to set them.
 RUN mkdir -p /amp/signing /amp/data && chown 1000:1000 /amp/signing /amp/data && chmod 0700 /amp/signing /amp/data
 
+# Its state folder, made the same way: the organizations a connected plane
+# serves are kept here.
+RUN mkdir -p /amp/state && chown 1000:1000 /amp/state && chmod 0700 /amp/state
+
 # init runs as root, since it gives each folder to its reader's user; migrate
 # and serve run as the user that owns their files.
 USER 65532:65532

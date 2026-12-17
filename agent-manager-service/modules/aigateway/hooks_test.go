@@ -67,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 46)
+	require.Len(t, tables, 47)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -101,7 +101,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 			assert.True(t, covered(table, environmentTables), "%s names an environment but the environment finalize hook leaves its rows", table)
 		}
 		if slices.Contains(columns, "provider_id") {
-			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies"},
+			assert.Contains(t, []string{"mod_ai_gateway_llm_providers", "mod_ai_gateway_llm_provider_teardowns", "mod_ai_gateway_llm_proxies", "mod_ai_gateway_llm_proxy_providers"},
 				table, "%s names an LLM provider but the provider's delete hooks neither remove nor guard its rows", table)
 		}
 		if slices.Contains(columns, "mcp_server_id") {
@@ -232,17 +232,22 @@ func (c *capturedHooks) DB() *gorm.DB            { return c.db }
 func (c *capturedHooks) Secrets() modkit.Secrets { return gwtest.NewSecrets() }
 func (c *capturedHooks) Logger() *slog.Logger    { return slog.Default() }
 
-// An MCP server that MCP proxies front is not deleted. Validate refuses, naming the proxies; a proxy created after
-// Validate passed is found by Finalize in the delete's transaction, whose refusal rolls the delete back.
-func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
+// An MCP server whose proxy agents use is not deleted; one whose proxy nobody uses is, and its proxy goes with it
+// (the mcp_server.deleted handler deletes it). Validate refuses, naming the proxy; an agent that takes the proxy up
+// after Validate passed is found by Finalize in the delete's transaction, whose refusal rolls the delete back.
+func TestMCPServerDeleteHooksRefuseWhileAgentsUseItsProxy(t *testing.T) {
 	g := migrated(t)
 	ctx := context.Background()
 	id := func() string { return uuid.Must(uuid.NewV7()).String() }
 	now := time.Now().UTC()
 	exec := func(sql string, args ...any) { require.NoError(t, g.Exec(sql, args...).Error) }
-	org, server, proxy := id(), id(), id()
+	org, server, proxy, agent, config := id(), id(), id(), id(), id()
 	exec(`INSERT INTO mcp_servers (id, org_id, handle, display_name, url, created_at, updated_at)
 		VALUES (?, ?, 'weather', 'Weather', 'https://mcp.example.com/mcp', ?, ?)`, server, org, now, now)
+	exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
+		VALUES (?, ?, 'McpProxy', 'weather', 'weather', 'v1.0', ?, ?, ?)`, proxy, org, true, now, now)
+	exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration) VALUES (?, ?, ?, 'CREATED', '{}')`,
+		proxy, org, server)
 	hooks := captureHooks(g)
 	validate := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Validate)]
 	finalize := hooks.hooks[modkit.ResourceMCPServer+"/"+string(modkit.Finalize)]
@@ -250,12 +255,12 @@ func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
 	require.NotNil(t, finalize, "a Finalize hook on MCP servers")
 	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: server, Object: map[string]any{"handle": "weather"}}
 
-	require.NoError(t, validate(ctx, req), "no proxy fronts it yet")
-	// A proxy fronting the server is created before the delete's transaction.
-	exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog, created_at, updated_at)
-		VALUES (?, ?, 'McpProxy', 'weather-proxy', 'weather-proxy', 'v1.0', ?, ?, ?)`, proxy, org, true, now, now)
-	exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration) VALUES (?, ?, ?, 'CREATED', '{}')`,
-		proxy, org, server)
+	require.NoError(t, validate(ctx, req), "a proxy no agent uses does not hold the server")
+	// An agent takes the proxy up before the delete's transaction.
+	exec(`INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at)
+		VALUES (?, ?, ?, 'weather', 'mcp', ?, ?)`, config, org, agent, now, now)
+	exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp (config_id, org_id, mcp_proxy_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?)`, config, org, proxy, now, now)
 
 	err := g.Transaction(func(tx *gorm.DB) error {
 		req.Tx = tx
@@ -267,7 +272,7 @@ func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
 	var refused *modkit.Error
 	require.True(t, errors.As(err, &refused), "%v", err)
 	assert.Equal(t, http.StatusConflict, refused.Status)
-	assert.Contains(t, refused.Message, `MCP server "weather" is fronted by 1 MCP proxy(ies): weather-proxy`)
+	assert.Contains(t, refused.Message, `MCP server "weather" has a proxy (weather) that 1 agent MCP connection(s) use`)
 	var left int64
 	require.NoError(t, g.Raw(`SELECT COUNT(*) FROM mcp_servers WHERE id = ?`, server).Scan(&left).Error)
 	assert.EqualValues(t, 1, left, "the delete is rolled back")
@@ -275,7 +280,7 @@ func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
 	req.Tx = nil
 	err = validate(ctx, req)
 	require.True(t, errors.As(err, &refused), "%v", err)
-	assert.Contains(t, refused.Message, "weather-proxy")
+	assert.Contains(t, refused.Message, "weather")
 }
 
 // eventRuntime keeps the handlers a module subscribes, by event type.
@@ -296,6 +301,8 @@ func (r *redeployRecorder) RedeployLLMProvider(_ context.Context, _, id string) 
 }
 
 func (r *redeployRecorder) TeardownLLMProvider(context.Context, string) error { return nil }
+
+func (r *redeployRecorder) DeleteServerProxies(context.Context, string, string) error { return nil }
 
 func (r *redeployRecorder) RedeployProxiesOn(_ context.Context, _, id string) error {
 	r.calls = append(r.calls, id)
@@ -434,11 +441,16 @@ func TestFinalizeHooksForgetImports(t *testing.T) {
 	run(modkit.ResourceMCPServer, server, map[string]any{"handle": "h-mcp_server"})
 	run(modkit.ResourceLLMProviderTemplate, id(), map[string]any{"handle": "tpl"})
 
-	for kind, handle := range map[string]string{"llm_provider": "h-llm_provider", "mcp_server": "h-mcp_server", "llm_provider_template": "tpl"} {
+	for kind, handle := range map[string]string{"llm_provider": "h-llm_provider", "llm_provider_template": "tpl"} {
 		c, err := repo.Claim(ctx, nil, org, kind, handle)
 		require.NoError(t, err)
 		assert.Nil(t, c, kind)
 	}
+	// The MCP server's claim outlives its delete: the mcp_server.deleted handler reads it to send the proxy's delete
+	// only to the gateways the proxy was sent to, and then forgets it.
+	c, err := repo.Claim(ctx, nil, org, "mcp_server", "h-mcp_server")
+	require.NoError(t, err)
+	assert.NotNil(t, c, "the MCP server's claim is kept for its proxies' delete")
 }
 
 // An LLM provider that a budget filters on, and a notification channel a budget sends warnings to, are not
@@ -526,6 +538,8 @@ type redeployerFunc func(ctx context.Context, orgID, serverID string) error
 func (f redeployerFunc) RedeployProxiesOn(ctx context.Context, orgID, serverID string) error {
 	return f(ctx, orgID, serverID)
 }
+
+func (redeployerFunc) DeleteServerProxies(context.Context, string, string) error { return nil }
 
 // serverCore answers the one core call the handler makes.
 type serverCore struct {

@@ -37,6 +37,9 @@ const ProtocolRefused = "unsupported_protocol"
 // UserTracesScope is the scope a user token needs to read traces.
 const UserTracesScope = "amp:" + Module + ":trace:read"
 
+// UserScoresScope is the scope a user token needs, besides UserTracesScope, to read scores.
+const UserScoresScope = "amp:" + Module + ":score:read"
+
 // UserMonitorReadScope is the scope a user token needs to read a monitor's runs: the permission amp-api checks to
 // read monitors.
 const UserMonitorReadScope = "amp:" + Module + ":monitor:read"
@@ -55,7 +58,7 @@ const PathKeys = "/keys"
 // MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
 const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
 
-// The AI Gateway module's gateway keys, which the collector's port 4319
+// The gateway keys observability-query signs, which the collector's port 4319
 // accepts: each names its gateway and organization.
 const (
 	// GatewayKeyIssuer is a gateway key's issuer.
@@ -81,6 +84,11 @@ type Report struct {
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.
 	Error string `json:"error,omitempty"`
+	// RunnerAskedAgeSeconds is how long ago an evaluation runner last asked this observability-query for work or
+	// renewed a job; absent when none has since it started.
+	RunnerAskedAgeSeconds *int64 `json:"runnerAskedAgeSeconds,omitempty"`
+	// RunsWaiting is how many monitor runs wait for a runner; absent when it could not be counted.
+	RunsWaiting *int64 `json:"runsWaiting,omitempty"`
 }
 
 // Report error codes.

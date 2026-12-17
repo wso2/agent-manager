@@ -31,10 +31,9 @@ import { useResourceAccess } from "@agent-management-platform/feature-management
 import { Alert, Stack } from "@wso2/oxygen-ui";
 import {
   AgentMap,
-  AgentMapSkeleton,
+  AgentMapLoading,
   NESTED_CARD_SX,
   useAgentOverviewActions,
-  useAgentSetupState,
   type AgentMapResource,
 } from "@agent-management-platform/shared-component";
 import type {
@@ -49,7 +48,11 @@ import {
   servesA2A,
 } from "@agent-management-platform/views";
 import { summarizeAgentCard } from "./agentCardSummary";
-import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
+import {
+  buildAddLLMProviderHref,
+  buildLLMProviderViewHref,
+  buildMCPProxyViewHref,
+} from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
 
 interface EnvAgentMapProps {
@@ -79,6 +82,10 @@ function getMCPProxyName(config?: ProviderConfig): string | undefined {
 const bindingOf = (config: AgentModelConfigListItem) =>
   Object.values(config.envMappings ?? {})[0];
 
+// The least the map takes, shorter than its own default. Beside the overview's side cards it
+// grows to end level with them.
+const MAP_HEIGHT = 440;
+
 /** The configs that are bound to something. */
 const bound = (configs: AgentModelConfigListItem[]) =>
   configs.filter((config) => !!bindingOf(config));
@@ -86,12 +93,11 @@ const bound = (configs: AgentModelConfigListItem[]) =>
 /**
  * The agent's overview, per environment, as a map (see AgentMap): the A2A interfaces and
  * skills from its agent card, and the LLM providers and MCP servers deployed to this
- * environment. Stays out of the way while the first-run checklist is showing.
+ * environment. For an agent with none of them yet, it is where each is added.
  */
 export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvAgentMapProps) {
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("agent");
-  const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
   // Buttons other modules add, such as observability's "Configure instrumentation".
   const actions = useAgentOverviewActions({
     orgId, projectId, agentId, envId, external, variant: "outlined",
@@ -125,16 +131,41 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const models = useMemo(
     () =>
       bound(modelList?.configs ?? []).map((config): AgentMapResource => {
-        const providerName = bindingOf(config)?.configuration?.providerName;
+        const binding = bindingOf(config)?.configuration;
+        const providerName = binding?.providerName;
         const entry = providerCatalog?.entries.find((e) => e.handle === providerName);
         const template = templatesData?.templates.find((t) => t.id === entry?.template);
         const href = buildLLMProviderViewHref(orgId, projectId, agentId, config.uuid);
+        // A routed config spreads requests across several providers: the main one and every
+        // provider its targets name.
+        const routed = binding?.routing
+          ? Array.from(
+            new Set([
+              ...(providerName ? [providerName] : []),
+              ...binding.routing.targets.map((t) => t.providerName),
+            ]),
+          )
+          : [];
+        const avatarOf = (handle: string) => {
+          const e = providerCatalog?.entries.find((p) => p.handle === handle);
+          const t = templatesData?.templates.find((tpl) => tpl.id === e?.template);
+          return {
+            name: e?.name ?? handle,
+            avatarSrc: t?.metadata?.logoUrl,
+            avatarColor: getProviderAvatarColor(handle),
+          };
+        };
+        const routedAvatars = routed.length > 1 ? routed.map(avatarOf) : [];
         return {
           id: config.uuid,
           name: config.name,
-          subtitle: template?.name ?? providerName,
+          // A routed config names the providers it routes to; others, their type.
+          subtitle: routedAvatars.length
+            ? routedAvatars.map((a) => a.name).join(", ")
+            : template?.name ?? providerName,
           avatarSrc: template?.metadata?.logoUrl,
           avatarColor: getProviderAvatarColor(providerName ?? config.name),
+          ...(routedAvatars.length ? { avatars: routedAvatars } : {}),
           onClick: () => navigate(href),
         };
       }),
@@ -180,7 +211,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   }, [agent, agentId, identityProviders, isA2A]);
 
   const onAddModel = useCallback(
-    () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "llm")),
+    () => navigate(buildAddLLMProviderHref(orgId, projectId, agentId)),
     [navigate, orgId, projectId, agentId],
   );
   const onAddMcpServer = useCallback(
@@ -192,15 +223,6 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     [navigate, orgId, projectId, agentId, envId],
   );
 
-  // While the setup state is still being worked out, the page would otherwise show an empty
-  // card: show the map's shape instead. Once it settles, either the setup checklist shows
-  // ("needed", and this panel steps aside) or the map does.
-  if (status === "loading") {
-    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
-  }
-  if (status !== "done") {
-    return null;
-  }
   // An A2A agent can add an interface from the map: in the interfaces' place while it has no
   // card yet (registering one), else below them.
   // Only once the card is known: registering is for an agent with no card yet.
@@ -215,11 +237,11 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   ].filter(Boolean);
 
   if (modelsLoading || mcpLoading || cardLoading) {
-    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
+    return <AgentMapLoading height={MAP_HEIGHT} fill sx={NESTED_CARD_SX} />;
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ flex: 1 }}>
       {failed.length > 0 && (
         <Alert severity="error" variant="outlined">
           Unable to load the agent&apos;s {failed.join(" and ")}. Try again later.
@@ -235,6 +257,8 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
         onAddInterface={canAddInterface ? onAddInterface : undefined}
         actions={actions ?? undefined}
+        height={MAP_HEIGHT}
+        fill
         sx={NESTED_CARD_SX}
       />
     </Stack>

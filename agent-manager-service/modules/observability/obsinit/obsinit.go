@@ -54,10 +54,20 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
+	// RunnerDir is the evaluation runners': their copy of the runner token.
+	RunnerDir = "runner"
 )
 
 // privateDirs are the folders only their owner may open.
-var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
+var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir, RunnerDir}
+
+// RunnerTokenName is the runner token's file in QueryDir and in RunnerDir. Every call to observability-query's
+// runner port carries the token.
+const RunnerTokenName = "runner-token"
+
+// RunnerTokenFile is where observability-query reads the runner token unless configured: in its folder as Compose
+// mounts it.
+const RunnerTokenFile = "/amp/query/" + RunnerTokenName
 
 // SigningKeyFile is observability-query's private signing key, in the
 // signing folder its image makes for the user Compose runs it as; init never
@@ -75,10 +85,6 @@ const DatabaseFile = "/amp/data/observability.db"
 // DefaultKeysURL is where the collector reads observability-query's public
 // keys unless configured: its service name in Compose.
 const DefaultKeysURL = "http://observability-query:8080" + obsproto.PathKeys
-
-// GatewayKeysFile is where the Compose stack's collector mounts the gateways'
-// public keys file, which the AI Gateway module writes.
-const GatewayKeysFile = "/amp/gateway-keys/jwks.json"
 
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
@@ -144,22 +150,22 @@ type Config struct {
 	// is left as created.
 	Owners map[string]*initfiles.Owner
 	// KeysURL is observability-query's public keys as the collector reaches
-	// them, which agent keys are checked against.
+	// them, which agent keys and gateway keys are checked against.
 	KeysURL string
-	// GatewayKeysFile is the gateways' public keys file the collector checks
-	// gateway keys against; empty, it takes no gateway spans.
-	GatewayKeysFile string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
-// afterwards, only into its reader's folder, the store's users and setup
-// files, the settings files and the collector's config.
+// afterwards, only into its reader's folder, the runner token, the store's
+// users and setup files, the settings files and the collector's config.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
 			return err
 		}
+	}
+	if err := writeRunnerToken(cfg, dir); err != nil {
+		return fmt.Errorf("runner token: %w", err)
 	}
 	passwords := map[string]string{}
 	for _, l := range cfg.Store.Logins {
@@ -219,6 +225,19 @@ func Write(cfg Config, dir string) error {
 	return initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir])
 }
 
+// writeRunnerToken writes the runner token: generated on the first run into observability-query's folder and kept
+// afterwards, and copied from there into the runners' folder on every run. Deleting both files makes a new one.
+func writeRunnerToken(cfg Config, dir string) error {
+	token, err := initfiles.WriteOnce(filepath.Join(dir, QueryDir, RunnerTokenName), 0o600, cfg.Owners[QueryDir], newPassword)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(token)) == "" {
+		return fmt.Errorf("%s is blank; delete it to have a new one generated", filepath.Join(QueryDir, RunnerTokenName))
+	}
+	return initfiles.WriteFile(filepath.Join(dir, RunnerDir, RunnerTokenName), token, 0o600, cfg.Owners[RunnerDir])
+}
+
 // RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
 func RenderCollectorConfig(cfg Config) ([]byte, error) {
 	if cfg.KeysURL == "" {
@@ -248,7 +267,7 @@ func render(name, text string, data any) ([]byte, error) {
 // span attribute that marks a gateway span.
 type gatewayKey struct{ Issuer, Audience, Mark string }
 
-// gatewayKeySpec is the AI Gateway module's gateway key.
+// gatewayKeySpec is the gateway key observability-query signs.
 var gatewayKeySpec = gatewayKey{
 	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }
