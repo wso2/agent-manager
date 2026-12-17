@@ -25,24 +25,36 @@ import { OIDCContext } from "../AuthProvider";
 /** Set by a sign-out that only ended the console's session. */
 const REAUTHENTICATE = "amp.oidc.reauthenticate";
 
-/** Takes the sign-out marker, if this tab has one. Storage may refuse; then there is none. */
+/** The sign-out URL's parameter that carries the marker when storage refuses it. */
+const REAUTHENTICATE_PARAM = "reauthenticate";
+
+/** Takes the sign-out marker, from this tab's storage or the sign-out URL. */
 const readMarker = (): boolean => {
+  const inURL = new URLSearchParams(window.location.search).get(REAUTHENTICATE_PARAM) === "1";
   try {
     const marked = window.sessionStorage.getItem(REAUTHENTICATE) !== null;
     if (marked) window.sessionStorage.removeItem(REAUTHENTICATE);
-    return marked;
+    return marked || inURL;
+  } catch {
+    return inURL;
+  }
+};
+
+/** Leaves the sign-out marker; false when storage refuses it. */
+const writeMarker = (): boolean => {
+  try {
+    window.sessionStorage.setItem(REAUTHENTICATE, "1");
+    return true;
   } catch {
     return false;
   }
 };
 
-/** Leaves the sign-out marker. A full or blocked storage only loses the hint, not the sign-out. */
-const writeMarker = () => {
-  try {
-    window.sessionStorage.setItem(REAUTHENTICATE, "1");
-  } catch {
-    // The next sign-in may then pass through the provider's live session.
-  }
+/** The sign-out URL, carrying the marker itself when storage could not. */
+const signOutURL = (stored: boolean): string => {
+  const url = globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login");
+  if (stored) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}${REAUTHENTICATE_PARAM}=1`;
 };
 
 export const useAuthHooks = (): AuthHooks => {
@@ -83,13 +95,12 @@ export const useAuthHooks = (): AuthHooks => {
       return;
     }
     await manager.removeUser();
-    writeMarker();
-    window.location.assign(globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login"));
+    window.location.assign(signOutURL(writeMarker()));
   }, [manager]);
 
   const trySignInSilently = useCallback(async (): Promise<unknown> => {
     if (!user?.refresh_token) return false;
-    return renew();
+    return renew(user.access_token);
   }, [renew, user]);
 
   return {

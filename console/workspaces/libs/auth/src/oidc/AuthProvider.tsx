@@ -82,6 +82,16 @@ function startSession(manager: UserManager): Promise<Session> {
     .catch(() => ({ user: null }));
 }
 
+/**
+ * Errors with which the provider refuses the refresh token or the client for
+ * good. Anything else, such as temporarily_unavailable, a server_error or a
+ * network failure, may pass, so the session is kept.
+ */
+const REFUSALS = new Set(["invalid_grant", "invalid_client", "unauthorized_client", "login_required"]);
+
+const isRefusal = (error: unknown): boolean =>
+  error instanceof ErrorResponse && REFUSALS.has(error.error ?? "");
+
 /** Runs fn while holding the tabs' shared renewal lock, where the browser has one. */
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
@@ -108,13 +118,20 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   const renew = useCallback(
     (staleToken?: string): Promise<User | null> => {
+      // The access token this renewal set out to replace.
+      let replacing = staleToken;
       renewing.current ??= acrossTabs(async () => {
         const stored = await manager.getUser();
         if (stored && !stored.expired && stored.access_token !== staleToken) return stored;
+        replacing = stored?.access_token ?? staleToken;
         return manager.signinSilent();
       })
         .catch(async (error: unknown) => {
-          if (error instanceof ErrorResponse) await manager.removeUser();
+          if (!isRefusal(error)) return null;
+          // Without a shared lock another tab may have renewed meanwhile; a
+          // refusal of the old refresh token mustn't sign out its new tokens.
+          const stored = await manager.getUser();
+          if (!stored || stored.access_token === replacing) await manager.removeUser();
           return null;
         })
         .finally(() => {

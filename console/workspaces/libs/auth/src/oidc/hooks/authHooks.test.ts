@@ -318,7 +318,50 @@ describe("OIDC auth hooks", () => {
 
     await latest!.logout();
 
-    expect(assign).toHaveBeenCalledWith(SIGN_OUT_URL);
+    expect(assign).toHaveBeenCalledWith(`${SIGN_OUT_URL}?reauthenticate=1`);
     vi.restoreAllMocks();
+  });
+
+  it("keeps the session when the provider is only briefly unavailable", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
+    oidc.manager.signinSilent.mockRejectedValue(new ErrorResponse({ error: "temporarily_unavailable" }));
+    await mount();
+
+    await expect(latest!.getToken()).resolves.toBe("");
+    expect(oidc.manager.removeUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps a session another tab renewed when this tab's renewal is refused", async () => {
+    oidc.manager.getUser
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValue(signedIn({ access_token: "from-other-tab" }));
+    oidc.manager.signinSilent.mockRejectedValue(new ErrorResponse({ error: "invalid_grant" }));
+    await mount();
+
+    await latest!.getToken();
+    expect(oidc.manager.removeUser).not.toHaveBeenCalled();
+  });
+
+  it("carries the sign-in-again hint in the URL when storage refuses it", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    const assign = vi.fn();
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await mount();
+    await latest!.logout();
+    location.mockRestore();
+    setItem.mockRestore();
+
+    expect(assign).toHaveBeenCalledWith(`${SIGN_OUT_URL}?reauthenticate=1`);
+    await mount("?reauthenticate=1");
+    latest!.login("/");
+    expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" }, prompt: "login" });
   });
 });
