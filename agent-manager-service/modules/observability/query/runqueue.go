@@ -323,6 +323,14 @@ func (q runQueue) expire(ctx context.Context, now time.Time) error {
 	return nil
 }
 
+// expireRuns deletes the runs made before cutoff that ended and whose report amp-api confirmed; their totals go with
+// them.
+func expireRuns(ctx context.Context, db *gorm.DB, cutoff time.Time) (int64, error) {
+	res := db.WithContext(ctx).Where("state IN ? AND reported = ? AND created_at < ?", []string{runSuccess, runFailed}, true, cutoff).
+		Delete(&runRow{})
+	return res.RowsAffected, res.Error
+}
+
 // cut is s cut to at most n characters.
 func cut(s string, n int) string {
 	if r := []rune(s); len(r) > n {

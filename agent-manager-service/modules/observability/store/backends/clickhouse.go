@@ -130,7 +130,7 @@ var clickHouseSettings = []Setting{
 	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. observability-query keeps the scores of monitor runs as long, counted from their trace's start, and deletes older ones once an hour."},
+	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. observability-query keeps the scores of monitor runs as long, counted from their trace's start, and deletes older ones once an hour; it keeps ended runs and their totals 400 days, or as long if that is longer."},
 }
 
 // defaultTTLDays is how long ClickHouse keeps spans when ttl-days is unset.

@@ -706,3 +706,55 @@ func TestExpiredWaitingRunFailsTheMonitorsOtherWaitingRuns(t *testing.T) {
 		assert.True(t, next.TraceStart.Equal(scored.TraceEnd), "the next window starts where the scored run ended: %s, want %s", next.TraceStart, scored.TraceEnd)
 	})
 }
+
+// TestOldRunsAreDeletedWithTheirTotals: once an hour, an ended run amp-api confirmed that was made more than 400 days
+// ago, or the traces' retention if longer, is deleted with its totals. An old run amp-api hasn't confirmed, an old
+// pending run and a recent run stay. With no retention nothing is deleted.
+func TestOldRunsAreDeletedWithTheirTotals(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		ctx := context.Background()
+		clock := &testClock{t: dbx.Now()}
+		m := addMonitor(t, db, orgOne, monitorFuture, nil, clock.now())
+		old := clock.now().Add(-runRetention - time.Hour)
+		run := func(state string, reported bool, made time.Time) string {
+			t.Helper()
+			r := runRow{
+				ID: uuid.NewString(), OrgID: m.OrgID, MonitorID: m.ID, TraceStart: made.Add(-time.Hour), TraceEnd: made,
+				Evaluators: m.Evaluators, State: state, Reported: reported, CreatedAt: made,
+			}
+			require.NoError(t, db.Create(&r).Error)
+			require.NoError(t, db.Create(&runTotalRow{OrgID: m.OrgID, RunID: r.ID, DisplayName: "Speed", Hour: made.UTC().Truncate(time.Hour), Total: 1}).Error)
+			return r.ID
+		}
+		succeeded, failed := run(runSuccess, true, old), run(runFailed, true, old)
+		unconfirmed, pending := run(runSuccess, false, old), run(runPending, false, old)
+		recent := run(runSuccess, true, clock.now().Add(-runRetention+time.Hour))
+		ids := func() []string {
+			t.Helper()
+			var got []string
+			require.NoError(t, db.Model(&runRow{}).Order("id").Pluck("id", &got).Error)
+			return got
+		}
+		totalsOf := func(id string) int64 {
+			t.Helper()
+			var n int64
+			require.NoError(t, db.Model(&runTotalRow{}).Where("run_id = ?", id).Count(&n).Error)
+			return n
+		}
+		all := ids()
+
+		require.NoError(t, newTestScheduler(db, "q-0", clock).expireOld(ctx, clock.now()))
+		assert.Equal(t, all, ids(), "no retention keeps every run")
+		require.NoError(t, newTestScheduler(db, "q-0", clock).ExpireOld(runRetention+2*time.Hour).expireOld(ctx, clock.now()))
+		assert.Equal(t, all, ids(), "a longer retention keeps the runs as long")
+
+		require.NoError(t, newTestScheduler(db, "q-0", clock).ExpireOld(30*24*time.Hour).expireOld(ctx, clock.now()))
+		assert.ElementsMatch(t, []string{unconfirmed, pending, recent}, ids())
+		for _, id := range []string{succeeded, failed} {
+			assert.Zero(t, totalsOf(id), "the deleted run's totals go with it")
+		}
+		for _, id := range []string{unconfirmed, pending, recent} {
+			assert.Equal(t, int64(1), totalsOf(id), "a kept run keeps its totals")
+		}
+	})
+}
