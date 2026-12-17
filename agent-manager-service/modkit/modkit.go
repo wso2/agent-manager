@@ -475,6 +475,14 @@ type AgentIdentityClaim struct {
 	Value string `json:"value"`
 }
 
+// TrustedIssuer is an organization's identity provider whose tokens a gateway may trust.
+type TrustedIssuer struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Issuer      string `json:"issuer"`
+	Platform    bool   `json:"platform,omitempty"`
+}
+
 // Environment is an environment of an organization.
 type Environment struct {
 	ID           string    `json:"id"`
@@ -739,6 +747,8 @@ type CoreAPI interface {
 	GetModelEndpoint(ctx context.Context, orgID, handle string) (ModelEndpoint, error)
 	GetModelEndpointByID(ctx context.Context, orgID, id string) (ModelEndpoint, error)
 	ListModelEndpoints(ctx context.Context, orgID string) ([]ModelEndpoint, error)
+	// ListTrustedIssuers lists the organization's identity providers with issuers.
+	ListTrustedIssuers(ctx context.Context, orgID string) ([]TrustedIssuer, error)
 	// GetSubscriptionPlan and GetSubscriptionPlanByID are the plan with the
 	// handle or the id; ListSubscriptionPlans lists the organization's,
 	// deprecated ones included.

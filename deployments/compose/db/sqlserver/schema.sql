@@ -1439,6 +1439,37 @@ CREATE TABLE mod_ai_gateway_import_refused_templates (
     CONSTRAINT ck_mod_ai_gateway_import_refused_templates_1 CHECK (LEN(CONCAT(CAST(template_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
+-- module ai-gateway 003_mcp_proxy_issuers
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    issuer NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    audience NVARCHAR(1024) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_issuers_1 CHECK (audience IS NULL OR LEN(CONCAT(CAST(audience AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 512)
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_issuer_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name_length INT NOT NULL,
+    claims NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (LEN(CONCAT(CAST(tool_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_2 CHECK (ISJSON(claims, VALUE) = 1)
+);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscriptions (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1747,6 +1778,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'fdc43a0e99dda0236d6b489baf32ef6cf4c426668a69cc3b91fb29d9a28f8db9', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'7162c9b88e9de26b2849ae3c471e93d94eedc6bf1d916a98ca1937ac3a8f6276', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_mcp_proxy_issuers', N'e9b914f42c3cd88a3db337f6fa818ea7dfa77f0b40bcc9a5c1483e248d1e9622', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'31230a8d983af81375fa46da1bb95ce2ca24ef00fdef14b0ec9dd990d9883c55', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());

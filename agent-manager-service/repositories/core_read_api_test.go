@@ -533,3 +533,27 @@ func TestCoreReadAPIBuiltInEndpointOnceStored(t *testing.T) {
 	}
 	assert.Equal(t, 1, builtIns, "listed once")
 }
+
+func TestCoreReadAPIListTrustedIssuers(t *testing.T) {
+	ctx := context.Background()
+	secrets := testSecrets(t)
+	api := NewCoreReadAPI(db.GetDB(), secrets, &recordedAudit{})
+	idps := NewIdentityProviderRepository(db.GetDB(), secrets)
+	ou, other := newOrg(t), newOrg(t)
+	trusted := registeringIdentityProvider(ou, "entra")
+	trusted.DisplayName = "Entra"
+	trusted.Config.Issuer = "https://login.example.com/tenant/v2.0"
+	require.NoError(t, idps.Create(ctx, trusted))
+	require.NoError(t, idps.Create(ctx, registeringIdentityProvider(ou, "no-issuer")))
+	foreign := registeringIdentityProvider(other, "foreign")
+	foreign.Config.Issuer = "https://foreign.example.com/"
+	require.NoError(t, idps.Create(ctx, foreign))
+
+	got, err := api.ListTrustedIssuers(ctx, ou)
+	require.NoError(t, err)
+	assert.Equal(t, []modkit.TrustedIssuer{{Name: "entra", DisplayName: "Entra", Issuer: "https://login.example.com/tenant/v2.0"}}, got)
+
+	got, err = api.ListTrustedIssuers(modkit.WithOrgID(ctx, other), ou)
+	require.NoError(t, err)
+	assert.Empty(t, got, "another org's context lists nothing")
+}

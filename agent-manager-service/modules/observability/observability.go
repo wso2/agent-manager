@@ -128,6 +128,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	evaluationRoutes(rt)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
 	h.on(obsproto.KindKeySigned, keys.signed)
+	h.on(obsproto.KindNamesLookup, newNames(rt.Core(), rt.Logger()).lookup)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, hub: h, log: rt.Logger()}.agentDeleted)

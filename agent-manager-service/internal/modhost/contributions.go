@@ -455,6 +455,10 @@ func (unimplementedCore) ListModelEndpoints(context.Context, string) ([]modkit.M
 	return nil, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) ListTrustedIssuers(context.Context, string) ([]modkit.TrustedIssuer, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) GetSubscriptionPlan(context.Context, string, string) (modkit.SubscriptionPlan, error) {
 	return modkit.SubscriptionPlan{}, modkit.ErrNotImplemented
 }

@@ -51,6 +51,7 @@ type Server struct {
 	now     func() time.Time
 	module  moduleState
 	signer  *Signer
+	mcp     *mcpSetup
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -74,6 +75,9 @@ func (s *Server) ServeKeys(signer *Signer) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.observabilityQueryRoutes(mux)
+	if s.mcp != nil {
+		s.mcpRoutes(mux, s.logged(mux))
+	}
 	return s.logged(s.cors(mux))
 }
 
@@ -116,28 +120,14 @@ func scopeFrom(ctx context.Context) store.Scope {
 }
 
 // authorized runs h with the scope of the request: the organization of its
-// user token, and the project and agent it names. It answers 503 while the
-// module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one that may not read traces, and 400 when the project or
-// agent is missing.
+// user token, and the project and agent it names. It refuses a request
+// signIn refuses, as refuse says, and answers 400 when the project or agent
+// is missing.
 func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.module != nil && s.module.Off() {
-			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
-			return
-		}
-		orgID, err := s.users.verify(bearer(r), s.now())
-		switch {
-		case errors.Is(err, errPermission):
-			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-			writeError(w, http.StatusForbidden, "the permission to read traces is required")
-			return
-		case errors.Is(err, errNoKeys):
-			writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
-			return
-		case err != nil:
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			writeError(w, http.StatusUnauthorized, "a valid user token is required")
+		orgID, err := s.signIn(r)
+		if err != nil {
+			refuse(w, err, "")
 			return
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
@@ -154,6 +144,37 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 			e.org, e.agent = sc.OrgID, sc.AgentID
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, sc)))
+	}
+}
+
+// errOff is any request while the module is off.
+var errOff = errors.New("the observability module is off")
+
+// signIn is the organization of the request's user token. It fails with
+// errOff while the module is off, and as verify fails.
+func (s *Server) signIn(r *http.Request) (string, error) {
+	if s.module != nil && s.module.Off() {
+		return "", errOff
+	}
+	return s.users.verify(bearer(r), s.now())
+}
+
+// refuse answers a request signIn refused with err: 503 while the module is
+// off or there are no keys to check a token with, 401 without a valid token,
+// and 403 to one that may not read traces. challenge is added to the
+// WWW-Authenticate header.
+func refuse(w http.ResponseWriter, err error, challenge string) {
+	switch {
+	case errors.Is(err, errOff):
+		writeError(w, http.StatusServiceUnavailable, "the observability module is off")
+	case errors.Is(err, errPermission):
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`+challenge)
+		writeError(w, http.StatusForbidden, "the permission to read traces is required")
+	case errors.Is(err, errNoKeys):
+		writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
+	default:
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`+challenge)
+		writeError(w, http.StatusUnauthorized, "a valid user token is required")
 	}
 }
 

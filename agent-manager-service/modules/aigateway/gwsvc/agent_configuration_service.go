@@ -119,6 +119,7 @@ type agentConfigurationService struct {
 	envVariableRepo           gwrepo.AgentEnvConfigVariableRepository
 	llmProviderRepo           gwrepo.LLMProviderRepository
 	mcpProxyRepo              gwrepo.MCPProxyRepository
+	mcpIssuerRepo             gwrepo.MCPProxyIssuerRepository
 	gatewayRepo               gwrepo.GatewayRepository
 	llmProxyService           *LLMProxyService
 	mcpProxyService           *MCPProxyService
@@ -799,6 +800,7 @@ func NewAgentConfigurationService(
 	envVariableRepo gwrepo.AgentEnvConfigVariableRepository,
 	llmProviderRepo gwrepo.LLMProviderRepository,
 	mcpProxyRepo gwrepo.MCPProxyRepository,
+	mcpIssuerRepo gwrepo.MCPProxyIssuerRepository,
 	gatewayRepo gwrepo.GatewayRepository,
 	llmProxyService *LLMProxyService,
 	mcpProxyService *MCPProxyService,
@@ -819,6 +821,7 @@ func NewAgentConfigurationService(
 		envVariableRepo:           envVariableRepo,
 		llmProviderRepo:           llmProviderRepo,
 		mcpProxyRepo:              mcpProxyRepo,
+		mcpIssuerRepo:             mcpIssuerRepo,
 		gatewayRepo:               gatewayRepo,
 		llmProxyService:           llmProxyService,
 		mcpProxyService:           mcpProxyService,
@@ -1212,6 +1215,10 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
 		return nil, err
 	}
+	identity, err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentID, proxiesByEnv)
+	if err != nil {
+		return nil, err
+	}
 
 	envs, err := ListEnvironments(ctx, s.ocClient, ouID)
 	if err != nil {
@@ -1254,7 +1261,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	// carries a resolvable reference and stays reachable from ReconcileMCPBindingsForProxy.
 	// It cannot be part of the literal above: agent_mcp_config_proxy's composite foreign
 	// key requires the configuration row to exist first.
-	if err := s.setConfigMCPProxy(ctx, config, soleMCPProxyUUID(proxiesByEnv)); err != nil {
+	if err := s.connectConfigToProxy(ctx, ouID, config, proxiesByEnv, identity); err != nil {
 		s.cleanupMCPConfig(ctx, config.UUID, ouID)
 		return nil, err
 	}
@@ -1952,6 +1959,43 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 		return nil, agentErr
 	}
 
+	// Proxies are resolved and the agent's identity checked before anything is persisted, so a refused update
+	// leaves nothing applied.
+	var proxiesByEnv map[string]*gwmodels.MCPProxy
+	if req.EnvMappings != nil {
+		proxiesByEnv = make(map[string]*gwmodels.MCPProxy, len(req.EnvMappings))
+		for envName, envMapping := range req.EnvMappings {
+			if _, exists := envMap[envName]; !exists {
+				return nil, fmt.Errorf("%w: %s", gwerr.ErrEnvironmentNotFound, envName)
+			}
+			proxyHandle := strings.TrimSpace(envMapping.ProviderName)
+			if proxyHandle == "" {
+				return nil, fmt.Errorf("%w: MCP proxy is required for environment %s", httpx.ErrInvalidInput, envName)
+			}
+			proxy, err := s.mcpProxyRepo.GetByHandle(ctx, proxyHandle, ouID)
+			if err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return nil, fmt.Errorf("MCP proxy for environment %s not found: %w", envName, gwerr.ErrMCPProxyNotFound)
+				}
+				return nil, fmt.Errorf("failed to validate MCP proxy for environment %s: %w", envName, err)
+			}
+			if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
+				return nil, err
+			}
+			proxiesByEnv[envName] = proxy
+		}
+		if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
+			return nil, err
+		}
+		// shortcut: an update that moves the connection to another proxy writes its per-environment rows (with core
+		// calls between them) before the reference, so it is checked here only, not under the proxy lock as a create
+		// is; an issuer removed meanwhile leaves the agent refused at the gateway (fail-closed). Upgrade if updates
+		// that change the proxy become common.
+		if _, err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentName, proxiesByEnv); err != nil {
+			return nil, err
+		}
+	}
+
 	nameChanged := req.Name != "" && req.Name != existingConfig.Name
 	if req.Name != "" {
 		existingConfig.Name = req.Name
@@ -1985,31 +2029,6 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 			}
 		}
 		return s.GetMCP(ctx, existingConfig.UUID, ouID, projectName, agentName)
-	}
-
-	proxiesByEnv := make(map[string]*gwmodels.MCPProxy, len(req.EnvMappings))
-	for envName, envMapping := range req.EnvMappings {
-		if _, exists := envMap[envName]; !exists {
-			return nil, fmt.Errorf("%w: %s", gwerr.ErrEnvironmentNotFound, envName)
-		}
-		proxyHandle := strings.TrimSpace(envMapping.ProviderName)
-		if proxyHandle == "" {
-			return nil, fmt.Errorf("%w: MCP proxy is required for environment %s", httpx.ErrInvalidInput, envName)
-		}
-		proxy, err := s.mcpProxyRepo.GetByHandle(ctx, proxyHandle, ouID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, fmt.Errorf("MCP proxy for environment %s not found: %w", envName, gwerr.ErrMCPProxyNotFound)
-			}
-			return nil, fmt.Errorf("failed to validate MCP proxy for environment %s: %w", envName, err)
-		}
-		if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
-			return nil, err
-		}
-		proxiesByEnv[envName] = proxy
-	}
-	if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
-		return nil, err
 	}
 
 	existingEnvMap := make(map[string]*gwmodels.EnvAgentMCPMapping, len(existingConfig.EnvMCPMappings))

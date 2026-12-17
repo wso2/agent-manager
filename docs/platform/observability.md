@@ -188,6 +188,25 @@ The folder runs no credential step and no bundled ClickHouse. observability-quer
 
 Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
 
+### On Kubernetes
+
+On Kubernetes the data plane installs from a chart of its own, [`deployments/helm/amp-observability`](../../deployments/helm/amp-observability/README.md), in another namespace or cluster than the product chart's Agent Manager. It is the same data plane as the `observability` folder above, with the same settings and the same one connection to Agent Manager:
+
+1. In the product chart, give the internal server a certificate for the host the data plane connects to (`internalTls.existingSecret`), and turn the module on with the addresses agents and browsers reach (`modules.observability.otlpUrl` and `queryUrl`).
+2. Make observability-query's credential once with `amp module credential observability observability-query --out <file>` in the running Agent Manager pod, and put it in a Secret in the data plane's namespace; the chart's README has the commands.
+3. Install the chart with Agent Manager's internal address (`agentManager.internalUrl`), the CA that signed its certificate (`agentManager.caSecret`), the credential's Secret, and the data-plane settings below under `config`, such as `query.keys-url` and `query.allowed-origins`, or `query.core-host`.
+
+| In the Compose folder | In the chart |
+|---|---|
+| `observability-init`, which writes each reader's files into its own volume | An init Job before every install, upgrade and rollback, which writes them into a Secret per reader; passwords are kept |
+| `observability-migrate` | A schema Job on every install and upgrade |
+| `observability-signing`, observability-query's key volume | One Secret, made once, that every copy of observability-query mounts |
+| `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |
+| `SSL_CERT_FILE` for a company CA | `agentManager.caSecret` |
+| Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its four passwords in a Secret |
+
+The chart's README covers each value, exposing the collector and observability-query with an Ingress or a LoadBalancer, your own ClickHouse, and the Secrets that stay after `helm uninstall`.
+
 ## Data-plane settings
 
 `amp-observability` reads its settings from `MODULE_OBSERVABILITY_<KEY>` or `MODULE_OBSERVABILITY_<KEY>_FILE` (the file's content), which win, and from the YAML file `--config` names. Passwords are set only through `_FILE`, never in the settings file. `init` copies each reader's settings into its folder (`query/settings.yaml`, `migrate/settings.yaml`), without passwords. In the Compose stack, `observability-init` reads [`observability.yaml`](../../deployments/compose/observability.yaml), where you set these keys, and `docker-compose.yml` sets the ones only Compose knows (file owners, where `amp-api` is, its consoles' origins and the skipped check of its self-signed certificate) on its environment.
@@ -217,7 +236,9 @@ Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp
 | `query.key-manager-jwks-url` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_JWKS_URL` |  | serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key-manager-issuer; set it when that address can't be reached from here. |
 | `query.key-manager-issuer` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER` | `amp-file-auth` | serve: the issuers of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_ISSUER. The default is file login's, whose tokens the core's public keys check. An http or https URL is an identity provider's issuer: its tokens are checked with the keys its discovery document (/.well-known/openid-configuration) names, so file login's issuer must not be one. |
 | `query.key-manager-audience` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE` | `urn:wso2:amp` | serve: the audiences of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_AUDIENCE; a token needs one of them. The default is file login's. |
-| `query.channel-url` | `MODULE_OBSERVABILITY_QUERY_CHANNEL_URL` |  | serve: amp-api's channel address on its internal port, wss only (wss://amp-api:9243/api/internal/v1/ws/observability/connect); observability-query opens one WebSocket there, with its credential in a header, and gets the span keys to sign and the agents whose spans to delete, and sends the store's health over it. |
+| `query.public-url` | `MODULE_OBSERVABILITY_QUERY_PUBLIC_URL` |  | serve: observability-query's address as MCP clients reach it, https (http only on localhost), with no path (https://obs.example.com). Its MCP server is this address with /mcp added, and user tokens for that audience are accepted too. |
+| `query.mcp-authorization-server` | `MODULE_OBSERVABILITY_QUERY_MCP_AUTHORIZATION_SERVER` |  | serve: the sign-in server MCP clients get a token for observability-query's MCP server from, https (http only on localhost), such as the identity provider's issuer; needs query.public-url. Set, /.well-known/oauth-protected-resource/mcp names it and a 401 from /mcp points there. Unset, an MCP client must bring a token it already has. observability-query creates no client at the sign-in server. |
+| `query.channel-url` | `MODULE_OBSERVABILITY_QUERY_CHANNEL_URL` |  | serve: amp-api's channel address on its internal port, wss only (wss://amp-api:9243/api/internal/v1/ws/observability/connect); observability-query opens one WebSocket there, with its credential in a header, and gets the span keys to sign and the agents whose spans to delete, sends the store's health, and looks up the project and agent names of MCP tool calls over it. |
 | `query.credential-file` | `MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE` |  | serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out), which opens the channel. |
 | `query.core-insecure-skip-verify` | `MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY` | `false` | serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the channel URL's host. |
 
@@ -296,6 +317,16 @@ observability-query checks the token itself: its signature, issuer, audience and
 
 observability-query answers browsers only from the origins in `query.allowed-origins` (on one machine, `THUNDER_CORS_ORIGINS` in `.env`: the console's, as `make up` and `make console` serve it; in hybrid mode, the one `query.core-host` stands for). It takes a token from the `Authorization` header only, never from a cookie, and the console sends it none.
 
+### From an MCP client
+
+observability-query serves the trace tools `list_traces`, `get_traces`, `get_trace_details` and `get_span_details` at `/mcp` on its port, for an MCP client such as an AI coding assistant. Each tool takes `project_name` and `agent_name`, as Agent Manager's own MCP tools do, and runs the trace route it is named after: the same token check, the same permission (`observability:trace:read`) and the same limits. Finding the agent by name also needs `project:read` and `agent:read`, as reading them in Agent Manager does. The organization is always the token's. The access log has a line for each `/mcp` request and one for each read a tool makes, as for any read.
+
+1. The client sends its user token in the `Authorization` header. A request without one that may read traces is refused as a read is, and also while the module is off.
+2. observability-query asks `amp-api` over [the channel](#the-channel-to-amp-api) for the IDs of the project and the agent in the token's organization. Only the organization and the two names go to `amp-api`, never trace data or the token. It keeps the answer for a minute, and a not found for 10 seconds. `amp-api` runs at most 8 lookups at once and answers any more with an error to try again.
+3. It reads the traces with the IDs and returns them straight to the client.
+
+Find the names with Agent Manager's MCP tools (`list_project_agent_pairs`) or in the console. A name the organization doesn't have is a tool error. For a client to sign in by itself, set `query.public-url` to observability-query's address as the client reaches it and `query.mcp-authorization-server` to your identity provider's issuer, then register the client at the identity provider (observability-query creates none). Tokens for `<query.public-url>/mcp` are then accepted when their issuer is in `query.key-manager-issuer`; give them the scopes `amp:observability:trace:read`, `amp:project:read` and `amp:agent:read`. Without these settings, a client must send a token it already has. Trace text is recorded from agents and their users, so the tools tell the client to treat it as untrusted.
+
 ### With an identity provider
 
 With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle). For the bundled ThunderID:
@@ -311,7 +342,7 @@ observability-query shares no network with ThunderID, so it reaches ThunderID's 
 ## How the key is checked
 
 - observability-query makes an ECDSA P-256 key pair on its first start and saves the private key at `query.signing-key-file` (`/amp/signing/signing-key.pem`), mode 0600 in a 0700 folder, in the `observability-signing` volume, which no other container mounts, `observability-init` included. The image makes that folder owned by uid 1000, the user Compose runs observability-query as, so a new volume starts with that owner and mode; run it as another user and give the folder to that user. Later starts load it, and refuse a file others may read or its group may change. The private key is never logged, sent or served. **Back up that volume**: with a new signing key, every span key signed before it is refused, and each agent needs a new one.
-- A plane has one signing key, and every copy of observability-query in it must load the same file: the collector reads `/keys` from whichever copy answers, so a span key signed by a copy with another key gets 401. With Compose there is one copy, and the volume keeps its key. On Kubernetes, make the key once (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out signing-key.pem`), keep it in a Secret, and mount that Secret read-only at `/amp/signing` in every copy, with `defaultMode: 0440` and the pod's `fsGroup: 1000`, so the user observability-query runs as can read it. A copy that finds no key in that read-only folder can't make one, so it doesn't start.
+- A plane has one signing key, and every copy of observability-query in it must load the same file: the collector reads `/keys` from whichever copy answers, so a span key signed by a copy with another key gets 401. With Compose there is one copy, and the volume keeps its key. On Kubernetes, [the data plane's chart](../../deployments/helm/amp-observability/README.md) makes the key once, keeps it in a Secret, and mounts that Secret read-only at `/amp/signing` in every copy, readable by the user observability-query runs as. A copy that finds no key in that read-only folder can't make one, so it doesn't start.
 - observability-query serves the public key, a JWK Set with no sign-in, at `http://observability-query:8080/keys`, on the internal `observability-keys` network that only it and the collector join; it is never published. While the module is off it serves no key.
 - The collector reads that URL (`collector.keys-url`) when it first checks a key, keeps the keys for 5 minutes, and reads it again sooner for a key whose `kid` it doesn't know. It has no other copy: while observability-query is down, the collector refuses every span once its keys are 5 minutes old, until observability-query is back. Nothing a request does makes observability-query or the collector call `amp-api`.
 - A key is accepted when one of those public keys verifies its signature (ES256), its issuer is `amp-obs-plane`, and it hasn't expired. The audience isn't checked. Anything else, such as a user token or a key `amp-api` signed, gets 401.
@@ -363,6 +394,8 @@ The message kinds:
 | `key.sign` | `amp-api` | A call waits for an agent's span key: sign it. Dropped unsent once the call's wait has ended |
 | `key.signed` | observability-query | The signed span key, sealed to the waiting call |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
+| `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? It asks for no confirmation |
+| `names.found` | `amp-api` | The project's and the agent's IDs, `not_found`, or `unavailable` when amp-api can't look them up just now, on the connection the lookup came on |
 | `confirm` | either | The message with this ID was handled |
 
 `amp-api` allows a data plane 30 connections a minute, and refuses a message from the data plane over 64 KiB.
