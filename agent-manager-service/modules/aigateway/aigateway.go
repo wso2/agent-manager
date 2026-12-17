@@ -39,6 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
@@ -76,7 +77,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
 		},
 		Subscribes: []string{
-			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
 			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventSubscriptionPlanDeleted,
 			subplanv1.SubscriptionChanged.Name(),
@@ -149,6 +150,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
+	if gw.MCPProbe != nil {
+		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+	}
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// The same count in the caller's transaction, for a plan being deleted under its lock.
@@ -164,6 +168,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribePlanDeletions(rt, broadcaster)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
 		gwsvc.NewGatewayEventsService(gw.EventHub)))
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
@@ -177,6 +182,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	// The AI Hub lists A2A agents on API portals as the gateway serves them: it reads them from this module.
 	modkit.Provide(rt, agentcatalogv1.ID, agentcatalogv1.Catalog(gw.AgentCatalog))
+	subscribeAgentIdentity(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
