@@ -498,7 +498,7 @@ DW = 360
 dx = 60
 deferred = [
     ("d_eval", "Evaluation alerts", "alerts",
-     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs, their totals and the scores live in observability-query's own database."),
+     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs and their totals live in observability-query's own database, and the scores in ClickHouse beside the spans."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -870,7 +870,7 @@ def render_svg(viewbox=None, width=None):
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
     ob = area_boxes["obs"]
-    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Span content is in the trace store, outside this database.</text>')
+    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Spans and scores are in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]

@@ -103,7 +103,16 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	// Scores are kept as long as the store keeps their traces, and runs at least as long.
+	// Scores are read as the reader login and saved as the scorer login, which may only insert them.
+	scores, ok := traces.(store.ScoreStore)
+	if !ok || b.Scorer == nil {
+		return fmt.Errorf("observability: the %s store keeps no scores", b.Name)
+	}
+	scorer, err := b.Scorer(config)
+	if err != nil {
+		return err
+	}
+	// Runs are kept at least as long as the store keeps traces and their scores.
 	var retention time.Duration
 	if b.Retention != nil {
 		if retention, err = b.Retention(config); err != nil {
@@ -171,7 +180,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
 		Addr: cmp.Or(config("query.listen"), defaultListen),
-		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db).
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db, scores).
 			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -188,7 +197,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return err
 	}
 	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
-	worker, err := query.NewRunWorker(db, settings, traces, runners, runReports.Send, channel.Off, batch, log)
+	worker, err := query.NewRunWorker(db, scorer, b.Name, settings, traces, runners, runReports.Send, channel.Off, batch, log)
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
@@ -217,9 +226,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	// amp-api shows an open channel as connected, so it opens once reads get in.
 	var deleter *query.Deleter
 	if cleaner != nil {
-		deleter = query.NewDeleter(cleaner, db, log)
+		deleter = query.NewDeleter(cleaner, log)
 	} else {
-		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
+		log.Warn("observability-query: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in amp-api until one is set")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.AgentDeletes(settings, deleter))
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)

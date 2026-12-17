@@ -474,8 +474,8 @@ services:
   # start in its signing folder, and serves the public key at /keys with no
   # sign-in, for the collector. Over the WebSocket it is told whose spans to
   # delete and which span keys to sign, and reports the store's health. The
-  # only holder of the store's reader and cleaner logins and of the signing
-  # key; it never mounts amp-api's data.
+  # only holder of the store's reader, cleaner and scorer logins and of the
+  # signing key; it never mounts amp-api's data.
   observability-query:
     <<: *observability-image
     user: *query-user
@@ -483,6 +483,7 @@ services:
     environment:
       MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
     ports:
       - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
     cap_drop: [ALL]

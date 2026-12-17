@@ -46,17 +46,15 @@ const (
 	storeCheckTimeout = 4 * time.Second
 )
 
-// Deleter deletes the scores and spans of the deleted agents amp-api names on the channel: the scores from the plane's
-// database, the spans as the cleaner login.
+// Deleter deletes the scores and spans of the deleted agents amp-api names on the channel, as the cleaner login.
 type Deleter struct {
 	cleaner store.Cleaner
-	db      *gorm.DB
 	log     *slog.Logger
 }
 
-// NewDeleter deletes scores from db and spans through cleaner.
-func NewDeleter(cleaner store.Cleaner, db *gorm.DB, log *slog.Logger) *Deleter {
-	return &Deleter{cleaner: cleaner, db: db, log: log}
+// NewDeleter deletes scores and spans through cleaner.
+func NewDeleter(cleaner store.Cleaner, log *slog.Logger) *Deleter {
+	return &Deleter{cleaner: cleaner, log: log}
 }
 
 // AgentDeletes handles agent.deleted: settings drops the agent's monitors, then deleter, when there is a cleaner login,
@@ -83,7 +81,7 @@ func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error 
 	}
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 	defer cancel()
-	if err := deleteAgentScores(ctx, d.db, agent.OrgID, agent.AgentID); err != nil {
+	if err := d.cleaner.DeleteAgentScores(ctx, agent.OrgID, agent.AgentID); err != nil {
 		return fmt.Errorf("deleting the scores of agent %s in organization %s: %w", agent.AgentID, agent.OrgID, err)
 	}
 	if err := d.cleaner.DeleteAgent(ctx, agent.OrgID, agent.AgentID); err != nil {

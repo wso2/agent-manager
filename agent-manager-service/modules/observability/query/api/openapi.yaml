@@ -12,15 +12,15 @@ info:
     monitor's schedule and keeps them in its own database. Monitors themselves are
     created and changed in Agent Manager, and a run is rerun there too.
 
-    A run scores traces, and observability-query keeps each score in its own database, one
-    row per monitor, evaluator, trace and span; the trace store holds no score. When a
-    trace or span was scored more than once by a monitor's evaluator, the row holds the
-    score made last. The routes that show single scores, the score filter and the chart by
-    trace or minute read those rows. The routes that show sums, a monitor's summary, chart
+    A run scores traces, and observability-query keeps each score in the trace store beside
+    the spans, one row per organization, agent, monitor, evaluator, trace and span; no score
+    is a span. When a trace or span was scored by more than one run of a monitor's
+    evaluator, the row of the run made last is kept. The routes that show single scores,
+    the score filter and the chart by trace or minute read those rows. The routes that show sums, a monitor's summary, chart
     by hour, day or week and breakdown, read the totals each run keeps per evaluator, span
     label and hour of trace starts; of the runs over one window only the newest that
     succeeded counts, so a rerun replaces the run it repeats. A score is shown only while
-    its monitor exists, and is deleted when its trace is older than the traces' retention.
+    its monitor exists, and expires with its trace's spans.
     Reading scores needs the permission to read scores (`amp:observability:score:read`)
     besides the one to read traces.
 
@@ -51,10 +51,8 @@ paths:
         trace ID. Set filters combine with AND. To read the next page, send the previous
         page's `pagination.nextCursor` as `cursor` with the same project, agent,
         window, sort and filters. Every trace has its models, tools, failed tools and MCP servers.
-        With a score filter, the matching trace IDs are read from the stored scores first, at
-        most 5000 a request, then those traces from the trace store: a page may then hold
-        fewer traces than `limit`, even none, and still have a `nextCursor`, and it has no
-        `total`.
+        With a score filter, only the traces with a matching score are listed, and the list
+        pages as it does without one.
       operationId: listTraces
       parameters:
         - $ref: "#/components/parameters/projectId"

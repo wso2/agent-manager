@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
 const (
@@ -164,9 +166,9 @@ func (r runnerRow) result() (float64, int, bool) {
 
 // check keeps the answer's rows that are the batch's own: an evaluator of the run at its level, a trace of the batch,
 // a span of that trace for a span score, and exactly one of a score from 0 to 1, a skip reason or an error. Text is
-// cut and holds no judge key. Each kept row becomes a score table row made at now. It also counts, for each
+// cut and holds no judge key. Each kept row becomes a score of the run, kept at now. It also counts, for each
 // evaluator, the traces that got nothing back.
-func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log *slog.Logger) ([]scoreRow, batchTally) {
+func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log *slog.Logger) ([]store.Score, batchTally) {
 	evals := map[string]runEvaluator{}
 	for _, e := range rw.evaluators {
 		evals[e.Name] = e
@@ -180,12 +182,12 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 	type traceKey struct{ evaluator, trace string }
 	seen := map[rowKey]bool{}
 	answered := map[traceKey]bool{}
-	var rows []scoreRow
+	var rows []store.Score
 	// row is a score of ev for tr's span, or for tr itself when spanID is empty.
-	row := func(ev runEvaluator, tr *sentTrace, spanID string) scoreRow {
-		return scoreRow{
-			OrgID: rw.scope.OrgID, ProjectID: rw.scope.ProjectID, AgentID: rw.scope.AgentID, MonitorID: rw.run.MonitorID,
-			RunID: rw.run.ID, Evaluator: ev.Name, Level: ev.Level, TraceID: tr.id, SpanID: spanID, TraceStart: tr.start, ScoredAt: now,
+	row := func(ev runEvaluator, tr *sentTrace, spanID string) store.Score {
+		return store.Score{
+			MonitorID: rw.run.MonitorID, RunID: rw.run.ID, RunCreatedAt: rw.run.CreatedAt, Evaluator: ev.Name, Level: ev.Level,
+			TraceID: tr.id, SpanID: spanID, TraceStart: tr.start, ScoredAt: now,
 		}
 	}
 	for _, raw := range ans.Scores {
@@ -229,8 +231,7 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		c := b.count(ev.Name, sc.SpanLabel, tr)
 		switch kind {
 		case resultScore:
-			ppm := toPPM(value)
-			sc.ScorePPM = &ppm
+			sc.Value = &value
 			sc.Explanation = cleanText(r.Explanation, rw.key, maxScoreText)
 			c.scored++
 			c.sum += value

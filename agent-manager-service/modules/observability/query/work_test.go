@@ -77,7 +77,7 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	traces.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
 	traces.Add(store.Scope{OrgID: "org-b", AgentID: "x"}, store.Trace{TraceID: "ty"}, store.SpanDetails{SpanID: "s"})
 	log, logs := jsonLog()
-	d := NewDeleter(cleaner, planeDB(t), log)
+	d := NewDeleter(cleaner, log)
 	ctx := context.Background()
 	if err := d.AgentDeleted(ctx, agentDeleted("m1", "org-a", "x")); err != nil {
 		t.Fatal(err)
@@ -103,6 +103,39 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), "store down") {
 		t.Errorf("the deleter logged the store's error itself:\n%s", logs.String())
+	}
+}
+
+// TestDeletedAgentsScoresAreGone: an agent.deleted message deletes the agent's scores and keeps other agents' and
+// other organizations'; deleting it again succeeds.
+func TestDeletedAgentsScoresAreGone(t *testing.T) {
+	ctx, cleaner, monitor := context.Background(), memory.New(), uuid.NewString()
+	gone := store.Scope{OrgID: uuid.NewString(), ProjectID: uuid.NewString(), AgentID: uuid.NewString()}
+	sameOrg, otherOrg := gone, gone
+	sameOrg.AgentID, otherOrg.OrgID = uuid.NewString(), uuid.NewString()
+	scopes := []store.Scope{gone, gone, sameOrg, otherOrg}
+	half := 0.5
+	for n, sc := range scopes {
+		require.NoError(t, cleaner.WriteScores(ctx, sc, []store.Score{{
+			MonitorID: monitor, RunID: uuid.NewString(), RunCreatedAt: testNow, Evaluator: "Speed", Level: levelTrace,
+			TraceID: traceID(n), TraceStart: testNow, ScoredAt: testNow, Value: &half,
+		}}))
+	}
+	left := func() []string {
+		var ids []string
+		for n, sc := range scopes {
+			rows, err := cleaner.TraceScores(ctx, sc, []string{monitor}, []string{traceID(n)}, time.Time{}, time.Time{})
+			require.NoError(t, err)
+			for _, r := range rows {
+				ids = append(ids, r.TraceID)
+			}
+		}
+		return ids
+	}
+	d := NewDeleter(cleaner, slog.New(slog.DiscardHandler))
+	for range 2 {
+		require.NoError(t, d.AgentDeleted(ctx, agentDeleted(uuid.NewString(), gone.OrgID, gone.AgentID)))
+		assert.Equal(t, []string{traceID(2), traceID(3)}, left())
 	}
 }
 
@@ -160,7 +193,7 @@ func TestDeleterOverTheChannel(t *testing.T) {
 	f, c, _ := newFakeAmp(t)
 	cleaner := &failingCleaner{Store: memory.New(), fail: "y", failures: 2}
 	cleaner.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
-	c.Handle(obsproto.KindAgentDeleted, NewDeleter(cleaner, planeDB(t), slog.New(slog.DiscardHandler)).AgentDeleted)
+	c.Handle(obsproto.KindAgentDeleted, NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
 	run(t, c)
 	ws := f.accepted(t)
 	confirmed := map[string]int{}

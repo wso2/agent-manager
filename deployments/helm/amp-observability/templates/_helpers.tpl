@@ -207,7 +207,7 @@ value to set.
 {{- fail "config.clickhouse.url is required with clickhouse.bundled=false: your ClickHouse's HTTP(S) URL, https://clickhouse.example.com:8443." -}}
 {{- end -}}
 {{- if not $ch.existingSecret -}}
-{{- fail "clickhouse.existingSecret is required with clickhouse.bundled=false: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password and writer-password (README.md)." -}}
+{{- fail "clickhouse.existingSecret is required with clickhouse.bundled=false: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password, scorer-password and writer-password (README.md)." -}}
 {{- end -}}
 {{- end -}}
 {{- /* The keys that check users' tokens, as serve checks them. */ -}}
