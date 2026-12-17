@@ -468,14 +468,15 @@ paths:
       tags: [scores]
       summary: A monitor's scores over time
       description: |
-        Each evaluator's scores of the traces that start in the window. At `trace`
-        granularity a point is one trace, at its start; at `minute` it is the traces that
-        start in that minute. Both are read from the stored scores: `count` is the scores,
-        `skippedCount` those with no value. At `hour`, `day` or `week` (weeks start on
-        Monday, in UTC) a point is the traces that start then, read from the run totals:
-        `count` is every trace or span the evaluator was given, `skippedCount` those it
-        skipped or failed on. Without `granularity`, a point is one trace while the window
-        has from 1 to 50 such points; else a point is a minute up to a 3-hour window, an
+        Each evaluator's scores over the window. At `trace` granularity a point is one
+        trace that starts in the window, at its start; at `minute` it is the traces that
+        start in that minute of the window. Both are read from the stored scores: `count`
+        is the scores, `skippedCount` those with no value. At `hour`, `day` or `week`
+        (weeks start on Monday, in UTC) a point is the traces that start then, in the
+        whole hours the window touches, also the part of the first hour before the window,
+        read from the run totals: `count` is every trace or span the evaluator was given,
+        `skippedCount` those it skipped or failed on. Without `granularity`, a point is one
+        trace while the window has from 1 to 50 such points; else a point is a minute up to a 3-hour window, an
         hour up to 7 days, a day up to 28 days, else a week. A window of up to 3 hours with
         no stored score left, as after its traces expired, is shown by hour. At most 10000
         points are sent; `truncated` says when more were left out.

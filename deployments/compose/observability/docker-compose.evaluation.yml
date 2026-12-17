@@ -1,6 +1,6 @@
 # Evaluation in hybrid mode: adds an evaluation runner to the data plane on
 # its own machine, so monitor runs are scored. Not in the release bundle: the
-# runner's image is built from a checkout, with
+# runner's image is built from a checkout, from the repository's root, with
 # `make -C evaluation-job docker-build TAG=dev`, or named in
 # AMP_EVALUATION_RUNNER_IMAGE. Add this file from this directory:
 #

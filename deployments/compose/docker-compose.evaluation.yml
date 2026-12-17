@@ -1,8 +1,8 @@
 # Evaluation, for a source checkout: adds an evaluation runner to the
 # observability data plane, so monitor runs are scored. Not in the release
-# bundle: the runner's image is built from this checkout, with
-# `make -C evaluation-job docker-build TAG=dev`. Add this file with
-# COMPOSE_PROFILES=observability, from this directory:
+# bundle: the runner's image is built from this checkout, from the
+# repository's root, with `make -C evaluation-job docker-build TAG=dev`. Add
+# this file with COMPOSE_PROFILES=observability, from this directory:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml \
 #     -f docker-compose.evaluation.yml up -d --build --wait

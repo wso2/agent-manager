@@ -189,14 +189,22 @@ func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
 // login that may insert scores.
 var errNoScorer = errors.New("observability: clickhouse.scorer-user is not set (" + EnvName("clickhouse.scorer-user") + "); observability-query saves scores as that login")
 
+// errNoScorerPassword refuses a scorer login without its password, which
+// would fail only at the first save of a run's scores.
+var errNoScorerPassword = errors.New("observability: set clickhouse.scorer-password with clickhouse.scorer-user (" +
+	EnvName("clickhouse.scorer-password") + ", " + EnvName("clickhouse.scorer-user") + ")")
+
 // clickHouseScorer is the ClickHouse score store as the scorer login.
 func clickHouseScorer(config func(string) string) (store.ScoreStore, error) {
-	user := config("clickhouse.scorer-user")
-	if user == "" {
+	user, password := config("clickhouse.scorer-user"), config("clickhouse.scorer-password")
+	switch {
+	case user == "":
 		return nil, errNoScorer
+	case password == "":
+		return nil, errNoScorerPassword
 	}
 	s, err := clickhouse.New(clickhouse.Config{
-		URL: config("clickhouse.url"), Database: config("clickhouse.database"), User: user, Password: config("clickhouse.scorer-password"),
+		URL: config("clickhouse.url"), Database: config("clickhouse.database"), User: user, Password: password,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("observability: %w", err)
