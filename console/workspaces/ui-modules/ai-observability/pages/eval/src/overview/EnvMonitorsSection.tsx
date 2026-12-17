@@ -18,9 +18,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useScoreAccess } from "../hooks/useScoreAccess";
-import { OverviewCardHeader } from "@agent-management-platform/shared-component";
-import { Box, Button, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
-import { MonitorCheck, Plus } from "@wso2/oxygen-ui-icons-react";
+import {
+    OverviewCardHeader,
+    OverviewCardLoading,
+    OverviewEmptyState,
+} from "@agent-management-platform/shared-component";
+import { Box, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
+import { MonitorCheck } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
     isQueryUnreachable,
@@ -231,56 +235,27 @@ const MonitorRow: React.FC<MonitorProps> = (props) => {
 
 /**
  * In place of the scores while the agent has no monitor: what a monitor does, and for
- * those who may, a button to create one.
+ * those who may, a button to create one; for the others, the header's link to Monitors.
  */
-const NoMonitors: React.FC<{ createHref?: string }> = ({ createHref }) => (
+const NoMonitors: React.FC<{ createHref?: string; allMonitorsHref: string }> = ({
+    createHref,
+    allMonitorsHref,
+}) => (
     <Box>
-        <OverviewCardHeader title="Evaluations" />
-        <Box
-            display="flex"
-            flexDirection="column"
-            alignItems="center"
-            textAlign="center"
-            gap={1}
-            py={2}
-        >
-            <Box
-                aria-hidden
-                sx={(theme) => ({
-                    width: 48,
-                    height: 48,
-                    borderRadius: "50%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "primary.main",
-                    bgcolor: `rgba(${theme.vars?.palette.primary.mainChannel} / 0.12)`,
-                })}
-            >
-                <MonitorCheck size={24} />
-            </Box>
-            <Typography variant="subtitle1" fontWeight={600}>
-                No monitors yet
-            </Typography>
-            <Typography variant="body2" color="text.secondary" maxWidth={280}>
-                Create a monitor to score this agent&apos;s traces with evaluators and
-                track its quality over time.
-            </Typography>
-            {createHref && (
-                <Box mt={1}>
-                    {/* Outlined: the overview's one primary action is the setup checklist's. */}
-                    <Button
-                        variant="outlined"
-                        size="small"
-                        startIcon={<Plus size={16} />}
-                        component={Link}
-                        to={createHref}
-                    >
-                        Create monitor
-                    </Button>
-                </Box>
-            )}
-        </Box>
+        <OverviewCardHeader
+            title="Evaluations"
+            icon={MonitorCheck}
+            actionHref={createHref ? undefined : allMonitorsHref}
+        />
+        <OverviewEmptyState
+            title="No monitors yet"
+            description="Create a monitor to score this agent's traces with evaluators and track its quality over time."
+            action={
+                createHref
+                    ? { label: "Create monitor", href: createHref }
+                    : undefined
+            }
+        />
     </Box>
 );
 
@@ -358,8 +333,8 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
                 <Box role="alert">
                     <OverviewCardHeader
                         title="Evaluations"
+                        icon={MonitorCheck}
                         actionHref={allMonitorsHref}
-                        actionLabel="View all"
                     />
                     <Typography variant="body2" color="text.secondary" mt={1}>
                         Couldn&apos;t load the agent&apos;s monitors. Reload the page to try
@@ -370,6 +345,7 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
         }
         return (
             <NoMonitors
+                allMonitorsHref={allMonitorsHref}
                 createHref={
                     canWriteMonitors
                         ? generatePath(monitorNav.children.create.path, {
@@ -387,14 +363,11 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
         <Box>
             <OverviewCardHeader
                 title="Evaluations"
-                actionHref={allMonitorsHref}
-                actionLabel="View all"
+                icon={MonitorCheck}
+                actionHref={isLoading ? undefined : allMonitorsHref}
             />
             {isLoading ? (
-                <Box mt={1}>
-                    <Skeleton variant="text" width={120} height={48} />
-                    {[1, 2, 3].map((i) => <Skeleton key={i} variant="text" height={28} />)}
-                </Box>
+                <OverviewCardLoading label="Loading evaluations" />
             ) : planeAway ? (
                 <PlaneUnavailableNotice compact onRetry={() => void refetchFirst()} />
             ) : (

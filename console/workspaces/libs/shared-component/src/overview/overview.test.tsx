@@ -40,12 +40,14 @@ const panel = (
   name: string,
   width?: "half" | "full" | "main" | "side",
   row?: string,
+  card?: string,
 ): ExternalComponentModule =>
   ({
     moduleName: name,
     kind: "component",
     width,
     row,
+    card,
     component: ((props: { agentId: string }) => (
       <div data-testid="panel">{`${name}:${props.agentId}`}</div>
     )) as never,
@@ -118,6 +120,21 @@ describe("OverviewPanels", () => {
     expect(rows[0]).toHaveTextContent("cost:ag");
     expect(rows[0].querySelector('[data-testid="overview-side-column"]')).toBeNull();
     expect(rows[1]).toHaveTextContent("checklist:agmap:agevals:agtraces:ag");
+  });
+
+  it("gives each side panel a card, and shares one among those naming it", () => {
+    panelsByMount.overview = [
+      panel("cost", "side", "activity"),
+      panel("id", "side", "activity"),
+      panel("map", "main", "activity"),
+      panel("evals", "side", "activity", "signals"),
+      panel("traces", "side", "activity", "signals"),
+    ];
+    render(<OverviewPanels mountPoint="overview" props={{ agentId: "ag" }} />);
+    expect(screen.getAllByTestId("overview-split-row")).toHaveLength(1);
+    expect(screen.getByTestId("overview-main-column")).toHaveTextContent("map:ag");
+    const cards = screen.getAllByTestId("overview-side-card").map((c) => c.textContent);
+    expect(cards).toEqual(["cost:ag", "id:ag", "evals:agtraces:ag"]);
   });
 
   it("starts a new row when a main panel follows side panels", () => {

@@ -99,14 +99,16 @@ export const evalPlugin: PluginManifest = {
       useActivation: useEvaluatorAccess,
     },
     {
-      // Agent overview, per environment: evaluation monitors and scores, in the side
-      // column beside the agent map (20), above Traces (70).
+      // Agent overview, per environment: evaluation monitors and scores, at the top of
+      // the side column beside the agent map, in one card above Traces (3), and above
+      // Cost (5) and Agent ID (8).
       type: "panel",
       id: "overview-monitors",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 60,
+      order: 2,
       width: "side",
       row: "activity",
+      card: "activity-signals",
       useActivation: useMonitorAccess,
       load: () => import("./index").then((m) => ({ default: m.EnvMonitorsSection as ComponentType })),
     },
@@ -161,8 +163,10 @@ export const evalPlugin: PluginManifest = {
     {
       type: "agent-tab",
       id: "monitors-nav",
-      group: "evaluation",
-      order: 10,
+      // Beside Traces (10) and before Cost (40): the agent's tabs run Traces, Monitors,
+      // Cost.
+      group: "observability",
+      order: 15,
       label: "Monitors",
       icon: MonitorCheck,
       route: agentNav.environment.children.evaluation.children.monitor,

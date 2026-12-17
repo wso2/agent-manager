@@ -22,6 +22,7 @@ import {
   Alert,
   Box,
   Button,
+  Card,
   Chip,
   Collapse,
   IconButton,
@@ -417,16 +418,20 @@ interface SpanTreeTableProps {
 // The card behind a parent row: its gap to the row's top and bottom (the sheets sit in
 // the bottom one), its reach left of the expand button, and how far each sheet sits
 // behind it.
-const CARD_Y_PX = 6;
+const CARD_Y_PX = 8;
 const CARD_LEFT_PX = 2;
 const CARD_SHEET_PX = 2;
 // Its gap to the row's right end: half the cell's padding, so the right column's text
 // keeps as much room inside the card as the expand button does.
 const CARD_RIGHT_PX = 8;
+// The tree's lines, the cards' outlines and the guides between spans alike: stronger
+// than the divider, which the row lines use, so the tree stands out on any row colour,
+// in light and dark mode.
+const TREE_LINE = "text.disabled";
 
 const guideLine = {
   position: "absolute",
-  bgcolor: "divider",
+  bgcolor: TREE_LINE,
   pointerEvents: "none",
 } as const;
 
@@ -518,8 +523,8 @@ function TreeGuides({
  * plain outline; collapsed, it is the top of a small stack, with two sheets peeking out
  * below and to the right for the spans it hides.
  * Drawn from the name cell, `restPx` past its end, so the other cells stay as they are;
- * it takes no room, so the row neither grows nor shifts. It has no fill and uses the
- * theme's divider colour, so it sits on any row colour in light and dark mode.
+ * it takes no room, so the row neither grows nor shifts. It has no fill, only lines in
+ * the theme's disabled-text colour, so it sits on any row colour in light and dark mode.
  */
 function SpanCard({
   depth,
@@ -548,7 +553,7 @@ function SpanCard({
           pointerEvents: "none",
           borderRadius: 1,
           border: 1,
-          borderColor: "divider",
+          borderColor: TREE_LINE,
           // The sheets: the card's right and bottom edges again, a step and two steps
           // behind it. Lines only, so they sit on any row colour in either theme.
           "&::before, &::after": {
@@ -559,7 +564,7 @@ function SpanCard({
             borderRadius: "inherit",
             borderRight: 1,
             borderBottom: 1,
-            borderColor: "divider",
+            borderColor: TREE_LINE,
             // Open: tucked in behind the card, so collapsing slides them out.
             opacity: stacked ? 1 : 0,
             transform: "none",
@@ -716,84 +721,112 @@ export function SpanTreeTable({
     [expanded, leaving, rows, setOpen],
   );
 
+  // One card holds the search row, its chips and notices, the spans and the failure
+  // banner, so the tools read as the table's own.
   return (
-    <Stack spacing={2} sx={{ height: "100%", minHeight: 0 }}>
-      <Stack
-        direction="row"
-        spacing={1.5}
-        alignItems="center"
-        flexWrap="wrap"
-        useFlexGap
-      >
-        <Box sx={{ flex: "1 1 200px", minWidth: 160 }}>
-          <SearchBar
-            placeholder="Search spans"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="small"
-            fullWidth
-            inputProps={{ "aria-label": "Search spans" }}
+    <Card
+      sx={{
+        height: "100%",
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      <Stack spacing={1.5} sx={{ px: 2, py: 1.5 }}>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+        >
+          <Box sx={{ flex: "1 1 200px", minWidth: 160 }}>
+            <SearchBar
+              placeholder="Search spans"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              size="small"
+              fullWidth
+              inputProps={{ "aria-label": "Search spans" }}
+            />
+          </Box>
+          <SpanFiltersButton
+            value={filter}
+            onChange={setFilter}
+            kinds={kinds}
+            errorCount={errorSpans.length}
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
           />
-        </Box>
-        <SpanFiltersButton
+          <ColumnsMenu
+            options={[...SPAN_COLUMNS, ...scoreOptions]}
+            visibleColumns={[...columns, ...scoreColumns]}
+            onChange={(next) => {
+              const nextColumns = SPAN_COLUMNS.map((c) => c.key).filter((k) => next.includes(k));
+              const offered = new Set(scoreOptions.map((o) => o.key));
+              // Keep remembered evaluators this trace doesn't offer.
+              const nextScores = [
+                ...scoreColumns.filter((k) => !offered.has(k)),
+                ...scoreOptions.map((o) => o.key).filter((k) => next.includes(k)),
+              ];
+              setColumns(nextColumns);
+              saveColumns(nextColumns);
+              setScoreColumns(nextScores);
+              saveScoreColumns(nextScores);
+            }}
+          />
+        </Stack>
+        <SpanFilterChips
           value={filter}
           onChange={setFilter}
-          kinds={kinds}
-          errorCount={errorSpans.length}
-          open={filtersOpen}
           onOpenChange={setFiltersOpen}
         />
-        <ColumnsMenu
-          options={[...SPAN_COLUMNS, ...scoreOptions]}
-          visibleColumns={[...columns, ...scoreColumns]}
-          onChange={(next) => {
-            const nextColumns = SPAN_COLUMNS.map((c) => c.key).filter((k) => next.includes(k));
-            const offered = new Set(scoreOptions.map((o) => o.key));
-            // Keep remembered evaluators this trace doesn't offer.
-            const nextScores = [
-              ...scoreColumns.filter((k) => !offered.has(k)),
-              ...scoreOptions.map((o) => o.key).filter((k) => next.includes(k)),
-            ];
-            setColumns(nextColumns);
-            saveColumns(nextColumns);
-            setScoreColumns(nextScores);
-            saveScoreColumns(nextScores);
-          }}
-        />
+
+        {totalSpans !== undefined && totalSpans > spans.length && (
+          <Alert severity="info">
+            {`Showing the first ${spans.length.toLocaleString()} of ${totalSpans.toLocaleString()} spans. Token totals count only these.`}
+          </Alert>
+        )}
+
+        {tree.orphanRoots.size > 0 && (
+          <Alert severity="warning">
+            Some trace details are missing or incomplete.
+          </Alert>
+        )}
       </Stack>
-      <SpanFilterChips
-        value={filter}
-        onChange={setFilter}
-        onOpenChange={setFiltersOpen}
-      />
 
-      {totalSpans !== undefined && totalSpans > spans.length && (
-        <Alert severity="info">
-          {`Showing the first ${spans.length.toLocaleString()} of ${totalSpans.toLocaleString()} spans. Token totals count only these.`}
-        </Alert>
-      )}
-
-      {tree.orphanRoots.size > 0 && (
-        <Alert severity="warning">
-          Some trace details are missing or incomplete.
-        </Alert>
-      )}
-
-      {/* Only the rows scroll: the card itself is the scroll area, so the header can stick
-          to its top while the search row above stays in view. */}
-      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <ListingTable.Container sx={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}>
+      {/* Only the rows scroll, so the header sticks to their top while the search row
+          above stays in view. The card is the table's paper, so the table draws none. */}
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          borderTop: 1,
+          borderColor: "divider",
+        }}
+      >
+        <ListingTable.Container
+          disablePaper
+          sx={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}
+        >
           <ListingTable
             density="standard"
             aria-label="Spans"
             stickyHeader
-            // Sticky cells need a solid fill, or rows show through them as they scroll by.
+            // No row lines: the cards and tree lines already show where rows are.
+            // sx={{ "& .MuiTableCell-body": { borderBottomColor: "transparent" } }}
+            // ListingTable's heading is translucent, so rows would show through it as they
+            // scroll. Fill it with the card's colour made opaque (Oxygen's own trick for
+            // surfaces over acrylic), falling back to background.paper.
             sx={(theme) => ({
-              "& .MuiTableCell-stickyHeader": { bgcolor: "background.paper", zIndex: 3 },
-              // Faint row lines: the cards and tree lines already show where rows are.
-              // From the theme's CSS variable, so it follows light and dark mode.
-              "& .MuiTableCell-body": {
-                borderBottomColor: `color-mix(in srgb, ${(theme.vars || theme).palette.divider} 40%, transparent)`,
+              "& .MuiTableCell-head.MuiTableCell-stickyHeader": {
+                bgcolor: "background.paper",
+                "@supports (color: rgb(from red r g b))": {
+                  bgcolor: `rgb(from ${(theme.vars || theme).palette.background.paper} r g b)`,
+                },
               },
             })}
           >
@@ -1102,27 +1135,29 @@ export function SpanTreeTable({
       >
         {/* Collapse builds its children even while closed. */}
         {errorSpans.length > 0 && (
-          <Alert
-            severity="error"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => setFilter({ ...filter, status: "error" })}
-              >
-                Show errors
-              </Button>
-            }
-          >
-            {errorSpans.length === 1
-              ? `1 span failed: ${errorSpans[0].name}`
-              : `${errorSpans.length} spans failed, first: ${errorSpans[0].name}`}
-            {errorSpans[0].ampAttributes?.status?.message
-              ? ` (${errorSpans[0].ampAttributes.status.message})`
-              : ""}
-          </Alert>
+          <Box sx={{ px: 2, pb: 2, pt: 1.5 }}>
+            <Alert
+              severity="error"
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => setFilter({ ...filter, status: "error" })}
+                >
+                  Filter
+                </Button>
+              }
+            >
+              {errorSpans.length === 1
+                ? `1 span failed: ${errorSpans[0].name}`
+                : `${errorSpans.length} spans failed, first: ${errorSpans[0].name}`}
+              {errorSpans[0].ampAttributes?.status?.message
+                ? ` (${errorSpans[0].ampAttributes.status.message})`
+                : ""}
+            </Alert>
+          </Box>
         )}
       </Collapse>
-    </Stack>
+    </Card>
   );
 }

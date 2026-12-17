@@ -35,7 +35,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   OverviewCardHeader: ({
     title,
     actionHref,
-    actionLabel,
+    actionLabel = "View",
   }: {
     title: string;
     actionHref?: string;
@@ -46,6 +46,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
       {actionHref && <a href={actionHref}>{actionLabel}</a>}
     </div>
   ),
+  OverviewCardLoading: (p: { label: string }) => <div role="progressbar" aria-label={p.label} />,
 }));
 vi.mock("@wso2/oxygen-ui-charts-react", () => ({ AreaChart: () => null }));
 
@@ -96,6 +97,23 @@ describe("EnvObservabilitySection success rate", () => {
   });
 });
 
+describe("EnvObservabilitySection while loading", () => {
+  it("shows a spinner, and no link yet, instead of metrics", () => {
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: undefined,
+      isLoading: true,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("progressbar", { name: "Loading traces" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText("Success", { exact: true })).not.toBeInTheDocument();
+  });
+});
+
 describe("EnvObservabilitySection without traces", () => {
   it("says the last 24 hours are empty instead of showing empty metrics", () => {
     vi.mocked(useTraceList).mockReturnValue({
@@ -108,7 +126,7 @@ describe("EnvObservabilitySection without traces", () => {
       </ThemeProvider>,
     );
     expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View all" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View" })).toBeInTheDocument();
     expect(screen.queryByText("Success", { exact: true })).not.toBeInTheDocument();
   });
 

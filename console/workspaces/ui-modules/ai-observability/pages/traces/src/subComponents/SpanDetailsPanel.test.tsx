@@ -185,7 +185,7 @@ describe("SpanDetailsPanel", () => {
       screen.getByText("No attributes match the search."),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Raw JSON" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Raw" }));
     expect(screen.getByTestId("raw-json")).toHaveTextContent(
       '"spanId":"span-1"',
     );

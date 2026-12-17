@@ -268,6 +268,12 @@ export interface PluginPanelContribution extends PluginContributionBase {
    * run of "side" panels after it share a row.
    */
   row?: string;
+  /**
+   * For a "side" panel: side panels that name the same card share one card, as
+   * sections divided by a line, and should have neighbouring `order`s. Without it, the
+   * panel has a card of its own.
+   */
+  card?: string;
 }
 
 /** What a resource-summary card shows, from its `useSummary` hook. */

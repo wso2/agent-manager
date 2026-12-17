@@ -19,13 +19,18 @@
 import { Box, Chip, Skeleton, Typography } from "@wso2/oxygen-ui";
 import { IdCard } from "@wso2/oxygen-ui-icons-react";
 import { generatePath } from "react-router-dom";
-import { useIdentityProviderFeatures } from "@agent-management-platform/feature-management";
+import {
+  useIdentityProviderFeatures,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import {
   useGetAgent,
   useListIdentityProviders,
 } from "@agent-management-platform/api-client";
 import {
   OverviewCardHeader,
+  OverviewCardLoading,
+  OverviewEmptyState,
   type AgentOverviewPanelProps,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
@@ -36,8 +41,9 @@ const agentIdRoute =
 /**
  * The agent overview's Agent ID section, for an agent whose identity the core owns (see
  * useCoreAgentIdentity): the trusted identity provider that issues its tokens, marked
- * "Externally managed", or that none is configured yet. A section of the overview's
- * side card, so it draws no card of its own.
+ * "Externally managed", or that none is configured yet, with a way to configure it for
+ * those who may edit the agent. A section of the overview's side card, so it draws no
+ * card of its own.
  */
 export function AgentIdOverviewPanel({ orgId, projectId, agentId }: AgentOverviewPanelProps) {
   const { data: agent, isLoading } = useGetAgent({
@@ -55,13 +61,22 @@ export function AgentIdOverviewPanel({ orgId, projectId, agentId }: AgentOvervie
     (canReadProviders &&
       providers?.list.find((provider) => provider.issuer === issuer)?.displayName) ||
     "Trusted identity provider";
-  const href = generatePath(agentIdRoute.path, { orgId, projectId, agentId });
+  const { canWrite } = useResourceAccess("agent");
+  const routeParams = { orgId, projectId, agentId };
+  const href = generatePath(agentIdRoute.path, routeParams);
+  const editHref = generatePath(agentIdRoute.children.edit.path, routeParams);
+  // Not set up, a user who may edit gets the empty state's Configure, not the header's View.
+  const configurable = !isLoading && !issuer && canWrite;
 
   return (
     <Box>
-      <OverviewCardHeader title="Agent ID" icon={IdCard} actionHref={href} />
+      <OverviewCardHeader
+        title="Agent ID"
+        icon={IdCard}
+        actionHref={isLoading || configurable ? undefined : href}
+      />
       {isLoading ? (
-        <Skeleton variant="text" width={160} height={24} />
+        <OverviewCardLoading label="Loading Agent ID" />
       ) : issuer ? (
         <>
           <Typography variant="body2" color="text.secondary" mt={0.5}>
@@ -79,14 +94,13 @@ export function AgentIdOverviewPanel({ orgId, projectId, agentId }: AgentOvervie
           </Box>
         </>
       ) : (
-        <>
-          <Typography variant="body2" mt={0.5}>
-            No external identity configured
-          </Typography>
-          <Typography variant="caption" color="text.secondary" display="block">
-            Set the trusted provider and token claims that identify this agent.
-          </Typography>
-        </>
+        <OverviewEmptyState
+          title="No external identity configured"
+          description="Set the trusted provider and token claims that identify this agent."
+          action={
+            configurable ? { label: "Configure Agent ID", href: editHref } : undefined
+          }
+        />
       )}
     </Box>
   );

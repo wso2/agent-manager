@@ -153,6 +153,20 @@ describe("TraceDetails", () => {
     expect(within(heading.parentElement as HTMLElement).getByText("Gateway")).toBeInTheDocument();
   });
 
+  it("collapses the span details to a rail, and opens them again on a span", () => {
+    renderDetails();
+    expect(screen.getByRole("heading", { name: "invoke_agent bot" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide span details" }));
+    expect(screen.queryByRole("heading", { name: "invoke_agent bot" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show span details" }));
+    expect(screen.getByRole("heading", { name: "invoke_agent bot" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide span details" }));
+    fireEvent.click(treeRow("external_processing.process"));
+    expect(
+      screen.getByRole("heading", { name: "external_processing.process" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the trace's scores above the spans, and a span's under its name", () => {
     mockScoredTrace();
     renderDetails(true);

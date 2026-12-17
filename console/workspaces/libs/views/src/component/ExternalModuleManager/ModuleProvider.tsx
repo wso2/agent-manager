@@ -39,6 +39,8 @@ export interface ExternalComponentModule extends ExternalModuleCore {
   width?: 'full' | 'half' | 'main' | 'side';
   /** The row a main/side panel shares with the others that name it. */
   row?: string;
+  /** The card a side panel shares with the others that name it. */
+  card?: string;
 }
 
 export interface ExternalNavItem extends ExternalModuleCore {

@@ -16,11 +16,10 @@
  * under the License.
  */
 
-import { Box, Card, CardContent, Skeleton, Typography } from "@wso2/oxygen-ui";
+import { Box, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
 import { CircleDollarSign } from "@wso2/oxygen-ui-icons-react";
 import { generatePath } from "react-router-dom";
 import {
-  NESTED_CARD_SX,
   OverviewCardHeader,
   type AgentOverviewPanelProps,
 } from "@agent-management-platform/shared-component";
@@ -41,36 +40,32 @@ export function monthOverMonth(current: number, last: number) {
   };
 }
 
+/** A figure under its label; the lead one large, the others small. */
 function Figure({
   label,
   value,
   loading,
-  note,
+  lead = false,
 }: {
   label: string;
   value: string;
   loading: boolean;
-  note?: { label: string; color: string } | null;
+  lead?: boolean;
 }) {
   return (
-    <Box flex={1} minWidth={0}>
-      <Typography variant="body2" color="text.secondary" noWrap>
+    <Box minWidth={0}>
+      <Typography variant="caption" color="text.secondary" noWrap display="block">
         {label}
       </Typography>
       {loading ? (
-        <Skeleton variant="text" width={80} height={36} />
+        <Skeleton variant="text" width={lead ? 96 : 56} height={lead ? 40 : 24} />
       ) : (
         <Typography
-          variant="h5"
-          fontWeight={700}
+          variant={lead ? "h4" : "body1"}
+          fontWeight={lead ? 700 : 600}
           sx={{ fontVariantNumeric: "tabular-nums" }}
         >
           {value}
-        </Typography>
-      )}
-      {note && !loading && (
-        <Typography variant="caption" color={note.color} display="block">
-          {note.label}
         </Typography>
       )}
     </Box>
@@ -78,43 +73,47 @@ function Figure({
 }
 
 /**
- * The agent overview's Cost card: the agent's LLM cost this month so far, last month and
- * over the three kept months, linking to the agent's Cost tab.
+ * The agent overview's Cost section: the agent's LLM cost this month so far, with its
+ * change from last month, then last month and the three kept months; linking to the
+ * agent's Cost tab. A section of the overview's side column, whose card it sits in.
  */
 export function AgentOverviewCostPanel({ orgId, projectId, agentId }: AgentOverviewPanelProps) {
   // The agent as cost names it: names are unique only per project.
   const cost = useEntityCost(orgId, `agent:${projectId}/${agentId}`);
   const href = generatePath(agentNav.costManagement.path, { orgId, projectId, agentId });
+  const change = monthOverMonth(cost.current, cost.last);
   return (
-    <Card variant="outlined" sx={{ ...NESTED_CARD_SX, height: "100%" }}>
-      <CardContent sx={{ "&:last-child": { pb: 2 } }}>
-        <OverviewCardHeader title="Cost" icon={CircleDollarSign} actionHref={href} />
-        {cost.error ? (
-          <Typography variant="body2" color="text.secondary" mt={1}>
-            Couldn&apos;t load cost. Reload the page to try again.
-          </Typography>
-        ) : (
-          <Box
-            display="flex"
-            flexDirection={{ xs: "column", sm: "row" }}
-            gap={{ xs: 1.5, sm: 3 }}
-            mt={1}
-          >
+    <Box>
+      <OverviewCardHeader title="Cost" icon={CircleDollarSign} actionHref={href} />
+      {cost.error ? (
+        <Typography variant="body2" color="text.secondary" mt={1}>
+          Couldn&apos;t load cost. Reload the page to try again.
+        </Typography>
+      ) : (
+        <Stack spacing={1.5} mt={1}>
+          <Stack direction="row" spacing={1.5} alignItems="flex-end" flexWrap="wrap" useFlexGap>
             <Figure
               label="This month"
               value={formatUsdCents(cost.current)}
               loading={cost.isLoading}
-              note={monthOverMonth(cost.current, cost.last)}
+              lead
             />
+            {change && !cost.isLoading && (
+              <Typography variant="caption" color={change.color} sx={{ pb: 0.75 }}>
+                {change.label}
+              </Typography>
+            )}
+          </Stack>
+          <Stack direction="row" spacing={3}>
             <Figure label="Last month" value={formatUsdCents(cost.last)} loading={cost.isLoading} />
             <Figure
               label="Past 3 months"
               value={formatUsdCents(cost.window)}
               loading={cost.isLoading}
             />
-          </Box>
-        )}
-      </CardContent>
-    </Card>
+          </Stack>
+        </Stack>
+      )}
+    </Box>
   );
 }

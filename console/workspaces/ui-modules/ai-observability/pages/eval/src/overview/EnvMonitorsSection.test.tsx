@@ -33,7 +33,19 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (permission: string) => !access.denied.has(permission),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
-  OverviewCardHeader: (p: { title: string }) => <h2>{p.title}</h2>,
+  OverviewCardHeader: (p: { title: string; actionHref?: string }) => (
+    <div>
+      <h2>{p.title}</h2>
+      {p.actionHref && <a href={p.actionHref}>View</a>}
+    </div>
+  ),
+  OverviewCardLoading: (p: { label: string }) => <div role="progressbar" aria-label={p.label} />,
+  OverviewEmptyState: (p: { title: string; action?: { label: string; href: string } }) => (
+    <div>
+      <p>{p.title}</p>
+      {p.action && <a href={p.action.href}>{p.action.label}</a>}
+    </div>
+  ),
 }));
 
 import { useListMonitors, useMonitorScores } from "@agent-management-platform/api-client";
@@ -132,6 +144,15 @@ describe("EnvMonitorsSection", () => {
     expect(screen.getAllByText("—")).toHaveLength(3);
   });
 
+  it("shows a spinner, and no link yet, while the monitors load", () => {
+    setUp(null, []);
+    vi.mocked(useListMonitors).mockReturnValue(mocked({ data: undefined, isLoading: true }));
+    renderSection();
+    expect(screen.getByRole("progressbar", { name: "Loading evaluations" })).toBeInTheDocument();
+    expect(screen.queryByText("No monitors yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View" })).not.toBeInTheDocument();
+  });
+
   it("offers to create a monitor when the agent has none", () => {
     setUp(null, []);
     renderSection();
@@ -140,6 +161,8 @@ describe("EnvMonitorsSection", () => {
       "href",
       "/org/default/project/shop/agents/bot/environment/dev/evaluation/monitor/create",
     );
+    // One way in: the create button, not the header's link as well.
+    expect(screen.queryByRole("link", { name: "View" })).not.toBeInTheDocument();
   });
 
   it("offers no create button to users who may not write monitors", () => {
@@ -148,6 +171,10 @@ describe("EnvMonitorsSection", () => {
     renderSection();
     expect(screen.getByText("No monitors yet")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Create monitor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View" })).toHaveAttribute(
+      "href",
+      "/org/default/project/shop/agents/bot/environment/dev/evaluation/monitor",
+    );
   });
 
   it("says the list failed instead of offering to create one", () => {

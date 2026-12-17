@@ -65,14 +65,15 @@ export const externalAgentPlugin: PluginManifest = {
         })),
     },
     {
-      // Agent overview: the Agent ID card beside the Cost card, while the core owns the
-      // agent's identity (the agent-identity module's card takes it otherwise).
+      // Agent overview: the Agent ID card in the side column, below Cost (5), while the
+      // core owns the agent's identity (the agent-identity module's card takes it
+      // otherwise).
       type: "panel",
       id: "overview-agent-id",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 8,
       width: "side",
-      row: "summary",
+      row: "activity",
       useActivation: useCoreAgentIdentity,
       load: () =>
         import("./index").then((m) => ({

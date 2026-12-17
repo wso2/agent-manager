@@ -20,9 +20,11 @@ import React, { useMemo } from "react";
 import {
   getDonutColorForPercent,
   OverviewCardHeader,
+  OverviewCardLoading,
   useAgentSetupState,
 } from "@agent-management-platform/shared-component";
-import { Box, Skeleton, Typography, useTheme } from "@wso2/oxygen-ui";
+import { Box, Typography, useTheme } from "@wso2/oxygen-ui";
+import { Workflow } from "@wso2/oxygen-ui-icons-react";
 import { AreaChart } from "@wso2/oxygen-ui-charts-react";
 import {
   useListAgentDeployments,
@@ -61,26 +63,21 @@ const Metric: React.FC<{
   label: string;
   value: string;
   valueColor?: string;
-  isLoading?: boolean;
   chart: React.ReactNode;
-}> = ({ label, value, valueColor = "text.primary", isLoading, chart }) => (
+}> = ({ label, value, valueColor = "text.primary", chart }) => (
   <Box sx={{ flex: 1, minWidth: 0 }}>
     <Typography variant="body2" color="text.secondary" noWrap>
       {label}
     </Typography>
-    {isLoading ? (
-      <Skeleton variant="text" width={56} height={32} />
-    ) : (
-      <Typography
-        variant="h6"
-        fontWeight={700}
-        lineHeight={1.4}
-        color={valueColor}
-        sx={{ fontVariantNumeric: "tabular-nums" }}
-      >
-        {value}
-      </Typography>
-    )}
+    <Typography
+      variant="h6"
+      fontWeight={700}
+      lineHeight={1.4}
+      color={valueColor}
+      sx={{ fontVariantNumeric: "tabular-nums" }}
+    >
+      {value}
+    </Typography>
     <Box mt={0.5} height={CHART_HEIGHT} display="flex" alignItems="center">
       {chart}
     </Box>
@@ -90,11 +87,7 @@ const Metric: React.FC<{
 const Sparkline: React.FC<{
   points: Array<{ time: string; value: number }>;
   color?: string;
-  isLoading?: boolean;
-}> = ({ points, color = "currentColor", isLoading }) =>
-  isLoading ? (
-    <Skeleton variant="rounded" width="100%" height={CHART_HEIGHT} />
-  ) : (
+}> = ({ points, color = "currentColor" }) => (
     <AreaChart
       data={points}
       xAxisDataKey="time"
@@ -123,14 +116,7 @@ const Sparkline: React.FC<{
   );
 
 // The success rate as a bar, filled in the rate's colour.
-const RateBar: React.FC<{ percent: number | null; color: string; isLoading?: boolean }> = ({
-  percent,
-  color,
-  isLoading,
-}) =>
-  isLoading ? (
-    <Skeleton variant="rounded" width="100%" height={6} />
-  ) : (
+const RateBar: React.FC<{ percent: number | null; color: string }> = ({ percent, color }) => (
     <Box
       role="presentation"
       sx={{ width: "100%", height: 6, borderRadius: 3, bgcolor: "action.selected", overflow: "hidden" }}
@@ -140,16 +126,17 @@ const RateBar: React.FC<{ percent: number | null; color: string; isLoading?: boo
   );
 
 interface TracesNoticeProps {
-  tracesHref: string;
+  /** The trace history; omit for no link, as while the traces load. */
+  tracesHref?: string;
 }
 
 // The Traces header with its link to the trace history, over every state of the section.
 const TracesHeader: React.FC<TracesNoticeProps & { info?: string }> = ({ tracesHref, info }) => (
   <OverviewCardHeader
     title="Traces"
+    icon={Workflow}
     titleInfo={info}
     actionHref={tracesHref}
-    actionLabel="View all"
   />
 );
 
@@ -394,6 +381,15 @@ export const EnvObservabilitySection: React.FC<
     );
   }
 
+  if (isTracesLoading) {
+    return (
+      <Box>
+        <TracesHeader />
+        <OverviewCardLoading label="Loading traces" />
+      </Box>
+    );
+  }
+
   return (
     <Box>
       <TracesHeader tracesHref={tracesHref} info={tracesInfoTooltip} />
@@ -401,12 +397,10 @@ export const EnvObservabilitySection: React.FC<
         <Metric
           label="Avg tokens"
           value={avgTokens !== null ? formatTokens(avgTokens) : "—"}
-          isLoading={isTracesLoading}
           chart={
             <Sparkline
               points={tokenPoints}
               color={theme.vars?.palette?.warning?.main}
-              isLoading={isTracesLoading}
             />
           }
         />
@@ -414,20 +408,17 @@ export const EnvObservabilitySection: React.FC<
           label="Success"
           value={successRate !== null ? `${Math.round(successRate)}%` : "—"}
           valueColor={successRate !== null ? successColor : undefined}
-          isLoading={isTracesLoading}
           chart={
-            <RateBar percent={successRate} color={successColor} isLoading={isTracesLoading} />
+            <RateBar percent={successRate} color={successColor} />
           }
         />
         <Metric
           label="Avg latency"
           value={avgLatencyNanos !== null ? formatDuration(avgLatencyNanos) : "—"}
-          isLoading={isTracesLoading}
           chart={
             <Sparkline
               points={latencyPoints}
               color={theme.vars?.palette?.text?.secondary}
-              isLoading={isTracesLoading}
             />
           }
         />

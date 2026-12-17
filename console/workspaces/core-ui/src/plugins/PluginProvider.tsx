@@ -677,6 +677,7 @@ function PanelModules({
           order: contribution.order,
           width: contribution.width,
           row: contribution.row,
+          card: contribution.card,
         });
       }
     }

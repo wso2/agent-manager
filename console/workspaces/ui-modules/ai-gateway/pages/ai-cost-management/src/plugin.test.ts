@@ -129,12 +129,13 @@ describe("aiCostManagementPlugin", () => {
     expect(loaded.default.name).toBe("LLMProviderCostPanel");
   });
 
-  it("adds the agent's Cost card to the agent overview's main column", async () => {
+  it("adds the agent's Cost card to the top of the agent overview's side column", async () => {
     const panel = contributions.find((c) => c.id === "agent-overview-cost")!;
     expect(panel).toMatchObject({
       type: "panel",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      width: "main",
+      width: "side",
+      row: "activity",
     });
     hoisted.access.add("cost_read");
     expect(panel.useActivation()).toBe(true);

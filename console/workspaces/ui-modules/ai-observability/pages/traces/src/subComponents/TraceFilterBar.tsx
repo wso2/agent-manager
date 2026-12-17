@@ -95,7 +95,7 @@ export const FilterChip: React.FC<FilterChipProps> = ({ chip, onOpen, onRemove, 
   </ButtonGroup>
 );
 
-/** Filters and chips on the left; trace ID search and the list tools fixed on the right. */
+/** Trace ID search on the left; chips, Filters and the list tools on the right. */
 export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
   filters,
   time,
@@ -148,53 +148,66 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
 
   return (
     <>
-      {/* Search and the list tools float right on the first line; chips that don't fit wrap
-          below, across the full width, so neither Filters nor the right group moves. */}
-      <Box
-        sx={{
-          display: "flow-root",
-          mb: 1,
-          // && outranks ButtonBase's margin reset, so buttons and chips share one middle.
-          "&& > *": { display: "inline-flex", verticalAlign: "middle", mr: 1, mb: 1 },
-        }}
+      {/* Trace ID search holds the left corner. Filters and the list tools hold the right,
+          and the chips sit just left of Filters, wrapping leftwards onto more lines when
+          they don't fit, so neither end moves. */}
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        alignItems="flex-start"
+        sx={{ mb: 2, minWidth: 0 }}
       >
+        {onTraceSearch && (
+          <Box sx={{ flexShrink: 0 }}>
+            <TraceIdSearch onSearch={onTraceSearch} />
+          </Box>
+        )}
         <Stack
           direction="row"
           spacing={1}
           useFlexGap
           flexWrap="wrap"
           alignItems="center"
-          sx={{ float: "right", maxWidth: "100%", minWidth: 0, "&&": { mr: 0, ml: 1 } }}
+          justifyContent="flex-end"
+          sx={{ flex: 1, minWidth: 0, minHeight: 40 }}
         >
-          {onTraceSearch && <TraceIdSearch onSearch={onTraceSearch} />}
+          {chips.filter((c) => !c.fixed).length >= 2 && (
+            <Button size="small" variant="text" onClick={clearAll}>
+              Clear all
+            </Button>
+          )}
+          {chips.map((chip) => (
+            <FilterChip
+              key={chip.key}
+              chip={chip}
+              onOpen={openDrawer}
+              onRemove={chip.fixed ? undefined : () => remove(chip)}
+            />
+          ))}
+        </Stack>
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          alignItems="center"
+          sx={{ flexShrink: 0, minHeight: 40 }}
+        >
+          <Button
+            ref={setFiltersButton}
+            size="small"
+            variant="outlined"
+            color="inherit"
+            startIcon={<ListFilter size={16} />}
+            aria-expanded={open}
+            aria-controls={TRACE_FILTERS_DRAWER_ID}
+            onClick={() => (open ? onOpenChange(false) : openDrawer())}
+          >
+            Filters
+          </Button>
           {actions}
         </Stack>
-        <Button
-          ref={setFiltersButton}
-          size="small"
-          variant="outlined"
-          color="inherit"
-          startIcon={<ListFilter size={16} />}
-          aria-expanded={open}
-          aria-controls={TRACE_FILTERS_DRAWER_ID}
-          onClick={() => (open ? onOpenChange(false) : openDrawer())}
-        >
-          Filters
-        </Button>
-        {chips.map((chip) => (
-          <FilterChip
-            key={chip.key}
-            chip={chip}
-            onOpen={openDrawer}
-            onRemove={chip.fixed ? undefined : () => remove(chip)}
-          />
-        ))}
-        {chips.filter((c) => !c.fixed).length >= 2 && (
-          <Button size="small" variant="text" onClick={clearAll}>
-            Clear all
-          </Button>
-        )}
-      </Box>
+      </Stack>
       {children}
       {open && filtersButton && (
         <TraceFiltersDrawer

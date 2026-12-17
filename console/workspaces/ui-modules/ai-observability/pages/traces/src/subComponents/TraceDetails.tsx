@@ -16,11 +16,19 @@
  * under the License.
  */
 
-import { Box, Card, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  Box,
+  Card,
+  CardActionArea,
+  CircularProgress,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { useTrace, useSpanDetail } from "@agent-management-platform/api-client";
 import { FadeIn, NoDataFound } from "@agent-management-platform/views";
 import { Span, TraceOverview, TraceSpanSummary } from "@agent-management-platform/types";
-import { Workflow } from "@wso2/oxygen-ui-icons-react";
+import { PanelRightOpen, Workflow } from "@wso2/oxygen-ui-icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
 import { fadeInSx } from "./spanTree/motion";
@@ -48,6 +56,30 @@ function Loading({ label }: { label: string }) {
 
 // The span details panel's widest, so a maximized drawer gives the rest to the tree.
 const SPAN_DETAILS_MAX_PX = 720;
+
+// The collapsed details' rail, with its gap to the tree.
+const RAIL_PX = 56;
+// How long the details take to collapse or open.
+const PANEL_MS = 240;
+// What fades waits for the width to settle before it appears.
+const FADE_MS = 120;
+
+const reducedMotion = {
+  "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+} as const;
+
+/** Fades a layer of the details card: it leaves at once, and arrives once the card has
+ *  changed width, so neither shows squeezed. */
+function crossFade(shown: boolean) {
+  return {
+    opacity: shown ? 1 : 0,
+    visibility: shown ? "visible" : "hidden",
+    transition: shown
+      ? `opacity ${FADE_MS}ms ease-out ${PANEL_MS - FADE_MS}ms, visibility 0s ${PANEL_MS - FADE_MS}ms`
+      : `opacity ${FADE_MS}ms ease-in, visibility 0s ${FADE_MS}ms`,
+    ...reducedMotion,
+  } as const;
+}
 
 /** Adapts a list-summary to the Span shape SpanTreeTable reads.
  *  Field names differ between the two backend endpoints:
@@ -124,11 +156,14 @@ export function TraceDetails({
   );
 
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
+  // Collapsed, the span details shrink to a rail and the tree takes the width.
+  const [detailsOpen, setDetailsOpen] = useState(true);
 
-  const handleOpenAttributesClick = useCallback(
-    (span: Span) => setSelectedSpanId(span.spanId),
-    [],
-  );
+  // Choosing a span asks for its details, so a collapsed panel opens again.
+  const handleOpenAttributesClick = useCallback((span: Span) => {
+    setSelectedSpanId(span.spanId);
+    setDetailsOpen(true);
+  }, []);
 
   const spanKey = useMemo(
     () => traceDetails?.spans?.map((s) => s.spanId).join(",") ?? "",
@@ -259,39 +294,105 @@ export function TraceDetails({
           )}
         </Box>
         {/* The span's details sit in a card, like the span table beside them. Their share
-          stops growing past a readable width. */}
+          stops growing past a readable width. Collapsing narrows the card to a rail: the
+          details fade out before it narrows, and fade back in once it has widened. */}
         <Box
           sx={{
-            width: "55%",
+            width: detailsOpen ? "55%" : RAIL_PX,
             maxWidth: SPAN_DETAILS_MAX_PX,
             flexShrink: 0,
             pl: 1,
             minHeight: 0,
+            transition: `width ${PANEL_MS}ms ease-in-out`,
+            ...reducedMotion,
           }}
         >
           <Card
             sx={{
               height: "100%",
+              position: "relative",
               display: "flex",
               flexDirection: "column",
               overflow: "hidden",
             }}
           >
-            {showSpanDetailLoading ? (
-              <Loading label="Loading span" />
-            ) : isSpanDetailError ? (
-              <Box sx={{ p: 2 }}>
-                <Typography color="error">
-                  Failed to load span details. Try again later.
-                </Typography>
-              </Box>
-            ) : (
-              <SpanDetailsPanel
-                span={panelSpan}
-                tokens={displaySelectedSpan?.tokenUsage}
-                scores={selectedSpanScores}
-              />
-            )}
+            {/* Kept mounted while collapsed, so the chosen tab survives; hidden from
+              readers and the keyboard meanwhile. */}
+            <Box
+              aria-hidden={!detailsOpen}
+              inert={!detailsOpen}
+              sx={{
+                flex: 1,
+                minHeight: 0,
+                display: "flex",
+                flexDirection: "column",
+                ...crossFade(detailsOpen),
+              }}
+            >
+              {showSpanDetailLoading ? (
+                <Loading label="Loading span" />
+              ) : isSpanDetailError ? (
+                <Box sx={{ p: 2 }}>
+                  <Typography color="error">
+                    Failed to load span details. Try again later.
+                  </Typography>
+                </Box>
+              ) : (
+                <SpanDetailsPanel
+                  span={panelSpan}
+                  tokens={displaySelectedSpan?.tokenUsage}
+                  scores={selectedSpanScores}
+                  onCollapse={() => setDetailsOpen(false)}
+                />
+              )}
+            </Box>
+            {/* The whole rail opens the details, so it reads as one big target, and it
+              names the span they show. */}
+            <Box
+              aria-hidden={detailsOpen}
+              inert={detailsOpen}
+              sx={{ position: "absolute", inset: 0, ...crossFade(!detailsOpen) }}
+            >
+              <Tooltip title="Show span details" placement="left">
+                <CardActionArea
+                  onClick={() => setDetailsOpen(true)}
+                  aria-label="Show span details"
+                  sx={{ height: "100%" }}
+                >
+                  <Stack
+                    spacing={1.5}
+                    alignItems="center"
+                    sx={{ height: "100%", py: 1.5, overflow: "hidden" }}
+                  >
+                    <Box sx={{ display: "flex", color: "primary.main" }}>
+                      <PanelRightOpen size={20} />
+                    </Box>
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      sx={{ writingMode: "vertical-rl", whiteSpace: "nowrap" }}
+                    >
+                      Span details
+                    </Typography>
+                    {displaySelectedSpan && (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{
+                          writingMode: "vertical-rl",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          minHeight: 0,
+                        }}
+                      >
+                        {displaySelectedSpan.name}
+                      </Typography>
+                    )}
+                  </Stack>
+                </CardActionArea>
+              </Tooltip>
+            </Box>
           </Card>
         </Box>
       </Stack>

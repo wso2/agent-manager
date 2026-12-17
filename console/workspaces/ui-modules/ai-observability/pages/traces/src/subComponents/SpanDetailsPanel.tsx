@@ -16,9 +16,19 @@
  * under the License.
  */
 
-import { Box, Chip, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Box, Chip, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
 import type { LLMTokenUsage, ScoreValue, Span } from "@agent-management-platform/types";
-import { Brain, Check, Coins, Database, Filter, Package, Thermometer, X } from "@wso2/oxygen-ui-icons-react";
+import {
+  Brain,
+  Check,
+  Coins,
+  Database,
+  Filter,
+  Package,
+  PanelRightClose,
+  Thermometer,
+  X,
+} from "@wso2/oxygen-ui-icons-react";
 import { useMemo, useState } from "react";
 import { FadeIn } from "@agent-management-platform/views";
 import { AttributesSection } from "./spanDetails/AttributesSection";
@@ -43,6 +53,8 @@ interface SpanDetailsPanelProps {
   tokens?: LLMTokenUsage;
   /** The span's scores, shown under its name and tags. */
   scores?: ScoreValue[];
+  /** Hides the panel, giving its width to the span tree; omit to offer no collapse. */
+  onCollapse?: () => void;
 }
 
 /** The framework CrewAI agent spans report, whose token usage is the whole crew's. */
@@ -74,7 +86,12 @@ function StatusChip({ span }: { span: Span }) {
  * The selected span: a header with its kind, name, status, duration, tags, token usage
  * and scores, then tabs.
  */
-export function SpanDetailsPanel({ span, tokens, scores = [] }: SpanDetailsPanelProps) {
+export function SpanDetailsPanel({
+  span,
+  tokens,
+  scores = [],
+  onCollapse,
+}: SpanDetailsPanelProps) {
   const [tab, setTab] = useState<TabId>("overview");
   const meta = useMemo(() => (span ? getSpanMeta(span) : {}), [span]);
   const hasTools = !!meta.tools?.length;
@@ -133,6 +150,13 @@ export function SpanDetailsPanel({ span, tokens, scores = [] }: SpanDetailsPanel
           >
             {formatSpanDuration(span.durationInNanos)}
           </Typography>
+          {onCollapse && (
+            <Tooltip title="Hide span details">
+              <IconButton size="small" onClick={onCollapse} aria-label="Hide span details">
+                <PanelRightClose size={18} />
+              </IconButton>
+            </Tooltip>
+          )}
         </Stack>
         {chips.length > 0 && (
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -172,12 +196,12 @@ export function SpanDetailsPanel({ span, tokens, scores = [] }: SpanDetailsPanel
           <Tab label="Overview" value="overview" />
           {hasTools && <Tab label="Tools" value="tools" />}
           {hasAttributes && <Tab label="Attributes" value="attributes" />}
-          <Tab label="Raw JSON" value="raw" />
+          <Tab label="Raw" value="raw" />
           {hasStatus && <Tab label="Status" value="status" />}
         </Tabs>
       </Stack>
       {activeTab === "raw" ? (
-        // Raw JSON's editor scrolls itself, so its tab fills what is left and doesn't scroll.
+        // Raw's editor scrolls itself, so its tab fills what is left and doesn't scroll.
         <Box
           key={`${span.spanId}-raw`}
           sx={{ flexGrow: 1, minHeight: 0, overflow: "hidden", px: 2.5, pb: 2, ...fadeInSx }}
