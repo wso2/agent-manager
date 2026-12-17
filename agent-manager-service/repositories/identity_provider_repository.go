@@ -72,6 +72,8 @@ type IdentityProviderRepository interface {
 	Update(ctx context.Context, idp *models.IdentityProvider) error
 	// Delete removes the identity provider and its credential, or returns utils.ErrIdentityProviderNotFound.
 	Delete(ctx context.Context, ouID string, id uuid.UUID) error
+	// IssuerInUse reports whether any agent of the organization has an identity from the issuer.
+	IssuerInUse(ctx context.Context, ouID, issuer string) (bool, error)
 }
 
 // TrustedIssuers lists the organization's identity providers that have an issuer, by display name: the
@@ -269,4 +271,14 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 		return fmt.Errorf("failed to delete identity provider %s: %w", id, err)
 	}
 	return nil
+}
+
+func (r *identityProviderRepository) IssuerInUse(ctx context.Context, ouID, issuer string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&models.AgentIdentityRow{}).
+		Where("org_id = ? AND issuer = ?", ouID, issuer).Limit(1).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("failed to check whether agents use an identity issuer: %w", err)
+	}
+	return count > 0, nil
 }

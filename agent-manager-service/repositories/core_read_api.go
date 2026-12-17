@@ -662,9 +662,11 @@ func (c *coreReadAPI) ListTrustedIssuers(ctx context.Context, orgID string) ([]m
 	platform := strings.TrimRight(strings.TrimSpace(config.GetConfig().Thunder.BaseURL), "/")
 	out := make([]modkit.TrustedIssuer, 0, len(idps))
 	for _, idp := range idps {
+		claims, _ := idp.Config.AgentIDClaims()
 		out = append(out, modkit.TrustedIssuer{
 			Name: idp.Handle, DisplayName: idp.DisplayName, Issuer: idp.Config.Issuer,
-			Platform: platform != "" && strings.TrimRight(idp.Config.Issuer, "/") == platform,
+			Platform:      platform != "" && strings.TrimRight(idp.Config.Issuer, "/") == platform,
+			AgentIDClaims: claims,
 		})
 	}
 	return out, nil

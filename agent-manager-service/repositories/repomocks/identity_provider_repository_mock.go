@@ -30,6 +30,9 @@ import (
 //			GetWithSecretFunc: func(ctx context.Context, ouID string, handle string) (*models.IdentityProvider, error) {
 //				panic("mock out the GetWithSecret method")
 //			},
+//			IssuerInUseFunc: func(ctx context.Context, ouID string, issuer string) (bool, error) {
+//				panic("mock out the IssuerInUse method")
+//			},
 //			ListFunc: func(ctx context.Context, ouID string, page repositories.Page) ([]models.IdentityProvider, int64, error) {
 //				panic("mock out the List method")
 //			},
@@ -54,6 +57,9 @@ type IdentityProviderRepositoryMock struct {
 
 	// GetWithSecretFunc mocks the GetWithSecret method.
 	GetWithSecretFunc func(ctx context.Context, ouID string, handle string) (*models.IdentityProvider, error)
+
+	// IssuerInUseFunc mocks the IssuerInUse method.
+	IssuerInUseFunc func(ctx context.Context, ouID string, issuer string) (bool, error)
 
 	// ListFunc mocks the List method.
 	ListFunc func(ctx context.Context, ouID string, page repositories.Page) ([]models.IdentityProvider, int64, error)
@@ -97,6 +103,15 @@ type IdentityProviderRepositoryMock struct {
 			// Handle is the handle argument value.
 			Handle string
 		}
+		// IssuerInUse holds details about calls to the IssuerInUse method.
+		IssuerInUse []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// Issuer is the issuer argument value.
+			Issuer string
+		}
 		// List holds details about calls to the List method.
 		List []struct {
 			// Ctx is the ctx argument value.
@@ -118,6 +133,7 @@ type IdentityProviderRepositoryMock struct {
 	lockDelete        sync.RWMutex
 	lockGetByHandle   sync.RWMutex
 	lockGetWithSecret sync.RWMutex
+	lockIssuerInUse   sync.RWMutex
 	lockList          sync.RWMutex
 	lockUpdate        sync.RWMutex
 }
@@ -275,6 +291,46 @@ func (mock *IdentityProviderRepositoryMock) GetWithSecretCalls() []struct {
 	mock.lockGetWithSecret.RLock()
 	calls = mock.calls.GetWithSecret
 	mock.lockGetWithSecret.RUnlock()
+	return calls
+}
+
+// IssuerInUse calls IssuerInUseFunc.
+func (mock *IdentityProviderRepositoryMock) IssuerInUse(ctx context.Context, ouID string, issuer string) (bool, error) {
+	if mock.IssuerInUseFunc == nil {
+		panic("IdentityProviderRepositoryMock.IssuerInUseFunc: method is nil but IdentityProviderRepository.IssuerInUse was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		OuID   string
+		Issuer string
+	}{
+		Ctx:    ctx,
+		OuID:   ouID,
+		Issuer: issuer,
+	}
+	mock.lockIssuerInUse.Lock()
+	mock.calls.IssuerInUse = append(mock.calls.IssuerInUse, callInfo)
+	mock.lockIssuerInUse.Unlock()
+	return mock.IssuerInUseFunc(ctx, ouID, issuer)
+}
+
+// IssuerInUseCalls gets all the calls that were made to IssuerInUse.
+// Check the length with:
+//
+//	len(mockedIdentityProviderRepository.IssuerInUseCalls())
+func (mock *IdentityProviderRepositoryMock) IssuerInUseCalls() []struct {
+	Ctx    context.Context
+	OuID   string
+	Issuer string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		OuID   string
+		Issuer string
+	}
+	mock.lockIssuerInUse.RLock()
+	calls = mock.calls.IssuerInUse
+	mock.lockIssuerInUse.RUnlock()
 	return calls
 }
 
