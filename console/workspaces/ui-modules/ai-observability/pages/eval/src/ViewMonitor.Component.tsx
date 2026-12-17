@@ -70,6 +70,7 @@ import EvaluationSummaryCard, {
 } from "./subComponents/EvaluationSummaryCard";
 import RunSummaryCard from "./subComponents/RunSummaryCard";
 import AlertRulesCard from "./subComponents/AlertRulesCard";
+import { formatNextRun } from "./utils/monitorFormUtils";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
@@ -441,6 +442,11 @@ export const ViewMonitorComponent: React.FC = () => {
                   {isPastMonitor && (
                     <Typography variant="body2" color="text.secondary">
                       Based on latest run
+                    </Typography>
+                  )}
+                  {monitorData.nextRunTime && (
+                    <Typography variant="body2" color="text.secondary">
+                      Next run {formatNextRun(monitorData.nextRunTime)}
                     </Typography>
                   )}
                 </Stack>

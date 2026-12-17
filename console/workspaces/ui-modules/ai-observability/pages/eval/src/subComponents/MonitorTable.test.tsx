@@ -49,6 +49,7 @@ import {
   useResourceAccess,
 } from "@agent-management-platform/feature-management";
 import { MonitorTable } from "./MonitorTable";
+import { formatNextRun } from "../utils/monitorFormUtils";
 
 function grant({ write, execute }: { write: boolean; execute: boolean }) {
   vi.mocked(useResourceAccess).mockReturnValue({
@@ -122,6 +123,8 @@ describe("MonitorTable permission gates", () => {
   });
 });
 
+const NEXT = "2026-12-18T09:30:00Z";
+
 describe("MonitorTable last run", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -165,5 +168,23 @@ describe("MonitorTable last run", () => {
     expect(screen.getByText("No runs yet")).toBeInTheDocument();
     expect(useListMonitorRuns).not.toHaveBeenCalled();
     expect(useGetMonitorRun).not.toHaveBeenCalled();
+  });
+
+  it("says when a started future monitor runs next, and nothing for the others", () => {
+    const run = { id: "r-1", status: "success", completedAt: "T1", scores: [] };
+    vi.mocked(useListMonitors).mockReturnValue({
+      data: {
+        monitors: [
+          { ...monitor("Started", run), nextRunTime: NEXT },
+          { ...monitor("Stopped", run), status: "Suspended" },
+          { ...monitor("Past", run), type: "past" },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    } as unknown as ReturnType<typeof useListMonitors>);
+    renderTable();
+    expect(screen.getAllByText(`Next run ${formatNextRun(NEXT)}`)).toHaveLength(1);
+    expect(screen.getAllByText(/^Next run/)).toHaveLength(1);
   });
 });

@@ -65,6 +65,8 @@ export interface MonitorResponse {
   alertChannels: string[];
   status: MonitorStatus;
   latestRun?: MonitorLatestRun;
+  /** When a started future monitor runs next. */
+  nextRunTime?: string;
   createdAt: string;
 }
 

@@ -52,6 +52,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import { MonitorStartStopButton } from "./MonitorStartStopButton";
+import { formatNextRun } from "../utils/monitorFormUtils";
 
 const getStatusColor = (status: MonitorStatus) => {
   switch (status) {
@@ -65,7 +66,7 @@ const getStatusColor = (status: MonitorStatus) => {
 };
 
 /** The last ended run, as Agent Manager holds it, so no row asks observability-query. */
-function LastRun({ run }: { run?: MonitorLatestRun }) {
+function LastRun({ run, nextRunTime }: { run?: MonitorLatestRun; nextRunTime?: string }) {
   if (!run) {
     return (
       <Typography variant="caption" color="text.secondary">
@@ -75,19 +76,26 @@ function LastRun({ run }: { run?: MonitorLatestRun }) {
   }
   const failed = run.status === "failed";
   return (
-    <Tooltip title={failed ? (run.errorMessage ?? "") : ""}>
-      <Stack direction="row" spacing={1} alignItems="center">
-        <Chip
-          size="small"
-          variant="outlined"
-          label={failed ? "Failed" : "Completed"}
-          color={failed ? "error" : "success"}
-        />
+    <Stack spacing={0.5}>
+      <Tooltip title={failed ? (run.errorMessage ?? "") : ""}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Chip
+            size="small"
+            variant="outlined"
+            label={failed ? "Failed" : "Completed"}
+            color={failed ? "error" : "success"}
+          />
+          <Typography variant="caption" color="text.secondary">
+            {formatRelativeTime(run.completedAt)}
+          </Typography>
+        </Stack>
+      </Tooltip>
+      {nextRunTime && (
         <Typography variant="caption" color="text.secondary">
-          {formatRelativeTime(run.completedAt)}
+          Next run {formatNextRun(nextRunTime)}
         </Typography>
-      </Stack>
-    </Tooltip>
+      )}
+    </Stack>
   );
 }
 
@@ -139,6 +147,7 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
       type: monitor.type,
       status: monitor.status ?? "Unknown",
       latestRun: monitor.latestRun,
+      nextRunTime: monitor.nextRunTime,
     }));
   }, [monitorsList?.monitors]);
   const filteredMonitors = useMemo(() => {
@@ -291,7 +300,7 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
               </ListingTable.Cell>
               <ListingTable.Cell>{monitor.dataSource}</ListingTable.Cell>
               <ListingTable.Cell>
-                <LastRun run={monitor.latestRun} />
+                <LastRun run={monitor.latestRun} nextRunTime={monitor.nextRunTime} />
               </ListingTable.Cell>
               <ListingTable.Cell>
                 <Stack direction="row" spacing={1} flexWrap="wrap">

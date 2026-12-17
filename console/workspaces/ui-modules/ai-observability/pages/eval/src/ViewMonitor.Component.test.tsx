@@ -89,6 +89,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { ViewMonitorComponent } from "./ViewMonitor.Component";
+import { formatNextRun } from "./utils/monitorFormUtils";
 
 const monitorRoutes =
   absoluteRouteMap.children.org.children.projects.children.agents.children.environment
@@ -274,6 +275,17 @@ describe("ViewMonitorComponent", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expectEverythingAskedAgain();
+  });
+
+  it("says when a started future monitor runs next, and nothing without the time", () => {
+    const next = "2026-12-18T09:30:00Z";
+    setUp({ scores: true, monitor: { id: "m-1", agentId: "a-1", name: "tone", type: "future", nextRunTime: next } });
+    const { unmount } = renderPage();
+    expect(screen.getByText(`Next run ${formatNextRun(next)}`)).toBeInTheDocument();
+    unmount();
+    setUp({ scores: true, monitor: { name: "tone", type: "past", traceStart: "A", traceEnd: "B" } });
+    renderPage();
+    expect(screen.queryByText(/^Next run/)).not.toBeInTheDocument();
   });
 
   it("says a new continuous monitor is scheduled", () => {

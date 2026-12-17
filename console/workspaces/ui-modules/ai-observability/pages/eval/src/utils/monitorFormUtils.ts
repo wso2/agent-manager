@@ -26,6 +26,16 @@ import type {
 } from "@agent-management-platform/types";
 import type { CreateMonitorFormValues } from "../form/schema";
 
+/** A monitor's next run time, as the monitor list and page show it. */
+export function formatNextRun(time: string): string {
+  return new Date(time).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** A rule (0 to 1) as the percent the form shows. */
 export function percentText(fraction: number): string {
   return String(Number((fraction * 100).toFixed(4)));
