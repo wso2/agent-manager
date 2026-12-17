@@ -93,6 +93,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 - Playwright, Chromium only, in its own npm package (not the console's pnpm workspace). One page object per page in `pages/`; find elements by role and accessible name. A control with no accessible name gets an `aria-label` in the component.
 - Import `test` from `support/fixtures.ts`: tests start signed in as the admin, each worker gets its own project, and `api` sets up, cleans up and reads back through the API. Name resources with `uniqueName()` (prefix `uie2e-`).
 - The suite needs file sign-in, the stack's default, so it can't share a stack with `make e2e-test`. It reads the admin password like the smoke test: `AMP_ADMIN_PASSWORD`, else the running `amp-api` container.
+- CI also runs it with `AMP_AUTH_MODE=idp` (ThunderID) and, as `UI E2E (oidc)`, with `AMP_AUTH_MODE=oidc`: idp sign-in through the mock OpenID Connect provider of `.github/compose/oidc.yml`, which checks the console's OIDC client against a provider that isn't ThunderID. The [suite's README](../test/ui-e2e/README.md) has the commands.
 - To run it: `make up`, then in `test/ui-e2e` run `npm ci`, `npx playwright install chromium` and `npx playwright test`. A failed test keeps a trace and a screenshot; `npx playwright show-report` opens them. CI uploads the report when the job fails.
 
 ### CLI (`cli`)
