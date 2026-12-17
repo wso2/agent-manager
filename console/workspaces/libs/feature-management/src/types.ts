@@ -95,7 +95,7 @@ export interface FeatureAccessConfig {
   subscription_plan_create: boolean;
   /** Edit subscription plans, including their status. */
   subscription_plan_update: boolean;
-  /** Deprecate subscription plans (a soft delete; the plan-delete scope). */
+  /** Deprecate subscription plans (POST /subscription-plans/deprecate; the plan-delete scope). */
   subscription_plan_delete: boolean;
   /** See the organization's API portals (the AI Hub module). */
   api_portal_read: boolean;
