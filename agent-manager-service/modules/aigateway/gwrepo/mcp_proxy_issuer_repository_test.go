@@ -170,7 +170,7 @@ func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
 	assert.True(t, got.UpdatedAt.Equal(unchanged.UpdatedAt), "a repeated no-op prune keeps the revision")
 }
 
-// A prune whose transaction fails to commit reports no deletions: the rules are still there.
+// A prune whose transaction fails before it commits reports no deletions: the rules are still there.
 func TestPruneRulesForServerCountsOnlyCommittedDeletions(t *testing.T) {
 	ou, proxy := issuerFixtureProxy(t, "issuer-prune-rollback")
 	serverID := uuid.NewString()
@@ -183,19 +183,20 @@ func TestPruneRulesForServerCountsOnlyCommittedDeletions(t *testing.T) {
 	}
 	require.NoError(t, repo.Create(context.Background(), issuer))
 
-	// Cancelling the context after the last statement of the prune makes the commit fail.
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	const cbName = "test:cancel_after_revision_advance"
+	// Failing the prune's last statement, after the rules are deleted, rolls the transaction back. An error, not a
+	// cancelled context: SQL Server's driver hands a connection back to the pool while it still reads the reply to a
+	// rollback the cancellation started, and the next query on it races that read.
+	errInjected := errors.New("injected failure after the revision advance")
+	const cbName = "test:fail_after_revision_advance"
 	require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register(cbName, func(tx *gorm.DB) {
 		if tx.Statement.Table == (gwmodels.MCPProxyIssuer{}).TableName() {
-			cancel()
+			_ = tx.AddError(errInjected)
 		}
 	}))
 	defer func() { _ = db.GetDB().Callback().Update().Remove(cbName) }()
 
-	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, time.Now().UTC().Add(time.Minute))
-	require.Error(t, err)
+	n, err := repo.PruneRulesForServer(context.Background(), ou, serverID, []string{"kept"}, time.Now().UTC().Add(time.Minute))
+	require.ErrorIs(t, err, errInjected)
 	assert.Zero(t, n, "rolled-back deletions are not counted")
 	got, err := repo.Get(context.Background(), ou, proxy.UUID, issuer.UUID)
 	require.NoError(t, err)
