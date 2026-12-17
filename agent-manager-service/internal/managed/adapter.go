@@ -75,7 +75,7 @@ func endpoint(e *managedv1.Endpoint) *models.LLMProviderEndpoint {
 	if e == nil {
 		return nil
 	}
-	out := &models.LLMProviderEndpoint{URL: e.URL, Ref: e.Ref}
+	out := &models.LLMProviderEndpoint{URL: e.URL, Ref: e.Ref, APIVersion: e.APIVersion}
 	if e.AuthType != "" {
 		out.Auth = &models.LLMProviderEndpointAuth{Type: e.AuthType, Header: e.AuthHeader, Value: e.Credential}
 	}

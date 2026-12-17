@@ -219,3 +219,50 @@ func TestModelEndpointRepository(t *testing.T) {
 	_, err = endpoints.Get(ctx, ou, "absent")
 	assert.ErrorIs(t, err, utils.ErrModelEndpointNotFound)
 }
+
+// Only the exact handle names a Model or an endpoint: SQL Server pads the strings it compares, so "partners " must
+// not read, update or delete "partners".
+func TestModelReadsNeedTheExactHandle(t *testing.T) {
+	ctx := context.Background()
+	ou, repo, endpoints, _ := modelOrg(t)
+	_, err := repo.Create(ctx, ou, modelInput("gpt", "gpt-4o", nil, "openai-prod"))
+	require.NoError(t, err)
+
+	_, err = repo.Get(ctx, ou, "gpt ")
+	assert.ErrorIs(t, err, utils.ErrModelNotFound)
+	assert.ErrorIs(t, repo.Delete(ctx, ou, "gpt "), utils.ErrModelNotFound)
+	_, err = endpoints.Get(ctx, ou, "partners ")
+	assert.ErrorIs(t, err, utils.ErrModelEndpointNotFound)
+	assert.ErrorIs(t, endpoints.Delete(ctx, ou, "partners "), utils.ErrModelEndpointNotFound)
+
+	_, err = repo.Get(ctx, ou, "gpt")
+	assert.NoError(t, err, "the exact handle still reads")
+}
+
+// An update writes the routing as the create does, and can clear it.
+func TestModelUpdateKeepsAndClearsRouting(t *testing.T) {
+	ctx := context.Background()
+	ou, repo, _, _ := modelOrg(t)
+	in := modelInput("gpt", "gpt-4o", nil, "openai-prod", "azure-eu")
+	_, err := repo.Create(ctx, ou, in)
+	require.NoError(t, err)
+
+	in.Routing = &models.ModelRouting{
+		Policy: models.ModelRoutingPolicy{Name: "weighted-round-robin", Version: "v1"},
+		Params: map[string]any{"weights": map[string]any{"openai-prod": float64(3), "azure-eu": float64(1)}},
+	}
+	updated, err := repo.Update(ctx, ou, in)
+	require.NoError(t, err)
+	require.NotNil(t, updated.Routing)
+	assert.Equal(t, *in.Routing, *updated.Routing)
+
+	got, err := repo.Get(ctx, ou, "gpt")
+	require.NoError(t, err)
+	require.NotNil(t, got.Routing)
+	assert.Equal(t, *in.Routing, *got.Routing)
+
+	in.Routing = nil
+	cleared, err := repo.Update(ctx, ou, in)
+	require.NoError(t, err)
+	assert.Nil(t, cleared.Routing)
+}
