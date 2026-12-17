@@ -47,8 +47,8 @@ modules:
     enabled: false
 
 # How operators sign in. Only file sign-in for now: accounts are kept by
-# Agent Manager, which issues the tokens. The bundled ThunderID that the
-# Compose stack runs is not part of this chart.
+# Agent Manager, which issues the tokens. The chart runs no identity
+# provider, like the Compose stack.
 auth:
   mode: file
   adminUsername: admin
