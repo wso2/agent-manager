@@ -1103,7 +1103,7 @@ func TestGetA2AProxyNeedsNoDeployTier(t *testing.T) {
 		return &modkit.Environment{ID: proxyTestEnvUUID, Name: name, IsProduction: true}, nil
 	}
 	h.deployments.StatusRecordsFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
-		return nil, nil
+		return []gwmodels.DeploymentStatusRecord{}, nil
 	}
 
 	_, err := h.svc.GetA2AProxy(tierCtx(t), "org-1", "checkout", "weather", "prod")

@@ -73,3 +73,20 @@ func TestMergeCarriesAgentByIDAndTrustedIssuers(t *testing.T) {
 	assert.NotNil(t, got.TrustedIssuers)
 	assert.Empty(t, got.TrustedIssuers, "a non-nil empty slice replaces the base's")
 }
+
+func TestMergeCarriesListAgents(t *testing.T) {
+	ctx := context.Background()
+	list := func(name string) func(context.Context, string, string) ([]modkit.Agent, error) {
+		return func(context.Context, string, string) ([]modkit.Agent, error) {
+			return []modkit.Agent{{Name: name}}, nil
+		}
+	}
+
+	agents, err := Merge(&Core{ListAgentsFunc: list("base")}, &Core{}).ListAgents(ctx, "o", "p")
+	require.NoError(t, err)
+	assert.Equal(t, "base", agents[0].Name, "inherited when the replacement sets none")
+
+	agents, err = Merge(&Core{ListAgentsFunc: list("base")}, &Core{ListAgentsFunc: list("next")}).ListAgents(ctx, "o", "p")
+	require.NoError(t, err)
+	assert.Equal(t, "next", agents[0].Name)
+}

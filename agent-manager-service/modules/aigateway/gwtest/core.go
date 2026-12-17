@@ -343,6 +343,9 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	if m.GetAgentByIDFunc == nil {
 		m.GetAgentByIDFunc = c.GetAgentByIDFunc
 	}
+	if m.ListAgentsFunc == nil {
+		m.ListAgentsFunc = c.ListAgentsFunc
+	}
 	// A non-nil empty slice is an explicit replacement.
 	if m.TrustedIssuers == nil {
 		m.TrustedIssuers = c.TrustedIssuers

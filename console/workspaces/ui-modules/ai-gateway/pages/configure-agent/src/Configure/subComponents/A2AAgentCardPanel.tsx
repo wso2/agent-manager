@@ -94,8 +94,9 @@ export function A2AAgentCardPanel({
   const sourceUrl = card?.sourceUrl;
   const showUrlForm = canWrite && external && noSource;
   const secretPinsOrigin = hasStoredSecret(proxy);
-  const canEditUrl = canWrite && external && (!proxy || canUpdateProxy);
-  const canRemove = canWrite && external && !!sourceUrl && (!proxy || canDeleteProxy);
+  // Unknown routing may be proxied, so only a known-direct agent skips the proxy scopes.
+  const canEditUrl = canWrite && external && (proxyIsDirect || canUpdateProxy);
+  const canRemove = canWrite && external && !!sourceUrl && (proxyIsDirect || canDeleteProxy);
 
   const confirmRemove = () => addConfirmation({
     analytics: { entity: "agent-card-source", action: "remove" },

@@ -475,6 +475,22 @@ describe("A2AAgentCardPanel", () => {
       expect(screen.queryByText("Couldn't load gateway routing.")).toBeNull();
     });
 
+    it("needs the proxy scopes when the routing is unknown", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false, a2a_proxy_update: false, a2a_proxy_delete: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("lets a proxy writer without read access edit and remove the URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
+
     it("needs no proxy scope for a direct agent's URL", () => {
       mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
       withAccess({ a2a_proxy_update: false, a2a_proxy_delete: false });
