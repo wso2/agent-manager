@@ -69,6 +69,21 @@ import {
   Stack,
 } from "@wso2/oxygen-ui";
 
+// The error for an export where every selected trace failed, or null when there
+// is something to download. Without a filter, the API answers 200 with no traces
+// only when each one lacks a root span, which no retry fixes. With a filter, the
+// failures may also be traces it couldn't read, so it says less.
+const exportNothingError = (
+  resp: TraceExportResponse,
+  filtered: boolean,
+): string | null => {
+  const failed = resp.failedTraceIds?.length ?? 0;
+  if (failed === 0 || resp.traces.length > 0) return null;
+  const traces = failed === 1 ? "1 trace" : `${failed} traces`;
+  if (filtered) return `${traces} couldn't be exported, so no file was downloaded.`;
+  return `${traces} can't be exported because ${failed === 1 ? "it has" : "they have"} no root span, so no file was downloaded.`;
+};
+
 // Warning lines for an export file that may be partial, or null when it is complete.
 const exportWarningLines = (
   resp: TraceExportResponse,
@@ -332,6 +347,12 @@ export const TracesComponent: React.FC = () => {
         limit,
         filters,
       });
+
+      const nothingError = exportNothingError(exportData, hasActiveFilters);
+      if (nothingError) {
+        setExportError(nothingError);
+        return;
+      }
 
       // Create a blob from the JSON data
       const blob = new Blob([JSON.stringify(exportData, null, 2)], {
