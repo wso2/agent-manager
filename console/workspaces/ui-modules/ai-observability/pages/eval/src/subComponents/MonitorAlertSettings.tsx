@@ -146,8 +146,8 @@ export function MonitorAlertSettings({
         </Alert>
       ) : gone.length > 0 ? (
         <Alert severity="warning">
-          Not in this project&apos;s channel list: {gone.join(", ")}. Alerts may still go
-          to it while it is listed; remove it to stop them.
+          Not in this project&apos;s channel list: {gone.join(", ")}. Remove{" "}
+          {gone.length === 1 ? "it" : "them"} before the channels can be saved.
         </Alert>
       ) : null}
       <Stack spacing={0.5}>

@@ -503,14 +503,19 @@ func (w *RunWorker) score(ctx context.Context, rw *runWork, t *runTally, started
 	}
 }
 
-// took counts a batch's outcome: a batch that came to nothing fails its traces; an answer is checked and its scores
-// saved, and counted once they are committed.
+// took counts a batch's outcome: a batch that came to nothing fails its traces and saves its trace evaluators' error
+// rows; an answer is checked and its scores saved, and counted once they are committed.
 func (w *RunWorker) took(ctx context.Context, rw *runWork, o outcome, t *runTally, log *slog.Logger) error {
 	t.batches++
 	t.traces += len(o.batch.traces)
 	if o.answer == nil {
 		log.WarnContext(ctx, "observability-query: a batch of a run failed", "traces", len(o.batch.traces), "reason", o.reason)
 		t.batchFailed(o.reason, o.batch.traces)
+		rows := failedRows(rw, o.batch.traces, o.reason, w.now())
+		if err := w.save(ctx, rw.scope, rows, log); err != nil {
+			return err
+		}
+		t.saved += len(rows)
 		return nil
 	}
 	rows, counts := check(rw, o.batch.traces, o.answer, w.now(), log)

@@ -38,6 +38,15 @@ import { useParams } from "react-router-dom";
 /** The Evaluators page query param that opens the judge connection drawer. */
 export const JUDGE_CONNECTION_PARAM = "judgeConnection";
 
+/** Whether two addresses differ in scheme, host or port; false when either does not parse. */
+function originChanged(stored: string, typed: string): boolean {
+  try {
+    return new URL(stored).origin !== new URL(typed.trim()).origin;
+  } catch {
+    return false;
+  }
+}
+
 interface JudgeConnectionDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -47,8 +56,7 @@ interface JudgeConnectionDrawerProps {
 export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerProps) {
   const { orgId } = useParams<{ orgId: string }>();
   const { data: current, isLoading, error: loadError } = useJudgeConnection(orgId, open);
-  // A failed save shows as the mutation's own notification.
-  const { mutate: save, isPending, reset } = useSetJudgeConnection();
+  const { mutate: save, isPending, error: saveError, reset } = useSetJudgeConnection();
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   // Write-only: never filled from the server; empty keeps the stored key.
@@ -62,7 +70,8 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
     reset();
   }, [open, current, reset]);
 
-  const needsKey = !current?.hasApiKey;
+  const newHost = !!current?.hasApiKey && originChanged(current.baseUrl, baseUrl);
+  const needsKey = !current?.hasApiKey || newHost;
   const canSave =
     !!baseUrl.trim() && !!model.trim() && (!needsKey || !!apiKey.trim()) && !isPending;
 
@@ -82,6 +91,7 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             Every LLM judge in the organization calls this AI Gateway proxy.
           </Typography>
           {!!loadError && <Alert severity="error">{getErrorMessage(loadError)}</Alert>}
+          {!!saveError && <Alert severity="error">{getErrorMessage(saveError)}</Alert>}
           <TextInput
             label="Address"
             id="judgeBaseUrl"
@@ -104,18 +114,20 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             helperText="The model the proxy sends judge prompts to"
           />
           <TextInput
-            label={current?.hasApiKey ? "API key (optional)" : "API key"}
+            label={needsKey ? "API key" : "API key (optional)"}
             id="judgeApiKey"
             type="password"
             autoComplete="new-password"
-            placeholder={current?.hasApiKey ? "Leave empty to keep the stored key" : "The proxy's API key"}
+            placeholder={needsKey ? "The proxy's API key" : "Leave empty to keep the stored key"}
             value={apiKey}
             disabled={isLoading}
             onChange={(event) => setApiKey(event.target.value)}
             helperText={
-              current?.hasApiKey
-                ? "A key is stored. A new host, port or scheme needs a new key."
-                : "Sent with every judge call; it is never shown again"
+              newHost
+                ? "The address's scheme, host or port changed, so enter the key for the new address"
+                : current?.hasApiKey
+                  ? "A key is stored. A new host, port or scheme needs a new key."
+                  : "Sent with every judge call; it is never shown again"
             }
           />
           {current && (

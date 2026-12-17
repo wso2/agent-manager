@@ -44,13 +44,15 @@ vi.mock("@agent-management-platform/shared-component", () => ({
     return { allowNavigation: (go: () => void) => go() };
   },
 }));
-// The evaluator picker, cut down to one button per evaluator.
+// The evaluator picker, cut down to one button per evaluator and its error.
 vi.mock("./subComponents/SelectPresetMonitors", () => ({
   SelectPresetMonitors: (p: {
     selectedEvaluators: MonitorEvaluator[];
     onToggleEvaluator: (ev: MonitorEvaluator) => void;
+    error?: string;
   }) => (
     <div>
+      {p.error && <p>{p.error}</p>}
       {[
         { identifier: "accuracy", displayName: "Accuracy" },
         { identifier: "tone", displayName: "Tone" },
@@ -122,7 +124,7 @@ function setUp({
 
 /** Opens the monitor's edit page on its evaluators and alerts. */
 function openAlerts() {
-  render(
+  const view = render(
     <ThemeProvider theme={createTheme()}>
       <MemoryRouter initialEntries={[generatePath(monitorRoutes.children.edit.path, PARAMS)]}>
         <Routes>
@@ -133,6 +135,7 @@ function openAlerts() {
     </ThemeProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  return view;
 }
 
 const rule = (name: string) =>
@@ -191,6 +194,49 @@ describe("EditMonitorComponent alerts", () => {
       { identifier: "tone", displayName: "Tone", alertBelow: 0.8 },
       { identifier: "tone", displayName: "Tone strict", alertBelow: 0.95 },
     ]);
+  });
+
+  it("keeps unsaved edits when the monitor is read again after a run", () => {
+    setUp();
+    const { rerender } = openAlerts();
+    type("Tone", "72.5");
+    vi.mocked(useGetMonitor).mockReturnValue(
+      mocked({
+        data: { ...MONITOR, latestRun: { id: "r-1", status: "success" }, nextRunTime: "2026-12-18T09:30:00Z" },
+        isLoading: false,
+        error: null,
+      }),
+    );
+    rerender(
+      <ThemeProvider theme={createTheme()}>
+        <MemoryRouter initialEntries={[generatePath(monitorRoutes.children.edit.path, PARAMS)]}>
+          <Routes>
+            <Route path={monitorRoutes.children.edit.path} element={<EditMonitorComponent />} />
+            <Route path={monitorRoutes.path} element={<div>monitor list</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    expect(rule("Tone").value).toBe("72.5");
+  });
+
+  it("refuses two evaluators with one display name, on the evaluators page", () => {
+    setUp({
+      monitor: {
+        ...MONITOR,
+        evaluators: [
+          { identifier: "tone", displayName: "Tone" },
+          { identifier: "custom-tone", displayName: "Tone" },
+        ],
+      },
+    });
+    openAlerts();
+    save();
+    expect(update).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('More than one selected evaluator is named "Tone": choose only one of them'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeInTheDocument();
   });
 
   it("clears a rule and the channels", () => {
@@ -273,8 +319,7 @@ describe("EditMonitorComponent alerts", () => {
     openAlerts();
     expect(
       screen.getByText(
-        "Not in this project's channel list: old-room. Alerts may still go to it while it is " +
-          "listed; remove it to stop them.",
+        "Not in this project's channel list: old-room. Remove it before the channels can be saved.",
       ),
     ).toBeInTheDocument();
     save();

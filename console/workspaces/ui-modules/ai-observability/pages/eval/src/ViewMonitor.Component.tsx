@@ -379,16 +379,26 @@ export const ViewMonitorComponent: React.FC = () => {
     { enabled: canReadScores && hasLlmLevel },
   );
 
+  // refetch() runs even a disabled query, so a score query is asked again only while enabled.
   const handleRefresh = useCallback(() => {
     void refetchMonitor();
-    void refetchMain();
-    void refetchAgentGrouped();
-    void refetchLlmGrouped();
+    if (canReadScores) void refetchMain();
+    if (canReadScores && hasAgentLevel) void refetchAgentGrouped();
+    if (canReadScores && hasLlmLevel) void refetchLlmGrouped();
     void queryClient.invalidateQueries({ queryKey: ["monitor-runs"] });
     void queryClient.invalidateQueries({
       queryKey: ["monitor-scores-timeseries-batch"],
     });
-  }, [refetchMonitor, refetchMain, refetchAgentGrouped, refetchLlmGrouped, queryClient]);
+  }, [
+    refetchMonitor,
+    refetchMain,
+    refetchAgentGrouped,
+    refetchLlmGrouped,
+    queryClient,
+    canReadScores,
+    hasAgentLevel,
+    hasLlmLevel,
+  ]);
 
   const isFutureMonitor = monitorData?.type === "future";
   const hasNoData = evaluators.length === 0 && !monitorData?.latestRun;

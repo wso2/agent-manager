@@ -288,6 +288,26 @@ describe("ViewMonitorComponent", () => {
     expect(screen.queryByText(/^Next run/)).not.toBeInTheDocument();
   });
 
+  it("asks again only for the score queries that are on", () => {
+    setUp({ scores: true, evaluators: EVALUATORS.filter((e) => e.level === "agent") });
+    const { unmount } = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(refetch.scores).toHaveBeenCalledTimes(1);
+    expect(refetch.agent).toHaveBeenCalledTimes(1);
+    expect(refetch.llm).not.toHaveBeenCalled();
+    unmount();
+    vi.clearAllMocks();
+    // Without score permission, Try again asks for the monitor and its runs only.
+    setUp({ scores: false, evaluators: EVALUATORS, runsError: { unreachable: true } });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch.monitor).toHaveBeenCalledTimes(1);
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["monitor-runs"] });
+    expect(refetch.scores).not.toHaveBeenCalled();
+    expect(refetch.agent).not.toHaveBeenCalled();
+    expect(refetch.llm).not.toHaveBeenCalled();
+  });
+
   it("says a new continuous monitor is scheduled", () => {
     setUp({ scores: true });
     renderPage();
@@ -305,7 +325,12 @@ describe("ViewMonitorComponent", () => {
     // The notice's Try again is the one way to ask again.
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expectEverythingAskedAgain();
+    // With no scores there are no levels, so the breakdowns wait for the scores to load.
+    expect(refetch.monitor).toHaveBeenCalledTimes(1);
+    expect(refetch.scores).toHaveBeenCalledTimes(1);
+    expect(refetch.agent).not.toHaveBeenCalled();
+    expect(refetch.llm).not.toHaveBeenCalled();
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["monitor-runs"] });
   });
 
   it("says it too when only the runs fail to answer, and not for a refusal", () => {

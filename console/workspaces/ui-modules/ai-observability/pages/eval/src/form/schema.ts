@@ -113,6 +113,21 @@ export const createMonitorSchema = z
     alertBelow: z.record(z.string(), z.string()),
   })
   .superRefine((value, ctx) => {
+    // Scores and alert rules go by display name, so a monitor's evaluators need different ones.
+    const names = new Set<string>();
+    for (const ev of value.evaluators) {
+      const name = ev.displayName.trim();
+      if (names.has(name)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["evaluators"],
+          message: `More than one selected evaluator is named "${name}": choose only one of them`,
+        });
+        break;
+      }
+      names.add(name);
+    }
+
     let hasRule = false;
     for (const ev of value.evaluators) {
       const text = value.alertBelow[ev.displayName];

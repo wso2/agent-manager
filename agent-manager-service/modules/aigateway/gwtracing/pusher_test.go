@@ -33,20 +33,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 )
 
 // fakeTargets makes targets as gwspankey does, with a random stand-in key
 // per target that replaces every key made before it, and records the keys
-// each delivered target replaced and the keys not delivered. With no endpoint
-// it makes the empty target.
+// each delivered target replaced, the keys not delivered and when each target
+// was asked for. With no endpoint it makes the empty target.
 type fakeTargets struct {
 	mu          sync.Mutex
 	endpoint    string
 	errs        []error
 	made        []gwspankey.Target
 	asked       []string
+	askedAt     []time.Time
 	delivered   [][]string
 	undelivered []string
 }
@@ -55,6 +57,7 @@ func (f *fakeTargets) ConnectionTarget(_ context.Context, orgID, gatewayID strin
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, orgID+"/"+gatewayID)
+	f.askedAt = append(f.askedAt, time.Now())
 	if len(f.errs) > 0 {
 		err := f.errs[0]
 		f.errs = f.errs[1:]
@@ -97,7 +100,7 @@ func (f *fakeTargets) snapshot() fakeTargets {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return fakeTargets{
-		made: append([]gwspankey.Target(nil), f.made...), asked: append([]string(nil), f.asked...),
+		made: append([]gwspankey.Target(nil), f.made...), asked: append([]string(nil), f.asked...), askedAt: append([]time.Time(nil), f.askedAt...),
 		delivered: append([][]string(nil), f.delivered...), undelivered: append([]string(nil), f.undelivered...),
 	}
 }
@@ -171,7 +174,7 @@ func (b *syncBuffer) String() string {
 func newPusher(targets Targets) (*Pusher, *syncBuffer) {
 	logs := &syncBuffer{}
 	p := New(targets, slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	p.retry = 20 * time.Millisecond
+	p.retry, p.maxRetry = 20*time.Millisecond, 80*time.Millisecond
 	return p, logs
 }
 
@@ -296,6 +299,69 @@ func TestATargetThatCantBeMadeIsTriedAgain(t *testing.T) {
 	assert.Len(t, targets.snapshot().asked, 4)
 	assert.Equal(t, 1, strings.Count(logs.String(), "Failed to send the gateway where to send its spans"))
 	noKeyIn(t, logs, targets)
+}
+
+// Each try of a target that can't be made waits twice as long as the one
+// before, up to the longest wait.
+func TestATargetThatCantBeMadeWaitsLongerEachTry(t *testing.T) {
+	noAnswer := errors.New("the observability data plane didn't answer")
+	targets := &fakeTargets{endpoint: "http://otel-collector:4319", errs: []error{noAnswer, noAnswer, noAnswer, noAnswer, noAnswer, noAnswer}}
+	p, logs := newPusher(targets)
+	p.retry, p.maxRetry = 10*time.Millisecond, 20*time.Millisecond
+	tr := &transport{}
+	conn := connect(p, "gw-1", tr)
+	t.Cleanup(func() { p.Disconnected(conn) })
+
+	require.Eventually(t, func() bool { return tr.count() == 1 }, 2*time.Second, 5*time.Millisecond)
+	at := targets.snapshot().askedAt
+	require.Len(t, at, 7)
+	for i, least := range []time.Duration{10, 20, 20, 20, 20, 20} {
+		assert.GreaterOrEqual(t, at[i+1].Sub(at[i]), least*time.Millisecond, "try %d came too soon", i+2)
+	}
+	// Waits that kept doubling would take at least 630 ms.
+	assert.Less(t, at[6].Sub(at[0]), 500*time.Millisecond, "the wait grew past the longest wait")
+	assert.Contains(t, logs.String(), "trying again after a wait that doubles up to a minute")
+}
+
+// A change while the target can't be made tries at once, and the wait after
+// it starts from the shortest again.
+func TestAChangeStartsTheWaitAgain(t *testing.T) {
+	noAnswer := errors.New("the observability data plane didn't answer")
+	errs := make([]error, 7)
+	for i := range errs {
+		errs[i] = noAnswer
+	}
+	targets := &fakeTargets{endpoint: "http://otel-collector:4319", errs: errs}
+	p, _ := newPusher(targets)
+	p.retry, p.maxRetry = 10*time.Millisecond, 10*time.Second
+	tr := &transport{}
+	conn := connect(p, "gw-1", tr)
+	t.Cleanup(func() { p.Disconnected(conn) })
+
+	// Five tries wait 10, 20, 40 and 80 ms; the next would wait 160 ms.
+	require.Eventually(t, func() bool { return len(targets.snapshot().asked) == 5 }, 2*time.Second, time.Millisecond)
+	p.Changed(conn)
+	require.Eventually(t, func() bool { return len(targets.snapshot().asked) == 7 }, 2*time.Second, time.Millisecond)
+	at := targets.snapshot().askedAt
+	assert.Less(t, at[6].Sub(at[5]), 100*time.Millisecond, "the wait after a change did not start from the shortest")
+}
+
+// A gateway that isn't found is not tried again until its next change.
+func TestAGatewayThatIsNotFoundWaitsForItsNextChange(t *testing.T) {
+	targets := &fakeTargets{endpoint: "http://otel-collector:4319", errs: []error{gwerr.ErrGatewayNotFound}}
+	p, logs := newPusher(targets)
+	tr := &transport{}
+	conn := connect(p, "gw-1", tr)
+	t.Cleanup(func() { p.Disconnected(conn) })
+
+	require.Eventually(t, func() bool { return len(targets.snapshot().asked) == 1 }, time.Second, 5*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	assert.Len(t, targets.snapshot().asked, 1, "a gateway that isn't found was tried again")
+	assert.Zero(t, tr.count())
+	assert.Contains(t, logs.String(), "the gateway is not found")
+
+	p.Changed(conn)
+	require.Eventually(t, func() bool { return tr.count() == 1 }, time.Second, 5*time.Millisecond)
 }
 
 // A key that doesn't reach the controller is cancelled.

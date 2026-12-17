@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
 import { Alert, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { PageLayout } from "@agent-management-platform/views";
@@ -24,6 +24,7 @@ import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
+  type MonitorResponse,
   type UpdateMonitorRequest,
 } from "@agent-management-platform/types";
 import {
@@ -37,6 +38,30 @@ import {
   sameChannels,
   splitAlertRules,
 } from "./utils/monitorFormUtils";
+
+/** The edit form's values of a saved monitor. */
+function formValuesOf(monitorData: MonitorResponse): CreateMonitorFormValues {
+  const toDate = (value?: string) => (value ? new Date(value) : null);
+  const samplingRatePercent =
+    monitorData.samplingRate !== undefined
+      ? Math.min(100, Math.max(0, Math.round(monitorData.samplingRate * 100)))
+      : undefined;
+  const { evaluators, alertBelow } = splitAlertRules(monitorData.evaluators);
+
+  return {
+    displayName: monitorData.displayName ?? "",
+    name: monitorData.name,
+    description: monitorData.description ?? "",
+    type: monitorData.type,
+    traceStart: toDate(monitorData.traceStart),
+    traceEnd: toDate(monitorData.traceEnd),
+    intervalMinutes: monitorData.intervalMinutes ?? undefined,
+    samplingRate: samplingRatePercent,
+    evaluators,
+    alertChannels: monitorData.alertChannels ?? [],
+    alertBelow,
+  };
+}
 
 export const EditMonitorComponent: React.FC = () => {
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
@@ -90,32 +115,15 @@ export const EditMonitorComponent: React.FC = () => {
     );
   }, [agentId, orgId, projectId, envId]);
 
-  const initialValues = useMemo<CreateMonitorFormValues | null>(() => {
-    if (!monitorData) {
-      return null;
-    }
-
-    const toDate = (value?: string) => (value ? new Date(value) : null);
-    const samplingRatePercent =
-      monitorData.samplingRate !== undefined
-        ? Math.min(100, Math.max(0, Math.round(monitorData.samplingRate * 100)))
-        : undefined;
-    const { evaluators, alertBelow } = splitAlertRules(monitorData.evaluators);
-
-    return {
-      displayName: monitorData.displayName ?? "",
-      name: monitorData.name,
-      description: monitorData.description ?? "",
-      type: monitorData.type,
-      traceStart: toDate(monitorData.traceStart),
-      traceEnd: toDate(monitorData.traceEnd),
-      intervalMinutes: monitorData.intervalMinutes ?? undefined,
-      samplingRate: samplingRatePercent,
-      evaluators,
-      alertChannels: monitorData.alertChannels ?? [],
-      alertBelow,
-    };
-  }, [monitorData]);
+  // Built once per monitor, so a refetch, as when a run ends, keeps unsaved edits.
+  const [initial, setInitial] = useState<{
+    id: string;
+    values: CreateMonitorFormValues;
+  } | null>(null);
+  if (monitorData && (!initial || monitorData.id !== initial.id)) {
+    setInitial({ id: monitorData.id, values: formValuesOf(monitorData) });
+  }
+  const initialValues = initial?.values ?? null;
 
   const handleUpdateMonitor = useCallback(
     (

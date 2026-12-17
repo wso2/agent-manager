@@ -29,9 +29,10 @@ import {
 
 const ui = vi.hoisted(() => ({ getToken: async () => "tok" }));
 const api = vi.hoisted(() => ({ getJudgeConnection: vi.fn(), setJudgeConnection: vi.fn() }));
+const pushSnackBar = vi.hoisted(() => vi.fn());
 
 vi.mock("@agent-management-platform/views", () => ({
-  useSnackBar: () => ({ pushSnackBar: vi.fn() }),
+  useSnackBar: () => ({ pushSnackBar }),
   useIsUIModuleInstalled: () => true,
 }));
 vi.mock("@agent-management-platform/auth", () => ({
@@ -92,5 +93,18 @@ describe("useSetJudgeConnection", () => {
     expect(invalidatedKeys(client, [["judge-connection", "default"]])).toEqual([
       ["judge-connection", "default"],
     ]);
+  });
+
+  it("shows no notification for a failed save, which the drawer shows", async () => {
+    api.setJudgeConnection.mockRejectedValue(new Error("apiKey is required"));
+    const r = await renderHook(() => useSetJudgeConnection());
+    rendered = r;
+    await act(async () => {
+      await r.result.current
+        .mutateAsync({ baseUrl: "https://other.example/judge", model: CONNECTION.model })
+        .catch(() => undefined);
+    });
+    await waitFor(() => r.result.current.isError);
+    expect(pushSnackBar).not.toHaveBeenCalled();
   });
 });

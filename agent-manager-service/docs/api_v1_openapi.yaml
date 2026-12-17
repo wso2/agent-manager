@@ -20319,6 +20319,9 @@ components:
         alertBelow:
           type: number
           format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
           description: |
             The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
             an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.

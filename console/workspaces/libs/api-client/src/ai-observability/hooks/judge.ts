@@ -43,6 +43,8 @@ export function useSetJudgeConnection() {
   const queryClient = useQueryClient();
   return useApiMutation<JudgeConnectionResponse, unknown, JudgeConnectionRequest>({
     action: { verb: 'update', target: 'judge connection' },
+    // The judge connection drawer shows a failed save in place.
+    showError: false,
     mutationFn: (body) => setJudgeConnection(body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["judge-connection"] });

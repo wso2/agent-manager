@@ -558,7 +558,7 @@ func TestBatchOfARunnerThatStopsRenewingGoesToAnother(t *testing.T) {
 }
 
 // TestBatchNoRunnerFinishesFailsAfterThreeTries: a batch handed out three times and never answered fails, and the run
-// ends as failed saying so.
+// ends as failed saying so; its trace evaluator gets an error row for the trace.
 func TestBatchNoRunnerFinishesFailsAfterThreeTries(t *testing.T) {
 	db := planeDB(t)
 	s := newScoring(t, db)
@@ -572,7 +572,10 @@ func TestBatchNoRunnerFinishesFailsAfterThreeTries(t *testing.T) {
 	run := s.work(t, "runner-1", runID)
 	assert.Equal(t, runFailed, run.State)
 	assert.Contains(t, deref(run.Error), reasonNoRunner)
-	assert.Empty(t, s.savedScores(t))
+	rows := s.savedScores(t)
+	require.Len(t, rows, 1)
+	assert.Equal(t, []any{"Speed", traceID(0), (*float64)(nil), "error: " + reasonNoRunner},
+		[]any{rows[0].Evaluator, rows[0].TraceID, rows[0].Value, rows[0].SkipReason})
 }
 
 // TestBatchARunnerCouldNotScoreGoesToAnother: a batch whose runner answers with an error, which it took with 200, goes
@@ -602,12 +605,19 @@ func TestBatchARunnerCouldNotScoreGoesToAnother(t *testing.T) {
 }
 
 // TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries: a batch answered with an error three times fails: its traces
-// count as failed, and the run's error holds the runner's reason.
+// count as failed once, the run's error holds the runner's reason, and its trace evaluator's error row replaces an older
+// run's score of the trace.
 func TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries(t *testing.T) {
 	db := planeDB(t)
 	s := newScoring(t, db)
 	m := monitorWith(t, db)
 	s.addTrace(m, 0, testNow)
+	older := 1.0
+	require.NoError(t, s.scores.WriteScores(context.Background(), store.Scope{OrgID: m.OrgID, ProjectID: m.ProjectID, AgentID: m.AgentID},
+		[]store.Score{{
+			MonitorID: m.ID, RunID: "older-run", RunCreatedAt: dbx.Now().Add(-time.Hour), Evaluator: "Speed", Level: levelTrace,
+			TraceID: traceID(0), Value: &older, TraceStart: testNow, ScoredAt: dbx.Now().Add(-time.Hour),
+		}}))
 	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
 	for range maxBatchAttempts {
 		j := s.ask(t, "runner-1", 10*time.Second)
@@ -618,7 +628,10 @@ func TestBatchEveryRunnerCouldNotScoreFailsAfterThreeTries(t *testing.T) {
 	run := s.work(t, "runner-1", runID)
 	assert.Equal(t, runFailed, run.State)
 	assert.Contains(t, deref(run.Error), "the runner could not score a batch: the batch took longer than 600 s")
-	assert.Empty(t, s.savedScores(t))
+	rows := s.savedScores(t)
+	require.Len(t, rows, 1)
+	assert.Equal(t, []any{"Speed", traceID(0), runID, (*float64)(nil), "error: the runner could not score a batch: the batch took longer than 600 s"},
+		[]any{rows[0].Evaluator, rows[0].TraceID, rows[0].RunID, rows[0].Value, rows[0].SkipReason})
 	totals, err := runTotals(db, []string{runID})
 	require.NoError(t, err)
 	require.NotEmpty(t, totals[runID])
@@ -722,8 +735,9 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 	require.Equal(t, runSuccess, run.State)
 	assert.Contains(t, deref(run.Error), judgeKeyMark)
 	assert.NotContains(t, deref(run.Error), judgeKey)
+	// The answered batch's two rows and the failed batch's error row.
 	rows := s.savedScores(t)
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	for _, r := range rows {
 		for _, text := range []string{r.Explanation, r.SkipReason, r.SpanLabel} {
 			assert.NotContains(t, text, judgeKey)
@@ -984,7 +998,14 @@ func TestRunnerResultsThatAreNotAnAnswerFailTheirBatch(t *testing.T) {
 	assert.Contains(t, deref(run.Error), "3 of 3 batches failed")
 	assert.Contains(t, deref(run.Error), reasonBadAnswer)
 	assert.Contains(t, deref(run.Error), reasonTooLarge)
-	assert.Empty(t, s.savedScores(t))
+	// Only the trace evaluator's error rows are saved; none holds the refused answers.
+	rows := s.savedScores(t)
+	require.Len(t, rows, 6)
+	for _, r := range rows {
+		assert.Equal(t, "Speed", r.Evaluator)
+		assert.Nil(t, r.Value)
+		assert.Contains(t, []string{"error: " + reasonBadAnswer, "error: " + reasonTooLarge}, r.SkipReason)
+	}
 }
 
 // TestABrokenUploadIsSentAgain: a result whose upload broke gets 408, which the runner sends again, and its job stays

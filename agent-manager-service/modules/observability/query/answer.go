@@ -184,13 +184,6 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 	seen := map[rowKey]bool{}
 	answered := map[traceKey]bool{}
 	var rows []store.Score
-	// row is a score of ev for tr's span, or for tr itself when spanID is empty.
-	row := func(ev runEvaluator, tr *sentTrace, spanID string) store.Score {
-		return store.Score{
-			MonitorID: rw.run.MonitorID, RunID: rw.run.ID, RunCreatedAt: rw.run.CreatedAt, Evaluator: ev.Name, Level: ev.Level,
-			TraceID: tr.id, SpanID: spanID, TraceStart: tr.start, ScoredAt: now,
-		}
-	}
 	for _, raw := range ans.Scores {
 		var r runnerRow
 		if err := json.Unmarshal(raw, &r); err != nil {
@@ -226,7 +219,7 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		}
 		seen[rowKey{ev.Name, tr.id, r.SpanID}] = true
 		answered[traceKey{ev.Name, tr.id}] = true
-		sc := row(ev, tr, r.SpanID)
+		sc := scoreRow(rw, ev, tr, r.SpanID, now)
 		if ev.Level != levelTrace {
 			// The label and its note fit the totals' column.
 			sc.SpanLabel = cleanText(r.SpanLabel, rw.key, maxSpanLabel-40)
@@ -273,13 +266,37 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 			}
 			b.count(ev.Name, "", tr).failed++
 			if ev.Level == levelTrace {
-				sc := row(ev, tr, "")
+				sc := scoreRow(rw, ev, tr, "", now)
 				sc.SkipReason = "error: " + cmpText(text, "the runner sent no answer")
 				rows = append(rows, sc)
 			}
 		}
 	}
 	return rows, b
+}
+
+// scoreRow is a score of ev for tr's span, or for tr itself when spanID is empty.
+func scoreRow(rw *runWork, ev runEvaluator, tr *sentTrace, spanID string, now time.Time) store.Score {
+	return store.Score{
+		MonitorID: rw.run.MonitorID, RunID: rw.run.ID, RunCreatedAt: rw.run.CreatedAt, Evaluator: ev.Name, Level: ev.Level,
+		TraceID: tr.id, SpanID: spanID, TraceStart: tr.start, ScoredAt: now,
+	}
+}
+
+// failedRows are an error row of each trace evaluator for each trace of a failed batch, so it replaces an older run's score.
+func failedRows(rw *runWork, group []sentTrace, reason string, now time.Time) []store.Score {
+	var rows []store.Score
+	for _, ev := range rw.evaluators {
+		if ev.Level != levelTrace {
+			continue
+		}
+		for i := range group {
+			sc := scoreRow(rw, ev, &group[i], "", now)
+			sc.SkipReason = "error: " + cmpText(reason, "the batch failed")
+			rows = append(rows, sc)
+		}
+	}
+	return rows
 }
 
 // cleanText is runner text as kept: valid UTF-8, no judge key, at most limit characters with a note of how many were cut.

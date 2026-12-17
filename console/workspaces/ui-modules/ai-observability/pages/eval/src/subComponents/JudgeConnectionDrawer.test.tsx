@@ -107,6 +107,37 @@ describe("JudgeConnectionDrawer", () => {
     expect(save.mock.calls[0][0]).toMatchObject({ apiKey: "new-key" });
   });
 
+  it("needs a key when the address's scheme, host or port changes", () => {
+    mockConnection(STORED);
+    renderDrawer();
+    fireEvent.change(field("judgeBaseUrl"), { target: { value: "https://gateway.example/judge" } });
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText(/scheme, host or port changed/)).toBeInTheDocument();
+    fireEvent.change(field("judgeApiKey"), { target: { value: "new-key" } });
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("keeps the key optional for another path on the same host, or an address that does not parse", () => {
+    mockConnection(STORED);
+    renderDrawer();
+    fireEvent.change(field("judgeBaseUrl"), { target: { value: "HTTP://Gateway.example:80/other" } });
+    expect(saveButton()).toBeEnabled();
+    fireEvent.change(field("judgeBaseUrl"), { target: { value: "not an address" } });
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("shows a failed save in the drawer", () => {
+    mockConnection(STORED);
+    vi.mocked(useSetJudgeConnection).mockReturnValue({
+      mutate: save,
+      isPending: false,
+      error: new Error("apiKey is required when the address's scheme, host or port changes"),
+      reset: vi.fn(),
+    } as unknown as ReturnType<typeof useSetJudgeConnection>);
+    renderDrawer();
+    expect(screen.getByRole("alert")).toHaveTextContent("apiKey is required");
+  });
+
   it("needs a key before the first save", () => {
     mockConnection(null);
     renderDrawer();

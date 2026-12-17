@@ -21,11 +21,13 @@ package gwtracing
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 )
@@ -35,8 +37,11 @@ import (
 // and the gateway uses its own tracing settings.
 const EventType = "tracing.updated"
 
-// retryInterval is how soon a target that couldn't be made is tried again.
-const retryInterval = 5 * time.Second
+// A target that couldn't be made is tried again after retryInterval, then after twice the wait before, up to maxRetryInterval.
+const (
+	retryInterval    = 5 * time.Second
+	maxRetryInterval = time.Minute
+)
 
 // cleanupTimeout bounds cancelling keys once the send is done.
 const cleanupTimeout = 10 * time.Second
@@ -57,9 +62,10 @@ type Targets interface {
 
 // Pusher sends connected gateways their tracing target.
 type Pusher struct {
-	targets Targets
-	log     *slog.Logger
-	retry   time.Duration
+	targets  Targets
+	log      *slog.Logger
+	retry    time.Duration
+	maxRetry time.Duration
 
 	mu    sync.Mutex
 	conns map[*websocket.Connection]*pushes
@@ -74,7 +80,7 @@ type pushes struct {
 
 // New returns a pusher that makes targets with targets.
 func New(targets Targets, log *slog.Logger) *Pusher {
-	return &Pusher{targets: targets, log: log, retry: retryInterval, conns: map[*websocket.Connection]*pushes{}}
+	return &Pusher{targets: targets, log: log, retry: retryInterval, maxRetry: maxRetryInterval, conns: map[*websocket.Connection]*pushes{}}
 }
 
 // Connected sends conn, of the organization's gateway, its target now and on
@@ -118,16 +124,20 @@ func (p *Pusher) Disconnected(conn *websocket.Connection) {
 	}
 }
 
-// run sends conn its target on each kick, and again after retry while one
-// can't be made, until ctx ends. A failure is logged once until a send works.
+// run sends conn its target on each kick, and again while one can't be made,
+// waiting twice as long each time up to maxRetry, until ctx ends. A kick or a
+// send that works starts the wait from retry again; a gateway that isn't
+// found waits for the next kick. A failure is logged once until a send works.
 func (p *Pusher) run(ctx context.Context, conn *websocket.Connection, st *pushes) {
 	var retry <-chan time.Time
+	wait := p.retry
 	failing := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-st.kick:
+			wait = p.retry
 		case <-retry:
 		}
 		retry = nil
@@ -135,15 +145,21 @@ func (p *Pusher) run(ctx context.Context, conn *websocket.Connection, st *pushes
 		switch {
 		case ctx.Err() != nil:
 			return
+		case errors.Is(err, gwerr.ErrGatewayNotFound):
+			p.log.Warn("Failed to send the gateway where to send its spans: the gateway is not found, so it is tried again on its next change",
+				"orgID", st.orgID, "gatewayID", conn.GatewayID)
+			failing = false
 		case err != nil:
 			if !failing {
-				p.log.Warn("Failed to send the gateway where to send its spans, trying again every few seconds",
+				p.log.Warn("Failed to send the gateway where to send its spans, trying again after a wait that doubles up to a minute",
 					"orgID", st.orgID, "gatewayID", conn.GatewayID, "error", err)
 			}
 			failing = true
-			retry = time.After(p.retry)
+			retry = time.After(wait)
+			wait = min(wait*2, p.maxRetry)
 		default:
 			failing = false
+			wait = p.retry
 		}
 	}
 }
