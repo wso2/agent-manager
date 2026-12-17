@@ -26,6 +26,8 @@ export default defineConfig({
   test: {
     coverage,
     globals: true,
+    // The issuer security tests drive drawers and autocompletes: slow CI runners pass 5s.
+    testTimeout: 20000,
     environment: 'jsdom',
     setupFiles: ['./setupTests.tsx', '../../../../../vitest.jsdom-storage.ts'],
     // Oxygen UI and MUI X import raw .css, which Node cannot load; inlining

@@ -45,3 +45,12 @@ cf0d087ba59103d255cb3c42be87d1ecd6fd1aad:deployments/compose/db/postgres/schema.
 85030cedbc2ffb2dfa7c2e4dc8232f30ceee77f1:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:277
 # The same migration checksum in schema.sql, seen in the merge of amp-2.x with the folded migrations, not a credential.
 2a4df7ba15ea203eaf236fa598aeed4b6b8ceda3:b/deployments/compose/db/postgres/schema.sql:generic-api-key:1359
+# SHA-256 checksums of ai-gateway migrations in schema.sql, from two earlier sync commits of the issuer PRs, not credentials.
+d77755629fa263bcf1fd396a5a13a58cd66d33ed:deployments/compose/db/postgres/schema.sql:generic-api-key:1328
+d77755629fa263bcf1fd396a5a13a58cd66d33ed:deployments/compose/db/postgres/schema.sql:generic-api-key:1329
+d77755629fa263bcf1fd396a5a13a58cd66d33ed:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1658
+d77755629fa263bcf1fd396a5a13a58cd66d33ed:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1659
+c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/postgres/schema.sql:generic-api-key:1328
+c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/postgres/schema.sql:generic-api-key:1329
+c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1658
+c8186be04d89871e3c9f4d19b5f36a18fa7277c6:deployments/compose/db/sqlserver/schema.sql:generic-api-key:1659
