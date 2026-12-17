@@ -18,11 +18,12 @@ package query
 
 import (
 	"context"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -84,9 +85,9 @@ func toPPM(v float64) int { return int(math.Round(v * 1e6)) }
 // scoreTime is t as every row keeps it: UTC, to the microsecond, which both databases hold exactly.
 func scoreTime(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
 
-// saveScores saves a batch's scores in one transaction. A row replaces the stored one of its key only when it was
-// scored later, so saving a batch again leaves the same rows. Every row of a trace keeps the earliest start any run
-// saw for it, so the trace has one place in the score filter's order.
+// saveScores saves a batch's scores, each key once, in one transaction. A row replaces the stored one of its key only
+// when it was scored later, so saving a batch again leaves the same rows. Every row of a trace keeps the earliest
+// start any run saw for it, so the trace has one place in the score filter's order.
 func saveScores(ctx context.Context, db *gorm.DB, rows []scoreRow) error {
 	if len(rows) == 0 {
 		return nil
@@ -95,15 +96,59 @@ func saveScores(ctx context.Context, db *gorm.DB, rows []scoreRow) error {
 		if err := oneStartPerTrace(tx, rows); err != nil {
 			return err
 		}
-		return tx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "org_id"}, {Name: "monitor_id"}, {Name: "evaluator"}, {Name: "trace_id"}, {Name: "span_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"project_id", "agent_id", "run_id", "level", "score_ppm", "explanation", "skip_reason", "span_label",
-				"trace_start", "trace_minute", "scored_at",
-			}),
-			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: scoresTable + ".scored_at < excluded.scored_at"}}},
-		}).CreateInBatches(rows, scoreInsertBatch).Error
+		stored, err := storedScoredAt(tx, rows)
+		if err != nil {
+			return err
+		}
+		var fresh []scoreRow
+		for i := range rows {
+			r := &rows[i]
+			at, ok := stored[keyOf(*r)]
+			if !ok {
+				fresh = append(fresh, *r)
+				continue
+			}
+			if !at.Before(r.ScoredAt) {
+				continue
+			}
+			err := tx.Model(&scoreRow{}).
+				Where("org_id = ? AND monitor_id = ? AND evaluator = ? AND trace_id = ? AND span_id = ? AND scored_at < ?",
+					r.OrgID, r.MonitorID, r.Evaluator, r.TraceID, r.SpanID, r.ScoredAt).
+				Select("project_id", "agent_id", "run_id", "level", "score_ppm", "explanation", "skip_reason", "span_label",
+					"trace_start", "trace_minute", "scored_at").
+				Updates(r).Error
+			if err != nil {
+				return err
+			}
+		}
+		return tx.CreateInBatches(fresh, scoreInsertBatch).Error
 	})
+}
+
+// scoreKey is a score row's key.
+type scoreKey struct{ monitor, evaluator, trace, span string }
+
+func keyOf(r scoreRow) scoreKey { return scoreKey{r.MonitorID, r.Evaluator, r.TraceID, r.SpanID} }
+
+// storedScoredAt is when each stored row of rows' organization, monitors and traces was scored, by key.
+func storedScoredAt(tx *gorm.DB, rows []scoreRow) (map[scoreKey]time.Time, error) {
+	monitors, traces := map[string]bool{}, map[string]bool{}
+	for _, r := range rows {
+		monitors[r.MonitorID], traces[r.TraceID] = true, true
+	}
+	out := map[scoreKey]time.Time{}
+	for _, chunk := range dbx.Chunks(slices.Collect(maps.Keys(traces))) {
+		var stored []scoreRow
+		if err := tx.Model(&scoreRow{}).Select("monitor_id", "evaluator", "trace_id", "span_id", "scored_at").
+			Where("org_id = ? AND monitor_id IN ? AND trace_id IN ?", rows[0].OrgID, slices.Collect(maps.Keys(monitors)), chunk).
+			Find(&stored).Error; err != nil {
+			return nil, err
+		}
+		for _, r := range stored {
+			out[keyOf(r)] = r.ScoredAt
+		}
+	}
+	return out, nil
 }
 
 // oneStartPerTrace gives rows, and the stored rows of their traces, the earliest start either has for each trace.
