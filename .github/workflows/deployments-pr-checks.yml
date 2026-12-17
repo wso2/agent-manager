@@ -161,7 +161,11 @@ jobs:
           test "$(COMPOSE_PROFILES=observability docker compose -f docker-compose.yml -f docker-compose.build.yml \
             -f docker-compose.core.yml config --format json |
             jq -r '[.services | to_entries[] | select(.value.deploy.replicas != 0) | .key] | sort | join(",")')" = \
-            amp-api,amp-init,thunder,thunder-setup
+            amp-api,amp-init
+          # The stack runs no ThunderID; its overlay adds it.
+          test -z "$(docker compose --profile observability config --services | grep thunder || true)"
+          test "$(docker compose -f docker-compose.yml -f docker-compose.thunder.yml config --services | grep thunder | sort | paste -sd, -)" = \
+            thunder,thunder-setup
         shell: bash
 
       # In every overlay combination amp keeps only the control part: amp-api
@@ -180,14 +184,15 @@ jobs:
           # which hybrid mode shares, sets neither.
           test "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml observability/docker-compose.yml || true)" = docker-compose.yml
           test -z "$(grep -E '^query\.(allowed-origins|core-insecure-skip-verify):' observability.yaml || true)"
-          # The trace-reading consoles follow the API port, as ThunderID's do.
-          origins() { AMP_API_PORT=9100 THUNDER_CORS_ORIGINS="$1" docker compose --profile observability config --format json |
+          # The trace-reading consoles follow the API port.
+          origins() { AMP_API_PORT=9100 CONSOLE_ORIGINS="$1" docker compose --profile observability config --format json |
             jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS'; }
           test "$(origins '')" = http://localhost:9100,http://localhost:3000
           test "$(origins https://amp.example.com)" = https://amp.example.com
           combos=(
             ""
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml"
+            "-f docker-compose.yml -f docker-compose.thunder.yml"
           )
           for combo in "${combos[@]}"; do
             echo "== $combo"
@@ -265,9 +270,11 @@ jobs:
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '.services.clickhouse.ports // [] | length' <<<"$cfg")" = 0
-            # ThunderID shares no network with the data plane, which reaches
-            # its published port through this machine.
-            test "$(jq -r '.services.thunder.networks | keys | join(",")' <<<"$cfg")" = amp
+            # ThunderID, with its overlay, shares no network with the data
+            # plane, which reaches its published port through this machine.
+            if jq -e '.services | has("thunder")' <<<"$cfg" >/dev/null; then
+              test "$(jq -r '.services.thunder.networks | keys | join(",")' <<<"$cfg")" = amp
+            fi
             test "$(jq -r '.services["observability-query"].extra_hosts | join(",")' <<<"$cfg")" = host.docker.internal=host-gateway
             done
           done

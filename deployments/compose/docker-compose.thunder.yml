@@ -105,10 +105,9 @@ services:
 
   amp-api:
     environment:
-      # ThunderID as browsers see it (the token issuer), and where amp-api
-      # dials it.
-      THUNDER_BASE_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
-      THUNDER_RESOLVE_TO_HOST: thunder:${THUNDER_PORT:-8080}
+      # What amp.yaml's thunder block reads (${env:STACK_...}).
+      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
     depends_on:
       thunder:
         condition: service_healthy

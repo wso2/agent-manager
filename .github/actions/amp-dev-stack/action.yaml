@@ -24,10 +24,11 @@ inputs:
     default: "false"
   auth_mode:
     description: >
-      Sign-in mode for the stack: "idp" (ThunderID) or "file". Defaults to idp
-      because the jobs that use this action authenticate as machine clients,
-      with client_credentials against ThunderID. The stack's own default is
-      file; a job that wants to exercise that passes it here.
+      Sign-in mode for the stack: "idp" (ThunderID, from
+      docker-compose.thunder.yml) or "file". Defaults to idp because the jobs
+      that use this action authenticate as machine clients, with
+      client_credentials against ThunderID. The stack's own default is file,
+      without ThunderID; a job that wants to exercise that passes it here.
     required: false
     default: "idp"
   log_route_hits:
@@ -93,6 +94,10 @@ runs:
           amp-core) COMPOSE_FILE="$COMPOSE_FILE:docker-compose.core.yml" ;;
           *) echo "::error::unknown distribution: $DISTRIBUTION"; exit 1 ;;
         esac
+        # The stack runs no ThunderID; idp sign-in adds it.
+        if [ "$AUTH_MODE" = idp ]; then
+          COMPOSE_FILE="$COMPOSE_FILE:docker-compose.thunder.yml"
+        fi
         if [ "$WITH_CONSOLE" != "true" ]; then
           # Skip the console build: amp-api then serves a placeholder page.
           printf 'services:\n  amp-api:\n    build:\n      args: { CONSOLE: none }\n' > ci-no-console.yml

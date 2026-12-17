@@ -68,6 +68,13 @@ auth:
 #   issuer: https://idp.example.com
 #   audience: amp
 
+thunder:
+  # ThunderID, which the stack runs only with docker-compose.thunder.yml:
+  # its public URL, the issuer of its tokens, and where amp-api dials it.
+  # Empty without the overlay.
+  base_url: ${env:STACK_THUNDER_PUBLIC_URL:-}
+  resolve_to_host: ${env:STACK_THUNDER_DIAL:-}
+
 amp:
   # The console admin signs in as admin / admin unless you set these before
   # the first start. A changed username applies to file sign-in only;

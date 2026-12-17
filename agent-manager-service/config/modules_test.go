@@ -146,6 +146,9 @@ const composeFile = "../../deployments/compose/amp.yaml"
 // composeStack is what docker-compose.yml works out from .env for amp-api,
 // and the amp.yaml setting each one fills, with its default.
 var composeStack = []struct{ env, key, def, set string }{
+	// Empty unless docker-compose.thunder.yml adds ThunderID.
+	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "", "http://idp.amp.localhost:8081"},
+	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "", "thunder:8081"},
 	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},
 	{"STACK_INTERNAL_URL", "CONSOLE_GATEWAY_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
 	{"STACK_INTERNAL_URL", "CONSOLE_PORTAL_CONTROL_PLANE_URL", "https://localhost:9243", "https://localhost:9244"},
@@ -170,6 +173,8 @@ func loadComposeFile(t *testing.T, want map[string]string, stack map[string]stri
 			require.NoError(t, os.Unsetenv(s.env))
 		}
 	}
+	// Generated on first start; the test has no secrets volume.
+	t.Setenv("THUNDER_CLIENT_SECRET", "x")
 	t.Setenv(FileEnv, "")
 	t.Setenv(ModulesEnv, "")
 	require.NoError(t, os.Unsetenv(ModulesEnv))
@@ -187,9 +192,6 @@ func TestComposeConfigFile(t *testing.T) {
 		"AUTH_MODE":            "file",
 		"FILE_AUTH_USERS_PATH": "/amp/fileauth/users.yaml",
 		"EVENTS_MODE":          "embedded",
-		// The stack runs no ThunderID; docker-compose.thunder.yml sets these.
-		"THUNDER_BASE_URL":                                        "",
-		"THUNDER_RESOLVE_TO_HOST":                                 "",
 		ModuleConfigKey("ai-gateway", "default_gateway_name"):     "default",
 		ModuleConfigKey("ai-gateway", "a2a_card_fetch_dial_addr"): "gateway-runtime:19080",
 	}
