@@ -55,7 +55,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // tools: it asks amp-api on the channel, sending only the organization and
 // the two names, and remembers each answer for a short while.
 type Names struct {
-	send func(kind string, body any) error
+	send func(ctx context.Context, kind string, body any) error
 	wait time.Duration
 	now  func() time.Time
 
@@ -74,8 +74,8 @@ type named struct {
 	until              time.Time
 }
 
-// NewNames asks amp-api with send, the channel's Send.
-func NewNames(send func(kind string, body any) error) *Names {
+// NewNames asks amp-api with send, the channel's SendContext.
+func NewNames(send func(ctx context.Context, kind string, body any) error) *Names {
 	return &Names{
 		send: send, wait: lookupWait, now: time.Now,
 		waiting: map[string]chan obsproto.NamesFound{}, known: map[nameKey]named{},
@@ -85,7 +85,7 @@ func NewNames(send func(kind string, body any) error) *Names {
 // lookup is the IDs of org's project and agent. It fails with
 // errNameNotFound when org has no such project and agent, and with
 // errNamesUnavailable when the lookup isn't sent and answered in time or
-// too many lookups wait already.
+// too many lookups wait already; a send still waiting then gives up.
 func (n *Names) lookup(ctx context.Context, org, project, agent string) (projectID, agentID string, err error) {
 	if org == "" || !namePattern.MatchString(project) || !namePattern.MatchString(agent) {
 		return "", "", errNameNotFound
@@ -113,27 +113,23 @@ func (n *Names) lookup(ctx context.Context, org, project, agent string) (project
 		n.mu.Unlock()
 	}()
 
-	timer := time.NewTimer(n.wait)
-	defer timer.Stop()
+	ctx, cancel := context.WithTimeout(ctx, n.wait)
+	defer cancel()
 	sent := make(chan error, 1)
 	go func() {
-		sent <- n.send(obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: org, Project: project, Agent: agent})
+		sent <- n.send(ctx, obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: org, Project: project, Agent: agent})
 	}()
 	select {
 	case err := <-sent:
 		if err != nil {
 			return "", "", errNamesUnavailable
 		}
-	case <-timer.C:
-		return "", "", errNamesUnavailable
 	case <-ctx.Done():
 		return "", "", errNamesUnavailable
 	}
 	var found obsproto.NamesFound
 	select {
 	case found = <-answer:
-	case <-timer.C:
-		return "", "", errNamesUnavailable
 	case <-ctx.Done():
 		return "", "", errNamesUnavailable
 	}

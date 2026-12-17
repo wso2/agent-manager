@@ -133,7 +133,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		}
 	}
 	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
-	names := query.NewNames(channel.Send)
+	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
 		Addr: cmp.Or(config("query.listen"), defaultListen),
 		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).

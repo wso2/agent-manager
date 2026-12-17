@@ -44,7 +44,7 @@ func newFakeLookups() *fakeLookups {
 	return a
 }
 
-func (a *fakeLookups) send(kind string, body any) error {
+func (a *fakeLookups) send(_ context.Context, kind string, body any) error {
 	ask, ok := body.(obsproto.NamesLookup)
 	if kind != obsproto.KindNamesLookup || !ok {
 		return errors.New("not a names lookup")
@@ -165,18 +165,22 @@ func TestNamesLookupWaitsAWhileOnly(t *testing.T) {
 
 // TestNamesLookupFailsWhenNotConnected: a lookup the channel can't send fails unavailable.
 func TestNamesLookupFailsWhenNotConnected(t *testing.T) {
-	names := NewNames(func(string, any) error { return errNotConnected })
+	names := NewNames(func(context.Context, string, any) error { return errNotConnected })
 	if _, _, err := names.lookup(context.Background(), "acme-id", "shop", "bot"); !errors.Is(err, errNamesUnavailable) {
 		t.Errorf("lookup = %v, want unavailable", err)
 	}
 }
 
 // TestNamesLookupWaitsAWhileForTheSend: a lookup the channel is slow to
-// send fails unavailable after its wait, or when its caller gives up.
+// send fails unavailable after its wait, or when its caller gives up, and
+// its send gives up with it.
 func TestNamesLookupWaitsAWhileForTheSend(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	names := NewNames(func(string, any) error { <-release; return nil })
+	gaveUp := make(chan struct{}, 2)
+	names := NewNames(func(ctx context.Context, _ string, _ any) error {
+		<-ctx.Done()
+		gaveUp <- struct{}{}
+		return ctx.Err()
+	})
 	names.wait = 50 * time.Millisecond
 	if _, _, err := names.lookup(context.Background(), "acme-id", "shop", "bot"); !errors.Is(err, errNamesUnavailable) {
 		t.Errorf("lookup = %v, want unavailable", err)
@@ -186,6 +190,13 @@ func TestNamesLookupWaitsAWhileForTheSend(t *testing.T) {
 	cancel()
 	if _, _, err := names.lookup(ctx, "acme-id", "shop", "bot"); !errors.Is(err, errNamesUnavailable) {
 		t.Errorf("lookup given up = %v, want unavailable", err)
+	}
+	for range 2 {
+		select {
+		case <-gaveUp:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a send went on after its lookup gave up")
+		}
 	}
 }
 
