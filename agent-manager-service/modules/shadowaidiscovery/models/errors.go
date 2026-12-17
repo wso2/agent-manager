@@ -35,8 +35,8 @@ var (
 	// ErrAgentNotFound is an onboarding that names an agent the project does
 	// not have, or one deleted meanwhile. Maps to 404.
 	ErrAgentNotFound = errors.New("the agent was not found in the project")
-	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
-	// scan that is no longer waiting for results: it was published already,
+	// ErrShadowScanNotPending is an upload to, or a cancel of, a source code
+	// scan that is no longer waiting for results: its results were uploaded already,
 	// cancelled, or it expired (before pending scans stopped expiring).
 	ErrShadowScanNotPending = errors.New("the scan is not waiting for results")
 	// ErrShadowScanFinished is a cancel of a scan that has already finished:
@@ -49,7 +49,7 @@ var (
 	// the scan stopped running: the user cancelled it, or another worker took
 	// it over.
 	ErrShadowScanNotRunning = errors.New("the scan is no longer running")
-	// ErrShadowScanSuperseded is a publish to a source code scan after a
-	// newer scan of the same connection published its results.
+	// ErrShadowScanSuperseded is an upload to a source code scan after a
+	// newer scan of the same connection got its results.
 	ErrShadowScanSuperseded = errors.New("a newer scan of this platform already has results")
 )

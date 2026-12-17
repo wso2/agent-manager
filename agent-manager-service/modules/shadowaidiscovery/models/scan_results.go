@@ -19,10 +19,10 @@
 // module's secrets (rt.Secrets()), the caller comes from modkit, and the routes record the audit trail.
 package models
 
-// PublishShadowScanRequest is the results object of a source code scan
+// ShadowScanResultsRequest is the results object of a source code scan
 // command's results file, uploaded from the console: the code agents it
 // confirmed and the repositories it scanned or could not scan.
-type PublishShadowScanRequest struct {
+type ShadowScanResultsRequest struct {
 	// Complete is true when the command could list every repository the
 	// connection's settings name.
 	Complete bool `json:"complete"`
@@ -30,20 +30,20 @@ type PublishShadowScanRequest struct {
 	// repository name.
 	ScannedRepositories []string `json:"scannedRepositories"`
 	// FailedRepositories are the repositories the command could not scan.
-	FailedRepositories []PublishShadowScanFailedRepository `json:"failedRepositories"`
+	FailedRepositories []ShadowScanResultsFailedRepository `json:"failedRepositories"`
 	// Agents are the confirmed code agents only.
-	Agents []PublishShadowScanAgent `json:"agents"`
+	Agents []ShadowScanResultsAgent `json:"agents"`
 }
 
-// PublishShadowScanFailedRepository is a repository the command could not
+// ShadowScanResultsFailedRepository is a repository the command could not
 // scan and why.
-type PublishShadowScanFailedRepository struct {
+type ShadowScanResultsFailedRepository struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
 }
 
-// PublishShadowScanAgent is one confirmed code agent.
-type PublishShadowScanAgent struct {
+// ShadowScanResultsAgent is one confirmed code agent.
+type ShadowScanResultsAgent struct {
 	// ExternalID is the command's stable ID of the agent.
 	ExternalID string `json:"externalId"`
 	Name       string `json:"name"`
@@ -51,21 +51,21 @@ type PublishShadowScanAgent struct {
 	// ScannedRepositories.
 	Repository string `json:"repository"`
 	// Attributes go through the attribute allow-list; reviewedBy is required.
-	Attributes map[string]any            `json:"attributes"`
-	Evidence   []PublishShadowScanSignal `json:"evidence"`
+	Attributes map[string]any              `json:"attributes"`
+	Evidence   []ShadowScanResultsEvidence `json:"evidence"`
 }
 
-// PublishShadowScanSignal is one piece of evidence: a D1 to D12 evidence
+// ShadowScanResultsEvidence is one piece of evidence: a D1 to D12 evidence
 // code of the connection's provider, the file it was found in and what was
 // observed (counts, flags and short labels only).
-type PublishShadowScanSignal struct {
+type ShadowScanResultsEvidence struct {
 	Code     string         `json:"code"`
 	Source   string         `json:"source"`
 	Observed map[string]any `json:"observed"`
 }
 
-// PublishShadowScanResponse is the answer to a results upload.
-type PublishShadowScanResponse struct {
+// ShadowScanResultsResponse is the answer to a results upload.
+type ShadowScanResultsResponse struct {
 	ScanID        string `json:"scanId"`
 	Status        string `json:"status"`
 	FindingsCount int    `json:"findingsCount"`

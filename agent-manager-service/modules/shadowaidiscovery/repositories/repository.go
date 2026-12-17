@@ -96,10 +96,10 @@ type ShadowConnectionApply struct {
 	Attempt int
 }
 
-// ShadowScanPublish is the results file of a source code scan of one
+// ShadowScanResults is the results file of a source code scan of one
 // connection, uploaded from the console. (The scan command cannot send its
 // results itself in this version: they are always uploaded.)
-type ShadowScanPublish struct {
+type ShadowScanResults struct {
 	// Apply is the connection's result; Apply.ScanID is the scan.
 	Apply ShadowConnectionApply
 	// Status is the scan's final status.
@@ -173,7 +173,7 @@ type ShadowAgentRepository interface {
 	// DeleteConnection deletes the org's connection id with its agents and
 	// evidence, fails its pending scans with
 	// models.ShadowScanPlatformDeletedMessage, and runs also (to delete its
-	// secret), in one transaction. A publish to one of those scans waiting
+	// secret), in one transaction. An upload to one of those scans waiting
 	// on the connection then fails with models.ErrShadowScanNotPending. It
 	// returns false when the org has no connection id.
 	DeleteConnection(ctx context.Context, orgID string, id uuid.UUID, also TxStep) (bool, error)
@@ -201,7 +201,7 @@ type ShadowAgentRepository interface {
 	// models.ErrShadowScanActive when the scan is pending, queued or running.
 	DeleteScan(ctx context.Context, orgID string, id uuid.UUID) error
 	// CancelPendingScan fails the org's pending scan id: no results were
-	// published or uploaded for it. Each connection of the scan gets a failed
+	// uploaded for it. Each connection of the scan gets a failed
 	// result saying so. It returns false when the org has no pending scan id.
 	CancelPendingScan(ctx context.Context, orgID string, id uuid.UUID, now time.Time) (bool, error)
 	// CancelActiveScan fails the org's queued or running cloud scan id at
@@ -243,17 +243,17 @@ type ShadowAgentRepository interface {
 	// ApplyConnectionResult writes one connection's scan in one transaction
 	// and returns how many agents it wrote.
 	ApplyConnectionResult(ctx context.Context, in ShadowConnectionApply) (int, error)
-	// PublishScanResults finishes a pending source code scan with its
+	// SaveScanResults finishes a pending source code scan with its
 	// uploaded results file, in one transaction, and returns how many agents it
-	// wrote. It locks the connection and the scan, so publishes of one
+	// wrote. It locks the connection and the scan, so uploads of one
 	// connection run one at a time. It fails with gorm.ErrRecordNotFound when
 	// the org has no such scan or connection, models.ErrShadowScanNotPending
-	// when the scan was published, cancelled or expired already, or its
+	// when the scan already has results, was cancelled or expired, or its
 	// connection was deleted, and models.ErrShadowScanSuperseded when a newer scan of the connection has
-	// published its results. In the same transaction it fails every older
+	// uploaded its results. In the same transaction it fails every older
 	// pending scan of the connection with models.ShadowScanSupersededMessage:
-	// their publish would be refused.
-	PublishScanResults(ctx context.Context, in ShadowScanPublish) (int, error)
+	// their upload would be refused.
+	SaveScanResults(ctx context.Context, in ShadowScanResults) (int, error)
 	// SaveUploadedScan records scan, a finished scan of one connection whose
 	// agents came from an uploaded inventory file, and applies in (its
 	// agents) in one transaction. It returns how many agents it wrote, and
@@ -377,7 +377,7 @@ func (r *shadowAgentRepository) UpdateConnection(ctx context.Context, c *models.
 func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, orgID string, id uuid.UUID, also TxStep) (bool, error) {
 	deleted := false
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The connection first, as a publish does, so a publish of its
+		// The connection first, as an upload does, so an upload of its
 		// pending scan waits and then finds the scan failed (409), and a
 		// pending scan being created waits and is then failed too.
 		err := dbx.LockRow(tx, models.TableConnections, "updated_at", "org_id = ? AND id = ?", orgID, id)
@@ -615,7 +615,7 @@ func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, orgID s
 
 func (r *shadowAgentRepository) DeleteScan(ctx context.Context, orgID string, id uuid.UUID) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The row lock orders the delete with a worker or publish that
+		// The row lock orders the delete with a worker or upload that
 		// changes the scan's status.
 		if err := dbx.LockRow(tx, models.TableScans, "updated_at", "org_id = ? AND id = ?", orgID, id); err != nil {
 			return err
@@ -1372,9 +1372,9 @@ func shadowAgentOnboardings(
 // newerScanFinished reports whether a scan of the connection created after
 // createdAfter, other than except (empty for none), has finished with
 // results: one that ended with none (expired, cancelled or superseded) does
-// not count. publishedOnly keeps only the scans that a publish finishes.
+// not count. withResultsOnly keeps only the scans that an upload finishes.
 func newerScanFinished(
-	tx *gorm.DB, orgID string, connID uuid.UUID, except string, createdAfter time.Time, publishedOnly bool,
+	tx *gorm.DB, orgID string, connID uuid.UUID, except string, createdAfter time.Time, withResultsOnly bool,
 ) (bool, error) {
 	q := tx.Table(models.TableScans+" s").
 		Joins("JOIN "+models.TableScanConnections+" sc ON sc.scan_id = s.id").
@@ -1383,7 +1383,7 @@ func newerScanFinished(
 	if except != "" {
 		q = q.Where("s.id <> ?", except)
 	}
-	if publishedOnly {
+	if withResultsOnly {
 		q = q.Where("s.status IN ?", []string{models.ShadowScanSucceeded, models.ShadowScanPartial, models.ShadowScanFailed})
 	}
 	var n int64
@@ -1393,7 +1393,7 @@ func newerScanFinished(
 	return n > 0, nil
 }
 
-func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in ShadowScanPublish) (int, error) {
+func (r *shadowAgentRepository) SaveScanResults(ctx context.Context, in ShadowScanResults) (int, error) {
 	// Everything that needs no database is done before the locks are taken.
 	ap := in.Apply
 	rows, prepErr := prepareShadowApply(&ap)
@@ -1401,12 +1401,12 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 	result.FindingsCount = rows.count
 	written := 0
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// The connection first: publishes of one connection queue here, so
-		// the newer-scan check below sees every publish committed before.
+		// The connection first: uploads of one connection queue here, so
+		// the newer-scan check below sees every upload committed before.
 		err := dbx.LockRow(tx, models.TableConnections, "updated_at", "org_id = ? AND id = ?", ap.OrgID, ap.ConnectionID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			// A delete of the connection that committed while this publish
-			// waited failed the scan: say so, as a later publish would.
+			// A delete of the connection that committed while this upload
+			// waited failed the scan: say so, as a later upload would.
 			scan, err := getScan(tx, ap.OrgID, ap.ScanID)
 			if err == nil {
 				if err := ShadowScanNotPendingError(scan); err != nil {
@@ -1429,7 +1429,7 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 			return err
 		}
 		// A newer scan that expired, was cancelled or was superseded
-		// published nothing, so it does not stop this one.
+		// uploaded nothing, so it does not stop this one.
 		newer, err := newerScanFinished(tx, ap.OrgID, ap.ConnectionID, ap.ScanID.String(), scan.CreatedAt, true)
 		if err != nil {
 			return err
@@ -1437,7 +1437,7 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 		if newer {
 			return models.ErrShadowScanSuperseded
 		}
-		// This scan is now the newer scan that refuses the publish of every
+		// This scan is now the newer scan that refuses the upload of every
 		// older pending scan of the connection (the check above), so those
 		// end here instead of waiting for results forever. Scans are locked
 		// before agents, as the scan deletes do.
@@ -1523,7 +1523,7 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 		if err := dbx.LockRow(tx, models.TableConnections, "updated_at", "org_id = ? AND id = ?", in.OrgID, in.ConnectionID); err != nil {
 			return err
 		}
-		// As for a publish, a newer scan that expired, was cancelled or was
+		// As for an upload, a newer scan that expired, was cancelled or was
 		// superseded saved nothing, so it does not stop this one.
 		newer, err := newerScanFinished(tx, in.OrgID, in.ConnectionID, "", scan.CreatedAt, false)
 		if err != nil {
@@ -1572,11 +1572,11 @@ func (r *shadowAgentRepository) SaveUploadedScan(
 	return written, err
 }
 
-// ShadowScanPublished reports whether s is a source code scan that finished
-// with published or uploaded results: it is not pending, and it did not end
+// ShadowScanHasResults reports whether s is a source code scan that finished
+// with uploaded results: it is not pending, and it did not end
 // without results (expired, cancelled, superseded, or its connection was
 // deleted).
-func ShadowScanPublished(s *models.ShadowScan) bool {
+func ShadowScanHasResults(s *models.ShadowScan) bool {
 	if s.Status == models.ShadowScanPending {
 		return false
 	}
@@ -1591,7 +1591,7 @@ func ShadowScanPublished(s *models.ShadowScan) bool {
 // ShadowScanNotPendingError returns nil for a pending scan,
 // models.ErrShadowScanSuperseded for one a newer scan superseded, and
 // otherwise models.ErrShadowScanNotPending saying whether the scan was
-// published already, cancelled, or expired waiting for its results.
+// uploaded already, cancelled, or expired waiting for its results.
 func ShadowScanNotPendingError(s *models.ShadowScan) error {
 	if s.Status == models.ShadowScanPending {
 		return nil

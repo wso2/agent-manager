@@ -44,7 +44,7 @@ type ShadowRunnerScan struct {
 // CreateRunnerScan creates a pending scan of a source code connection
 // (GitHub) and returns the parts of its scan command. It is refused with
 // models.ErrShadowScanCommandUnavailable while the module setting
-// scanner_image is not set: there is no published scanner image to default to.
+// scanner_image is not set: no scanner image is released to default to.
 func (s *shadowAgentService) CreateRunnerScan(
 	ctx context.Context, orgID string, id uuid.UUID, opts models.ShadowScanOptions,
 ) (*ShadowRunnerScan, error) {

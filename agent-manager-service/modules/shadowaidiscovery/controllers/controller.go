@@ -623,7 +623,7 @@ func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http
 	}
 	// Unknown fields are ignored, so a newer scan command's results file
 	// with one more field can still be uploaded.
-	var req models.PublishShadowScanRequest
+	var req models.ShadowScanResultsRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxShadowResultsBodyBytes))
 	if err == nil {
 		dec := json.NewDecoder(bytes.NewReader(body))
@@ -660,9 +660,8 @@ const msgShadowInventoryTooLarge = "The file is larger than 5 MB. Remove the col
 const msgShadowInventorySuperseded = "A newer file was uploaded to this source while this one was being saved. " +
 	"Upload it again if it is the one you want."
 
-// Deadlines of an inventory upload and of a source code scan publish or
-// results upload, longer than the server's defaults: a 5 MB file or an 8 MB
-// publish can take a while to send on a slow link, and saving up to
+// Deadlines of an inventory upload and of a source code scan results upload, longer than the server's defaults: a 5 MB file or an 8 MB
+// upload can take a while to send on a slow link, and saving up to
 // sa.MaxInventoryAgents or 1000 agents takes a while too. Without them the
 // sender can time out on a save that later commits.
 const (
@@ -743,7 +742,7 @@ func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.R
 var shadowUploadDeadlinesUnsupported sync.Once
 
 // extendShadowUploadDeadlines gives an inventory upload, or a source code
-// scan publish or results upload, longer than the server's read and write
+// scan results upload, longer than the server's read and write
 // timeouts, or the server's own when they are longer still. A writer that
 // cannot set deadlines keeps the server's, logged once, as it means a
 // wrapper of the writer has no Unwrap (test recorders cannot set deadlines
@@ -768,7 +767,7 @@ func (c *shadowAgentController) extendShadowUploadDeadlines(w http.ResponseWrite
 		case err == nil:
 		case errors.Is(err, http.ErrNotSupported):
 			shadowUploadDeadlinesUnsupported.Do(func() {
-				c.log.Warn("The response writer cannot set deadlines; uploads and publishes "+
+				c.log.Warn("The response writer cannot set deadlines; uploads "+
 					"keep the server's read and write timeouts", "writer", fmt.Sprintf("%T", w))
 			})
 		default:

@@ -34,11 +34,11 @@ import (
 	sa "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/shadowagents"
 )
 
-// Limits of one source code scan publish.
+// Limits of one source code scan results upload.
 const (
-	maxShadowPublishAgents       = 1000
-	maxShadowPublishEvidence     = 50
-	maxShadowPublishRepositories = 5000
+	maxShadowResultsAgents       = 1000
+	maxShadowResultsEvidence     = 50
+	maxShadowResultsRepositories = 5000
 )
 
 // Who confirmed a code agent (the reviewedBy attribute).
@@ -51,9 +51,9 @@ const (
 // from the console, for its pending scan, and finishes the scan. Every agent
 // must be valid, or nothing is saved.
 func (s *shadowAgentService) UploadScanResults(
-	ctx context.Context, orgID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
-) (*models.PublishShadowScanResponse, error) {
-	if err := checkShadowPublishLimits(req); err != nil {
+	ctx context.Context, orgID string, scanID uuid.UUID, req *models.ShadowScanResultsRequest,
+) (*models.ShadowScanResultsResponse, error) {
+	if err := checkShadowResultsLimits(req); err != nil {
 		return nil, err
 	}
 	scan, err := s.GetScan(ctx, orgID, scanID)
@@ -77,7 +77,7 @@ func (s *shadowAgentService) UploadScanResults(
 	if spec, ok := sa.Provider(c.Provider); !ok || !spec.SourceHost {
 		return nil, fmt.Errorf("%w: not a source code scan", models.ErrShadowScanNotFound)
 	}
-	out, err := shadowPublishFindings(c.Provider, scan.Options, req.Agents)
+	out, err := shadowResultsFindings(c.Provider, scan.Options, req.Agents)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (s *shadowAgentService) UploadScanResults(
 	org := c.Config.Organization
 	scanned := normaliseShadowRepos(c.Provider, org, req.ScannedRepositories)
 	failed := normaliseShadowFailedRepos(c.Provider, org, req.FailedRepositories)
-	complete, unfinished := shadowPublishCoverage(c, req.Complete, scanned, failed)
+	complete, unfinished := shadowResultsCoverage(c, req.Complete, scanned, failed)
 	now := s.now().UTC()
 	// A pending scan has no start time of its own: it started when the scan
 	// command was created. Its evidence is dated then too, so a later scan of
@@ -93,7 +93,7 @@ func (s *shadowAgentService) UploadScanResults(
 	// even when this one was uploaded last.
 	apply := toShadowApply(scan, c, out, scan.CreatedAt, scan.CreatedAt, complete, s.logger)
 	apply.UnfinishedScopes = unfinished
-	result, status := shadowPublishOutcome(c, scanned, failed, complete)
+	result, status := shadowResultsOutcome(c, scanned, failed, complete)
 
 	// The results change the organization's agents, so the route is audited
 	// fail-closed: nothing is saved unrecorded. The agents are counted, never
@@ -108,7 +108,7 @@ func (s *shadowAgentService) UploadScanResults(
 	// The save runs to its end even when the sender goes away (a dropped
 	// link): it commits, and the console shows the saved scan.
 	saveCtx := context.WithoutCancel(ctx)
-	n, err := s.repo.PublishScanResults(saveCtx, repositories.ShadowScanPublish{
+	n, err := s.repo.SaveScanResults(saveCtx, repositories.ShadowScanResults{
 		Apply: apply, Status: status, Result: result, FinishedAt: now,
 	})
 	if err != nil {
@@ -126,34 +126,34 @@ func (s *shadowAgentService) UploadScanResults(
 	if err := correlateShadowOrg(saveCtx, s.repo, orgID, now); err != nil {
 		s.logger.Error("Failed to correlate agents across connections", "orgId", orgID, "scanId", scan.ID, "error", err)
 	}
-	return &models.PublishShadowScanResponse{ScanID: scan.ID.String(), Status: status, FindingsCount: n}, nil
+	return &models.ShadowScanResultsResponse{ScanID: scan.ID.String(), Status: status, FindingsCount: n}, nil
 }
 
-func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {
+func checkShadowResultsLimits(req *models.ShadowScanResultsRequest) error {
 	switch {
-	case len(req.Agents) > maxShadowPublishAgents:
-		return fmt.Errorf("%w: at most %d agents can be published", models.ErrInvalidInput, maxShadowPublishAgents)
-	case len(req.ScannedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d scanned repositories can be published", models.ErrInvalidInput,
-			maxShadowPublishRepositories)
-	case len(req.FailedRepositories) > maxShadowPublishRepositories:
-		return fmt.Errorf("%w: at most %d failed repositories can be published", models.ErrInvalidInput,
-			maxShadowPublishRepositories)
+	case len(req.Agents) > maxShadowResultsAgents:
+		return fmt.Errorf("%w: at most %d agents can be uploaded", models.ErrInvalidInput, maxShadowResultsAgents)
+	case len(req.ScannedRepositories) > maxShadowResultsRepositories:
+		return fmt.Errorf("%w: at most %d scanned repositories can be uploaded", models.ErrInvalidInput,
+			maxShadowResultsRepositories)
+	case len(req.FailedRepositories) > maxShadowResultsRepositories:
+		return fmt.Errorf("%w: at most %d failed repositories can be uploaded", models.ErrInvalidInput,
+			maxShadowResultsRepositories)
 	}
 	for i := range req.Agents {
-		if len(req.Agents[i].Evidence) > maxShadowPublishEvidence {
+		if len(req.Agents[i].Evidence) > maxShadowResultsEvidence {
 			return fmt.Errorf("%w: %s has more than %d pieces of evidence", models.ErrInvalidInput,
-				shadowAgentLabel(i, req.Agents[i].ExternalID), maxShadowPublishEvidence)
+				shadowAgentLabel(i, req.Agents[i].ExternalID), maxShadowResultsEvidence)
 		}
 	}
 	return nil
 }
 
-// shadowPublishFindings checks every published agent and turns them into
+// shadowResultsFindings checks every uploaded agent and turns them into
 // findings for toShadowApply, which applies the same retention rules as a
-// cloud scan. An invalid agent fails the whole publish.
-func shadowPublishFindings(
-	provider string, opts models.ShadowScanOptions, agents []models.PublishShadowScanAgent,
+// cloud scan. An invalid agent fails the whole upload.
+func shadowResultsFindings(
+	provider string, opts models.ShadowScanOptions, agents []models.ShadowScanResultsAgent,
 ) (*sa.Result, error) {
 	out := &sa.Result{Findings: make([]*sa.Finding, 0, len(agents))}
 	seen := make(map[string]bool, len(agents))
@@ -166,7 +166,7 @@ func shadowPublishFindings(
 		// The key the agent is stored under (toShadowApply keeps 1024 runes).
 		key := sa.Truncate(a.ExternalID, 1024)
 		if seen[key] {
-			return nil, fmt.Errorf("%w: %s repeats an externalId published earlier", models.ErrInvalidInput, label)
+			return nil, fmt.Errorf("%w: %s repeats an externalId listed earlier", models.ErrInvalidInput, label)
 		}
 		seen[key] = true
 		if strings.TrimSpace(a.Repository) == "" {
@@ -180,7 +180,7 @@ func shadowPublishFindings(
 		}
 		f := &sa.Finding{
 			Kind: models.ShadowKindCodeAgent, ExternalID: a.ExternalID, DisplayName: a.Name, Scope: a.Repository,
-			Attributes: shadowPublishAttributes(a.Attributes),
+			Attributes: shadowResultsAttributes(a.Attributes),
 		}
 		for _, e := range a.Evidence {
 			d, ok := sa.Def(e.Code)
@@ -212,17 +212,17 @@ func checkShadowReviewedBy(attrs map[string]any, opts models.ShadowScanOptions) 
 	}
 }
 
-// shadowPublishAttributes copies the attributes in the typed forms the cloud
+// shadowResultsAttributes copies the attributes in the typed forms the cloud
 // connectors store, which SanitizeFindingAttributes then applies the allow-list and
 // limits to. Attributes decoded from JSON arrive as []any and map[string]any:
 // tools become []sa.ToolRef ({type, name}), mcpServers []sa.MCPServerRef
 // ({label, origin}), any other list of strings []string and any object of
 // strings map[string]string (labels). A value of another shape is dropped.
 // The repository URL is reduced to its scheme, host and path.
-func shadowPublishAttributes(in map[string]any) map[string]any {
+func shadowResultsAttributes(in map[string]any) map[string]any {
 	out := make(map[string]any, len(in))
 	for k, v := range in {
-		if typed, ok := shadowPublishAttributeValue(k, v); ok {
+		if typed, ok := shadowResultsAttributeValue(k, v); ok {
 			out[k] = typed
 		}
 	}
@@ -236,9 +236,9 @@ func shadowPublishAttributes(in map[string]any) map[string]any {
 	return out
 }
 
-// shadowPublishAttributeValue converts one decoded JSON attribute value, and
+// shadowResultsAttributeValue converts one decoded JSON attribute value, and
 // reports false for a list or object of the wrong shape.
-func shadowPublishAttributeValue(key string, v any) (any, bool) {
+func shadowResultsAttributeValue(key string, v any) (any, bool) {
 	switch x := v.(type) {
 	case []any:
 		switch key {
@@ -339,7 +339,7 @@ func normaliseShadowRepos(provider, org string, names []string) []string {
 }
 
 func normaliseShadowFailedRepos(
-	provider, org string, repos []models.PublishShadowScanFailedRepository,
+	provider, org string, repos []models.ShadowScanResultsFailedRepository,
 ) []models.ShadowScanFailedRepository {
 	out := make([]models.ShadowScanFailedRepository, 0, len(repos))
 	seen := map[string]bool{}
@@ -354,12 +354,12 @@ func normaliseShadowFailedRepos(
 	return out
 }
 
-// shadowPublishCoverage decides which agents a publish may mark as gone.
+// shadowResultsCoverage decides which agents an upload may mark as gone.
 // The listing is complete when the command listed every repository. The
 // unfinished scopes are the failed repositories and, for GitHub, the
 // configured repositories the command did not report as scanned: their
 // agents keep their presence.
-func shadowPublishCoverage(
+func shadowResultsCoverage(
 	c *models.ShadowConnection, listed bool, scanned []string, failed []models.ShadowScanFailedRepository,
 ) (bool, []string) {
 	scannedSet := make(map[string]bool, len(scanned))
@@ -387,12 +387,12 @@ func shadowPublishCoverage(
 	return listed, unfinished
 }
 
-// shadowPublishOutcome is the connection's result and the scan's status:
+// shadowResultsOutcome is the connection's result and the scan's status:
 // failed when every repository failed, partial when some failed or the
 // listing was not complete (no agent was marked gone), succeeded otherwise.
 // A note says how many listed repositories the scan left out (a narrower
 // scan is the user's choice, so it alone keeps the scan succeeded).
-func shadowPublishOutcome(
+func shadowResultsOutcome(
 	c *models.ShadowConnection, scanned []string, failed []models.ShadowScanFailedRepository, complete bool,
 ) (models.ShadowScanConnectionResult, string) {
 	res := models.ShadowScanConnectionResult{
@@ -425,7 +425,7 @@ func shadowPublishOutcome(
 
 // shadowListedNotScanned is a note, or none, on the repositories a GitHub
 // connection lists that the scan neither scanned nor failed (the command
-// was run on fewer). Their agents are kept (see shadowPublishCoverage). A
+// was run on fewer). Their agents are kept (see shadowResultsCoverage). A
 // connection of every repository lists none.
 func shadowListedNotScanned(
 	c *models.ShadowConnection, scanned []string, failed []models.ShadowScanFailedRepository,

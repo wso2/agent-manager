@@ -133,8 +133,8 @@ type ShadowAgentService interface {
 	// UploadScanResults saves the uploaded results file of a pending source
 	// code scan and finishes the scan.
 	UploadScanResults(
-		ctx context.Context, orgID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
-	) (*models.PublishShadowScanResponse, error)
+		ctx context.Context, orgID string, scanID uuid.UUID, req *models.ShadowScanResultsRequest,
+	) (*models.ShadowScanResultsResponse, error)
 }
 
 // SettingScannerImage is the module setting that names the source code scan
@@ -1503,7 +1503,7 @@ func (s *shadowAgentService) DeleteFindings(ctx context.Context, orgID string) (
 
 // CancelScan cancels a scan of the org. A pending source code scan
 // fails with no results: its results file will not be uploaded, and results
-// published or uploaded for it later are refused. A queued or running cloud
+// uploaded for it later are refused. A queued or running cloud
 // scan fails at once (see repositories.ShadowAgentRepository.CancelActiveScan);
 // its worker stops within a few seconds. A scan that has finished is refused
 // with models.ErrShadowScanFinished, or models.ErrShadowScanNotPending when it
@@ -1564,7 +1564,7 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, orgID string,
 
 // shadowScanFinishedError is the error for cancelling a scan that has
 // finished. A pending scan that ended with no results (cancelled, expired,
-// superseded, or its platform deleted) says so, as a publish to it does.
+// superseded, or its platform deleted) says so, as an upload to it does.
 func shadowScanFinishedError(scan *models.ShadowScan) error {
 	for _, r := range scan.Results {
 		if models.ShadowScanEndedWithoutResults(r.Message) {

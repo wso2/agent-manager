@@ -60,7 +60,7 @@ const (
 )
 
 // Scan statuses. A pending scan is a source code scan waiting for its scan
-// command to publish results: the worker never claims it, and it does not
+// command to upload its results: the worker never claims it, and it does not
 // count as the org's active scan.
 const (
 	ShadowScanPending   = "pending"
@@ -72,21 +72,21 @@ const (
 )
 
 // ShadowScanExpiredMessage is the result of a pending scan that an earlier
-// version failed because its scan command did not publish results within an
+// version failed because its scan command did not get results within an
 // hour. Pending scans no longer expire; scans failed so keep the message.
 const ShadowScanExpiredMessage = "expired: no results within 1 hour"
 
 // ShadowScanCancelledMessage is the result of a pending scan the user
-// cancelled before any results were published or uploaded.
+// cancelled before any results were uploaded.
 const ShadowScanCancelledMessage = "cancelled: no results uploaded"
 
 // ShadowScanSupersededMessage is the result of a pending scan that a newer
-// scan of the same connection made out of date by publishing its results:
+// scan of the same connection made out of date by its uploaded results:
 // its own results would be refused.
-const ShadowScanSupersededMessage = "superseded: a newer scan published results"
+const ShadowScanSupersededMessage = "superseded: a newer scan has results"
 
 // ShadowScanPlatformDeletedMessage is the result of a pending scan whose
-// connection was deleted before any results were published or uploaded.
+// connection was deleted before any results were uploaded.
 const ShadowScanPlatformDeletedMessage = "platform deleted: no results uploaded"
 
 // ShadowScanEndedWithoutResults reports whether message is the result of a

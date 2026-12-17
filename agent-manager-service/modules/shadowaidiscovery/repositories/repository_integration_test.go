@@ -1301,11 +1301,11 @@ func newPendingScan(t *testing.T, repo ShadowAgentRepository, org string, connID
 	return s
 }
 
-// scanPublish is an uploaded results file for a pending scan: findings,
+// scanResults is an uploaded results file for a pending scan: findings,
 // the repositories it scanned and those it failed on.
-func scanPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []ShadowFindingInput,
+func scanResults(s *models.ShadowScan, c *models.ShadowConnection, findings []ShadowFindingInput,
 	scanned []string, failed []string,
-) ShadowScanPublish {
+) ShadowScanResults {
 	result := models.ShadowScanConnectionResult{
 		ConnectionID: c.ID.String(), ConnectionName: c.Name, Provider: c.Provider, Outcome: "ok",
 		Calls: []models.ShadowScanCallResult{}, ScannedRepositories: scanned,
@@ -1315,7 +1315,7 @@ func scanPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []Sh
 		result.FailedRepositories = append(result.FailedRepositories, models.ShadowScanFailedRepository{Name: f, Message: "clone failed"})
 		result.Outcome, status = "partial", models.ShadowScanPartial
 	}
-	return ShadowScanPublish{
+	return ShadowScanResults{
 		Apply: ShadowConnectionApply{
 			OrgID: s.OrgID, ConnectionID: c.ID, ScanID: s.ID, ScanStartedAt: s.CreatedAt, Complete: true,
 			Findings: findings, UnfinishedScopes: failed,
@@ -1324,10 +1324,10 @@ func scanPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []Sh
 	}
 }
 
-// A publish finishes its pending scan with the results and saves the agents
+// An upload finishes its pending scan with the results and saves the agents
 // in one transaction, marking gone only agents of repositories it finished;
-// the scan then takes no second publish.
-func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
+// the scan then takes no second upload.
+func TestShadowSaveScanResultsFinishesThePendingScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
 	org := newOrg(t)
@@ -1343,8 +1343,8 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 
 	pending := newPendingScan(t, repo, org, c.ID)
 	now := dbx.Now()
-	in := scanPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:kept", "a", now)}, []string{"a"}, []string{"b"})
-	n, err := repo.PublishScanResults(ctx, in)
+	in := scanResults(pending, c, []ShadowFindingInput{codeAgentInput("a:kept", "a", now)}, []string{"a"}, []string{"b"})
+	n, err := repo.SaveScanResults(ctx, in)
 	require.NoError(t, err)
 	assert.Equal(t, 1, n)
 
@@ -1370,26 +1370,26 @@ func TestShadowPublishScanResultsFinishesThePendingScan(t *testing.T) {
 		"the scanned repository's missing agent is gone, the failed repository's agent stays")
 	rows, _, err = repo.ListFindings(ctx, org, ShadowFindingFilter{ScanID: &pending.ID, Limit: 10})
 	require.NoError(t, err)
-	assert.Len(t, rows, 1, "the scan lists the agent it published")
+	assert.Len(t, rows, 1, "the scan lists the agent it uploaded")
 
-	_, err = repo.PublishScanResults(ctx, in)
+	_, err = repo.SaveScanResults(ctx, in)
 	require.ErrorIs(t, err, models.ErrShadowScanNotPending)
 	assert.Contains(t, err.Error(), "its results were already uploaded")
 
 	missing := in
 	missing.Apply.ScanID = uuid.New()
-	_, err = repo.PublishScanResults(ctx, missing)
+	_, err = repo.SaveScanResults(ctx, missing)
 	assert.True(t, IsShadowNotFound(err), "an unknown scan")
 	otherOrg := in
 	otherOrg.Apply.OrgID = uuid.NewString()
-	_, err = repo.PublishScanResults(ctx, otherOrg)
+	_, err = repo.SaveScanResults(ctx, otherOrg)
 	assert.True(t, IsShadowNotFound(err), "another org's scan")
 }
 
 // A cancelled or superseded scan, or one an earlier version expired, takes
-// no publish, and does not stop an older pending scan of the same connection
-// from publishing.
-func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
+// no upload, and does not stop an older pending scan of the same connection
+// from uploading.
+func TestShadowSaveScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
 	ends := map[string]string{
 		models.ShadowScanCancelledMessage:  models.ShadowScanEndCancelled,
 		models.ShadowScanExpiredMessage:    models.ShadowScanEndExpired,
@@ -1407,14 +1407,14 @@ func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, cancelled)
 			if msg != models.ShadowScanCancelledMessage {
-				// As the scan worker of an earlier version, or a newer publish, left it.
+				// As the scan worker of an earlier version, or a newer upload, left it.
 				got, err := repo.GetScan(ctx, org, ended.ID)
 				require.NoError(t, err)
 				got.Results[0].Message = msg
 				setScan(t, ended.ID, map[string]any{"results": dbx.JSON(got.Results), "end_reason": reason})
 			}
 
-			_, err = repo.PublishScanResults(ctx, scanPublish(ended, c, nil, []string{"a"}, nil))
+			_, err = repo.SaveScanResults(ctx, scanResults(ended, c, nil, []string{"a"}, nil))
 			if msg == models.ShadowScanSupersededMessage {
 				require.ErrorIs(t, err, models.ErrShadowScanSuperseded)
 			} else {
@@ -1428,18 +1428,18 @@ func TestShadowPublishScanResultsRefusesACancelledOrExpiredScan(t *testing.T) {
 			older := newPendingScan(t, repo, org, c.ID)
 			older.CreatedAt = got.CreatedAt.Add(-time.Minute)
 			setScan(t, older.ID, map[string]any{"created_at": older.CreatedAt})
-			n, err := repo.PublishScanResults(ctx, scanPublish(older, c, []ShadowFindingInput{codeAgentInput("a:1", "a", now)},
+			n, err := repo.SaveScanResults(ctx, scanResults(older, c, []ShadowFindingInput{codeAgentInput("a:1", "a", now)},
 				[]string{"a"}, nil))
-			require.NoError(t, err, "a newer scan that ended without results published nothing")
+			require.NoError(t, err, "a newer scan that ended without results uploaded nothing")
 			assert.Equal(t, 1, n)
 		})
 	}
 }
 
-// An older scan cannot publish after a newer scan of the same connection
-// did: the newer publish fails it as superseded, and a publish of it writes
+// An older scan cannot upload after a newer scan of the same connection
+// did: the newer upload fails it as superseded, and an upload of it writes
 // nothing.
-func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
+func TestShadowSaveScanResultsRefusesAfterANewerScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
 	org := newOrg(t)
@@ -1453,11 +1453,11 @@ func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
 	newer.CreatedAt = older.CreatedAt.Add(time.Second)
 	now := dbx.Now()
 
-	_, err := repo.PublishScanResults(ctx, scanPublish(newer, c, []ShadowFindingInput{codeAgentInput("a:new", "a", now)},
+	_, err := repo.SaveScanResults(ctx, scanResults(newer, c, []ShadowFindingInput{codeAgentInput("a:new", "a", now)},
 		[]string{"a"}, nil))
 	require.NoError(t, err)
 
-	_, err = repo.PublishScanResults(ctx, scanPublish(older, c, []ShadowFindingInput{codeAgentInput("a:old", "a", now)},
+	_, err = repo.SaveScanResults(ctx, scanResults(older, c, []ShadowFindingInput{codeAgentInput("a:old", "a", now)},
 		[]string{"a"}, nil))
 	require.ErrorIs(t, err, models.ErrShadowScanSuperseded)
 	got, err := repo.GetScan(ctx, org, older.ID)
@@ -1465,30 +1465,30 @@ func TestShadowPublishScanResultsRefusesAfterANewerScan(t *testing.T) {
 	assert.Equal(t, models.ShadowScanFailed, got.Status)
 
 	// The newer-scan rule refuses it too while it is still pending (a scan
-	// recorded after the newer publish with an older time).
+	// recorded after the newer upload with an older time).
 	setScan(t, older.ID, map[string]any{
 		"status": models.ShadowScanPending, "results": dbx.JSON([]models.ShadowScanConnectionResult{}),
 		"finished_at": nil, "end_reason": nil,
 	})
-	_, err = repo.PublishScanResults(ctx, scanPublish(older, c, []ShadowFindingInput{codeAgentInput("a:old", "a", now)},
+	_, err = repo.SaveScanResults(ctx, scanResults(older, c, []ShadowFindingInput{codeAgentInput("a:old", "a", now)},
 		[]string{"a"}, nil))
 	require.ErrorIs(t, err, models.ErrShadowScanSuperseded)
 	got, err = repo.GetScan(ctx, org, older.ID)
 	require.NoError(t, err)
-	assert.Equal(t, models.ShadowScanPending, got.Status, "a refused publish changes nothing")
+	assert.Equal(t, models.ShadowScanPending, got.Status, "a refused upload changes nothing")
 	rows, _, err := repo.ListFindings(ctx, org, ShadowFindingFilter{Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "a:new", rows[0].ExternalID, "the refused publish wrote nothing")
+	assert.Equal(t, "a:new", rows[0].ExternalID, "the refused upload wrote nothing")
 
-	_, err = repo.PublishScanResults(ctx, scanPublish(otherScan, other, nil, []string{"x"}, nil))
+	_, err = repo.SaveScanResults(ctx, scanResults(otherScan, other, nil, []string{"x"}, nil))
 	require.NoError(t, err, "a newer scan of another connection does not count")
 }
 
-// A publish fails every older pending scan of its connection as superseded,
-// in the same transaction: their own publish would be refused. A newer
+// An upload fails every older pending scan of its connection as superseded,
+// in the same transaction: their own upload would be refused. A newer
 // pending scan and other connections' scans keep waiting.
-func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
+func TestShadowSaveScanResultsSupersedesOlderPendingScans(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
 	org := newOrg(t)
@@ -1497,16 +1497,16 @@ func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
 	oldest := newPendingScan(t, repo, org, c.ID)
 	older := newPendingScan(t, repo, org, c.ID)
 	otherScan := newPendingScan(t, repo, org, other.ID)
-	publishing := newPendingScan(t, repo, org, c.ID)
+	uploading := newPendingScan(t, repo, org, c.ID)
 	newer := newPendingScan(t, repo, org, c.ID)
 	base := dbx.Now().Add(-time.Hour)
-	for i, s := range []*models.ShadowScan{oldest, older, otherScan, publishing, newer} {
+	for i, s := range []*models.ShadowScan{oldest, older, otherScan, uploading, newer} {
 		s.CreatedAt = base.Add(time.Duration(i) * time.Minute)
 		setScan(t, s.ID, map[string]any{"created_at": s.CreatedAt})
 	}
 
-	in := scanPublish(publishing, c, nil, []string{"a"}, nil)
-	_, err := repo.PublishScanResults(ctx, in)
+	in := scanResults(uploading, c, nil, []string{"a"}, nil)
+	_, err := repo.SaveScanResults(ctx, in)
 	require.NoError(t, err)
 
 	for _, s := range []*models.ShadowScan{oldest, older} {
@@ -1516,7 +1516,7 @@ func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
 		require.NotNil(t, got.EndReason)
 		assert.Equal(t, models.ShadowScanEndSuperseded, *got.EndReason)
 		require.NotNil(t, got.FinishedAt)
-		assert.True(t, got.FinishedAt.Equal(in.FinishedAt), "it ended when the newer scan published")
+		assert.True(t, got.FinishedAt.Equal(in.FinishedAt), "it ended when the newer scan uploaded")
 		require.Len(t, got.Results, 1)
 		assert.Equal(t, models.ShadowScanConnectionResult{
 			ConnectionID: c.ID.String(), ConnectionName: "repos", Provider: models.ShadowProviderGitHub,
@@ -1524,7 +1524,7 @@ func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
 			Calls: []models.ShadowScanCallResult{},
 		}, got.Results[0])
 
-		_, err = repo.PublishScanResults(ctx, scanPublish(s, c, nil, []string{"a"}, nil))
+		_, err = repo.SaveScanResults(ctx, scanResults(s, c, nil, []string{"a"}, nil))
 		require.ErrorIs(t, err, models.ErrShadowScanSuperseded)
 		cancelled, err := repo.CancelPendingScan(ctx, org, s.ID, dbx.Now())
 		require.NoError(t, err)
@@ -1535,7 +1535,7 @@ func TestShadowPublishScanResultsSupersedesOlderPendingScans(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, models.ShadowScanPending, got.Status)
 	}
-	_, err = repo.PublishScanResults(ctx, scanPublish(newer, c, nil, []string{"a"}, nil))
+	_, err = repo.SaveScanResults(ctx, scanResults(newer, c, nil, []string{"a"}, nil))
 	require.NoError(t, err, "a superseded scan does not stop a newer one")
 }
 
@@ -1548,8 +1548,8 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	org := newOrg(t)
 	c := newSourceConnection(t, repo, org, "repos")
 	other := newSourceConnection(t, repo, org, "other repos")
-	published := newPendingScan(t, repo, org, c.ID)
-	_, err := repo.PublishScanResults(ctx, scanPublish(published, c, nil, []string{"a"}, nil))
+	uploaded := newPendingScan(t, repo, org, c.ID)
+	_, err := repo.SaveScanResults(ctx, scanResults(uploaded, c, nil, []string{"a"}, nil))
 	require.NoError(t, err)
 	pending := newPendingScan(t, repo, org, c.ID)
 	otherScan := newPendingScan(t, repo, org, other.ID)
@@ -1569,21 +1569,21 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 		Calls: []models.ShadowScanCallResult{},
 	}, got.Results[0])
 	assert.Equal(t, []string{c.ID.String()}, got.ConnectionIDs, "the scan still names the deleted connection")
-	got, err = repo.GetScan(ctx, org, published.ID)
+	got, err = repo.GetScan(ctx, org, uploaded.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanSucceeded, got.Status, "a finished scan keeps its result")
 	got, err = repo.GetScan(ctx, org, otherScan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 
-	// A publish that reaches the repository after the delete is told the
+	// An upload that reaches the repository after the delete is told the
 	// scan ended, not that it is unknown.
-	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	_, err = repo.SaveScanResults(ctx, scanResults(pending, c, nil, []string{"a"}, nil))
 	require.ErrorIs(t, err, models.ErrShadowScanNotPending)
 	assert.Contains(t, err.Error(), models.ShadowScanPlatformDeletedMessage)
-	unknown := scanPublish(pending, c, nil, []string{"a"}, nil)
+	unknown := scanResults(pending, c, nil, []string{"a"}, nil)
 	unknown.Apply.ScanID = uuid.New()
-	_, err = repo.PublishScanResults(ctx, unknown)
+	_, err = repo.SaveScanResults(ctx, unknown)
 	assert.True(t, IsShadowNotFound(err), "an unknown scan of a deleted connection")
 
 	deleted, err = repo.DeleteConnection(ctx, org, c.ID, nil)
@@ -1597,10 +1597,10 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	assert.Equal(t, models.ShadowScanPending, got.Status)
 }
 
-// Evidence a publish saves is dated when its scan was created, so a newer
+// Evidence an upload saves is dated when its scan was created, so a newer
 // scan of the connection removes what it no longer sees even when the older
-// scan published last before it.
-func TestShadowPublishedEvidenceIsDatedByItsScan(t *testing.T) {
+// scan uploaded last before it.
+func TestShadowUploadedEvidenceIsDatedByItsScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
 	org := newOrg(t)
@@ -1615,11 +1615,11 @@ func TestShadowPublishedEvidenceIsDatedByItsScan(t *testing.T) {
 		{Code: "github.d1_agent_dependency", Source: "requirements.txt", DetectedAt: older.CreatedAt},
 		{Code: "github.d2_agent_import", Source: "agent.py", DetectedAt: older.CreatedAt},
 	}
-	_, err := repo.PublishScanResults(ctx, scanPublish(older, c, []ShadowFindingInput{agent}, []string{"a"}, nil))
-	require.NoError(t, err, "the older scan publishes first")
+	_, err := repo.SaveScanResults(ctx, scanResults(older, c, []ShadowFindingInput{agent}, []string{"a"}, nil))
+	require.NoError(t, err, "the older scan uploads first")
 
 	again := codeAgentInput("a:agent", "a", newer.CreatedAt)
-	_, err = repo.PublishScanResults(ctx, scanPublish(newer, c, []ShadowFindingInput{again}, []string{"a"}, nil))
+	_, err = repo.SaveScanResults(ctx, scanResults(newer, c, []ShadowFindingInput{again}, []string{"a"}, nil))
 	require.NoError(t, err)
 
 	rows, _, err := repo.ListFindings(ctx, org, ShadowFindingFilter{Limit: 10})
@@ -1940,11 +1940,11 @@ func (c *statementCounter) Trace(context.Context, time.Time, func() (string, int
 	c.n.Add(1)
 }
 
-// A large publish is written in batches: every agent, its evidence and its
+// A large upload is written in batches: every agent, its evidence and its
 // link to the scan, in a few hundred statements rather than one per row.
 // SQL Server takes at most 2,100 parameters a statement, which sets the
 // batch sizes: 50,000 pieces of evidence take 200 statements.
-func TestShadowPublishScanResultsWritesALargeScanInBatches(t *testing.T) {
+func TestShadowSaveScanResultsWritesALargeScanInBatches(t *testing.T) {
 	ctx := context.Background()
 	counter := &statementCounter{Interface: logger.Discard}
 	repo := NewShadowAgentRepository(db.GetDB().Session(&gorm.Session{Logger: counter}))
@@ -1966,7 +1966,7 @@ func TestShadowPublishScanResultsWritesALargeScanInBatches(t *testing.T) {
 		findings = append(findings, f)
 	}
 	counter.n.Store(0)
-	n, err := repo.PublishScanResults(ctx, scanPublish(pending, c, findings, []string{"repo"}, nil))
+	n, err := repo.SaveScanResults(ctx, scanResults(pending, c, findings, []string{"repo"}, nil))
 	require.NoError(t, err)
 	assert.Equal(t, agents, n)
 	assert.Less(t, counter.n.Load(), int64(300), "statements")

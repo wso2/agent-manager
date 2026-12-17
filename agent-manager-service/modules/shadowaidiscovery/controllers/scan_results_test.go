@@ -115,18 +115,18 @@ type uploadScanService struct {
 	services.ShadowAgentService
 	err    error
 	orgID  string
-	req    *models.PublishShadowScanRequest
+	req    *models.ShadowScanResultsRequest
 	called bool
 }
 
 func (s *uploadScanService) UploadScanResults(
-	_ context.Context, orgID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
-) (*models.PublishShadowScanResponse, error) {
+	_ context.Context, orgID string, scanID uuid.UUID, req *models.ShadowScanResultsRequest,
+) (*models.ShadowScanResultsResponse, error) {
 	s.orgID, s.req, s.called = orgID, req, true
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &models.PublishShadowScanResponse{ScanID: scanID.String(), Status: models.ShadowScanPartial, FindingsCount: 2}, nil
+	return &models.ShadowScanResultsResponse{ScanID: scanID.String(), Status: models.ShadowScanPartial, FindingsCount: 2}, nil
 }
 
 func uploadScanResults(svc services.ShadowAgentService, scanID, body string) *httptest.ResponseRecorder {

@@ -275,7 +275,7 @@ func TestShadowScannerGivesUpAfterMaxAttempts(t *testing.T) {
 
 // TestShadowScannerLeavesPendingScans: a tick only claims queued (and
 // orphaned running) scans. A pending source code scan never expires; it waits
-// for its results until they are published or uploaded, or it is cancelled.
+// for its results until they are uploaded, or it is cancelled.
 // Every other repository func is nil, so any other call panics.
 func TestShadowScannerLeavesPendingScans(t *testing.T) {
 	claimed := 0

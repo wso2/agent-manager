@@ -91,7 +91,7 @@ func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 	return nil
 }
 
-// A source code scan publish, its console upload and an inventory upload
+// A source code scan results upload and an inventory upload
 // get the longer read and write deadlines before the body is read, so the
 // sender does not time out on a save that later commits.
 // An inventory upload gets the longer read and write deadlines before the

@@ -126,7 +126,7 @@ func (s *shadowAgentScanner) Run(ctx context.Context) error {
 func (s *shadowAgentScanner) RunOnce(ctx context.Context) {
 	now := s.now().UTC()
 	// Pending source code scans are never claimed or expired: each waits for
-	// its results until they are published or uploaded, or it is cancelled.
+	// its results until they are uploaded, or it is cancelled.
 	scans, err := s.repo.ClaimDueScans(ctx, now, shadowScanLease, shadowScanBatch)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -707,7 +707,7 @@ func (s *shadowAgentScanner) correlate(ctx context.Context, orgID string) error 
 }
 
 // correlateShadowOrg recomputes the org's cross-connection relations, after a
-// scan or a source code scan publish.
+// scan or a source code scan results upload.
 func correlateShadowOrg(ctx context.Context, repo repositories.ShadowAgentRepository, orgID string, now time.Time) error {
 	findings, err := repo.ListOrgFindings(ctx, orgID)
 	if err != nil {
