@@ -221,6 +221,29 @@ func TestUpdateModelAsksTheModuleFirst(t *testing.T) {
 	})
 }
 
+// Descriptions are counted in characters, not bytes: 512 three-byte characters fit.
+func TestModelDescriptionsCountCharacters(t *testing.T) {
+	in := validModel()
+	in.Description = strings.Repeat("語", 512)
+	repo := &repomocks.ModelRepositoryMock{
+		CreateFunc: func(_ context.Context, _ string, in repositories.ModelInput) (*models.ModelResponse, error) {
+			return &models.ModelResponse{Handle: in.Handle}, nil
+		},
+	}
+	_, err := modelSvc(repo, nil, nil).CreateModel(context.Background(), "org", in)
+	require.NoError(t, err)
+
+	e := validEndpoint()
+	e.Description = strings.Repeat("語", 512)
+	endpoints := &repomocks.ModelEndpointRepositoryMock{
+		CreateFunc: func(_ context.Context, _ string, in repositories.ModelEndpointInput) (*models.ModelEndpointResponse, error) {
+			return &models.ModelEndpointResponse{Handle: in.Handle}, nil
+		},
+	}
+	_, err = modelSvc(nil, endpoints, nil).CreateModelEndpoint(context.Background(), "org", e)
+	require.NoError(t, err)
+}
+
 func TestCreateModelEndpointChecksTheEndpoint(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -229,6 +252,12 @@ func TestCreateModelEndpointChecksTheEndpoint(t *testing.T) {
 	}{
 		{"the built-in endpoint's name", func(in *repositories.ModelEndpointInput) { in.Handle = "openai" }, "built-in model endpoint"},
 		{"the built-in endpoint's context", func(in *repositories.ModelEndpointInput) { in.Context = "/openai/v1" }, "built-in endpoint's"},
+		{"a path under the built-in endpoint's context", func(in *repositories.ModelEndpointInput) {
+			in.Context = "/openai/v1/chat"
+		}, "built-in endpoint's"},
+		{"a description over 512 characters", func(in *repositories.ModelEndpointInput) {
+			in.Description = strings.Repeat("語", 513)
+		}, "spec.description"},
 		{"handle with an underscore", func(in *repositories.ModelEndpointInput) { in.Handle = "a_b" }, "metadata.name"},
 		{"version", func(in *repositories.ModelEndpointInput) { in.Version = "v1" }, "spec.version"},
 		{"root context", func(in *repositories.ModelEndpointInput) { in.Context = "/" }, "spec.context"},

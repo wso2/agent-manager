@@ -38,8 +38,8 @@ const (
 	ModelInboundGemini    = "gemini"
 )
 
-// Model is an organization's Model as stored: the name clients send in `model`, the endpoints that serve it and
-// its routing. Its targets are ModelTarget rows.
+// Model is an organization's Model as stored: the name clients send in `model` and its routing. Its targets are
+// ModelTarget rows, and the endpoints that serve it ModelEndpointRef rows.
 type Model struct {
 	ID          uuid.UUID `gorm:"column:id;primaryKey"`
 	OrgID       uuid.UUID `gorm:"column:org_id"`
@@ -48,8 +48,6 @@ type Model struct {
 	Description *string   `gorm:"column:description"`
 	Version     string    `gorm:"column:version"`
 	ModelName   string    `gorm:"column:model_name"`
-	// Endpoints is the JSON list of the endpoint handles that serve the Model.
-	Endpoints json.RawMessage `gorm:"column:endpoints;serializer:json"`
 	// Routing is the JSON ModelRouting, or nil.
 	Routing   json.RawMessage `gorm:"column:routing;serializer:json"`
 	CreatedBy *string         `gorm:"column:created_by"`
@@ -70,6 +68,17 @@ type ModelTarget struct {
 }
 
 func (ModelTarget) TableName() string { return "model_targets" }
+
+// ModelEndpointRef is one endpoint that serves a Model, in the Model's endpoint order. It names the endpoint by
+// handle, as the built-in endpoint has no row until a gateway pushes it.
+type ModelEndpointRef struct {
+	ModelID        uuid.UUID `gorm:"column:model_id;primaryKey"`
+	Position       int       `gorm:"column:position;primaryKey"`
+	OrgID          uuid.UUID `gorm:"column:org_id"`
+	EndpointHandle string    `gorm:"column:endpoint_handle"`
+}
+
+func (ModelEndpointRef) TableName() string { return "model_endpoint_refs" }
 
 // ModelRouting is the routing policy that picks a Model's target per request.
 type ModelRouting struct {

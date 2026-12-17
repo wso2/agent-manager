@@ -68,7 +68,11 @@ func writeProviderError(w http.ResponseWriter, err error, fallbackMsg string) {
 		var used *repositories.LLMProviderUsedByModelsError
 		var data any
 		if errors.As(err, &used) {
-			data = map[string]any{"models": used.Models}
+			models := make([]map[string]string, 0, len(used.Models))
+			for _, m := range used.Models {
+				models = append(models, map[string]string{"model": m})
+			}
+			data = map[string]any{"models": models} // the shape the endpoint 409s send
 		}
 		httpx.WriteErrorResponseWithData(w, http.StatusConflict, err.Error(), "", utils.ErrCodeLLMProviderUsedByModels, data)
 	default:

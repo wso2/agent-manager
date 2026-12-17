@@ -55,6 +55,8 @@ var (
 	ErrModelNameInUse        = errors.New("another model has this modelName")
 	ErrModelEndpointNotFound = errors.New("model endpoint not found")
 	ErrModelEndpointExists   = errors.New("a model endpoint with this handle already exists")
+	// ErrModelEndpointContextTaken: another endpoint of the organization serves at the context.
+	ErrModelEndpointContextTaken = errors.New("another model endpoint has this context")
 	// ErrModelEndpointBuiltIn: the built-in `openai` endpoint cannot be created, changed or deleted.
 	ErrModelEndpointBuiltIn = errors.New("the built-in model endpoint openai is read-only")
 	// ErrModelEndpointInUse: an endpoint Models name cannot be deleted.

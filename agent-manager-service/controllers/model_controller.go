@@ -92,6 +92,9 @@ func writeModelError(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrModelEndpointExists):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Model endpoint already exists", err.Error(),
 			utils.ErrCodeModelEndpointAlreadyExists)
+	case errors.Is(err, utils.ErrModelEndpointContextTaken):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Another model endpoint has this context", err.Error(),
+			utils.ErrCodeModelEndpointContextTaken)
 	case errors.Is(err, utils.ErrModelEndpointBuiltIn):
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "The built-in model endpoint is read-only", err.Error(),
 			utils.ErrCodeModelEndpointBuiltIn)

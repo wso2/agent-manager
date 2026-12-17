@@ -4534,7 +4534,7 @@ type DocumentStatus struct {
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
-// EndpointModels additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models) or MODEL_ENDPOINT_IN_USE (Models still name the endpoint).
+// EndpointModels additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models), MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the provider).
 type EndpointModels struct {
 	Models *[]struct {
 		// Model The Model's handle (metadata.name)
@@ -6755,7 +6755,7 @@ type ModelEndpointBaseUrl struct {
 
 // ModelEndpointConflictResponse defines model for ModelEndpointConflictResponse.
 type ModelEndpointConflictResponse struct {
-	// AdditionalData additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models) or MODEL_ENDPOINT_IN_USE (Models still name the endpoint).
+	// AdditionalData additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models), MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the provider).
 	AdditionalData *EndpointModels `json:"additionalData,omitempty"`
 
 	// Code Machine-readable error code for programmatic handling
@@ -6829,7 +6829,7 @@ type ModelEndpointSecurity struct {
 
 // ModelEndpointSpec defines model for ModelEndpointSpec.
 type ModelEndpointSpec struct {
-	// Context Base path clients call; /openai/v1 is the built-in endpoint's.
+	// Context Base path clients call, one per endpoint in the organization; /openai/v1 and the paths under it are the built-in endpoint's.
 	Context     string  `json:"context"`
 	Description *string `json:"description,omitempty"`
 	DisplayName string  `json:"displayName"`

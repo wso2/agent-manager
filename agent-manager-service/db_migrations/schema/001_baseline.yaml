@@ -205,7 +205,6 @@ tables:
       - {name: description, type: text, size: 1000, nullable: true}
       - {name: version, type: text, size: 30}
       - {name: model_name, type: text, size: 256}
-      - {name: endpoints, type: json}
       - {name: routing, type: json, nullable: true}
       - {name: created_by, type: text, size: 255, nullable: true}
       - {name: created_at, type: time}
@@ -227,6 +226,20 @@ tables:
       - {columns: [org_id, model_id], references: models, ref_columns: [org_id, id], on_delete: cascade}
     indexes: [[org_id, provider_id]]
 
+  # One endpoint that serves a Model, in the Model's endpoint order, by handle: the built-in endpoint has no row until
+  # a gateway pushes it. An endpoint a Model names cannot be deleted.
+  - name: model_endpoint_refs
+    columns:
+      - {name: model_id, type: id}
+      - {name: position, type: int}
+      - {name: org_id, type: id}
+      - {name: endpoint_handle, type: text, size: 63}
+    primary_key: [model_id, position]
+    unique: [[model_id, endpoint_handle]]
+    foreign_keys:
+      - {columns: [org_id, model_id], references: models, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, endpoint_handle]]
+
   # A model endpoint: the API clients call to reach Models, at a context, in an inbound format.
   - name: model_endpoints
     columns:
@@ -242,7 +255,7 @@ tables:
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
-    unique: [[org_id, handle]]
+    unique: [[org_id, handle], [org_id, context]]
     checks:
       - "inbound_format IN ('openai', 'anthropic', 'gemini')"
 

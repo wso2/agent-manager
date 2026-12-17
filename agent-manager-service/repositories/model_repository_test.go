@@ -189,6 +189,19 @@ func TestModelEndpointRepository(t *testing.T) {
 	_, err = endpoints.Create(ctx, ou, endpointInput("partners"))
 	assert.ErrorIs(t, err, utils.ErrModelEndpointExists)
 
+	// One context per organization: a second endpoint at it is refused when it is saved, created or updated.
+	clash := endpointInput("partners-2")
+	clash.Context = "/partners"
+	_, err = endpoints.Create(ctx, ou, clash)
+	assert.ErrorIs(t, err, utils.ErrModelEndpointContextTaken)
+	_, err = endpoints.Create(ctx, ou, endpointInput("others"))
+	require.NoError(t, err)
+	moved := endpointInput("others")
+	moved.Context = "/partners"
+	_, err = endpoints.Update(ctx, ou, moved)
+	assert.ErrorIs(t, err, utils.ErrModelEndpointContextTaken)
+	require.NoError(t, endpoints.Delete(ctx, ou, "others"))
+
 	in := endpointInput("partners")
 	in.Context = "/partners/v2"
 	in.InboundFormat = models.ModelInboundAnthropic

@@ -168,7 +168,6 @@ CREATE TABLE models (
     description VARCHAR(1000),
     version VARCHAR(30) NOT NULL,
     model_name VARCHAR(256) NOT NULL,
-    endpoints JSONB NOT NULL,
     routing JSONB,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
@@ -191,6 +190,17 @@ CREATE TABLE model_targets (
 );
 CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
 
+CREATE TABLE model_endpoint_refs (
+    model_id UUID NOT NULL,
+    position INTEGER NOT NULL,
+    org_id UUID NOT NULL,
+    endpoint_handle VARCHAR(63) NOT NULL,
+    CONSTRAINT pk_model_endpoint_refs PRIMARY KEY (model_id, position),
+    CONSTRAINT uq_model_endpoint_refs_model_id_endpoint_handle UNIQUE (model_id, endpoint_handle),
+    CONSTRAINT fk_model_endpoint_refs_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_endpoint_refs_org_id_endpoint_handle ON model_endpoint_refs (org_id, endpoint_handle);
+
 CREATE TABLE model_endpoints (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -205,6 +215,7 @@ CREATE TABLE model_endpoints (
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
     CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_model_endpoints_org_id_context UNIQUE (org_id, context),
     CONSTRAINT ck_model_endpoints_1 CHECK (inbound_format IN ('openai', 'anthropic', 'gemini'))
 );
 

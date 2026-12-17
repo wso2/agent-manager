@@ -162,18 +162,6 @@ func NewModelEndpointRepo(db *gorm.DB) ModelEndpointRepository { return &modelEn
 
 // --- Reading -------------------------------------------------------------------------------------------------------
 
-// modelEndpointsOf decodes a Model row's endpoint list.
-func modelEndpointsOf(m *models.Model) ([]string, error) {
-	var out []string
-	if len(m.Endpoints) == 0 {
-		return []string{models.BuiltInModelEndpointHandle}, nil
-	}
-	if err := json.Unmarshal(m.Endpoints, &out); err != nil {
-		return nil, fmt.Errorf("model %q has unreadable endpoints: %w", m.Handle, err)
-	}
-	return out, nil
-}
-
 // modelResponses reads stored Models with their targets, in the order given.
 func modelResponses(ctx context.Context, db *gorm.DB, rows []models.Model) ([]*models.ModelResponse, error) {
 	if len(rows) == 0 {
@@ -191,6 +179,16 @@ func modelResponses(ctx context.Context, db *gorm.DB, rows []models.Model) ([]*m
 			return nil, err
 		}
 		targets = append(targets, part...)
+	}
+	endpoints := map[uuid.UUID][]string{}
+	for _, chunk := range dbx.Chunks(ids) {
+		var refs []models.ModelEndpointRef
+		if err := db.WithContext(ctx).Where("model_id IN ?", chunk).Order("model_id, position").Find(&refs).Error; err != nil {
+			return nil, err
+		}
+		for _, ref := range refs {
+			endpoints[ref.ModelID] = append(endpoints[ref.ModelID], ref.EndpointHandle)
+		}
 	}
 	handles := map[uuid.UUID]string{}
 	providerIDs := make([]uuid.UUID, 0, len(targets))
@@ -218,13 +216,13 @@ func modelResponses(ctx context.Context, db *gorm.DB, rows []models.Model) ([]*m
 	out := make([]*models.ModelResponse, 0, len(rows))
 	for i := range rows {
 		m := &rows[i]
-		endpoints, err := modelEndpointsOf(m)
-		if err != nil {
-			return nil, err
+		served := endpoints[m.ID]
+		if len(served) == 0 {
+			served = []string{models.BuiltInModelEndpointHandle}
 		}
 		r := &models.ModelResponse{
 			UUID: m.ID.String(), OrgID: m.OrgID.String(), Handle: m.Handle, DisplayName: m.DisplayName,
-			Description: deref(m.Description), Version: m.Version, ModelName: m.ModelName, Endpoints: endpoints,
+			Description: deref(m.Description), Version: m.Version, ModelName: m.ModelName, Endpoints: served,
 			Targets: byModel[m.ID], CreatedBy: deref(m.CreatedBy), CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,
 		}
 		if len(m.Routing) > 0 && string(m.Routing) != "null" {
@@ -283,24 +281,15 @@ func (r *modelRepo) rows(ctx context.Context, db *gorm.DB, orgID uuid.UUID, filt
 			Joins("JOIN llm_providers p ON p.id = t.provider_id").
 			Where("t.org_id = ? AND p.org_id = ? AND p.handle = ?", orgID, orgID, filter.Provider))
 	}
+	if filter.Endpoint != "" {
+		q = q.Where("id IN (?)", db.Table("model_endpoint_refs").Select("model_id").
+			Where("org_id = ? AND endpoint_handle = ?", orgID, filter.Endpoint))
+	}
 	var rows []models.Model
 	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	out, err := modelResponses(ctx, db, rows)
-	if err != nil {
-		return nil, err
-	}
-	if filter.Endpoint == "" {
-		return out, nil
-	}
-	kept := out[:0]
-	for _, m := range out {
-		if slices.Contains(m.Endpoints, filter.Endpoint) {
-			kept = append(kept, m)
-		}
-	}
-	return kept, nil
+	return modelResponses(ctx, db, rows)
 }
 
 func (r *modelRepo) List(ctx context.Context, ouID string, filter ModelFilter) ([]*models.ModelResponse, error) {
@@ -442,10 +431,11 @@ func LockModelParents(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in Mode
 	return err
 }
 
+// Resolve writes nothing, so it reads the organization without creating it; one with no rows has no providers.
 func (r *modelRepo) Resolve(ctx context.Context, ouID string, in ModelInput) (*models.ModelResponse, error) {
-	orgID, err := EnsureOrg(ctx, r.db, ouID)
+	orgID, err := uuid.Parse(ouID)
 	if err != nil {
-		return nil, err
+		return nil, utils.ErrModelNotFound
 	}
 	res, err := resolve(ctx, r.db, orgID, in, false)
 	if err != nil {
@@ -477,6 +467,20 @@ func createConflict(tx *gorm.DB, orgID uuid.UUID, in ModelInput) error {
 		return utils.ErrModelExists
 	case len(owners) > 0:
 		return utils.ErrModelNameInUse
+	}
+	return nil
+}
+
+// writeEndpointRefs replaces the rows of the endpoints that serve a Model.
+func writeEndpointRefs(tx *gorm.DB, orgID, modelID uuid.UUID, endpoints []string) error {
+	if err := tx.Where("model_id = ?", modelID).Delete(&models.ModelEndpointRef{}).Error; err != nil {
+		return err
+	}
+	for i, handle := range endpoints {
+		row := models.ModelEndpointRef{ModelID: modelID, Position: i, OrgID: orgID, EndpointHandle: handle}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -531,10 +535,6 @@ func (r *modelRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	if err := createConflict(tx, orgID, in); err != nil && !errors.Is(err, utils.ErrModelExists) {
 		return nil, err // the Model's own handle is left to the insert, which reports it
 	}
-	endpoints, err := json.Marshal(res.endpoints)
-	if err != nil {
-		return nil, err
-	}
 	routing, err := marshalRouting(in.Routing)
 	if err != nil {
 		return nil, err
@@ -542,7 +542,7 @@ func (r *modelRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	now := dbx.Now()
 	m := models.Model{
 		ID: NewID(), OrgID: orgID, Handle: in.Handle, DisplayName: in.DisplayName, Description: optional(in.Description),
-		Version: in.Version, ModelName: in.ModelName, Endpoints: endpoints, Routing: routing,
+		Version: in.Version, ModelName: in.ModelName, Routing: routing,
 		CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now,
 	}
 	inserted, err := dbx.InsertIfAbsent(tx, &m)
@@ -556,6 +556,9 @@ func (r *modelRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 		return nil, utils.ErrModelExists
 	}
 	if err := writeTargets(tx, orgID, m.ID, res.targets); err != nil {
+		return nil, err
+	}
+	if err := writeEndpointRefs(tx, orgID, m.ID, res.endpoints); err != nil {
 		return nil, err
 	}
 	out, err := r.one(ctx, tx, orgID, in.Handle)
@@ -634,21 +637,17 @@ func (r *modelRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	} else if taken {
 		return nil, utils.ErrModelNameInUse
 	}
-	endpoints, err := json.Marshal(res.endpoints)
-	if err != nil {
-		return nil, err
-	}
 	routing, err := marshalRouting(in.Routing)
 	if err != nil {
 		return nil, err
 	}
 	m.DisplayName, m.Description, m.Version, m.ModelName = in.DisplayName, optional(in.Description), in.Version, in.ModelName
-	m.Endpoints, m.Routing, m.UpdatedAt = endpoints, routing, dbx.Now()
+	m.Routing, m.UpdatedAt = routing, dbx.Now()
 	err = tx.Model(&models.Model{}).Where("id = ?", m.ID).
-		Select("display_name", "description", "version", "model_name", "endpoints", "routing", "updated_at").
+		Select("display_name", "description", "version", "model_name", "routing", "updated_at").
 		Updates(map[string]any{
 			"display_name": m.DisplayName, "description": m.Description, "version": m.Version, "model_name": m.ModelName,
-			"endpoints": m.Endpoints, "routing": m.Routing, "updated_at": m.UpdatedAt,
+			"routing": m.Routing, "updated_at": m.UpdatedAt,
 		}).Error
 	if dberr.IsDuplicateKey(err) {
 		return nil, utils.ErrModelNameInUse
@@ -657,6 +656,9 @@ func (r *modelRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 		return nil, err
 	}
 	if err := writeTargets(tx, orgID, m.ID, res.targets); err != nil {
+		return nil, err
+	}
+	if err := writeEndpointRefs(tx, orgID, m.ID, res.endpoints); err != nil {
 		return nil, err
 	}
 	out, err := r.one(ctx, tx, orgID, in.Handle)
@@ -763,7 +765,7 @@ func modelsTargeting(tx *gorm.DB, orgID, providerID uuid.UUID) ([]string, error)
 	var handles []string
 	err := tx.Table("models m").Distinct("m.handle").
 		Joins("JOIN model_targets t ON t.model_id = m.id").
-		Where("m.org_id = ? AND t.provider_id = ?", orgID, providerID).Order("m.handle").Pluck("m.handle", &handles).Error
+		Where("t.org_id = ? AND t.provider_id = ? AND m.org_id = ?", orgID, providerID, orgID).Order("m.handle").Pluck("m.handle", &handles).Error
 	return handles, err
 }
 
@@ -782,24 +784,21 @@ func modelEndpointResponse(e *models.ModelEndpoint) *models.ModelEndpointRespons
 	}
 }
 
-// modelCounts counts, per endpoint handle, the organization's Models that name it.
+// modelCounts counts, per endpoint handle, the organization's Models that name it, through the
+// model_endpoint_refs (org_id, endpoint_handle) index.
 func modelCounts(ctx context.Context, db *gorm.DB, orgID uuid.UUID) (map[string][]string, error) {
-	var rows []models.Model
-	if err := db.WithContext(ctx).Select("handle", "endpoints").Where("org_id = ?", orgID).Find(&rows).Error; err != nil {
+	var rows []struct {
+		EndpointHandle string
+		Handle         string
+	}
+	if err := db.WithContext(ctx).Table("model_endpoint_refs r").Select("r.endpoint_handle, m.handle").
+		Joins("JOIN models m ON m.org_id = r.org_id AND m.id = r.model_id").
+		Where("r.org_id = ?", orgID).Order("m.handle").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := map[string][]string{}
-	for i := range rows {
-		endpoints, err := modelEndpointsOf(&rows[i])
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range endpoints {
-			out[e] = append(out[e], rows[i].Handle)
-		}
-	}
-	for _, handles := range out {
-		sort.Strings(handles)
+	for _, r := range rows {
+		out[r.EndpointHandle] = append(out[r.EndpointHandle], r.Handle)
 	}
 	return out, nil
 }
@@ -887,6 +886,18 @@ func (r *modelEndpointRepo) Create(ctx context.Context, ouID string, in ModelEnd
 	return out, nil
 }
 
+// endpointConflict is what an endpoint create clashed with: an endpoint with its handle, or else one at its context.
+func endpointConflict(tx *gorm.DB, orgID uuid.UUID, handle string) error {
+	var n int64
+	if err := tx.Model(&models.ModelEndpoint{}).Where("org_id = ? AND handle = ?", orgID, handle).Count(&n).Error; err != nil {
+		return err
+	}
+	if n > 0 {
+		return utils.ErrModelEndpointExists
+	}
+	return utils.ErrModelEndpointContextTaken
+}
+
 func (r *modelEndpointRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelEndpointInput) (*models.ModelEndpointResponse, error) {
 	tx = tx.WithContext(ctx)
 	now := dbx.Now()
@@ -900,7 +911,7 @@ func (r *modelEndpointRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uui
 		return nil, err
 	}
 	if !inserted {
-		return nil, utils.ErrModelEndpointExists
+		return nil, endpointConflict(tx, orgID, in.Handle)
 	}
 	out := modelEndpointResponse(&e)
 	if err := emitModelEndpoint(ctx, tx, modkit.EventModelEndpointCreated, out); err != nil {
@@ -958,7 +969,9 @@ func (r *modelEndpointRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uui
 	e.DisplayName, e.Description, e.Version = in.DisplayName, optional(in.Description), in.Version
 	e.Context, e.InboundFormat, e.UpdatedAt = in.Context, in.InboundFormat, dbx.Now()
 	if err := tx.Model(&models.ModelEndpoint{}).Where("id = ?", e.ID).
-		Select("display_name", "description", "version", "context", "inbound_format", "updated_at").Updates(e).Error; err != nil {
+		Select("display_name", "description", "version", "context", "inbound_format", "updated_at").Updates(e).Error; dberr.IsDuplicateKey(err) {
+		return nil, utils.ErrModelEndpointContextTaken
+	} else if err != nil {
 		return nil, err
 	}
 	out := modelEndpointResponse(e)

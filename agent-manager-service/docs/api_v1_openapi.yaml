@@ -9609,11 +9609,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A module manages the resource (MANAGED_BY_MODULE), or A module still uses the provider; the message names what
+          description: >-
+            A module manages the resource (MANAGED_BY_MODULE); a module still uses the provider, the message names what;
+            or Models target the provider (LLM_PROVIDER_USED_BY_MODELS), additionalData.models names them
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
         "500":
           description: Internal server error
           content:
@@ -10014,7 +10016,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The handle is taken (MODEL_ENDPOINT_EXISTS)
+          description: >-
+            The handle is taken (MODEL_ENDPOINT_EXISTS), or another endpoint of the organization has the context
+            (MODEL_ENDPOINT_CONTEXT_TAKEN)
           content:
             application/json:
               schema:
@@ -10111,7 +10115,8 @@ paths:
         "409":
           description: >-
             A module manages the endpoint and the update changes a field it owns (MANAGED_FIELD_LOCKED), the message
-            names the fields; or the AI Gateway refuses the change (MODEL_ENDPOINT_UNSERVABLE); nothing is saved
+            names the fields; another endpoint of the organization has the context (MODEL_ENDPOINT_CONTEXT_TAKEN); or
+            the AI Gateway refuses the change (MODEL_ENDPOINT_UNSERVABLE); nothing is saved
           content:
             application/json:
               schema:
@@ -20613,7 +20618,9 @@ components:
           example: v1.0
         context:
           type: string
-          description: Base path clients call; /openai/v1 is the built-in endpoint's.
+          description: >-
+            Base path clients call, one per endpoint in the organization; /openai/v1 and the paths under it are the
+            built-in endpoint's.
           maxLength: 200
           pattern: "^\\/([a-zA-Z0-9_\\-\\/]*[^\\/])?$"
           example: "/partners/v1"
@@ -20818,8 +20825,9 @@ components:
           example: https://gw.example.com/openai/v1
     ModelEndpointConflictResponse:
       description: >-
-        A 409 about a model endpoint. For MODEL_ENDPOINT_IN_USE and MODEL_ENDPOINT_UNSERVABLE, additionalData.models
-        lists the Models concerned; other conflict codes carry the generic error shape.
+        A 409 about a model endpoint or an LLM provider. For MODEL_ENDPOINT_IN_USE, MODEL_ENDPOINT_UNSERVABLE and
+        LLM_PROVIDER_USED_BY_MODELS, additionalData.models lists the Models concerned; other conflict codes carry the
+        generic error shape.
       allOf:
         - $ref: "#/components/schemas/ErrorResponse"
         - type: object
@@ -20829,8 +20837,9 @@ components:
     EndpointModels:
       type: object
       description: >-
-        additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models)
-        or MODEL_ENDPOINT_IN_USE (Models still name the endpoint).
+        additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models),
+        MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the
+        provider).
       properties:
         models:
           type: array

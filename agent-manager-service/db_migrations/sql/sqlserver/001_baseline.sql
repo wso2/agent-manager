@@ -213,7 +213,6 @@ CREATE TABLE models (
     description NVARCHAR(2000) COLLATE Latin1_General_100_BIN2 NULL,
     version NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
     model_name NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    endpoints NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     routing NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
@@ -227,9 +226,8 @@ CREATE TABLE models (
     CONSTRAINT ck_models_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),
     CONSTRAINT ck_models_4 CHECK (LEN(CONCAT(CAST(version AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
     CONSTRAINT ck_models_5 CHECK (LEN(CONCAT(CAST(model_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 256),
-    CONSTRAINT ck_models_6 CHECK (ISJSON(endpoints, VALUE) = 1),
-    CONSTRAINT ck_models_7 CHECK (routing IS NULL OR ISJSON(routing, VALUE) = 1),
-    CONSTRAINT ck_models_8 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_models_6 CHECK (routing IS NULL OR ISJSON(routing, VALUE) = 1),
+    CONSTRAINT ck_models_7 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
 CREATE TABLE model_targets (
@@ -246,6 +244,18 @@ CREATE TABLE model_targets (
 );
 CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
 
+CREATE TABLE model_endpoint_refs (
+    model_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    position INT NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    endpoint_handle NVARCHAR(126) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    CONSTRAINT pk_model_endpoint_refs PRIMARY KEY (model_id, position),
+    CONSTRAINT uq_model_endpoint_refs_model_id_endpoint_handle UNIQUE (model_id, endpoint_handle),
+    CONSTRAINT fk_model_endpoint_refs_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_model_endpoint_refs_1 CHECK (LEN(CONCAT(CAST(endpoint_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63)
+);
+CREATE INDEX idx_model_endpoint_refs_org_id_endpoint_handle ON model_endpoint_refs (org_id, endpoint_handle);
+
 CREATE TABLE model_endpoints (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -260,6 +270,7 @@ CREATE TABLE model_endpoints (
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
     CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_model_endpoints_org_id_context UNIQUE (org_id, context),
     CONSTRAINT ck_model_endpoints_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63),
     CONSTRAINT ck_model_endpoints_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100),
     CONSTRAINT ck_model_endpoints_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),

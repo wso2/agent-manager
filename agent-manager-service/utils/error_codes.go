@@ -68,6 +68,7 @@ const (
 	ErrCodeModelNameInUse             = "MODEL_NAME_IN_USE"
 	ErrCodeModelEndpointNotFound      = "MODEL_ENDPOINT_NOT_FOUND"
 	ErrCodeModelEndpointAlreadyExists = "MODEL_ENDPOINT_EXISTS"
+	ErrCodeModelEndpointContextTaken  = "MODEL_ENDPOINT_CONTEXT_TAKEN"
 	ErrCodeModelEndpointBuiltIn       = "MODEL_ENDPOINT_BUILT_IN"
 	ErrCodeModelEndpointInUse         = "MODEL_ENDPOINT_IN_USE"
 )

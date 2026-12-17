@@ -184,6 +184,74 @@ Unique: (org_id, handle).
 
 - A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
+## Models
+
+A Model is the model name clients send, routed to LLM providers' models; a model endpoint is the API clients call to reach Models. The built-in endpoint `openai` (context `/openai/v1`) has no row until a gateway pushes it.
+
+### models
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (63) | no | Immutable. |
+| display_name | short text (100) | no | |
+| description | text (1000) | yes | |
+| version | short text (30) | no | Like `v1.0`. |
+| model_name | short text (256) | no | The name clients send in `model`. |
+| routing | JSON | yes | The routing policy, its version and parameters. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle), (org_id, model_name), (org_id, id).
+
+- A create, update or delete raises `model.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `model`.
+
+### model_targets
+
+One LLM provider of a Model, in the Model's target order.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| model_id, position | ID, integer | no | PK. FK (org_id, model_id) → `models`, cascade. |
+| org_id | ID | no | |
+| provider_id | ID | no | The provider's id; no foreign key. A provider a Model targets can't be deleted (409 `LLM_PROVIDER_USED_BY_MODELS`). |
+| upstream_name | short text (256) | no | The provider's model. |
+| alias | short text (100) | yes | How routing parameters name the target. |
+
+Index: (org_id, provider_id).
+
+### model_endpoint_refs
+
+One endpoint that serves a Model, in the Model's endpoint order.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| model_id, position | ID, integer | no | PK. FK (org_id, model_id) → `models`, cascade. |
+| org_id | ID | no | |
+| endpoint_handle | short text (63) | no | The endpoint's handle, as the built-in one has no row; no foreign key. An endpoint a Model names can't be deleted (409 `MODEL_ENDPOINT_IN_USE`). |
+
+Unique: (model_id, endpoint_handle). Index: (org_id, endpoint_handle), for the Models of an endpoint: its model count, its in-use check and the `?endpoint=` filter.
+
+### model_endpoints
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id; no foreign key. |
+| handle | short text (63) | no | Immutable. |
+| display_name | short text (100) | no | |
+| description | text (1000) | yes | |
+| version | short text (30) | no | |
+| context | short text (200) | no | The base path clients call. `/openai/v1` and the paths under it are the built-in endpoint's. |
+| inbound_format | short text (20) | no | `openai`, `anthropic` or `gemini`. |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique: (org_id, handle), (org_id, context).
+
+- A create, update or delete raises `model_endpoint.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `model_endpoint`.
+
 ## Subscription plans
 
 ### subscription_plans
