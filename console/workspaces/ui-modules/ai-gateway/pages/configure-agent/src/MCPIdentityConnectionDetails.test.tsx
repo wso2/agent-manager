@@ -21,10 +21,10 @@ import { describe, expect, it, vi } from "vitest";
 import { MCPIdentityConnectionDetails } from "./MCPIdentityConnectionDetails";
 import type { MCPProxyIssuerDocument } from "@agent-management-platform/types";
 vi.mock("@agent-management-platform/shared-component", () => ({
-  CodeBlock: ({ code, fieldId }: { code: string; fieldId: string }) => (
-    <div data-testid={fieldId}>
-      <pre>{code}</pre>
-      <button aria-label={`Copy ${fieldId}`}>Copy</button>
+  CommandBlock: ({ display, analyticsId }: { display: string; analyticsId: string }) => (
+    <div data-testid={analyticsId}>
+      <pre>{display}</pre>
+      <button aria-label={`Copy ${analyticsId}`}>Copy</button>
     </div>
   ),
 }));

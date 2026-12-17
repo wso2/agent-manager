@@ -23,7 +23,7 @@ import {
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { CodeBlock } from "@agent-management-platform/shared-component";
+import { CommandBlock } from "@agent-management-platform/shared-component";
 import type { MCPProxyIssuerDocument } from "@agent-management-platform/types";
 
 export function MCPIdentityConnectionDetails({
@@ -68,11 +68,11 @@ export function MCPIdentityConnectionDetails({
         )
       )}
       <Typography variant="body2" color="text.secondary">Issuer</Typography>
-      <CodeBlock code={issuer} language="text" fieldId="mcp-oauth-issuer" />
+      <CommandBlock display={issuer} language="text" copyLabel="issuer" analyticsId="mcp-oauth-issuer" />
       {audience ? (
         <>
           <Typography variant="body2" color="text.secondary">Audience</Typography>
-          <CodeBlock code={audience} language="text" fieldId="mcp-oauth-audience" />
+          <CommandBlock display={audience} language="text" copyLabel="audience" analyticsId="mcp-oauth-audience" />
         </>
       ) : (
         <Typography variant="body2" color="text.secondary">
