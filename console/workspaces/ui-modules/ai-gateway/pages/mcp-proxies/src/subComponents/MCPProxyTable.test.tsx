@@ -135,6 +135,27 @@ describe("MCPProxyTable of managed proxies", () => {
   });
 });
 
+describe("MCPProxyTable of a server's proxy", () => {
+  it("disables Delete for a proxy that goes with its MCP server, and says why", () => {
+    hoisted.list.data = {
+      list: [
+        proxy("github", { mcpServer: "github" }),
+        proxy("from-url"),
+        proxy("older-name", { mcpServer: "jira" }),
+        proxy("imported", { mcpServer: "imported", managed, gateways: [] }),
+      ],
+    };
+    renderTable();
+    expect(deleteOf("github")).toBeDisabled();
+    expect(
+      screen.getAllByLabelText("Created from an MCP server: delete the MCP server to remove it"),
+    ).toHaveLength(1);
+    expect(deleteOf("from-url")).toBeEnabled();
+    expect(deleteOf("older-name")).toBeEnabled();
+    expect(deleteOf("imported")).toBeEnabled();
+  });
+});
+
 describe("MCPProxyTable across projects", () => {
   beforeEach(() => {
     hoisted.addConfirmation.mockReset();

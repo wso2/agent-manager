@@ -170,7 +170,9 @@ export function MCPProxyConnectionTab({
             </Grid>
           </Grid>
           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-            The URL, credential and tools are the MCP server&apos;s; change them on its page.
+            {mcpServer
+              ? "The URL, credential and tools are the MCP server\u2019s; change them on its page."
+              : "This proxy was created from a URL, not a registered MCP server. Its tools come from that URL."}
           </Typography>
         </CardContent>
       </Card>

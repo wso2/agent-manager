@@ -151,7 +151,7 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                                 analytics: { entity: "mcp-server", action: "delete" },
                                 title: "Delete MCP Server",
                                 description: [
-                                  "Are you sure you want to delete this MCP server? A server an MCP proxy fronts can't be deleted.",
+                                  "Are you sure you want to delete this MCP server? Its MCP proxy, if it has one, is deleted with it.",
                                   // Listed in a project, but not only the project's.
                                   projectId && !server.projectName
                                     ? "It belongs to the organization, so every project loses it."

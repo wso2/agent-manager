@@ -39,7 +39,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
 
 import type { MCPServerRegisterPanelProps } from "@agent-management-platform/types";
 import { renderWithProviders } from "../__test__/renderWithProviders";
-import { RegisterMCPServer, SAMPLE_MCP_SERVER_URL } from "./RegisterMCPServer";
+import { SAMPLE_MCP_SERVER_URL } from "@agent-management-platform/shared-component";
+import { RegisterMCPServer } from "./RegisterMCPServer";
 
 const renderPage = (access: Record<string, boolean> = {}) =>
   renderWithProviders(<RegisterMCPServer />, {

@@ -90,6 +90,7 @@ describe("MCPServerTable", () => {
     renderTable();
     fireEvent.click(within(row("Weather")).getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Its MCP proxy, if it has one, is deleted with it.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
       expect(hoisted.deleteServer).toHaveBeenCalledWith({ orgName: "acme", mcpServerId: "weather" }),

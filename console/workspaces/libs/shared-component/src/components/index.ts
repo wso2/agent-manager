@@ -109,3 +109,4 @@ export {
 export { EnvironmentVariablesReference } from "./EnvironmentVariablesReference/EnvironmentVariablesReference";
 export * from './LLMProviderForm';
 export * from './MCPLogo';
+export * from './MCPServerConnect';

@@ -20,23 +20,7 @@ import { useCallback } from "react";
 import { useCreateMCPProxy } from "@agent-management-platform/api-client";
 import type { MCPProxy } from "@agent-management-platform/types";
 import { newProxyEndpoint } from "./mcpEndpoints";
-import { generatedProxyName, randomNameSuffix } from "./proxyName";
-
-const DEFAULT_PROXY_VERSION = "1.0.0";
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?(?:\+[0-9A-Za-z-.]+)?$/;
-
-function toHandle(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-/** "v1.2.0" → "1.2.0"; anything that is not a semantic version falls back to 1.0.0. */
-function proxyVersion(serverVersion?: string) {
-  const v = serverVersion?.trim().replace(/^v/i, "") ?? "";
-  return SEMVER.test(v) ? v : DEFAULT_PROXY_VERSION;
-}
+import { generatedProxyName, proxyVersion, randomNameSuffix, toHandle } from "./proxyName";
 
 /**
  * Creates an MCP server's proxy on the picked gateways: the server's handle, a generated name.

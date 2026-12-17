@@ -16,6 +16,24 @@
  * under the License.
  */
 
+const DEFAULT_PROXY_VERSION = "1.0.0";
+export const SEMVER_PATTERN =
+  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?(?:\+[0-9A-Za-z-.]+)?$/;
+
+/** "v1.2.0" → "1.2.0"; anything that is not a semantic version falls back to 1.0.0. */
+export function proxyVersion(serverVersion?: unknown): string {
+  const v = typeof serverVersion === "string" ? serverVersion.trim().replace(/^v/i, "") : "";
+  return SEMVER_PATTERN.test(v) ? v : DEFAULT_PROXY_VERSION;
+}
+
+/** Lowercase letters, digits and single hyphens, as the API takes handles. */
+export function toHandle(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 const SUFFIX_LENGTH = 5;
 // The gateway artifact is named "<proxy>-<endpoint>-<environment UUID>", at most 100 characters.
 const MAX_SERVER_NAME_LENGTH = 40;

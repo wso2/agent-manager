@@ -41,6 +41,7 @@ import {
 } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
+  CapabilityAccordions,
   formatRelativeTime,
   getErrorMessage,
   ManagedBadge,
@@ -73,7 +74,6 @@ import {
   Plug,
   RefreshCw,
 } from "@wso2/oxygen-ui-icons-react";
-import { CapabilityAccordions } from "./UpstreamServerInfo";
 import { UnsavedChangesBar } from "./UnsavedChangesBar";
 
 /** The page's own tabs, or the id of one a module adds (PLUGIN_PAGE_TABS.mcpServer). */

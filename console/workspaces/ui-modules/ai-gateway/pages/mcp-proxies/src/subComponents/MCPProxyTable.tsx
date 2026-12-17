@@ -40,6 +40,17 @@ import {
 } from "@agent-management-platform/views";
 
 const DEPLOYED_ON_GATEWAY = "Deployed on its gateway: remove it there first";
+const OWNED_BY_SERVER = "Created from an MCP server: delete the MCP server to remove it";
+
+/** Why the API would refuse to delete the proxy; undefined when it can be deleted. */
+function deleteBlockedReason(proxy: MCPProxyListItem): string | undefined {
+  if (proxy.managed) {
+    // The gateway still runs an imported proxy; it is removed there first.
+    return proxy.gateways?.length ? DEPLOYED_ON_GATEWAY : undefined;
+  }
+  // A server's proxy goes with its server. One named differently predates that rule.
+  return proxy.mcpServer && proxy.mcpServer === proxy.id ? OWNED_BY_SERVER : undefined;
+}
 
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -107,7 +118,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
       emptyState={{
         illustration: <MCPLogo size={64} />,
         title: "No MCP Proxies Yet",
-        description: "Add an MCP proxy to serve a registered MCP server through the AI Gateway.",
+        description: "Add an MCP proxy to serve an MCP server through the AI Gateway.",
         action: createAction,
       }}
       searchEmptyState={{
@@ -131,8 +142,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
           {filteredProxies.map((proxy: MCPProxyListItem) => {
             const displayName = proxy.name ?? proxy.id ?? "MCP Proxy";
             const proxyId = proxy.id;
-            // The gateway still runs an imported proxy; it is removed there first.
-            const deployedOnGateway = Boolean(proxy.managed) && (proxy.gateways?.length ?? 0) > 0;
+            const blockedReason = deleteBlockedReason(proxy);
             return (
               <ResourceTable.Row
                 key={proxyId ?? displayName}
@@ -163,14 +173,14 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                     </ResourceTable.Time>
                     {proxyId && canWrite ? (
                       <Box className={RESOURCE_ROW_ACTIONS} onClick={(e) => e.stopPropagation()}>
-                        <Tooltip title={deployedOnGateway ? DEPLOYED_ON_GATEWAY : ""}>
+                        <Tooltip title={blockedReason ?? ""}>
                           <span>
                             <Button
                               variant="outlined"
                               color="error"
                               size="small"
                               startIcon={<Trash size={14} />}
-                              disabled={deployedOnGateway}
+                              disabled={Boolean(blockedReason)}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 addConfirmation({
