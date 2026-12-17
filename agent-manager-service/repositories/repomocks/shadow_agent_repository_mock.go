@@ -73,9 +73,6 @@ import (
 //			GetScanFunc: func(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
 //				panic("mock out the GetScan method")
 //			},
-//			GetScanPartFunc: func(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error) {
-//				panic("mock out the GetScanPart method")
-//			},
 //			GetScanTokenSHA256Func: func(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error) {
 //				panic("mock out the GetScanTokenSHA256 method")
 //			},
@@ -190,9 +187,6 @@ type ShadowAgentRepositoryMock struct {
 
 	// GetScanFunc mocks the GetScan method.
 	GetScanFunc func(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error)
-
-	// GetScanPartFunc mocks the GetScanPart method.
-	GetScanPartFunc func(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error)
 
 	// GetScanTokenSHA256Func mocks the GetScanTokenSHA256 method.
 	GetScanTokenSHA256Func func(ctx context.Context, ouID string, id uuid.UUID) ([]byte, error)
@@ -404,17 +398,6 @@ type ShadowAgentRepositoryMock struct {
 			// ID is the id argument value.
 			ID uuid.UUID
 		}
-		// GetScanPart holds details about calls to the GetScanPart method.
-		GetScanPart []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OuID is the ouID argument value.
-			OuID string
-			// ScanID is the scanID argument value.
-			ScanID uuid.UUID
-			// Part is the part argument value.
-			Part int
-		}
 		// GetScanTokenSHA256 holds details about calls to the GetScanTokenSHA256 method.
 		GetScanTokenSHA256 []struct {
 			// Ctx is the ctx argument value.
@@ -610,7 +593,6 @@ type ShadowAgentRepositoryMock struct {
 	lockGetConnection         sync.RWMutex
 	lockGetFinding            sync.RWMutex
 	lockGetScan               sync.RWMutex
-	lockGetScanPart           sync.RWMutex
 	lockGetScanTokenSHA256    sync.RWMutex
 	lockLatestScan            sync.RWMutex
 	lockListConnections       sync.RWMutex
@@ -1332,50 +1314,6 @@ func (mock *ShadowAgentRepositoryMock) GetScanCalls() []struct {
 	mock.lockGetScan.RLock()
 	calls = mock.calls.GetScan
 	mock.lockGetScan.RUnlock()
-	return calls
-}
-
-// GetScanPart calls GetScanPartFunc.
-func (mock *ShadowAgentRepositoryMock) GetScanPart(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error) {
-	if mock.GetScanPartFunc == nil {
-		panic("ShadowAgentRepositoryMock.GetScanPartFunc: method is nil but ShadowAgentRepository.GetScanPart was just called")
-	}
-	callInfo := struct {
-		Ctx    context.Context
-		OuID   string
-		ScanID uuid.UUID
-		Part   int
-	}{
-		Ctx:    ctx,
-		OuID:   ouID,
-		ScanID: scanID,
-		Part:   part,
-	}
-	mock.lockGetScanPart.Lock()
-	mock.calls.GetScanPart = append(mock.calls.GetScanPart, callInfo)
-	mock.lockGetScanPart.Unlock()
-	return mock.GetScanPartFunc(ctx, ouID, scanID, part)
-}
-
-// GetScanPartCalls gets all the calls that were made to GetScanPart.
-// Check the length with:
-//
-//	len(mockedShadowAgentRepository.GetScanPartCalls())
-func (mock *ShadowAgentRepositoryMock) GetScanPartCalls() []struct {
-	Ctx    context.Context
-	OuID   string
-	ScanID uuid.UUID
-	Part   int
-} {
-	var calls []struct {
-		Ctx    context.Context
-		OuID   string
-		ScanID uuid.UUID
-		Part   int
-	}
-	mock.lockGetScanPart.RLock()
-	calls = mock.calls.GetScanPart
-	mock.lockGetScanPart.RUnlock()
 	return calls
 }
 

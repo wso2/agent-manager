@@ -277,27 +277,36 @@ type ShadowScan struct {
 	PartsTotal     *int    `gorm:"column:parts_total"`
 	ResultsID      *string `gorm:"column:results_id"`
 	CoverageSHA256 []byte  `gorm:"column:coverage_sha256" json:"-"`
-	// PartsReceived is how many parts of the results were received. It is
-	// read (GetScan, ListScans), never written: the parts are rows of
-	// shadow_scan_parts.
-	PartsReceived int `gorm:"column:parts_received;->"`
+	// Parts are the parts of results split into parts received so far, in
+	// the order they arrived. Empty for every other scan.
+	Parts []ShadowScanPart `gorm:"column:parts;type:jsonb;serializer:json;not null;default:'[]'" json:"-"`
 }
 
 func (ShadowScan) TableName() string { return "shadow_scans" }
 
-// ShadowScanPart is one received part of a scan's results split into parts.
-type ShadowScanPart struct {
-	OUID   string    `gorm:"column:ou_id;not null"`
-	ScanID uuid.UUID `gorm:"column:scan_id;primaryKey;type:uuid"`
-	Part   int       `gorm:"column:part;primaryKey"`
-	// BodySHA256 is the SHA-256 of the part's request body, so a repeat of
-	// the same part is told apart from a different one.
-	BodySHA256    []byte    `gorm:"column:body_sha256;not null"`
-	FindingsCount int       `gorm:"column:findings_count;not null"`
-	ReceivedAt    time.Time `gorm:"column:received_at;not null"`
+// PartsReceived is how many parts of the scan's results were received.
+func (s *ShadowScan) PartsReceived() int { return len(s.Parts) }
+
+// Part returns the part of the scan's results received with number n, or nil.
+func (s *ShadowScan) Part(n int) *ShadowScanPart {
+	for i := range s.Parts {
+		if s.Parts[i].Part == n {
+			return &s.Parts[i]
+		}
+	}
+	return nil
 }
 
-func (ShadowScanPart) TableName() string { return "shadow_scan_parts" }
+// ShadowScanPart is one received part of a scan's results split into parts,
+// kept in the scan's parts list.
+type ShadowScanPart struct {
+	Part int `json:"part"`
+	// BodySHA256 is the SHA-256 of the part's request body, so a repeat of
+	// the same part is told apart from a different one.
+	BodySHA256    []byte    `json:"bodySha256"`
+	FindingsCount int       `json:"findingsCount"`
+	ReceivedAt    time.Time `json:"receivedAt"`
+}
 
 // ShadowScanOptions are the choices made in Generate command for a source
 // code scan. Cloud scans have none.

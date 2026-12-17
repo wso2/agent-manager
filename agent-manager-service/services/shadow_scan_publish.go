@@ -307,14 +307,7 @@ func (s *shadowAgentService) checkShadowScanPart(
 		}
 		return repositories.ShadowScanPartCheck(scan, nil, nil)
 	}
-	prev, err := s.repo.GetScanPart(ctx, scan.OUID, scan.ID, part.Part)
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		prev = nil
-	case err != nil:
-		return false, fmt.Errorf("failed to read the part: %w", err)
-	}
-	repeat, err := repositories.ShadowScanPartCheck(scan, prev, part)
+	repeat, err := repositories.ShadowScanPartCheck(scan, scan.Part(part.Part), part)
 	if err != nil || repeat {
 		return repeat, err
 	}
@@ -406,7 +399,7 @@ func shadowPublishedResponse(scan *models.ShadowScan) *models.PublishShadowScanR
 		ScanID: scan.ID.String(), Status: scan.Status, FindingsCount: scan.FindingsCount,
 	}
 	if scan.PartsTotal != nil {
-		received, total := scan.PartsReceived, *scan.PartsTotal
+		received, total := scan.PartsReceived(), *scan.PartsTotal
 		resp.PartsReceived, resp.PartsTotal = &received, &total
 	}
 	return resp

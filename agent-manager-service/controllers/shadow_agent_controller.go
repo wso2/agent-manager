@@ -1423,7 +1423,7 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) spec.Shad
 		resp.ConnectionIds = []string{}
 	}
 	if s.PartsTotal != nil {
-		received, total := int32(s.PartsReceived), int32(*s.PartsTotal) //nolint:gosec // at most 8 parts
+		received, total := int32(s.PartsReceived()), int32(*s.PartsTotal) //nolint:gosec // at most 8 parts
 		resp.PartsReceived, resp.PartsTotal = &received, &total
 	}
 	for _, r := range s.Results {

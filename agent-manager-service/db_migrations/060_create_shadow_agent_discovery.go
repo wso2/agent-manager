@@ -54,7 +54,12 @@ var migration060 = migration{
 				// is not the org's active scan. options holds the choices made
 				// for it (AI review, LLM judge). publish_body_sha256 is the hash
 				// of the scan command's publish that finished it, so a repeat of
-				// that publish gets its saved outcome.
+				// that publish gets its saved outcome. A source code scan can
+				// take its results in parts (up to eight, each within one
+				// publish's limits): the first part received records how many
+				// parts there are, the run they come from and the SHA-256 of
+				// their coverage, and parts lists each part received (its
+				// number, the SHA-256 of its body and how many agents it saved).
 				`CREATE TABLE IF NOT EXISTS shadow_scans (
 				id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id          TEXT NOT NULL,
@@ -75,6 +80,7 @@ var migration060 = migration{
 				parts_total    INTEGER,
 				results_id     TEXT,
 				coverage_sha256 BYTEA,
+				parts          JSONB NOT NULL DEFAULT '[]',
 				CONSTRAINT shadow_scans_status_check
 					CHECK (status IN ('pending', 'queued', 'running', 'succeeded', 'partial', 'failed'))
 			)`,
@@ -93,20 +99,6 @@ var migration060 = migration{
 				// scan fails to save instead of binding both.
 				`CREATE UNIQUE INDEX IF NOT EXISTS idx_shadow_scans_token_sha256
 				ON shadow_scans (scan_token_sha256) WHERE scan_token_sha256 IS NOT NULL`,
-				// A source code scan can take its results in parts (up to eight,
-				// each within one publish's limits). The first part received
-				// records on the scan how many parts there are, the run they come
-				// from and the SHA-256 of their coverage; each part received is a
-				// row here, deleted with its scan.
-				`CREATE TABLE IF NOT EXISTS shadow_scan_parts (
-				ou_id          TEXT NOT NULL,
-				scan_id        UUID NOT NULL REFERENCES shadow_scans(id) ON DELETE CASCADE,
-				part           INTEGER NOT NULL,
-				body_sha256    BYTEA NOT NULL,
-				findings_count INTEGER NOT NULL DEFAULT 0,
-				received_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-				PRIMARY KEY (scan_id, part)
-			)`,
 				// present is false once a complete listing of the connection no
 				// longer returns the agent. linked_* and onboarded_* record the
 				// external agent it was onboarded as. deleted_at is set when an

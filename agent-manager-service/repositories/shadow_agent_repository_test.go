@@ -2288,11 +2288,13 @@ func partPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []Sh
 	return in
 }
 
-// shadowScanPartCount counts the parts the scan id has received.
+// shadowScanPartCount counts the parts the scan id has received, 0 when the
+// scan is gone.
 func shadowScanPartCount(t *testing.T, id uuid.UUID) int64 {
 	t.Helper()
 	var n int64
-	require.NoError(t, db.GetDB().Table("shadow_scan_parts").Where("scan_id = ?", id).Count(&n).Error)
+	require.NoError(t, db.GetDB().Raw(`SELECT COALESCE(
+		(SELECT jsonb_array_length(parts) FROM shadow_scans WHERE id = ?), 0)`, id).Scan(&n).Error)
 	return n
 }
 
@@ -2330,7 +2332,7 @@ func TestShadowPublishScanResultsInParts(t *testing.T) {
 	got, err := repo.GetScan(ctx, ou, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status, "the scan waits for its other parts")
-	assert.Equal(t, 1, got.PartsReceived)
+	assert.Equal(t, 1, got.PartsReceived())
 	require.NotNil(t, got.PartsTotal)
 	assert.Equal(t, 3, *got.PartsTotal)
 	require.NotNil(t, got.ResultsID)
@@ -2360,7 +2362,7 @@ func TestShadowPublishScanResultsInParts(t *testing.T) {
 	got, err = repo.GetScan(ctx, ou, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
-	assert.Equal(t, 2, got.PartsReceived)
+	assert.Equal(t, 2, got.PartsReceived())
 	assert.Equal(t, 3, got.FindingsCount)
 
 	_, err = repo.PublishScanResults(ctx, part(3, "a:3"))
@@ -2368,7 +2370,7 @@ func TestShadowPublishScanResultsInParts(t *testing.T) {
 	got, err = repo.GetScan(ctx, ou, pending.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanSucceeded, got.Status, "the last part finishes the scan")
-	assert.Equal(t, 3, got.PartsReceived)
+	assert.Equal(t, 3, got.PartsReceived())
 	assert.Equal(t, 4, got.FindingsCount)
 	require.NotNil(t, got.FinishedAt)
 	require.Len(t, got.Results, 1)
@@ -2396,14 +2398,15 @@ func TestShadowPublishScanResultsInParts(t *testing.T) {
 	require.NoError(t, err)
 	for _, s := range list {
 		if s.ID == pending.ID {
-			assert.Equal(t, 3, s.PartsReceived, "the scan list counts the parts")
+			assert.Equal(t, 3, s.PartsReceived(), "the scan list counts the parts")
 		}
 	}
-	part3, err := repo.GetScanPart(ctx, ou, pending.ID, 3)
-	require.NoError(t, err)
+	part3 := got.Part(3)
+	require.NotNil(t, part3)
 	assert.Equal(t, 1, part3.FindingsCount)
-	_, err = repo.GetScanPart(ctx, ou, pending.ID, 4)
-	assert.True(t, IsShadowNotFound(err))
+	assert.Equal(t, []int{2, 1, 3}, []int{got.Parts[0].Part, got.Parts[1].Part, got.Parts[2].Part},
+		"the parts are kept in the order they arrived")
+	assert.Nil(t, got.Part(4))
 
 	require.NoError(t, repo.DeleteScan(ctx, ou, pending.ID))
 	assert.Zero(t, shadowScanPartCount(t, pending.ID), "parts go with their scan")
@@ -2595,9 +2598,6 @@ func TestShadowPruneScans(t *testing.T) {
 	apply(lastSeen, 2, "agent_2")
 	apply(oldest, 3, "agent_1")
 	apply(newer, 5, "agent_1")
-	require.NoError(t, db.GetDB().Create(&models.ShadowScanPart{
-		OUID: ou, ScanID: oldest, Part: 1, BodySHA256: []byte("sum"), ReceivedAt: at(3),
-	}).Error)
 	before, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
 	require.NoError(t, err)
 
@@ -2609,13 +2609,10 @@ func TestShadowPruneScans(t *testing.T) {
 	}, otherSource...), shadowScanIDs(t, ou), "only the oldest scans went")
 	assert.ElementsMatch(t, otherOrgScans, shadowScanIDs(t, otherOrg), "another org's scans stay")
 
-	var links, parts int64
+	var links int64
 	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_findings WHERE scan_id = ?`, oldest).
 		Scan(&links).Error)
-	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM shadow_scan_parts WHERE scan_id = ?`, oldest).
-		Scan(&parts).Error)
 	assert.Zero(t, links, "the per-scan agent list went with the scan")
-	assert.Zero(t, parts, "the parts went with the scan")
 	for i := range before {
 		if before[i].LastScanID != nil && *before[i].LastScanID == lastSeen {
 			before[i].LastScanID = nil

@@ -300,9 +300,6 @@ type ShadowAgentRepository interface {
 	// a repeat of a part received before writes nothing and returns 0, and
 	// the scan stays pending until its last part arrives.
 	PublishScanResults(ctx context.Context, in ShadowScanPublish) (int, error)
-	// GetScanPart returns the part of a scan's results received with that
-	// number, or gorm.ErrRecordNotFound.
-	GetScanPart(ctx context.Context, ouID string, scanID uuid.UUID, part int) (*models.ShadowScanPart, error)
 	// SaveUploadedScan records scan, a finished scan of one connection whose
 	// agents came from an uploaded inventory file, and applies in (its
 	// agents) in one transaction. It returns how many agents it wrote, and
@@ -511,8 +508,8 @@ func (r *shadowAgentRepository) DeleteConnection(ctx context.Context, ouID strin
 			return fmt.Errorf("failing the pending scans: %w", err)
 		}
 		// The scans are kept, but the parts of results they received go.
-		if err := tx.Exec(`DELETE FROM shadow_scan_parts p USING shadow_scans s
-			WHERE p.scan_id = s.id AND s.ou_id = ? AND s.connection_ids @> ?::jsonb`, ouID, connIDs).Error; err != nil {
+		if err := tx.Exec(`UPDATE shadow_scans SET parts = '[]'::jsonb
+			WHERE ou_id = ? AND connection_ids @> ?::jsonb AND parts <> '[]'::jsonb`, ouID, connIDs).Error; err != nil {
 			return fmt.Errorf("deleting the scans' parts: %w", err)
 		}
 		res := tx.Where("ou_id = ? AND id = ?", ouID, id).Delete(&models.ShadowConnection{})
@@ -604,19 +601,14 @@ func (r *shadowAgentRepository) ListScans(
 	}
 	var out []models.ShadowScan
 	// The id breaks ties so pages do not overlap.
-	err := r.db.WithContext(ctx).Select(shadowScanColumns).Where("ou_id = ?", ouID).Order("created_at DESC, id DESC").
+	err := r.db.WithContext(ctx).Where("ou_id = ?", ouID).Order("created_at DESC, id DESC").
 		Limit(limit).Offset(offset).Find(&out).Error
 	return out, total, err
 }
 
-// shadowScanColumns are a scan's columns and how many parts of its results
-// were received.
-const shadowScanColumns = `shadow_scans.*,
-	(SELECT COUNT(*) FROM shadow_scan_parts p WHERE p.scan_id = shadow_scans.id) AS parts_received`
-
 func (r *shadowAgentRepository) GetScan(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowScan, error) {
 	var s models.ShadowScan
-	if err := r.db.WithContext(ctx).Select(shadowScanColumns).Where("ou_id = ? AND id = ?", ouID, id).
+	if err := r.db.WithContext(ctx).Where("ou_id = ? AND id = ?", ouID, id).
 		First(&s).Error; err != nil {
 		return nil, err
 	}
@@ -630,17 +622,6 @@ func (r *shadowAgentRepository) GetScanTokenSHA256(ctx context.Context, ouID str
 		return nil, err
 	}
 	return s.ScanTokenSHA256, nil
-}
-
-func (r *shadowAgentRepository) GetScanPart(
-	ctx context.Context, ouID string, scanID uuid.UUID, part int,
-) (*models.ShadowScanPart, error) {
-	var p models.ShadowScanPart
-	if err := r.db.WithContext(ctx).Where("ou_id = ? AND scan_id = ? AND part = ?", ouID, scanID, part).
-		First(&p).Error; err != nil {
-		return nil, err
-	}
-	return &p, nil
 }
 
 func (r *shadowAgentRepository) DeleteFinishedScans(ctx context.Context, ouID string) (int64, error) {
@@ -796,8 +777,7 @@ func (r *shadowAgentRepository) PruneScans(
 			WHERE ou_id = ? AND scan_id = ANY(string_to_array(?, ',')::uuid[])`, ouID, lockedList).Error; err != nil {
 			return fmt.Errorf("clearing scan of signals: %w", err)
 		}
-		// Their shadow_scan_findings and shadow_scan_parts rows go with them
-		// (ON DELETE CASCADE).
+		// Their shadow_scan_findings rows go with them (ON DELETE CASCADE).
 		res := tx.Exec(`DELETE FROM shadow_scans WHERE ou_id = ? AND id = ANY(string_to_array(?, ',')::uuid[])`,
 			ouID, lockedList)
 		if res.Error != nil {
@@ -1470,16 +1450,9 @@ func (r *shadowAgentRepository) PublishScanResults(ctx context.Context, in Shado
 			return gorm.ErrRecordNotFound
 		}
 		if scan.Status == models.ShadowScanPending || (in.Part != nil && ShadowScanPublished(&scan)) {
-			var prev []models.ShadowScanPart
-			if in.Part != nil {
-				if err := tx.Where("ou_id = ? AND scan_id = ? AND part = ?", ap.OUID, ap.ScanID, in.Part.Part).
-					Limit(1).Find(&prev).Error; err != nil {
-					return fmt.Errorf("reading the part: %w", err)
-				}
-			}
 			var prevPart *models.ShadowScanPart
-			if len(prev) > 0 {
-				prevPart = &prev[0]
+			if in.Part != nil {
+				prevPart = scan.Part(in.Part.Part)
 			}
 			repeat, err := ShadowScanPartCheck(&scan, prevPart, in.Part)
 			if err != nil || repeat {
@@ -1557,23 +1530,21 @@ func savePublishedPart(tx *gorm.DB, scan *models.ShadowScan, in ShadowScanPublis
 	if err != nil {
 		return 0, err
 	}
-	if err := tx.Create(&models.ShadowScanPart{
-		OUID: in.Apply.OUID, ScanID: in.Apply.ScanID, Part: p.Part, BodySHA256: p.BodySHA256,
-		FindingsCount: n, ReceivedAt: in.FinishedAt,
-	}).Error; err != nil {
-		return 0, fmt.Errorf("recording the part: %w", err)
-	}
-	var received int64
-	if err := tx.Model(&models.ShadowScanPart{}).Where("ou_id = ? AND scan_id = ?", in.Apply.OUID, in.Apply.ScanID).
-		Count(&received).Error; err != nil {
-		return 0, fmt.Errorf("counting the parts: %w", err)
+	// The scan is locked, so its parts list is the one in the database, and
+	// ShadowScanPartCheck refused a part with this number received before.
+	parts := append(append([]models.ShadowScanPart{}, scan.Parts...), models.ShadowScanPart{
+		Part: p.Part, BodySHA256: p.BodySHA256, FindingsCount: n, ReceivedAt: in.FinishedAt,
+	})
+	partsJSON, err := toJSON(parts)
+	if err != nil {
+		return 0, err
 	}
 	total := scan.FindingsCount + n
-	if received < int64(p.Parts) {
+	if len(parts) < p.Parts {
 		if err := tx.Exec(`UPDATE shadow_scans SET findings_count = ?, parts_total = ?, results_id = ?,
-				coverage_sha256 = ?, updated_at = NOW()
+				coverage_sha256 = ?, parts = ?::jsonb, updated_at = NOW()
 			WHERE ou_id = ? AND id = ?`,
-			total, p.Parts, p.ResultsID, p.CoverageSHA256, in.Apply.OUID, in.Apply.ScanID).Error; err != nil {
+			total, p.Parts, p.ResultsID, p.CoverageSHA256, partsJSON, in.Apply.OUID, in.Apply.ScanID).Error; err != nil {
 			return 0, fmt.Errorf("recording the part on the scan: %w", err)
 		}
 		return n, nil
@@ -1592,9 +1563,9 @@ func savePublishedPart(tx *gorm.DB, scan *models.ShadowScan, in ShadowScanPublis
 	}
 	if err := tx.Exec(`UPDATE shadow_scans SET status = ?, results = ?::jsonb, findings_count = ?,
 			started_at = COALESCE(started_at, created_at), finished_at = ?, claimed_until = NULL, updated_at = NOW(),
-			parts_total = ?, results_id = ?, coverage_sha256 = ?
+			parts_total = ?, results_id = ?, coverage_sha256 = ?, parts = ?::jsonb
 		WHERE ou_id = ? AND id = ?`,
-		in.Status, results, total, in.FinishedAt, p.Parts, p.ResultsID, p.CoverageSHA256,
+		in.Status, results, total, in.FinishedAt, p.Parts, p.ResultsID, p.CoverageSHA256, partsJSON,
 		in.Apply.OUID, in.Apply.ScanID).Error; err != nil {
 		return 0, fmt.Errorf("finishing the scan: %w", err)
 	}

@@ -964,24 +964,11 @@ func TestShadowPublishAttributeValue_DropsMalformedShapes(t *testing.T) {
 func newPartsFixture() *publishFixture {
 	f := newPublishFixture(models.ShadowProviderGitHub,
 		models.ShadowConnectionConfig{Organization: "acme", AllRepositories: true}, models.ShadowScanOptions{})
-	parts := map[int]models.ShadowScanPart{}
-	prevPart := func(n int) *models.ShadowScanPart {
-		if p, ok := parts[n]; ok {
-			return &p
-		}
-		return nil
-	}
-	f.repo.GetScanPartFunc = func(_ context.Context, _ string, _ uuid.UUID, n int) (*models.ShadowScanPart, error) {
-		if p := prevPart(n); p != nil {
-			return p, nil
-		}
-		return nil, gorm.ErrRecordNotFound
-	}
 	f.repo.PublishScanResultsFunc = func(_ context.Context, in repositories.ShadowScanPublish) (int, error) {
 		f.published = &in
 		var prev *models.ShadowScanPart
 		if in.Part != nil {
-			prev = prevPart(in.Part.Part)
+			prev = f.scan.Part(in.Part.Part)
 		}
 		if repeat, err := repositories.ShadowScanPartCheck(&f.scan, prev, in.Part); err != nil || repeat {
 			return 0, err
@@ -995,11 +982,11 @@ func newPartsFixture() *publishFixture {
 			return n, nil
 		}
 		p := in.Part
-		parts[p.Part] = models.ShadowScanPart{Part: p.Part, BodySHA256: p.BodySHA256, FindingsCount: n}
+		f.scan.Parts = append(f.scan.Parts, models.ShadowScanPart{Part: p.Part, BodySHA256: p.BodySHA256, FindingsCount: n})
 		total, id := p.Parts, p.ResultsID
 		f.scan.PartsTotal, f.scan.ResultsID, f.scan.CoverageSHA256 = &total, &id, p.CoverageSHA256
-		f.scan.PartsReceived, f.scan.FindingsCount = len(parts), f.scan.FindingsCount+n
-		if len(parts) == p.Parts {
+		f.scan.FindingsCount += n
+		if len(f.scan.Parts) == p.Parts {
 			f.scan.Status = in.Status
 		}
 		return n, nil
