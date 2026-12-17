@@ -174,15 +174,15 @@ func applyDefaultProxyAPIKeyHeader(provider *gwmodels.LLMProvider) {
 
 // List lists all LLM providers for an organization
 func (s *LLMProviderService) List(ctx context.Context, ouID string, limit, offset int) ([]*gwmodels.LLMProvider, int, error) {
-	slog.Info("LLMProviderService.List: starting", "ouID", logsafe.SanitizeForLog(ouID), "limit", limit, "offset", offset)
+	slog.Info("LLMProviderService.List: starting", "ouID", ouID, "limit", limit, "offset", offset)
 
 	providers, totalCount, err := s.providerRepo.List(ctx, ouID, limit, offset)
 	if err != nil {
-		slog.Error("LLMProviderService.List: failed to list providers", "ouID", logsafe.SanitizeForLog(ouID), "error", err)
+		slog.Error("LLMProviderService.List: failed to list providers", "ouID", ouID, "error", err)
 		return nil, 0, fmt.Errorf("failed to list providers: %w", err)
 	}
 
-	slog.Info("LLMProviderService.List: completed successfully", "ouID", logsafe.SanitizeForLog(ouID), "count", len(providers), "total", totalCount)
+	slog.Info("LLMProviderService.List: completed successfully", "ouID", ouID, "count", len(providers), "total", totalCount)
 	return providers, totalCount, nil
 }
 
@@ -402,7 +402,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 		return nil, err
 	}
 
-	slog.Info("LLMProviderService.UpdateAndSync: provider updated successfully", "providerID", logsafe.SanitizeForLog(providerID), "providerUUID", updated.UUID)
+	slog.Info("LLMProviderService.UpdateAndSync: provider updated successfully", "providerID", providerID, "providerUUID", updated.UUID)
 
 	// The caller may name the provider by handle.
 	providerUUID := updated.UUID
@@ -428,17 +428,17 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 
 	// Return error if ALL gateway IDs are invalid
 	if len(gatewayIDs) > 0 && len(gatewayUUIDs) == 0 {
-		slog.Error("LLMProviderService.UpdateAndSync: all gateway UUIDs are invalid", "providerID", logsafe.SanitizeForLog(providerID), "totalRequested", len(gatewayIDs))
+		slog.Error("LLMProviderService.UpdateAndSync: all gateway UUIDs are invalid", "providerID", providerID, "totalRequested", len(gatewayIDs))
 		return nil, fmt.Errorf("all %d gateway IDs are invalid", len(gatewayIDs))
 	}
 
 	currentGateways, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, providerUUID)
 	if err != nil {
-		slog.Error("LLMProviderService.UpdateAndSync: failed to get deployed gateways", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
+		slog.Error("LLMProviderService.UpdateAndSync: failed to get deployed gateways", "providerID", providerID, "error", err)
 		return nil, err
 	}
 
-	slog.Info("LLMProviderService.UpdateAndSync: current deployed gateways retrieved", "providerID", logsafe.SanitizeForLog(providerID), "newCount", len(gatewayUUIDs), "oldCount", len(currentGateways))
+	slog.Info("LLMProviderService.UpdateAndSync: current deployed gateways retrieved", "providerID", providerID, "newCount", len(gatewayUUIDs), "oldCount", len(currentGateways))
 
 	// Determine which gateways to add and which to remove
 	currentGatewayMap := make(map[string]bool)
@@ -468,17 +468,17 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			// Gateway-not-found is left to the deploy call below, unchanged from before this
 			// task: it already performs its own GetByUUID and records a deployment failure.
 			// Skip placement validation for it here; there's nothing to validate.
-			slog.Warn("LLMProviderService.UpdateAndSync: could not resolve gateway for placement check, deferring to deploy step", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID), "error", err)
+			slog.Warn("LLMProviderService.UpdateAndSync: could not resolve gateway for placement check, deferring to deploy step", "providerID", providerID, "gatewayID", gatewayID, "error", err)
 			continue
 		}
 		if gateway == nil || gateway.OUID != ouID {
 			// Foreign-org gateway: never inspect or echo it here; the deploy step below
 			// enforces org ownership and records the per-gateway failure.
-			slog.Warn("LLMProviderService.UpdateAndSync: gateway not found in organization, deferring to deploy step", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+			slog.Warn("LLMProviderService.UpdateAndSync: gateway not found in organization, deferring to deploy step", "providerID", providerID, "gatewayID", gatewayID)
 			continue
 		}
 		if err := validateEgressPlacement(s.gatewayRepo, gateway, placementAccumulator); err != nil {
-			slog.Error("LLMProviderService.UpdateAndSync: gateway failed egress placement check", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID), "error", err)
+			slog.Error("LLMProviderService.UpdateAndSync: gateway failed egress placement check", "providerID", providerID, "gatewayID", gatewayID, "error", err)
 			return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
 		}
 		placementAccumulator = append(placementAccumulator, gatewayID)
@@ -499,12 +499,12 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 		gatewayID := gatewayUUID.String()
 		if !currentGatewayMap[gatewayUUID.String()] {
 			attemptedDeployments++
-			slog.Info("LLMProviderService.UpdateAndSync: deploying to new gateway", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+			slog.Info("LLMProviderService.UpdateAndSync: deploying to new gateway", "providerID", providerID, "gatewayID", gatewayID)
 
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
-				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", logsafe.SanitizeForLog(ouID), "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID), "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to deploy to new gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
@@ -512,7 +512,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 					Placed:    false,
 				})
 			} else {
-				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", providerID, "gatewayID", gatewayID)
 				successfulDeployments++
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -523,11 +523,11 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 			}
 		} else {
 			attemptedDeployments++
-			slog.Info("LLMProviderService.UpdateAndSync: updating the current deployment", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+			slog.Info("LLMProviderService.UpdateAndSync: updating the current deployment", "providerID", providerID, "gatewayID", gatewayID)
 			deployReq := &gwmodels.DeployAPIRequest{GatewayID: gatewayID}
 
 			if _, err := deploymentService.DeployLLMProvider(ctx, providerID, deployReq, ouID); err != nil {
-				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", logsafe.SanitizeForLog(ouID), "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID), "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to update deployment in gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
@@ -535,7 +535,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 					Placed:    false,
 				})
 			} else {
-				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+				slog.Info("LLMProviderService.UpdateAndSync: deployed to new gateway successfully", "providerID", providerID, "gatewayID", gatewayID)
 				successfulDeployments++
 				deploymentResults = append(deploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
@@ -549,7 +549,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 
 	// Fail if ALL new deployments failed
 	if attemptedDeployments > 0 && successfulDeployments == 0 {
-		slog.Error("LLMProviderService.UpdateAndSync: all new deployments failed", "providerID", logsafe.SanitizeForLog(providerID), "attempted", attemptedDeployments)
+		slog.Error("LLMProviderService.UpdateAndSync: all new deployments failed", "providerID", providerID, "attempted", attemptedDeployments)
 		return nil, fmt.Errorf("%w: all %d new gateway deployments failed", ErrAllGatewayDeploymentsFailed, attemptedDeployments)
 	}
 
@@ -561,10 +561,10 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	for _, gatewayID := range currentGateways {
 		if !newGatewayMap[gatewayID] {
 			attemptedUndeployments++
-			slog.Info("LLMProviderService.UpdateAndSync: undeploying from removed gateway", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+			slog.Info("LLMProviderService.UpdateAndSync: undeploying from removed gateway", "providerID", providerID, "gatewayID", gatewayID)
 
 			if err := deploymentService.UndeployFromGateway(ctx, updated, ouID, gatewayID); err != nil {
-				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "ouID", logsafe.SanitizeForLog(ouID), "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID), "error", err)
+				logger.GetLogger(ctx).Error("LLMProviderService.UpdateAndSync: failed to undeploy from removed gateway", "ouID", ouID, "providerID", providerID, "gatewayID", gatewayID, "error", err)
 				undeploymentResults = append(undeploymentResults, DeploymentResult{
 					GatewayID: gatewayID,
 					Success:   false,
@@ -573,7 +573,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 				})
 				continue
 			}
-			slog.Info("LLMProviderService.UpdateAndSync: undeployed from removed gateway successfully", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(gatewayID))
+			slog.Info("LLMProviderService.UpdateAndSync: undeployed from removed gateway successfully", "providerID", providerID, "gatewayID", gatewayID)
 			successfulUndeployments++
 			undeploymentResults = append(undeploymentResults, DeploymentResult{
 				GatewayID: gatewayID,
@@ -585,7 +585,7 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	}
 
 	slog.Info("LLMProviderService.UpdateAndSync: completed",
-		"providerID", logsafe.SanitizeForLog(providerID),
+		"providerID", providerID,
 		"newGatewayCount", len(gatewayUUIDs),
 		"previousGatewayCount", len(currentGateways),
 		"successfulDeployments", successfulDeployments,
@@ -981,7 +981,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID
 	// Validate UUIDs
 	_, err := uuid.Parse(providerID)
 	if err != nil {
-		slog.Error("LLMProviderService.UpdateCatalogStatus: invalid provider UUID", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
+		slog.Error("LLMProviderService.UpdateCatalogStatus: invalid provider UUID", "providerID", providerID, "error", err)
 		return nil, httpx.ErrInvalidInput
 	}
 
@@ -1014,7 +1014,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID
 			slog.Error("LLMProviderService.UpdateCatalogStatus: provider not found", "providerID", logsafe.SanitizeForLog(providerID), "ouID", logsafe.SanitizeForLog(ouID))
 			return nil, gwerr.ErrLLMProviderNotFound
 		}
-		slog.Error("LLMProviderService.UpdateCatalogStatus: failed to get provider", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
+		slog.Error("LLMProviderService.UpdateCatalogStatus: failed to get provider", "providerID", providerID, "error", err)
 		return nil, err
 	}
 	if provider == nil {
@@ -1025,7 +1025,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID
 	// Update artifact catalog status within transaction
 	err = s.artifactRepo.UpdateCatalogStatus(tx, providerID, ouID, inCatalog)
 	if err != nil {
-		slog.Error("LLMProviderService.UpdateCatalogStatus: failed to update artifact catalog status", "providerID", logsafe.SanitizeForLog(providerID), "error", err)
+		slog.Error("LLMProviderService.UpdateCatalogStatus: failed to update artifact catalog status", "providerID", providerID, "error", err)
 		return nil, err
 	}
 
@@ -1042,7 +1042,7 @@ func (s *LLMProviderService) UpdateCatalogStatus(ctx context.Context, providerID
 		provider.Artifact.InCatalog = inCatalog
 	}
 
-	slog.Info("LLMProviderService.UpdateCatalogStatus: completed successfully", "providerID", logsafe.SanitizeForLog(providerID), "inCatalog", inCatalog)
+	slog.Info("LLMProviderService.UpdateCatalogStatus: completed successfully", "providerID", providerID, "inCatalog", inCatalog)
 	return provider, nil
 }
 

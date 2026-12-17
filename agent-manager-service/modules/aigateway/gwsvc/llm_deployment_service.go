@@ -157,19 +157,19 @@ func (s *LLMProviderDeploymentService) DeployLLMProvider(ctx context.Context, pr
 		return nil, err
 	}
 	if req.GatewayID == "" {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: gateway ID is required", "providerID", logsafe.SanitizeForLog(providerID))
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: gateway ID is required", "providerID", providerID)
 		return nil, gwerr.ErrDeploymentGatewayIDRequired
 	}
 
 	gatewayUUID, err := uuid.Parse(req.GatewayID)
 	if err != nil {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: invalid gateway UUID", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(req.GatewayID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: invalid gateway UUID", "providerID", providerID, "gatewayID", req.GatewayID, "error", err)
 		return nil, fmt.Errorf("invalid gateway UUID: %w", err)
 	}
 
 	gateway, err := normalizeGatewayLookup(s.gatewayRepo.GetByUUID(req.GatewayID))
 	if err != nil && !errors.Is(err, gwerr.ErrGatewayNotFound) {
-		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get gateway", "providerID", logsafe.SanitizeForLog(providerID), "gatewayID", logsafe.SanitizeForLog(req.GatewayID), "error", err)
+		slog.Error("LLMProviderDeploymentService.DeployLLMProvider: failed to get gateway", "providerID", providerID, "gatewayID", req.GatewayID, "error", err)
 		return nil, err
 	}
 	if gateway == nil || gateway.OUID != ouID {
