@@ -81,6 +81,8 @@ type jobLeaseState struct {
 	batch  *batch
 	until  time.Time
 	runner string
+	// customCode says the runner can run custom code.
+	customCode bool
 }
 
 // Runners hands the run worker's batches to the evaluation runners that ask for work, on the runner port. Every
@@ -104,6 +106,8 @@ type Runners struct {
 	waiters int
 	// asked is when a runner last asked for work or renewed a job.
 	asked time.Time
+	// customAsked is when a runner that can run custom code last asked for work or renewed a job.
+	customAsked time.Time
 	// wanted tells the run worker a runner waits and nothing is ready.
 	wanted chan struct{}
 }
@@ -195,7 +199,8 @@ func (r *Runners) request(w http.ResponseWriter, req *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), r.hold)
 	defer cancel()
-	id, b := r.take(ctx, ask.RunnerID)
+	// Only false marks a runner that can't run custom code.
+	id, b := r.take(ctx, ask.RunnerID, ask.CustomCode == nil || *ask.CustomCode)
 	if b == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -216,6 +221,9 @@ func (r *Runners) renew(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.asked = r.now()
+	if l.customCode {
+		r.customAsked = r.asked
+	}
 	l.until = r.asked.Add(jobLease)
 	w.WriteHeader(http.StatusOK)
 }
@@ -297,9 +305,9 @@ func newJobID() string {
 	return hex.EncodeToString(b)
 }
 
-// take hands the oldest ready batch to runner under a new job ID, waiting for one until ctx ends; nil when none came.
-// A request whose caller has gone gets no batch.
-func (r *Runners) take(ctx context.Context, runner string) (string, *batch) {
+// take hands the oldest ready batch that runner may take to it under a new job ID, waiting for one until ctx ends; nil
+// when none came. A request whose caller has gone gets no batch.
+func (r *Runners) take(ctx context.Context, runner string, customCode bool) (string, *batch) {
 	r.mu.Lock()
 	r.waiters++
 	r.mu.Unlock()
@@ -311,13 +319,16 @@ func (r *Runners) take(ctx context.Context, runner string) (string, *batch) {
 	for {
 		r.mu.Lock()
 		r.asked = r.now()
+		if customCode {
+			r.customAsked = r.asked
+		}
 		r.expire()
-		if len(r.ready) > 0 && ctx.Err() == nil {
-			b := r.ready[0]
-			r.ready = r.ready[1:]
+		if i := r.next(customCode); i >= 0 && ctx.Err() == nil {
+			b := r.ready[i]
+			r.ready = slices.Delete(r.ready, i, i+1)
 			b.attempts++
 			id := newJobID()
-			r.leased[id] = &jobLeaseState{batch: b, until: r.asked.Add(jobLease), runner: runner}
+			r.leased[id] = &jobLeaseState{batch: b, until: r.asked.Add(jobLease), runner: runner, customCode: customCode}
 			r.mu.Unlock()
 			return id, b
 		}
@@ -333,6 +344,19 @@ func (r *Runners) take(ctx context.Context, runner string) (string, *batch) {
 		case <-changed:
 		}
 	}
+}
+
+// next is the place of the oldest ready batch for a runner, or -1. A runner that can't run custom code gets no batch
+// with a custom code evaluator while one that can asked for work or renewed a job within jobLease. The caller holds
+// the lock.
+func (r *Runners) next(customCode bool) int {
+	others := !customCode && r.now().Sub(r.customAsked) < jobLease
+	for i, b := range r.ready {
+		if !others || !b.run.customCode {
+			return i
+		}
+	}
+	return -1
 }
 
 // offer makes a batch ready for the next runner that asks.

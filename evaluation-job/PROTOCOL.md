@@ -26,7 +26,7 @@ Every call is a `POST` under `{EVALUATION_CONTROLLER_URL}/runner/v1/jobs` and se
 |---|---|
 | `runner_id` | A name for this runner: `EVALUATION_RUNNER_ID`, or the container's host name. At most 128 characters. It is a label, not a credential. |
 | `python` | The runner's Python version. |
-| `custom_code` | `false` when this runner can't run custom code. A custom code evaluator sent to it gets an error. |
+| `custom_code` | `false` when this runner can't run custom code; left out, it can. Such a runner gets a batch with a custom code evaluator only when no runner that can run custom code asked for work or renewed a job in the last 60 seconds, and that evaluator then gets an error. |
 
 The server holds the call for up to 50 seconds. The runner waits 65 seconds for the answer.
 

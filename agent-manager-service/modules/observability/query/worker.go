@@ -191,6 +191,8 @@ type runWork struct {
 	// judge is the judge connection, when an evaluator needs one; key is its key, never written anywhere.
 	judge *runnerJudge
 	key   string
+	// customCode says an evaluator runs custom code, which a runner may have turned off.
+	customCode bool
 	// outcomes is how each of the run's batches ended; it holds as many as are out at once, so a send never waits.
 	outcomes chan outcome
 }
@@ -286,6 +288,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 			return nil, runFailure(fmt.Sprintf("the evaluator %q has no known level", ev.Identifier))
 		}
 		names[e.Name] = true
+		rw.customCode = rw.customCode || (!e.Builtin && e.Kind != kindLLMJudge)
 		if e.Kind == kindLLMJudge {
 			if rw.judge == nil {
 				conn, err := w.settings.Judge(ctx, run.OrgID)
