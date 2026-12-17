@@ -180,6 +180,8 @@ var Settings = []Setting{
 	{Key: "CONSOLE_AUTH_CLIENT_ID", Group: "Console", Default: "amp-console-client", Description: "The console's client."},
 	{Key: "CONSOLE_AUTH_MODE", Group: "Console", Default: "AUTH_MODE", Description: "file or idp; must match the API."},
 	{Key: "CONSOLE_AUTH_SCOPES", Group: "Console", Default: "every compiled-in module's scopes, on or off", Description: "Scopes the console asks for."},
+	{Key: "CONSOLE_AUTH_PROVIDER", Group: "Console", Default: "IDP_PROVIDER", Description: "The client the console signs in with under idp sign-in: thunderid or oidc."},
+	{Key: "CONSOLE_AUTH_EXTRA_PARAMS", Group: "Console", Default: "", Description: "Extra parameters for the OIDC client's authorize request, in query-string form, such as audience=amp for a provider that picks the API from one."},
 	{Key: "CONSOLE_AUTH_ORG_HANDLE", Group: "Console", Default: "", Description: "Organization the console signs in to."},
 	{Key: "CONSOLE_AUTH_RESOURCE", Group: "Console", Default: "", Description: "Resource the console asks tokens for."},
 	{Key: "CONSOLE_SIGN_IN_REDIRECT_URL", Group: "Console", Default: "SERVER_PUBLIC_URL/login", Description: "Where sign-in returns."},

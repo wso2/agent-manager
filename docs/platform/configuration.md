@@ -193,6 +193,8 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_AUTH_CLIENT_ID` | `console.auth_client_id` | `amp-console-client` | The console's client. |
 | `CONSOLE_AUTH_MODE` | `console.auth_mode` | `AUTH_MODE` | file or idp; must match the API. |
 | `CONSOLE_AUTH_SCOPES` | `console.auth_scopes` | `every compiled-in module's scopes, on or off` | Scopes the console asks for. |
+| `CONSOLE_AUTH_PROVIDER` | `console.auth_provider` | `IDP_PROVIDER` | The client the console signs in with under idp sign-in: thunderid or oidc. |
+| `CONSOLE_AUTH_EXTRA_PARAMS` | `console.auth_extra_params` |  | Extra parameters for the OIDC client's authorize request, in query-string form, such as audience=amp for a provider that picks the API from one. |
 | `CONSOLE_AUTH_ORG_HANDLE` | `console.auth_org_handle` |  | Organization the console signs in to. |
 | `CONSOLE_AUTH_RESOURCE` | `console.auth_resource` |  | Resource the console asks tokens for. |
 | `CONSOLE_SIGN_IN_REDIRECT_URL` | `console.sign_in_redirect_url` | `SERVER_PUBLIC_URL/login` | Where sign-in returns. |
