@@ -42,12 +42,12 @@ describe("ModelsPage · Models tab", () => {
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Models"]);
   });
 
-  it("shows the Model Endpoints tab once a model exists", () => {
+  it("shows the Model endpoints tab once a model exists", () => {
     api.models = query({ list: [makeModel()] }) as never;
     renderModels();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
       "Models",
-      "Model Endpoints",
+      "Model endpoints",
     ]);
   });
 
@@ -181,6 +181,23 @@ describe("ModelsPage · Endpoints tab", () => {
     // Security and placement are the AI Gateway's, on the endpoint's page.
     expect(headers).not.toContain("Status");
     expect(headers).not.toContain("Security");
+  });
+
+  it("marks an endpoint a gateway created, as its own page does", () => {
+    const managed = {
+      manager: "ai-gateway",
+      managerDisplayName: "AI Gateway",
+      managerActive: true,
+      sourceLabel: "edge",
+      editableFields: ["description"],
+    };
+    api.endpoints = query({
+      list: [makeEndpoint("openai"), makeEndpoint("sandbox", {}, { managed })],
+    }) as never;
+    renderEndpoints();
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).queryByText("Gateway import")).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText("Gateway import")).toBeInTheDocument();
   });
 
   // Whether a gateway serves the default endpoint is the AI Gateway's to say, on the endpoint's

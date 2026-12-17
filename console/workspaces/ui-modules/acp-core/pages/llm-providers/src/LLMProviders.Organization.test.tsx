@@ -106,7 +106,7 @@ describe("LLMProvidersOrganization", () => {
     expect(within(row("Provider 1")).getByRole("img", { name: "openai" })).toBeInTheDocument();
     expect(within(row("Provider 2")).getByText("Anthropic")).toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: "Add service provider" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Add LLM provider" })).toHaveAttribute(
       "href",
       "/org/acme/llm-providers/add",
     );
@@ -234,12 +234,12 @@ describe("LLMProvidersOrganization", () => {
   it("shows the empty state with the add action as its call to action", () => {
     hoisted.list.data = { providers: [] };
     renderPage();
-    expect(screen.getByText("Add your first LLM service provider")).toBeInTheDocument();
+    expect(screen.getByText("Add your first LLM provider")).toBeInTheDocument();
     expect(screen.getByTestId("llm-provider-animation")).toBeInTheDocument();
     expect(screen.queryByPlaceholderText("Search providers")).not.toBeInTheDocument();
     // Only the empty state carries the CTA; the header action needs items.
-    expect(screen.getAllByRole("link", { name: "Add service provider" })).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Add service provider" })).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Add LLM provider" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Add LLM provider" })).toHaveAttribute(
       "href",
       "/org/acme/llm-providers/add",
     );
@@ -248,8 +248,8 @@ describe("LLMProvidersOrganization", () => {
   it("hides the empty state's add action from read-only users", () => {
     hoisted.list.data = { providers: [] };
     renderPage("/org/acme/llm-providers", { llm_provider_write: false });
-    expect(screen.getByText("Add your first LLM service provider")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Add service provider" })).not.toBeInTheDocument();
+    expect(screen.getByText("Add your first LLM provider")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add LLM provider" })).not.toBeInTheDocument();
   });
 
   it("shows a load error", () => {
@@ -260,7 +260,7 @@ describe("LLMProvidersOrganization", () => {
 
   it("hides add, delete and edit for read-only users", () => {
     renderPage("/org/acme/llm-providers", { llm_provider_write: false });
-    expect(screen.queryByRole("link", { name: "Add service provider" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add LLM provider" })).not.toBeInTheDocument();
     fireEvent.mouseEnter(row("Provider 1"));
     expect(
       within(row("Provider 1")).queryByRole("button", { name: "Delete" }),

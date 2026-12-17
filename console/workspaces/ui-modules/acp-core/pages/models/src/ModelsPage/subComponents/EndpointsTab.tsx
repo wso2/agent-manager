@@ -25,6 +25,7 @@ import {
   CodeCell,
   endpointPath,
   isReservedEndpoint,
+  ManagedBadge,
   ResourceListShell,
   useEndpoints,
 } from "@agent-management-platform/shared-component";
@@ -103,6 +104,7 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
                     {reserved && (
                       <Chip label="Default" size="small" variant="outlined" color="info" />
                     )}
+                    <ManagedBadge managed={endpoint.status?.managed} />
                   </Stack>
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>{spec.version}</ResourceTable.Cell>
