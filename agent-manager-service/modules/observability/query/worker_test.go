@@ -179,7 +179,7 @@ func newScoring(t *testing.T, db *gorm.DB) *scoring {
 		return errNotConnected
 	}
 	s.worker, err = NewRunWorker(db, s.scores, "clickhouse", s.settings.Settings, s.reads, s.runners, report, func() bool { return false },
-		WorkerSettings{BatchTraces: 2, BatchBytes: DefaultRunnerBatchBytes}, log)
+		WorkerSettings{BatchTraces: 2, BatchBytes: DefaultRunnerBatchBytes, JudgeHosts: map[string]bool{"ai-gateway.invalid:80": true}}, log)
 	require.NoError(t, err)
 	s.worker.idle = 20 * time.Millisecond
 	s.worker.saveWaits = []time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
@@ -733,6 +733,51 @@ func TestRunnerTokenIsNeededAndNoSecretIsLogged(t *testing.T) {
 	assert.Contains(t, logs, "a batch of a run failed")
 	assert.NotContains(t, logs, judgeKey, "the judge key was logged")
 	assert.NotContains(t, logs, s.token, "the runner token was logged")
+}
+
+// TestOnlyAListedJudgeHostIsCalled: a judge connection whose host and port are in query.judge-hosts goes to the runner,
+// compared lower-cased and with the scheme's port when the address names none; another host, or no list, fails the
+// run with the host and the setting to add it to.
+func TestOnlyAListedJudgeHostIsCalled(t *testing.T) {
+	for _, tc := range []struct {
+		hosts   []string
+		baseURL string
+		refused string
+	}{
+		{[]string{"AI-Gateway.invalid:443"}, "https://ai-gateway.invalid/openai/v1", ""},
+		{[]string{"ai-gateway.invalid:443"}, "https://AI-GATEWAY.invalid:443/openai/v1", ""},
+		{[]string{"ai-gateway.invalid:80", "other.invalid:443"}, "http://ai-gateway.invalid/openai/v1", ""},
+		{[]string{"ai-gateway.invalid:443"}, "http://ai-gateway.invalid/openai/v1", "ai-gateway.invalid:80"},
+		{[]string{"ai-gateway.invalid:443"}, "https://ai-gateway.invalid:8443/openai/v1", "ai-gateway.invalid:8443"},
+		{[]string{"ai-gateway.invalid:443"}, "https://llm.example.com/v1", "llm.example.com:443"},
+		{nil, "https://ai-gateway.invalid/openai/v1", "ai-gateway.invalid:443"},
+	} {
+		db := planeDB(t)
+		settings := newTestSettings(t, db)
+		org := uuid.NewString()
+		require.NoError(t, settings.copy(t, 1, obsproto.Settings{
+			Evaluators: []obsproto.Evaluator{{ID: uuid.NewString(), OrgID: org, Identifier: "polite", Kind: kindLLMJudge, Level: levelTrace, Source: "Is it polite?"}},
+			Judges:     []obsproto.JudgeConnection{{OrgID: org, BaseURL: tc.baseURL, Model: "judge-model", APIKey: randomToken()}},
+		}))
+		m := addMonitor(t, db, org, monitorFuture, at(dbx.Now().Add(time.Hour)), dbx.Now())
+		m.Evaluators = []obsproto.MonitorEvaluator{{Identifier: "polite", DisplayName: "Polite"}}
+		require.NoError(t, db.Save(&m).Error)
+		hosts, err := ParseJudgeHosts(tc.hosts)
+		require.NoError(t, err)
+		w := &RunWorker{db: db, settings: settings.Settings, cfg: WorkerSettings{JudgeHosts: hosts}}
+
+		rw, err := w.plan(context.Background(), runNow(t, db, addRun(t, db, m, dbx.Now())))
+		if tc.refused == "" {
+			require.NoError(t, err, "%v %s", tc.hosts, tc.baseURL)
+			require.NotNil(t, rw.judge)
+			assert.Equal(t, tc.baseURL, rw.judge.BaseURL)
+			continue
+		}
+		var failure runFailure
+		require.ErrorAs(t, err, &failure, "%v %s", tc.hosts, tc.baseURL)
+		assert.Equal(t, "the judge connection's host "+tc.refused+" is not one this plane's runners may call: "+
+			"whoever runs the plane adds it to query.judge-hosts", failure.Error())
+	}
 }
 
 // TestUserPortAndRunnerPortServeOnlyTheirOwnRoutes: the user API's port answers 404 for the three runner routes,

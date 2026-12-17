@@ -192,7 +192,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	batch, err := batchSettings(config)
+	batch, err := workerSettings(config)
 	if err != nil {
 		return err
 	}
@@ -263,9 +263,15 @@ func newRunners(config func(string) string, log *slog.Logger) (*query.Runners, e
 	return runners, nil
 }
 
-// batchSettings are how much one batch for a runner holds: query.runner-batch-traces and query.runner-batch-mb.
-func batchSettings(config func(string) string) (query.WorkerSettings, error) {
+// workerSettings are how much one batch for a runner holds (query.runner-batch-traces, query.runner-batch-mb) and
+// the judge hosts runners may call (query.judge-hosts).
+func workerSettings(config func(string) string) (query.WorkerSettings, error) {
 	cfg := query.WorkerSettings{BatchTraces: query.DefaultRunnerBatchTraces, BatchBytes: query.DefaultRunnerBatchBytes}
+	hosts, err := query.ParseJudgeHosts(splitList(config("query.judge-hosts")))
+	if err != nil {
+		return cfg, fmt.Errorf("observability: %s: %w", backends.EnvName("query.judge-hosts"), err)
+	}
+	cfg.JudgeHosts = hosts
 	for _, f := range []struct {
 		key  string
 		max  int

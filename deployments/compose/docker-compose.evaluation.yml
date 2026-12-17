@@ -68,8 +68,12 @@ services:
     restart: unless-stopped
 
   # Writes the runners' copy of the runner token into a volume only the
-  # runners mount. It stays root's, the user the runner runs as.
+  # runners mount. It stays root's, the user the runner runs as. Runners may
+  # call judges only at the AI Gateway's host below; a proxy with a virtual
+  # host of its own needs that host added here.
   observability-init:
+    environment:
+      MODULE_OBSERVABILITY_QUERY_JUDGE_HOSTS: ${GATEWAY_HOST:-default-default.gateway.localhost}:19080
     volumes:
       - observability-runner-files:/out/runner
 

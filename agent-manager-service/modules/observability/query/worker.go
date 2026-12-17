@@ -25,7 +25,10 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,12 +80,46 @@ type runFailure string
 
 func (e runFailure) Error() string { return string(e) }
 
-// WorkerSettings say how much one batch holds.
+// WorkerSettings say how much one batch holds and which judge hosts runners may call.
 type WorkerSettings struct {
 	// BatchTraces is the most traces in one batch.
 	BatchTraces int
 	// BatchBytes is the most bytes in one batch's JSON.
 	BatchBytes int
+	// JudgeHosts are the host:port pairs from ParseJudgeHosts; none refuses every judge.
+	JudgeHosts map[string]bool
+}
+
+// ParseJudgeHosts reads host:port pairs as the run worker compares them, the host lower-cased.
+func ParseJudgeHosts(list []string) (map[string]bool, error) {
+	hosts := map[string]bool{}
+	for _, h := range list {
+		host, port, err := net.SplitHostPort(h)
+		if err != nil || host == "" || !validPort(port) {
+			return nil, fmt.Errorf("%q is not host:port", h)
+		}
+		hosts[net.JoinHostPort(strings.ToLower(host), port)] = true
+	}
+	return hosts, nil
+}
+
+// validPort is a port number from 1 to 65535.
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == p
+}
+
+// judgeHost is a judge address's lower-cased host:port, with the scheme's port when it names none.
+func judgeHost(baseURL string) string {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // RunWorker scores the waiting runs: it reads a run's traces, keeps batches of them ready for the runners that ask,
@@ -303,6 +340,9 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 					return nil, runFailure("an evaluator is an LLM judge, but no judge connection is set: an Agent Manager Admin sets it")
 				case conn.APIKey == "":
 					return nil, runFailure("the judge connection has no key: an Agent Manager Admin sets it again")
+				case !w.cfg.JudgeHosts[judgeHost(conn.BaseURL)]:
+					return nil, runFailure(fmt.Sprintf("the judge connection's host %s is not one this plane's runners may call: "+
+						"whoever runs the plane adds it to query.judge-hosts", judgeHost(conn.BaseURL)))
 				}
 				rw.judge, rw.key = &runnerJudge{BaseURL: conn.BaseURL, Model: conn.Model, APIKey: conn.APIKey}, conn.APIKey
 			}

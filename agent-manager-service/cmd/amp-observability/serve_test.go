@@ -410,17 +410,29 @@ func TestRunnerSettings(t *testing.T) {
 		t.Errorf("no runner token file: %v, want an error naming the setting", err)
 	}
 
-	cfg, err := batchSettings(config(nil))
+	cfg, err := workerSettings(config(nil))
 	if err != nil || cfg.BatchTraces != query.DefaultRunnerBatchTraces || cfg.BatchBytes != query.DefaultRunnerBatchBytes {
 		t.Errorf("batch settings = %+v, %v; want the defaults", cfg, err)
 	}
-	cfg, err = batchSettings(config(map[string]string{"query.runner-batch-traces": "5", "query.runner-batch-mb": "2"}))
+	cfg, err = workerSettings(config(map[string]string{"query.runner-batch-traces": "5", "query.runner-batch-mb": "2"}))
 	if err != nil || cfg.BatchTraces != 5 || cfg.BatchBytes != 2<<20 {
 		t.Errorf("batch settings = %+v, %v; want 5 traces and 2 MiB", cfg, err)
 	}
 	for _, bad := range []map[string]string{{"query.runner-batch-traces": "0"}, {"query.runner-batch-traces": "many"}, {"query.runner-batch-mb": "65"}} {
-		if _, err := batchSettings(config(bad)); err == nil {
+		if _, err := workerSettings(config(bad)); err == nil {
 			t.Errorf("batch settings %v were accepted", bad)
+		}
+	}
+	if len(cfg.JudgeHosts) != 0 {
+		t.Errorf("judge hosts = %v; want none when unset", cfg.JudgeHosts)
+	}
+	cfg, err = workerSettings(config(map[string]string{"query.judge-hosts": "Gateway.Example.com:443, [::1]:19080"}))
+	if want := map[string]bool{"gateway.example.com:443": true, "[::1]:19080": true}; err != nil || !maps.Equal(cfg.JudgeHosts, want) {
+		t.Errorf("judge hosts = %v, %v; want %v", cfg.JudgeHosts, err, want)
+	}
+	for _, bad := range []string{"gateway.example.com", "https://gateway.example.com:443", ":443", "gateway.example.com:0", "gateway.example.com:http"} {
+		if _, err := workerSettings(config(map[string]string{"query.judge-hosts": bad})); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_JUDGE_HOSTS") {
+			t.Errorf("judge hosts %q: %v, want an error naming the setting", bad, err)
 		}
 	}
 }
