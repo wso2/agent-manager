@@ -93,9 +93,11 @@ const isRefusal = (error: unknown): boolean =>
   error instanceof ErrorResponse && REFUSALS.has(error.error ?? "");
 
 /**
- * Runs fn while holding the tabs' shared renewal lock. Every browser the
- * console supports has Web Locks; without them fn runs unlocked, and renew
- * only guards against signing out a session another tab renewed.
+ * Runs fn while holding the tabs' shared renewal lock. Browsers offer Web
+ * Locks only to secure contexts (HTTPS or localhost); a console served over
+ * plain HTTP on another address runs fn unlocked, where renew only guards
+ * against signing out a session another tab renewed, and two tabs renewing at
+ * once can still collide.
  */
 function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
