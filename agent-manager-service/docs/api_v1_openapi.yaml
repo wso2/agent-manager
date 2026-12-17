@@ -6397,7 +6397,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProxyDocument"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
           content:
             application/json:
               schema:
