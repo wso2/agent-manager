@@ -17,7 +17,16 @@
  */
 
 import { useState } from "react";
-import { Alert, Link, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@wso2/oxygen-ui";
+import {
+  Alert,
+  Box,
+  CircularProgress,
+  Link,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { Rocket } from "@wso2/oxygen-ui-icons-react";
 import { Link as RouterLink } from "react-router-dom";
 import { StateNotice } from "@agent-management-platform/views";
@@ -31,29 +40,35 @@ import {
   SectionCard,
 } from "@agent-management-platform/shared-component";
 
+export interface CallModelGateway {
+  id: string;
+  name: string;
+}
+
 export interface CallModelCardProps {
   orgId: string;
   model: ModelDocument;
   endpointsByName: Map<string, ModelEndpointDocument>;
-  /** The gateway the Model runs on, if any. */
-  gatewayId?: string;
-  gatewayName?: string;
+  /** The gateways the Model runs on: one per environment it is deployed in. */
+  gateways: CallModelGateway[];
 }
 
-/** How to call the Model: pick an endpoint, get its base URL on the Model's gateway and a curl. */
-export function CallModelCard({
-  orgId,
-  model,
-  endpointsByName,
-  gatewayId,
-  gatewayName,
-}: CallModelCardProps) {
+/** How to call the Model: pick an endpoint and gateway, get the base URL there and a curl. */
+export function CallModelCard({ orgId, model, endpointsByName, gateways }: CallModelCardProps) {
   const names = model.spec.endpoints?.length ? model.spec.endpoints : ["openai"];
   const [selected, setSelected] = useState(names[0]);
   const current = names.includes(selected) ? selected : names[0];
+  const [pickedGateway, setPickedGateway] = useState<string>();
+  const gateway = gateways.find((g) => g.id === pickedGateway) ?? gateways[0];
+  const gatewayId = gateway?.id;
+  const gatewayName = gateway?.name;
   const endpoint = endpointsByName.get(current);
   const format = endpoint?.spec.inboundFormat;
-  const { data: endpointConfig } = useGetModelEndpointGatewayConfig({
+  const {
+    data: endpointConfig,
+    isLoading: configLoading,
+    error: configError,
+  } = useGetModelEndpointGatewayConfig({
     orgName: orgId,
     endpointId: current,
   });
@@ -73,20 +88,39 @@ export function CallModelCard({
           : undefined
       }
     >
-      {names.length > 1 && (
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          value={current}
-          onChange={(_e, value: string | null) => value && setSelected(value)}
-          aria-label="Endpoint"
-        >
-          {names.map((n) => (
-            <ToggleButton key={n} value={n}>
-              {n}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+      {(names.length > 1 || gateways.length > 1) && (
+        <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
+          {names.length > 1 && (
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={current}
+              onChange={(_e, value: string | null) => value && setSelected(value)}
+              aria-label="Endpoint"
+            >
+              {names.map((n) => (
+                <ToggleButton key={n} value={n}>
+                  {n}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          )}
+          {gateways.length > 1 && (
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={gatewayId}
+              onChange={(_e, value: string | null) => value && setPickedGateway(value)}
+              aria-label="Gateway"
+            >
+              {gateways.map((g) => (
+                <ToggleButton key={g.id} value={g.id}>
+                  {g.name}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          )}
+        </Stack>
       )}
       {!gatewayId ? (
         <StateNotice
@@ -95,6 +129,15 @@ export function CallModelCard({
           title="This model isn't deployed"
           description="Deploy it to a gateway from Deployments above to get its URL."
         />
+      ) : configLoading ? (
+        <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 96 }}>
+          <CircularProgress aria-label="Loading the endpoint's base URL" />
+        </Box>
+      ) : configError && !endpointConfig ? (
+        <Alert severity="error">
+          {`The ${current} endpoint's gateway settings could not be loaded, so its base URL is `}
+          unknown. Reload the page to try again.
+        </Alert>
       ) : !baseUrl ? (
         <Alert severity="warning">
           {`The ${current} endpoint isn't deployed on ${gatewayName ?? "this gateway"}, so the model `}

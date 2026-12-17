@@ -192,7 +192,7 @@ describe("ModelViewPage · overview", () => {
 });
 
 describe("ModelViewPage · Edit model", () => {
-  it("offers Edit model, except on a model a gateway created", () => {
+  it("offers Edit model, also on a model a gateway created (description only)", () => {
     api.model = query(makeModel()) as never;
     const first = renderOverview({ model_write: true });
     expect(screen.getByRole("link", { name: "Edit model" })).toBeInTheDocument();
@@ -206,7 +206,10 @@ describe("ModelViewPage · Edit model", () => {
     };
     api.model = query(makeModel({}, { managed })) as never;
     renderOverview({ model_write: true });
-    expect(screen.queryByRole("link", { name: "Edit model" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Edit model" })).toHaveAttribute(
+      "href",
+      "/org/acme/models/view/support-router/edit",
+    );
   });
 });
 
@@ -228,10 +231,9 @@ describe("ModelViewPage · edit in place", () => {
     save();
     await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalled());
     const call = api.updateModel.mutateAsync.mock.calls[0][0];
-    expect(call).toMatchObject({
-      params: { orgName: "acme", modelId: "support-router" },
-      force: false,
-    });
+    expect(call).toMatchObject({ params: { orgName: "acme", modelId: "support-router" } });
+    // [agent-model-binding] No ?force=true until the server honours it.
+    expect(call.force).toBeUndefined();
     expect(call.body.spec.targets[0]).toMatchObject({
       provider: "openai-prod",
       name: "gpt-4.1-mini",
@@ -240,23 +242,22 @@ describe("ModelViewPage · edit in place", () => {
     expect(call.body.spec.displayName).toBe(deployed().spec.displayName);
   });
 
-  it("asks before a change that affects agents, and forces it on confirm", async () => {
+  // [agent-model-binding] Restore "asks before a change that affects agents, and forces it on
+  // confirm" (a dialog with "Change anyway", then a second save with force: true) with the retry.
+  it("shows the agents a refused change affects, with no save-anyway retry", async () => {
     api.model = query(deployed()) as never;
-    api.updateModel.mutateAsync
-      .mockRejectedValueOnce({
-        code: "MODEL_IN_USE",
-        message: "in use",
-        additionalData: { affectedBindings: [binding] },
-      })
-      .mockResolvedValueOnce(deployed());
+    api.updateModel.mutateAsync.mockRejectedValueOnce({
+      code: "MODEL_IN_USE",
+      message: "in use",
+      additionalData: { affectedBindings: [binding] },
+    });
     renderTab("Routing");
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "gpt-4.1-mini" } });
     save();
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/support-agent/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Change anyway" }));
-    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(2));
-    expect(api.updateModel.mutateAsync.mock.calls[1][0]).toMatchObject({ force: true });
+    expect(await screen.findByText("Couldn't save the model")).toBeInTheDocument();
+    expect(screen.getByText(/support-agent/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change anyway" })).not.toBeInTheDocument();
+    expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1);
   });
 });
 

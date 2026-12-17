@@ -31,6 +31,8 @@ const fresh = () => ({
   endpoint: query(),
   /** Each endpoint's gateway config, by handle. */
   endpointGateways: new Map<string, unknown>(),
+  /** A whole query result for an endpoint's gateway config, e.g. still loading or failed. */
+  endpointGatewayQueries: new Map<string, unknown>(),
   models: query({ list: [], count: 0, pagination: {} }),
   endpoints: query({ list: [], count: 0, pagination: {} }),
   gateways: query({ gateways: [] }),
@@ -70,6 +72,7 @@ export function apiClientMock() {
     useUpdateModelGatewayConfig: () => api.updateModelGateway,
     useGetModelEndpoint: () => api.endpoint,
     useGetModelEndpointGatewayConfig: ({ endpointId }: { endpointId?: string }) =>
+      api.endpointGatewayQueries.get(endpointId ?? "") ??
       query(api.endpointGateways.get(endpointId ?? "")),
     useUpdateModelEndpointGatewayConfig: () => api.updateEndpointGateway,
     useListAllModels: () => api.models,

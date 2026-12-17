@@ -17,7 +17,7 @@
  */
 
 import { useState } from "react";
-import { Alert, Grid, Link, MenuItem, Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Alert, Box, CircularProgress, Grid, Link, MenuItem, Stack } from "@wso2/oxygen-ui";
 import { Link as RouterLink } from "react-router-dom";
 import { TextInput } from "@agent-management-platform/views";
 import { useGetModelEndpointGatewayConfig } from "@agent-management-platform/api-client";
@@ -63,7 +63,11 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
 
   let body;
   if (isLoading) {
-    body = <Skeleton variant="rounded" height={120} />;
+    body = (
+      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 120 }}>
+        <CircularProgress aria-label="Loading the endpoint's API keys" />
+      </Box>
+    );
   } else if (!endpoint) {
     body = <Alert severity="warning">The {selected} endpoint could not be found.</Alert>;
   } else if (reserved && defaultEndpointGateways(endpointConfig).length === 0) {
@@ -81,7 +85,8 @@ export function ModelKeysTab({ orgId, model }: ModelKeysTabProps) {
       </Alert>
     );
   } else {
-    body = <EndpointKeysCard orgId={orgId} endpointId={selected} />;
+    // Keyed so another endpoint starts fresh: no key or notice from the last one stays on show.
+    body = <EndpointKeysCard key={selected} orgId={orgId} endpointId={selected} />;
   }
 
   return (

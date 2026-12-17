@@ -24,6 +24,7 @@ import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/ht
 import {
   createModel,
   deleteModel,
+  detachModel,
   forceSearchParams,
   getModel,
   listAllModels,
@@ -128,6 +129,13 @@ describeHttpCases("Model API", mocks, [
     method: "DELETE",
     url: `${MODELS}/chat%2Fstandard`,
     returnsBody: false,
+  },
+  {
+    name: "detachModel",
+    call: () => detachModel(model, getToken),
+    method: "POST",
+    url: `${MODELS}/chat%2Fstandard/detach`,
+    body: {},
   },
 ]);
 

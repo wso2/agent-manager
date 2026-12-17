@@ -31,7 +31,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { TextInput } from "@agent-management-platform/views";
 import type { APIKeyInfo } from "@agent-management-platform/types";
-import { checkKeyName, endOfDayIso, KEY_NAME_MAX } from "../utils/apiKeys";
+import { checkExpiry, checkKeyName, endOfDayIso, KEY_NAME_MAX } from "../utils/apiKeys";
 
 export interface GenerateKeyDialogProps {
   open: boolean;
@@ -55,6 +55,8 @@ export function GenerateKeyDialog({
   const [name, setName] = useState("");
   const [expires, setExpires] = useState<Date | null>(null);
   const [touched, setTouched] = useState(false);
+  // Set on submit: the dialog may stay open past the end of the picked day.
+  const [expiryError, setExpiryError] = useState<string>();
   const check = checkKeyName(name, keys);
   const expiryValid = !expires || !Number.isNaN(expires.getTime());
 
@@ -62,12 +64,15 @@ export function GenerateKeyDialog({
     setName("");
     setExpires(null);
     setTouched(false);
+    setExpiryError(undefined);
     onCancel();
   };
 
   const submit = () => {
     setTouched(true);
-    if (check.error || !expiryValid) return;
+    const expiryProblem = checkExpiry(expires);
+    setExpiryError(expiryProblem);
+    if (check.error || expiryProblem) return;
     onGenerate({ name: name.trim(), ...(expires ? { expiresAt: endOfDayIso(expires) } : {}) });
   };
 
@@ -106,15 +111,19 @@ export function GenerateKeyDialog({
             <Form.ElementWrapper label="Expires (optional)" name="model-key-expires">
               <DatePickers.DatePicker
                 value={expires}
-                onChange={(value) => setExpires(value)}
+                onChange={(value) => {
+                  setExpires(value);
+                  setExpiryError(undefined);
+                }}
                 minDate={new Date()}
                 disabled={isPending}
                 slotProps={{
                   textField: {
                     size: "small",
                     fullWidth: true,
-                    error: !expiryValid,
+                    error: !expiryValid || Boolean(expiryError),
                     helperText:
+                      expiryError ??
                       "Leave empty for a key that doesn't expire. It expires at the end of the day.",
                   },
                   field: { clearable: true },

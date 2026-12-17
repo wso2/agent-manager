@@ -67,7 +67,7 @@ export interface FeatureAccessConfig {
   oauth2_key_token_manage: boolean;
   /** View Models and model endpoints. */
   model_read: boolean;
-  /** Create, update and delete Models and model endpoints. */
+  /** Create, update and delete Models. */
   model_write: boolean;
   /** View Models' and model endpoints' gateway settings and where they are deployed. */
   model_gateway_read: boolean;

@@ -21,12 +21,12 @@ import {
   Alert,
   AlertTitle,
   Box,
+  CircularProgress,
   Button,
   Chip,
   IconButton,
   Link,
   ListingTable,
-  Skeleton,
   Stack,
   TablePagination,
   Tooltip,
@@ -141,9 +141,11 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash size={16} />,
       onConfirm: () => {
-        // A key shown after it was created or rotated is no longer the news once a key is revoked.
-        setShown(undefined);
-        revokeKey({ ...params, keyName: key.name });
+        // The key on show goes only once it is the one revoked, and the revoke succeeded.
+        revokeKey(
+          { ...params, keyName: key.name },
+          { onSuccess: () => setShown((prev) => (prev?.name === key.name ? undefined : prev)) },
+        );
       },
     });
 
@@ -197,7 +199,9 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
         }
       >
         {keys.isLoading ? (
-          <Skeleton variant="rounded" height={120} />
+          <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 120 }}>
+            <CircularProgress aria-label="Loading API keys" />
+          </Box>
         ) : keys.isError ? (
           <Alert severity="error">
             The endpoint&apos;s API keys could not be loaded. Reload the page.

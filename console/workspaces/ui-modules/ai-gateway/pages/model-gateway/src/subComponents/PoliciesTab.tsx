@@ -76,7 +76,8 @@ export function PoliciesTab({ orgId, model, config, onUpdate, isUpdating }: Poli
   const [draft, setDraft] = useState(saved);
   const [refusal, setRefusal] = useState<Refusal>();
   const dirty = !same(draft, saved);
-  useUnsavedChangesGuard(dirty && !isUpdating);
+  // Stays on while a save is pending: edits made meanwhile aren't in that save.
+  useUnsavedChangesGuard(dirty);
 
   // A refetched config becomes the baseline unless there's a draft to keep.
   useEffect(() => {

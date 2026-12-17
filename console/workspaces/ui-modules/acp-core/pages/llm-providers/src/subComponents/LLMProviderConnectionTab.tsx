@@ -33,8 +33,13 @@ import {
   Skeleton,
   Stack,
 } from "@wso2/oxygen-ui";
+import { useParams } from "react-router-dom";
+import { useLLMProvidersModelsOnly } from "@agent-management-platform/api-client";
 import { FormGridSpacer, TextInput } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import {
   LLM_PROVIDER_API_VERSION_MAX_LENGTH,
   managedLockReason,
@@ -89,11 +94,22 @@ export function LLMProviderConnectionTab({
   const [endpointError, setEndpointError] = useState<string | null>(null);
   const [apiVersion, setApiVersion] = useState("");
 
-  // Azure OpenAI needs an api-version on every request a Model makes through the provider, but a
-  // provider with its own route works without one, so the field is never required here. A
-  // provider that already has one keeps the field so it can be changed.
+  // Azure OpenAI needs an api-version on every request a Model makes through the provider. A
+  // provider with its own route works without one, so the field is required only while the
+  // provider is Models only, as on create. A provider that already has one keeps the field.
+  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { modelsOnly } = useLLMProvidersModelsOnly(
+    { orgName: orgId },
+    { enabled: useFeatureAccess("llm_provider_gateway_read") },
+  );
   const requiresApiVersion = templateRequiresApiVersion(providerData?.template);
+  const apiVersionRequired =
+    requiresApiVersion && !!providerData?.id && modelsOnly.has(providerData.id);
   const showApiVersion = requiresApiVersion || !!providerData?.upstream?.main?.apiVersion;
+  const apiVersionError =
+    apiVersionRequired && !apiVersion.trim()
+      ? "API version is required while this provider serves Models only."
+      : undefined;
 
   useEffect(() => {
     if (!providerData) return;
@@ -170,6 +186,10 @@ export function LLMProviderConnectionTab({
 
   const handleSave = useCallback(async () => {
     if (!providerData) return;
+    if (apiVersionError) {
+      setStatus({ message: apiVersionError, severity: "error" });
+      return;
+    }
 
     const nextUrl = providerEndpoint.trim();
     const endpointValidationError = validateEndpoint(providerEndpoint);
@@ -239,6 +259,7 @@ export function LLMProviderConnectionTab({
     onUpdate,
     validateEndpoint,
     apiVersion,
+    apiVersionError,
   ]);
 
   if (isLoading) {
@@ -295,7 +316,7 @@ export function LLMProviderConnectionTab({
             <>
               <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 <TextInput
-                  label="API version (optional)"
+                  label={apiVersionRequired ? "API version" : "API version (optional)"}
                   disabled={!canWrite}
                   maxLength={LLM_PROVIDER_API_VERSION_MAX_LENGTH}
                   hideCharacterCount={apiVersion.length < LLM_PROVIDER_API_VERSION_MAX_LENGTH}
@@ -303,9 +324,11 @@ export function LLMProviderConnectionTab({
                   value={apiVersion}
                   placeholder="e.g. 2024-10-21"
                   onChange={(e) => setApiVersion(e.target.value)}
+                  error={!!apiVersionError && isDirty}
                   helperText={
+                    (isDirty && apiVersionError) ||
                     (requiresApiVersion ? "Needed by Models that use this provider. " : "") +
-                    "Sent with every request models make through this provider."
+                      "Sent with every request models make through this provider."
                   }
                 />
               </Grid>
@@ -394,7 +417,8 @@ export function LLMProviderConnectionTab({
                   disabled={
                     isUpdating ||
                     !isDirty ||
-                    !!endpointError
+                    !!endpointError ||
+                    !!apiVersionError
                   }
                 >
                   {isUpdating ? "Saving..." : "Save"}

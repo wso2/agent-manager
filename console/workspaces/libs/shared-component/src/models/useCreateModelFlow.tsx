@@ -28,11 +28,16 @@ export interface NotDeployedModel {
   /** The settings the user chose; a retry sends exactly these. */
   config: ModelGatewayConfig;
   error: unknown;
+  /** Set when the settings were saved but these gateways could not be deployed to. */
+  warnings?: string[];
 }
 
 export interface CreateModelOutcome {
   model: ModelDocument;
-  /** False when there were gateway settings and saving them failed. */
+  /**
+   * False when there were gateway settings and saving them failed, or they were saved but some
+   * gateways could not be deployed to (warnings).
+   */
   deployed: boolean;
 }
 
@@ -50,10 +55,15 @@ export function useCreateModelFlow(orgName: string) {
   const putConfig = useCallback(
     async (model: ModelDocument, config: ModelGatewayConfig) => {
       try {
-        await deploy.mutateAsync({
+        const saved = await deploy.mutateAsync({
           params: { orgName, modelId: model.metadata.name },
           body: config,
         });
+        const warnings = saved?.warnings ?? [];
+        if (warnings.length) {
+          setNotDeployed({ model, config, error: undefined, warnings });
+          return false;
+        }
         setNotDeployed(null);
         return true;
       } catch (error) {
@@ -124,8 +134,17 @@ export function ModelNotDeployedAlert({
         </Stack>
       }
     >
-      The model {notDeployed.model.spec.displayName} was created, but its gateway settings were not
-      saved: {getErrorMessage(notDeployed.error)}
+      {notDeployed.warnings?.length ? (
+        <>
+          The model {notDeployed.model.spec.displayName} was created and its gateway settings were
+          saved, but these gateways could not be updated: {notDeployed.warnings.join(", ")}.
+        </>
+      ) : (
+        <>
+          The model {notDeployed.model.spec.displayName} was created, but its gateway settings were
+          not saved: {getErrorMessage(notDeployed.error)}
+        </>
+      )}
     </Alert>
   );
 }

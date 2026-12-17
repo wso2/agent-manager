@@ -32,6 +32,7 @@ import { useApiMutation, useApiQuery } from "../../shared/react-query-notificati
 import {
   createModel,
   deleteModel,
+  detachModel,
   getModel,
   listAllModels,
   listModels,
@@ -120,6 +121,17 @@ export function useDeleteModel(options?: ModelMutationOptions) {
     action: { verb: "delete", target: "model" },
     ...modelErrorOptions(options),
     mutationFn: (params) => deleteModel(params, getToken),
+    onSuccess: () => invalidateAfterModelWrite(queryClient),
+  });
+}
+
+/** Ends a module's management of a Model it manages, so it can be changed or deleted here. */
+export function useDetachModel() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<ModelDocument, unknown, DeleteModelPathParams>({
+    action: { verb: "detach", target: "model" },
+    mutationFn: (params) => detachModel(params, getToken),
     onSuccess: () => invalidateAfterModelWrite(queryClient),
   });
 }

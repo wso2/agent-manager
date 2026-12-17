@@ -144,6 +144,56 @@ describe("ModelsPage · Models tab", () => {
     );
   });
 
+  it("pages through more than five models", () => {
+    api.models = query({
+      list: Array.from({ length: 7 }, (_, i) => {
+        const m = makeModel({ displayName: `Model ${i + 1}` });
+        return { ...m, metadata: { ...m.metadata, name: `model-${i + 1}` } };
+      }),
+    }) as never;
+    renderModels();
+    expect(screen.getAllByRole("row")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(screen.getByText("Model 7")).toBeInTheDocument();
+  });
+
+  it("says a delete undeploys the model, without API keys", async () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    renderModels();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Support Router" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Deleting undeploys Support Router/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/API keys/)).not.toBeInTheDocument();
+  });
+
+  it("marks a managed model, keeps Delete disabled, and offers Detach", async () => {
+    const managed = {
+      manager: "ai-gateway",
+      managerDisplayName: "AI Gateway",
+      managerActive: true,
+      sourceLabel: "prod-eu",
+      editableFields: ["description"],
+    };
+    api.models = query({ list: [makeModel({}, { managed })] }) as never;
+    renderModels();
+    const row = screen.getAllByRole("row")[1];
+    expect(within(row).getByText("Gateway import")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Delete Support Router" })).toBeDisabled();
+    fireEvent.click(within(row).getByRole("button", { name: "Detach Support Router" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Detach" }));
+    expect(api.detachModel.mutate).toHaveBeenCalledWith({
+      orgName: "acme",
+      modelId: "support-router",
+    });
+  });
+
+  it("offers no Detach for a model no module manages", () => {
+    api.models = query({ list: [makeModel()] }) as never;
+    renderModels();
+    expect(screen.queryByRole("button", { name: /Detach/ })).not.toBeInTheDocument();
+  });
+
   it("has no provider or gateway filters, and lists every Model", () => {
     api.models = query({ list: [makeModel()] }) as never;
     renderModels();

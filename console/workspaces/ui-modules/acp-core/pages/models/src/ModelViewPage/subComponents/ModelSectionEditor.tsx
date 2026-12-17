@@ -19,10 +19,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert, AlertTitle, Box, Button, Stack } from "@wso2/oxygen-ui";
 import { modelDocument, useUpdateModel } from "@agent-management-platform/api-client";
+// [agent-model-binding] The "save anyway" retry (?force=true) is held with agents calling
+// Models: the server ignores force until then. Uncomment AffectedAgentsDialog and
+// isForceableEdit with it.
 import {
-  AffectedAgentsDialog,
+  // AffectedAgentsDialog,
   comparableModelForm,
-  isForceableEdit,
+  // isForceableEdit,
   type ModelFormErrors,
   modelFormFromDocument,
   type ModelFormValues,
@@ -34,7 +37,7 @@ import {
   useUnsavedChangesGuard,
   validateModelForm,
 } from "@agent-management-platform/shared-component";
-import type { AffectedBinding, ModelDocument } from "@agent-management-platform/types";
+import type { /* AffectedBinding, */ ModelDocument } from "@agent-management-platform/types";
 
 export interface ModelSectionFields {
   values: ModelFormValues;
@@ -56,8 +59,8 @@ const same = (a: ModelFormValues, b: ModelFormValues) =>
 
 /**
  * Edits part of a Model in place, as an LLM provider's tabs do: the section's fields, then
- * Discard and Save. Saving sends the whole Model with the section's changes, and asks first when
- * the change affects agents that use it.
+ * Discard and Save. Saving sends the whole Model with the section's changes; a refusal (such as
+ * MODEL_IN_USE with the agents it affects) shows above the fields.
  */
 export function ModelSectionEditor({ orgId, model, children }: ModelSectionEditorProps) {
   const [saved, setSaved] = useState(() => modelFormFromDocument(model));
@@ -65,7 +68,7 @@ export function ModelSectionEditor({ orgId, model, children }: ModelSectionEdito
   const [errors, setErrors] = useState<ModelFormErrors>({});
   const [tried, setTried] = useState(false);
   const [refusal, setRefusal] = useState<Refusal>();
-  const [affected, setAffected] = useState<AffectedBinding[]>();
+  // [agent-model-binding] const [affected, setAffected] = useState<AffectedBinding[]>();
   const { mutateAsync: updateModel, isPending } = useUpdateModel({ showError: false });
   const dirty = !same(values, saved);
   useUnsavedChangesGuard(dirty && !isPending);
@@ -92,24 +95,26 @@ export function ModelSectionEditor({ orgId, model, children }: ModelSectionEdito
     setRefusal(undefined);
   };
 
-  const save = async (force = false) => {
+  // [agent-model-binding] save(force = false) retried with ?force=true from the dialog below.
+  const save = async () => {
     setRefusal(undefined);
     try {
       await updateModel({
         params: { orgName: orgId, modelId: model.metadata.name },
         body: modelDocument(model.metadata.name, modelSpecFromForm(values)),
-        force,
+        // [agent-model-binding] force,
       });
-      setAffected(undefined);
+      // [agent-model-binding] setAffected(undefined);
       setSaved(values);
       setTried(false);
     } catch (err) {
       const r = refusalFromError(err);
-      if (!force && isForceableEdit(r) && r.kind === "bindings") {
-        setAffected(r.bindings);
-        return;
-      }
-      setAffected(undefined);
+      // [agent-model-binding] Uncomment to ask, then force, when the change affects agents.
+      // if (!force && isForceableEdit(r) && r.kind === "bindings") {
+      //   setAffected(r.bindings);
+      //   return;
+      // }
+      // setAffected(undefined);
       setRefusal(r);
     }
   };
@@ -145,15 +150,20 @@ export function ModelSectionEditor({ orgId, model, children }: ModelSectionEdito
           {isPending ? "Saving..." : "Save"}
         </Button>
       </Box>
+      {/* [agent-model-binding] Uncomment with the force retry above.
       <AffectedAgentsDialog
         open={Boolean(affected)}
         bindings={affected ?? []}
-        intro={`Their model configurations use ${model.spec.modelName}. Saving changes what they call:`}
+        intro={
+          `Their model configurations use ${model.spec.modelName}. ` +
+          "Saving changes what they call:"
+        }
         outro="Their operators must update these agents, or their calls fail after the change."
         isPending={isPending}
         onCancel={() => setAffected(undefined)}
         onConfirm={() => void save(true)}
       />
+      */}
     </Stack>
   );
 }

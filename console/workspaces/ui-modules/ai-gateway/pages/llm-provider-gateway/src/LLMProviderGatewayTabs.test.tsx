@@ -182,6 +182,50 @@ describe("DeploymentTab · API route", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
+  it("refuses Models only for an Azure provider with no API version", () => {
+    withProvider({
+      template: "azure-openai",
+      upstream: {
+        main: {
+          url: "https://acme.openai.azure.com/openai",
+          auth: { type: "api-key", header: "api-key", value: "secret" },
+        },
+      },
+    });
+    render();
+    fireEvent.click(routeSwitch());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText(/it has none\. Add one on the Connection tab/)).toBeInTheDocument();
+    expect(hoisted.tab.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("makes an Azure provider with an API version Models only", async () => {
+    withProvider({
+      template: "azure-openai",
+      upstream: {
+        main: {
+          url: "https://acme.openai.azure.com/openai",
+          apiVersion: "2024-10-21",
+          auth: { type: "api-key", header: "api-key", value: "secret" },
+        },
+      },
+    });
+    render();
+    fireEvent.click(routeSwitch());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(hoisted.tab.onUpdate).toHaveBeenCalledWith({ exposure: "none" }));
+  });
+
+  it("resets a typed context on Discard", () => {
+    withProvider({ exposure: "none", context: undefined, name: "Direct OpenAI" });
+    render();
+    fireEvent.click(routeSwitch());
+    fireEvent.change(screen.getByLabelText("Context path"), { target: { value: "/temporary" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    fireEvent.click(routeSwitch());
+    expect(screen.getByLabelText("Context path")).toHaveValue("/direct-openai");
+  });
+
   it("locks the switch for users who may not change gateway settings", () => {
     renderWithProviders(<DeploymentTab orgName="acme" providerId="openai-prod" />, {
       access: { llm_provider_gateway_write: false },

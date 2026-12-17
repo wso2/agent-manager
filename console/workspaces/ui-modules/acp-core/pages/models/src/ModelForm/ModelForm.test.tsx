@@ -142,6 +142,21 @@ describe("ModelForm · create", () => {
     expect(api.updateModelGateway.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it("asks for no policies without gateway write access", () => {
+    renderWithProviders(
+      <UIModuleStatusProvider value={{ "ai-gateway": "installed" }}>
+        <ModelForm orgId="acme" />
+      </UIModuleStatusProvider>,
+      {
+        path: "/org/acme/models/add",
+        route: "/org/:orgId/models/add",
+        access: { model_gateway_write: false },
+      },
+    );
+    expect(screen.queryByText("Model policies (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Fault policies (optional)")).not.toBeInTheDocument();
+  });
+
   it("keeps a Model whose deploy failed, and retries the same settings", async () => {
     api.createModel.mutateAsync.mockResolvedValue(makeModel());
     api.updateModelGateway.mutateAsync
@@ -202,7 +217,7 @@ describe("ModelForm · create", () => {
 
   it("shows a taken model name on the identifier", async () => {
     api.createModel.mutateAsync.mockRejectedValue({
-      code: "MODEL_NAME_TAKEN",
+      code: "MODEL_NAME_IN_USE",
       message: "support-router is used by Chat Legacy",
     });
     renderWithProviders(<ModelForm orgId="acme" />, {
@@ -215,6 +230,27 @@ describe("ModelForm · create", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create model" }));
     expect(await screen.findByText("That model name is already used")).toBeInTheDocument();
     expect(screen.getAllByText("support-router is used by Chat Legacy").length).toBeGreaterThan(1);
+  });
+
+  it("sends a typed model name, and shows it taken on that field", async () => {
+    api.createModel.mutateAsync.mockRejectedValue({
+      code: "MODEL_NAME_IN_USE",
+      message: "openai/gpt-4.1 is used by Chat Legacy",
+    });
+    renderWithProviders(<ModelForm orgId="acme" />, {
+      path: "/org/acme/models/add",
+      route: "/org/:orgId/models/add",
+    });
+    await fillIn();
+    type("Model name (optional)", "openai/gpt-4.1");
+    fireEvent.click(screen.getByRole("button", { name: "Create model" }));
+    await waitFor(() => expect(api.createModel.mutateAsync).toHaveBeenCalled());
+    const { body } = api.createModel.mutateAsync.mock.calls[0][0];
+    expect(body.metadata.name).toBe("support-router");
+    expect(body.spec.modelName).toBe("openai/gpt-4.1");
+    expect(await screen.findByText("That model name is already used")).toBeInTheDocument();
+    expect(screen.getByLabelText("Model name (optional)")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Identifier")).not.toHaveAttribute("aria-invalid", "true");
   });
 });
 

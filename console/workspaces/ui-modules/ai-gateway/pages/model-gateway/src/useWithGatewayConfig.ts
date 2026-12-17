@@ -19,7 +19,7 @@
 // A Model or endpoint with its gateway config, for the AI Gateway's tabs. Both are read; a save
 // writes only the gateway config, as the provider tabs do.
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   useGetModel,
   useGetModelEndpoint,
@@ -40,6 +40,11 @@ export function useModelWithGatewayConfig(orgName: string, modelId: string) {
   const { mutateAsync, isPending } = useUpdateModelGatewayConfig({ showError: false });
   const [warnings, setWarnings] = useState<string[]>([]);
   const current = config.data;
+  // Read when a save runs, not when its callback was made: a confirmation dialog may stay open
+  // while the config changes underneath it.
+  const latest = useRef(current);
+  latest.current = current;
+  const { refetch } = config;
 
   /**
    * Saves the changed fields over the stored settings. The policies are always sent, as a PUT
@@ -48,15 +53,23 @@ export function useModelWithGatewayConfig(orgName: string, modelId: string) {
    */
   const onUpdate = useCallback(
     async (fields: Pick<ModelGatewayConfig, "policies" | "faultPolicies" | "gateways">) => {
+      const base = latest.current;
       const saved = await mutateAsync({
         params: { orgName, modelId },
-        body: { policies: current?.policies, faultPolicies: current?.faultPolicies, ...fields },
+        body: { policies: base?.policies, faultPolicies: base?.faultPolicies, ...fields },
       });
       setWarnings(saved?.warnings ?? []);
       return saved;
     },
-    [current, modelId, mutateAsync, orgName],
+    [modelId, mutateAsync, orgName],
   );
+
+  /** Reads the stored config again, for a change confirmed after a dialog. */
+  const refresh = useCallback(async (): Promise<ModelGatewayConfig | undefined> => {
+    const fresh = refetch ? (await refetch()).data : undefined;
+    if (fresh) latest.current = fresh;
+    return latest.current;
+  }, [refetch]);
 
   return {
     model: model.data,
@@ -64,6 +77,7 @@ export function useModelWithGatewayConfig(orgName: string, modelId: string) {
     isLoading: model.isLoading || config.isLoading,
     error: model.error ?? config.error,
     onUpdate,
+    refresh,
     isUpdating: isPending,
     warnings,
   };
@@ -76,6 +90,10 @@ export function useEndpointWithGatewayConfig(orgName: string, endpointId: string
   const { mutateAsync, isPending } = useUpdateModelEndpointGatewayConfig({ showError: false });
   const [warnings, setWarnings] = useState<string[]>([]);
   const current = config.data;
+  // As for a Model: read when the save runs.
+  const latest = useRef(current);
+  latest.current = current;
+  const { refetch } = config;
 
   /** As for a Model: security, transformers and policies are always sent; gateways when given. */
   const onUpdate = useCallback(
@@ -85,20 +103,28 @@ export function useEndpointWithGatewayConfig(orgName: string, endpointId: string
         "security" | "transformers" | "policies" | "gateways"
       >,
     ) => {
+      const base = latest.current;
       const saved = await mutateAsync({
         params: { orgName, endpointId },
         body: {
-          security: current?.security,
-          transformers: current?.transformers,
-          policies: current?.policies,
+          security: base?.security,
+          transformers: base?.transformers,
+          policies: base?.policies,
           ...fields,
         },
       });
       setWarnings(saved?.warnings ?? []);
       return saved;
     },
-    [current, endpointId, mutateAsync, orgName],
+    [endpointId, mutateAsync, orgName],
   );
+
+  /** Reads the stored config again, for a change confirmed after a dialog. */
+  const refresh = useCallback(async (): Promise<ModelEndpointGatewayConfig | undefined> => {
+    const fresh = refetch ? (await refetch()).data : undefined;
+    if (fresh) latest.current = fresh;
+    return latest.current;
+  }, [refetch]);
 
   return {
     endpoint: endpoint.data,
@@ -106,6 +132,7 @@ export function useEndpointWithGatewayConfig(orgName: string, endpointId: string
     isLoading: endpoint.isLoading || config.isLoading,
     error: endpoint.error ?? config.error,
     onUpdate,
+    refresh,
     isUpdating: isPending,
     warnings,
   };

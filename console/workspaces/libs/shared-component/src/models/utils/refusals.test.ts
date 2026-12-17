@@ -17,7 +17,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { isForceableEdit, plural, refusalFromError } from "./refusals";
+import {
+  isForceableEdit,
+  NAME_TAKEN_CODES,
+  plural,
+  refusalFromError,
+  refusalTitle,
+} from "./refusals";
 
 const binding = {
   agentName: "support-agent",
@@ -67,5 +73,22 @@ describe("plural", () => {
   it("counts", () => {
     expect(plural(1, "agent")).toBe("1 agent");
     expect(plural(3, "agent")).toBe("3 agents");
+  });
+});
+
+describe("refusalTitle", () => {
+  it("names the server's codes", () => {
+    expect(refusalTitle("MODEL_NAME_IN_USE", "x")).toBe("That model name is already used");
+    expect(refusalTitle("RESERVED_CONTEXT", "x")).toBe("That base path is reserved");
+    expect(refusalTitle("MODEL_ENDPOINT_CONTEXT_TAKEN", "x")).toBe(
+      "That base path is already used on the gateway",
+    );
+    expect(refusalTitle("LLM_PROVIDER_USED_BY_MODELS", "x")).toBe("Models use this LLM provider");
+    expect(refusalTitle("PROVIDER_USED_BY_MODELS", "x")).toBe("Models use this LLM provider");
+    expect(refusalTitle("SOMETHING_ELSE", "fallback")).toBe("fallback");
+  });
+  it("points a taken model name at the name fields", () => {
+    expect(NAME_TAKEN_CODES).toContain("MODEL_NAME_IN_USE");
+    expect(NAME_TAKEN_CODES).not.toContain("MODEL_NAME_TAKEN");
   });
 });
