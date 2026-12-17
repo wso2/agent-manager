@@ -42,6 +42,8 @@ export function CatalogList() {
   const tab = tabs.find((t) => t.key === requested)?.key ?? MANAGED_TAB;
   const moduleTab = moduleTabs.find((t) => t.id === tab);
   const tabProps: CatalogAgentsTabProps = { orgName: orgId };
+  // With Managed the only tab, the page shows no tabs, so "managed" would be explained nowhere.
+  const showTabs = tabs.length > 1;
 
   return (
     <PageLayout
@@ -51,7 +53,7 @@ export function CatalogList() {
     >
       <Stack spacing={3}>
         {/* One tab alone (Managed, when no module adds one) needs no tab bar. */}
-        {tabs.length > 1 && (
+        {showTabs && (
           <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
             <Tabs
               value={tab}
@@ -67,7 +69,10 @@ export function CatalogList() {
         )}
         <Box>
           {tab === MANAGED_TAB ? (
-            <ManagedAgents orgId={orgId} />
+            <ManagedAgents
+              orgId={orgId}
+              searchPlaceholder={showTabs ? "Search managed agents" : "Search agents"}
+            />
           ) : (
             moduleTab &&
             (moduleTab.Component ? (

@@ -100,7 +100,7 @@ describe("the Catalog list", () => {
     unmount();
 
     renderAt(<Catalog />, PAGE);
-    fireEvent.change(screen.getByPlaceholderText("Search managed agents"), {
+    fireEvent.change(screen.getByPlaceholderText("Search agents"), {
       target: { value: "nothing like it" },
     });
     expect(screen.getByText("No agents match")).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("the Catalog list", () => {
     api.list = { data: listOf(), isLoading: false, error: null };
     renderAt(<Catalog />, PAGE);
     expect(screen.getByText("No agents yet")).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Search managed agents")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search agents")).not.toBeInTheDocument();
   });
 
   it("shows a spinner while loading and the error when the list fails", () => {
@@ -161,6 +161,8 @@ describe("the Catalog list", () => {
 
   it("shows the tabs other modules add after Managed, locked while their module is off", () => {
     const { unmount } = renderAt(<Catalog />, PAGE, { pageTabs: [unmanagedTab(true)] });
+    // Beside the Unmanaged tab, Managed's search says which agents it searches.
+    expect(screen.getByPlaceholderText("Search managed agents")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Unmanaged" }));
     expect(screen.getByText("Unmanaged of acme")).toBeInTheDocument();
     unmount();

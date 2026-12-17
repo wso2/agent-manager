@@ -44,8 +44,17 @@ const GRID_TEMPLATE = {
   lg: "repeat(3, minmax(0, 1fr))",
 };
 
-/** The agents of every project in the organization, as cards, with search and filters. */
-export function ManagedAgents({ orgId }: { orgId: string }) {
+/**
+ * The agents of every project in the organization, as cards, with search and filters. The
+ * Catalog picks the search placeholder: it says "managed" only beside the Unmanaged tab.
+ */
+export function ManagedAgents({
+  orgId,
+  searchPlaceholder,
+}: {
+  orgId: string;
+  searchPlaceholder: string;
+}) {
   const { data, isLoading, error } = useListAllCatalogItems({ orgName: orgId });
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams]);
@@ -70,7 +79,7 @@ export function ManagedAgents({ orgId }: { orgId: string }) {
       onSearchChange={(search) => setFilters({ ...filters, search })}
       toolbar={
         <ListFilterBar
-          searchPlaceholder="Search managed agents"
+          searchPlaceholder={searchPlaceholder}
           search={filters.search}
           onSearchChange={(search) => setFilters({ ...filters, search })}
           fields={filterFields(options)}
