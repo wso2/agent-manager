@@ -555,7 +555,9 @@ func TestExportTraces_EveryTraceHasNoRootSpan(t *testing.T) {
 		fake.spansByTrace[id] = spans[:len(spans)-1] // the root is last
 	}
 
-	resp := mustExport(t, NewTracingController(fake), exportParams(20, TraceFilters{}))
+	params := exportParams(20, TraceFilters{})
+	params.SortOrder = "asc"
+	resp := mustExport(t, NewTracingController(fake), params)
 
 	if len(resp.Traces) != 0 {
 		t.Fatalf("exported %v, want none", exportedIDs(resp))
@@ -578,6 +580,15 @@ func TestExportTraces_FilteredHasNoLastStartTime(t *testing.T) {
 	resp := mustExport(t, NewTracingController(langGraphFake(30, noRootAttrs)), exportParams(20, TraceFilters{Status: TraceStatusError}))
 	if resp.LastStartTime != "" {
 		t.Errorf("lastStartTime = %q, want empty for a filtered export", resp.LastStartTime)
+	}
+}
+
+// A descending export ends at its oldest trace, which is no place to page
+// forward from, so it has no continuation point.
+func TestExportTraces_DescendingHasNoLastStartTime(t *testing.T) {
+	resp := mustExport(t, NewTracingController(langGraphFake(30, noRootAttrs)), exportParams(20, TraceFilters{}))
+	if resp.LastStartTime != "" {
+		t.Errorf("lastStartTime = %q, want empty for a descending export", resp.LastStartTime)
 	}
 }
 

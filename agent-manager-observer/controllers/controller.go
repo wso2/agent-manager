@@ -1641,10 +1641,11 @@ func (c *TracingController) ExportTraces(ctx context.Context, params TraceQueryP
 	}
 
 	resp.Traces = fullTraces
-	// An unfiltered export selects exactly the traces of one trace-list page, so
-	// the last selected start time is where the next page begins, whether or not
-	// that trace could be read.
-	if params.Filters.IsZero() {
+	// An unfiltered ascending export selects exactly the traces of one trace-list
+	// page, so the last selected start time is where the next page begins, whether
+	// or not that trace could be read. A descending page ends at its oldest trace,
+	// which is not a forward continuation point, so it gets none.
+	if params.Filters.IsZero() && params.SortOrder == "asc" {
 		resp.LastStartTime = traces[len(traces)-1].StartTime.UTC().Format(time.RFC3339Nano)
 	}
 	// A filtered export counts what it exported.

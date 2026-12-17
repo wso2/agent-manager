@@ -201,7 +201,7 @@ paths:
         retried once, then left out and listed in `failedTraceIds`. The export fails only when it
         could read none of the traces it selected, unless every one of them lacks a root span: that
         is a property of the traces, so the export answers with an empty `traces` list instead.
-        Without a filter, `lastStartTime` says where the next page begins.
+        Without a filter and with `sortOrder=asc`, `lastStartTime` says where the next page begins.
       operationId: exportTraces
       security:
         - bearerAuth: []
@@ -927,9 +927,9 @@ components:
           type: string
           format: date-time
           description: |
-            Start time of the last trace an unfiltered export selected, whether or not it could be
-            read. To page forward through a window, request the next page from this time and drop
-            trace IDs already seen. Absent for a filtered or empty export.
+            Start time of the last trace an unfiltered ascending export selected, whether or not it
+            could be read. To page forward through a window, request the next page from this time and
+            drop trace IDs already seen. Absent for a filtered, descending or empty export.
 
     # ── schemas ─────────────────────────────────────────────────────────────
 

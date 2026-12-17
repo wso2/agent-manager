@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
@@ -60,5 +61,32 @@ func TestExportTraces_OutputsJSON(t *testing.T) {
 	}
 	if _, ok := data["traces"]; !ok {
 		t.Errorf("expected traces key in data, got %v", data)
+	}
+}
+
+func TestExportTraces_WarnsAboutUnreadableTraces(t *testing.T) {
+	ios, out, errOut := newTraceTestIO(false)
+	ios.JSON = true
+	client, closeFn := newTraceTestClient(t, http.StatusOK, observersvc.TraceExportResponse{
+		Traces:         []observersvc.FullTrace{},
+		FailedTraceIDs: []string{"a", "b"},
+	})
+	defer closeFn()
+
+	err := runExportTraces(context.Background(), &ExportTracesOptions{
+		IO: ios, TraceClient: client, Scope: traceBaseScope(),
+		Org: "acme", Proj: "triage", AgentName: "my-agent", Env: "dev",
+		StartTime: "2026-05-12T00:00:00Z", EndTime: "2026-05-13T00:00:00Z",
+		Limit: 100,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(errOut.String(), "2 traces couldn't be read") {
+		t.Errorf("stderr = %q, want the unreadable trace count", errOut.String())
+	}
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatalf("stdout should stay valid JSON: %v\ngot: %s", err, out.String())
 	}
 }
