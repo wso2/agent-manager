@@ -254,7 +254,7 @@ export {};
 //       title={isEdit ? "Edit endpoint" : "Add endpoint"}
 //       avatar={null}
 //       backHref={returnTo}
-//       backLabel={isEdit ? "Back to endpoint" : "Back to endpoints"}
+//       backLabel={isEdit ? "Back to endpoint" : "Back to Model endpoints"}
 //       description={
 //         endpoint
 //           ? `${endpoint.spec.displayName} · ${endpoint.metadata.name}. Changes to the base path, ` +

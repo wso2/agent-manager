@@ -39,7 +39,7 @@ export {};
 //       <ResourceLoadState
 //         title="Add endpoint"
 //         backHref={endpointsPath(orgId)}
-//         backLabel="Back to endpoints"
+//         backLabel="Back to Model endpoints"
 //         isLoading={false}
 //         forbidden="You can't add endpoints"
 //       />

@@ -35,6 +35,7 @@ import {
   LockedPageTab,
   PageLayout,
   returnToState,
+  truncateName,
   usePageTabs,
 } from "@agent-management-platform/views";
 import { ModelEndpointsTab } from "./subComponents/ModelEndpointsTab";
@@ -71,7 +72,7 @@ export function ModelViewPage() {
       <ResourceLoadState
         title="Model"
         backHref={modelsPath(orgId)}
-        backLabel="Back to models"
+        backLabel="Back to Model catalog"
         isLoading={isLoading}
         error={error}
       />
@@ -89,10 +90,10 @@ export function ModelViewPage() {
 
   return (
     <PageLayout
-      title={spec.displayName}
+      title={truncateName(spec.displayName)}
       description={spec.description}
       backHref={modelsPath(orgId)}
-      backLabel="Back to models"
+      backLabel="Back to Model catalog"
       titleTail={
         model.status?.managed ? (
           <Box sx={{ ml: 1 }}>

@@ -215,7 +215,12 @@ export function ModelForm({ orgId }: ModelFormProps) {
   };
 
   return (
-    <PageLayout title="Add model" avatar={null} backHref={returnTo} backLabel="Back to models">
+    <PageLayout
+      title="Add model"
+      avatar={null}
+      backHref={returnTo}
+      backLabel="Back to Model catalog"
+    >
       <form onSubmit={handleSubmit} noValidate>
         <Stack spacing={3}>
           {flow.notDeployed && (

@@ -32,7 +32,7 @@ export function AddModelPage() {
       <ResourceLoadState
         title="Add model"
         backHref={modelsPath(orgId)}
-        backLabel="Back to models"
+        backLabel="Back to Model catalog"
         isLoading={false}
         forbidden="You can't add models"
       />

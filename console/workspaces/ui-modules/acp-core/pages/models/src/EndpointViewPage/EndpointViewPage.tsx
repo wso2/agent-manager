@@ -39,7 +39,12 @@ import {
   PLUGIN_PAGE_TABS,
   type ModelEndpointTabProps,
 } from "@agent-management-platform/types";
-import { LockedPageTab, PageLayout, usePageTabs } from "@agent-management-platform/views";
+import {
+  LockedPageTab,
+  PageLayout,
+  truncateName,
+  usePageTabs,
+} from "@agent-management-platform/views";
 import { EndpointModelsCard } from "./subComponents/EndpointModelsCard";
 
 /**
@@ -79,7 +84,7 @@ export function EndpointViewPage() {
       <ResourceLoadState
         title="Endpoint"
         backHref={endpointsPath(orgId)}
-        backLabel="Back to endpoints"
+        backLabel="Back to Model endpoints"
         isLoading={isLoading}
         error={error}
       />
@@ -96,10 +101,10 @@ export function EndpointViewPage() {
 
   return (
     <PageLayout
-      title={spec.displayName}
+      title={truncateName(spec.displayName)}
       description={spec.description}
       backHref={endpointsPath(orgId)}
-      backLabel="Back to endpoints"
+      backLabel="Back to Model endpoints"
       titleTail={
         builtIn || endpoint.status?.managed ? (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
