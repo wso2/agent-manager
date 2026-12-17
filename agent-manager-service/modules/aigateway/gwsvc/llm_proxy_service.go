@@ -216,6 +216,10 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 		}
 		updates.ProviderUUID = providerModel.UUID
 	}
+	// The built-in model endpoint's context is reserved on every gateway, so a proxy can't move onto it either.
+	if c := updates.Configuration.Context; c != nil && IsReservedModelContext(*c) {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, gwerr.ErrModelEndpointReserved)
+	}
 
 	if err := updates.Configuration.Resilience.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", httpx.ErrInvalidInput, err)
