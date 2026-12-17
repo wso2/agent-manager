@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,10 +17,19 @@
 package modelconfig
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+	"github.com/wso2/agent-manager/cli/pkg/config"
 )
 
 func Test_BuildEnvVars(t *testing.T) {
@@ -114,5 +123,93 @@ func Test_MergeExistingEnvMappings_empty(t *testing.T) {
 	})
 	if got == nil || len(got) != 0 {
 		t.Errorf("got %#v, want empty non-nil map", got)
+	}
+}
+
+func Test_CompleteAgentArg(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(amsvc.AgentListResponse{
+			Agents: []amsvc.AgentResponse{
+				{Name: "beta-bot", DisplayName: "Beta", ProjectName: "triage", CreatedAt: time.Now().UTC()},
+				{Name: "alpha-bot", DisplayName: "Alpha", ProjectName: "triage", CreatedAt: time.Now().UTC()},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	f := &cmdutil.Factory{
+		Config: func() (*config.Config, error) {
+			return &config.Config{
+				CurrentInstance: "default",
+				Instances:       map[string]config.Instance{"default": {URL: srv.URL, CurrentOrg: "acme"}},
+			}, nil
+		},
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil },
+	}
+	cmd := &cobra.Command{Use: "test"}
+	cmd.SetContext(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+	if err := cmd.Flags().Set("project", "triage"); err != nil {
+		t.Fatalf("set project: %v", err)
+	}
+
+	fn := CompleteAgentArg(f)
+
+	got, dir := fn(cmd, nil, "")
+	if dir != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("directive = %v, want NoFileComp", dir)
+	}
+	want := []string{"alpha-bot", "beta-bot"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteAgentArg(nil) = %v, want %v", got, want)
+	}
+
+	got, dir = fn(cmd, []string{"alpha-bot"}, "")
+	if dir != cobra.ShellCompDirectiveNoFileComp || got != nil {
+		t.Errorf("CompleteAgentArg(with arg) = (%v, %v), want (nil, NoFileComp)", got, dir)
+	}
+}
+
+func Test_CompleteEnvFlag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]amsvc.Environment{
+			{Name: "prod", CreatedAt: time.Now().UTC()},
+			{Name: "dev", CreatedAt: time.Now().UTC()},
+		})
+	}))
+	defer srv.Close()
+
+	client, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	f := &cmdutil.Factory{
+		Config: func() (*config.Config, error) {
+			return &config.Config{
+				CurrentInstance: "default",
+				Instances:       map[string]config.Instance{"default": {URL: srv.URL, CurrentOrg: "acme"}},
+			}, nil
+		},
+		AgentManager: func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil },
+	}
+	cmd := &cobra.Command{Use: "test"}
+	cmd.SetContext(context.Background())
+	cmd.Flags().String("org", "", "")
+	cmd.Flags().String("project", "", "")
+
+	got, dir := CompleteEnvFlag(f)(cmd, nil, "")
+	if dir != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("directive = %v, want NoFileComp", dir)
+	}
+	want := []string{"dev", "prod"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CompleteEnvFlag = %v, want %v", got, want)
 	}
 }
