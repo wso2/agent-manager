@@ -684,6 +684,8 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	if err != nil {
 		return nil, err
 	}
+	// A run's means are scores: shown only to a caller who may read scores and traces.
+	showScores := e.can(r.Context(), PermScoreRead) && e.can(r.Context(), PermTracesRead)
 	for _, row := range rows {
 		m := MonitorResponse{
 			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
@@ -696,6 +698,9 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 		}
 		if run, ok := latest[row.ID]; ok {
 			m.LatestRun = run.response()
+			if !showScores {
+				m.LatestRun.Scores = []EvaluatorScoreSummary{}
+			}
 			if row.Kind == monitorFuture && row.Started {
 				m.NextRunTime = run.NextRunAt
 			}

@@ -95,7 +95,7 @@ func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 	sendReport(t, p, first)
 
 	var list MonitorListResponse
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorsURL, nil, &list))
+	require.Equal(t, http.StatusOK, w.call(t, orgA, reader, http.MethodGet, monitorsURL, nil, &list))
 	require.Len(t, list.Monitors, 2)
 	for _, got := range list.Monitors {
 		if got.ID != m.ID {
@@ -137,6 +137,44 @@ func TestLastRunReportShowsInTheMonitor(t *testing.T) {
 	assert.Zero(t, rows)
 }
 
+// reader is a Developer with the trace:read every role has, so it may read a run's means.
+var reader = grants(roleGrants()["Developer"]...)
+
+// TestLastRunScoresNeedScoreAndTraceRead: a monitor's last run shows its means only to a caller who may read scores
+// and traces; any other caller gets the run with no scores.
+func TestLastRunScoresNeedScoreAndTraceRead(t *testing.T) {
+	w, p := lastRunWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	mean := 0.5
+	rep := reportOf(m, orgA, obsproto.RunSuccess, time.Now().UTC().Truncate(time.Microsecond))
+	rep.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 2, Mean: &mean}}
+	sendReport(t, p, rep)
+
+	for _, c := range []struct {
+		name   string
+		perms  map[string]bool
+		scores int
+	}{
+		{"monitor read only", grants(PermMonitorRead), 0},
+		{"no score read", grants(PermMonitorRead, PermTracesRead), 0},
+		{"no trace read", grants(PermMonitorRead, PermScoreRead), 0},
+		{"score and trace read", grants(PermMonitorRead, PermScoreRead, PermTracesRead), 1},
+	} {
+		var list MonitorListResponse
+		require.Equal(t, http.StatusOK, w.call(t, orgA, c.perms, http.MethodGet, monitorsURL, nil, &list), c.name)
+		require.Len(t, list.Monitors, 1, c.name)
+		var got MonitorResponse
+		require.Equal(t, http.StatusOK, w.call(t, orgA, c.perms, http.MethodGet, monitorURL("quality", ""), nil, &got), c.name)
+		for _, mon := range []MonitorResponse{list.Monitors[0], got} {
+			require.NotNil(t, mon.LatestRun, c.name)
+			assert.Equal(t, []any{rep.RunID, obsproto.RunSuccess}, []any{mon.LatestRun.ID, mon.LatestRun.Status}, c.name)
+			assert.NotNil(t, mon.LatestRun.Scores, "%s: scores is a list, never null", c.name)
+			assert.Len(t, mon.LatestRun.Scores, c.scores, c.name)
+		}
+	}
+}
+
 // TestLargestRunReportIsRead: a report as large as a monitor's limits allow, 50 evaluators with the longest names and
 // the longest error, is smaller than the largest message amp-api reads from a plane, and is kept whole.
 func TestLargestRunReportIsRead(t *testing.T) {
@@ -162,7 +200,7 @@ func TestLargestRunReportIsRead(t *testing.T) {
 	require.Less(t, len(msg), maxInbound)
 
 	sendReport(t, p, rep)
-	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	require.Equal(t, http.StatusOK, w.call(t, orgA, reader, http.MethodGet, monitorURL("quality", ""), nil, &m))
 	require.NotNil(t, m.LatestRun)
 	assert.Equal(t, rep.RunID, m.LatestRun.ID)
 	assert.Len(t, m.LatestRun.Scores, maxMonitorEvaluators)

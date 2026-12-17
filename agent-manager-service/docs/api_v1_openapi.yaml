@@ -20426,7 +20426,7 @@ components:
         scores:
           type: array
           maxItems: 50
-          description: The run's totals for each evaluator.
+          description: Each evaluator's totals; empty for a user who may not read scores and traces.
           items:
             $ref: "#/components/schemas/EvaluatorScoreSummary"
     EvaluatorScoreSummary:

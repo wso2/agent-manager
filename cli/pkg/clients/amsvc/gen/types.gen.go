@@ -6547,7 +6547,7 @@ type MonitorLatestRun struct {
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
 	Id           string    `json:"id"`
 
-	// Scores The run's totals for each evaluator.
+	// Scores Each evaluator's totals; empty for a user who may not read scores and traces.
 	Scores     []EvaluatorScoreSummary `json:"scores"`
 	StartedAt  *time.Time              `json:"startedAt,omitempty"`
 	Status     MonitorLatestRunStatus  `json:"status"`
