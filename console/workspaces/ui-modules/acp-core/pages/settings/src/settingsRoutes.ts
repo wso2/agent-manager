@@ -17,6 +17,7 @@
  */
 
 import { absoluteRouteMap } from "@agent-management-platform/types";
+import { hasIdentityProvider } from "@agent-management-platform/auth";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 
 /**
@@ -32,12 +33,27 @@ export interface IdentityVisibility {
   groups: boolean;
 }
 
-/** Which identity settings tabs the user can open, from the shared feature access. */
+/** Whether the user can open the LLM provider templates settings. */
+export function useCanReadLLMProviderTemplates(): boolean {
+  return useFeatureManagement().hasAccess("llm_provider_template_read");
+}
+
+/**
+ * Which identity settings tabs the user can open, from the shared feature access. None without
+ * an identity provider to hold the users, groups and roles (file sign-in).
+ */
 export function useIdentityVisibility(): IdentityVisibility {
   const { hasAccess } = useFeatureManagement();
   return {
-    users: hasAccess("member_read"),
-    roles: hasAccess("role_read"),
-    groups: hasAccess("group_read"),
+    users: hasIdentityProvider && hasAccess("member_read"),
+    roles: hasIdentityProvider && hasAccess("role_read"),
+    groups: hasIdentityProvider && hasAccess("group_read"),
   };
+}
+
+/** Whether Settings has a page the user can open: an identity page, or the templates. */
+export function useSettingsVisible(): boolean {
+  const { users, roles, groups } = useIdentityVisibility();
+  const canReadTemplates = useCanReadLLMProviderTemplates();
+  return users || roles || groups || canReadTemplates;
 }

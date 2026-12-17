@@ -5570,6 +5570,9 @@ type LLMProviderTemplateMetadata struct {
 	// LogoUrl URL of the provider logo
 	LogoUrl *string `json:"logoUrl,omitempty"`
 
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it that brings no specification of its own. Never sent to gateways, and left out of list responses; read a single template to get it.
+	Openapi *string `json:"openapi,omitempty"`
+
 	// OpenapiSpecUrl URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
 }

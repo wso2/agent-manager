@@ -17780,6 +17780,13 @@ components:
           format: uri
           description: URL to the OpenAPI specification for the provider
           example: https://api.openai.com/openapi.json
+        openapi:
+          type: string
+          maxLength: 10485760
+          description: >-
+            OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into
+            each provider created from it that brings no specification of its own. Never sent to gateways, and
+            left out of list responses; read a single template to get it.
     LLMProviderTemplateAuth:
       type: object
       properties:

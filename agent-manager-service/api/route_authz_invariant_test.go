@@ -165,6 +165,7 @@ var gatewayInternalRoutes = []string{
 	"POST /gateways/{gatewayId}/manifest",
 	"POST /gateways/{gatewayId}/pricing",
 	"GET /llm-providers/{providerId}",
+	"GET /llm-provider-templates/{templateHandle}",
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
