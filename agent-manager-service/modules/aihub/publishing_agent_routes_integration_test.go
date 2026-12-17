@@ -101,7 +101,11 @@ func newAgentWorld(t *testing.T) *agentWorld {
 // call sends body to a route below the agent's listing on the portal, with headers, and checks the status.
 func (w *agentWorld) call(t *testing.T, method, path, body string, want int, headers ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(method, "/ai-hubs/"+w.portal.Handle+"/agents/triage"+path+"?project=finance", strings.NewReader(body))
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	r := httptest.NewRequest(method, "/ai-hubs/"+w.portal.Handle+"/agents/triage"+path+sep+"project=finance", strings.NewReader(body))
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
@@ -116,7 +120,7 @@ func (w *agentWorld) call(t *testing.T, method, path, body string, want int, hea
 func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	w := newAgentWorld(t)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusConflict)
 
 	saved := w.call(t, http.MethodPut, "/draft", `{"displayName":"Invoice Triage","version":"1.2.0","productionUrl":"https://gw.example.com/triage",
 		"cardUrl":"https://gw.example.com/triage/.well-known/agent-card.json"}`, http.StatusOK, "If-None-Match", "*")
@@ -125,7 +129,7 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	etag := saved.Header().Get("ETag")
 	require.NotEmpty(t, etag)
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"x","version":"1"}`, http.StatusPreconditionFailed, "If-None-Match", "*")
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest)
 	w.call(t, http.MethodGet, "/draft/definition", "", http.StatusNotFound)
 
 	// The card, at the draft's revision; a save from the old revision is refused afterwards.
@@ -137,7 +141,7 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	assert.NotEqual(t, etag, page.Header().Get("ETag"), "content changes the revision")
 	etag = w.call(t, http.MethodGet, "/draft", "", http.StatusOK).Header().Get("ETag")
 
-	published := w.call(t, http.MethodPost, "/publish", "", http.StatusCreated, "If-Match", etag)
+	published := w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusCreated, "If-Match", etag)
 	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/agents/triage/publication?project=finance", published.Header().Get("Location"))
 	assert.Equal(t, StatusPublished, decodeBody(t, published)["status"])
 	require.Contains(t, w.listed, "triage")
@@ -154,13 +158,13 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	// A second draft starts from the published listing's revision.
 	liveTag := pub.Header().Get("ETag")
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"Triage 2","version":"1.3.0"}`, http.StatusOK, "If-Match", liveTag)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest) // the new draft has no card
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest) // the new draft has no card
 	w.call(t, http.MethodPut, "/draft/definition", triageCard, http.StatusNoContent)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest) // nor a production URL
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest) // nor a production URL
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"Triage 2","version":"1.3.0","productionUrl":"https://gw.example.com/triage",
 		"cardUrl":"https://gw.example.com/triage/card.json"}`, http.StatusOK)
 	w.call(t, http.MethodPut, "/draft/definition", triageCard, http.StatusNoContent)
-	again := decodeBody(t, w.call(t, http.MethodPost, "/publish", "", http.StatusOK))
+	again := decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusOK))
 	assert.Equal(t, "Triage 2", again["displayName"])
 	assert.Equal(t, []string{defaultView}, w.listed["triage"].Labels)
 
@@ -168,11 +172,11 @@ func TestAgentPublishingRoutesLifecycle(t *testing.T) {
 	assert.EqualValues(t, 1, list["count"])
 	assert.Equal(t, AgentCardReady, list["cardStatus"])
 
-	assert.Equal(t, StatusDeprecated, decodeBody(t, w.call(t, http.MethodPost, "/deprecate", "", http.StatusOK))["status"])
+	assert.Equal(t, StatusDeprecated, decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusOK))["status"])
 	assert.JSONEq(t, triageCard, string(w.listed["triage"].Card), "the portal kept the card")
 	assert.Equal(t, "https://gw.example.com/triage/card.json", w.listed["triage"].CardURL, "a deprecation still sends the card URL")
-	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusNoContent)
+	w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusNoContent)
 	assert.Empty(t, w.listed)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusOK)
 

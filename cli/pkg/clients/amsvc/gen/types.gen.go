@@ -3535,12 +3535,12 @@ type ApiPortalSpec struct {
 	// clears it.
 	PublicUrl *string `json:"publicUrl,omitempty"`
 
-	// SharedKey A portal access key created in the portal (Settings → Portal Access
+	// SharedKey An access key created in the portal (Settings → Access
 	// Keys), 64 hex characters; the portal files every call made with it
 	// under the portal organization the key belongs to. The portal's
 	// instance key from its config.toml is also accepted. Kept in the
 	// secret store, never returned. On update, a new key replaces the
-	// stored one: use a key of the same Portal Access Key (a rotation).
+	// stored one: use a key of the same Access Key (a rotation).
 	// As in Platform API, the URL and the key can change while listings
 	// are live: they must still reach the same portal organization, or
 	// its listings stay behind there.
@@ -7622,9 +7622,6 @@ type ListingIfMatch = string
 // ListingIfNoneMatch defines model for ListingIfNoneMatch.
 type ListingIfNoneMatch = string
 
-// LiveListingIfMatch defines model for LiveListingIfMatch.
-type LiveListingIfMatch = string
-
 // ObservabilityAgentName defines model for ObservabilityAgentName.
 type ObservabilityAgentName = string
 
@@ -7645,6 +7642,9 @@ type ObservabilityProject = string
 
 // ObservabilityRunId defines model for ObservabilityRunId.
 type ObservabilityRunId = openapi_types.UUID
+
+// StatusChangeIfMatch defines model for StatusChangeIfMatch.
+type StatusChangeIfMatch = string
 
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
@@ -8054,13 +8054,16 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
-// DeprecateAgentParams defines parameters for DeprecateAgent.
-type DeprecateAgentParams struct {
+// ChangeAgentPublicationStatusParams defines parameters for ChangeAgentPublicationStatus.
+type ChangeAgentPublicationStatusParams struct {
 	// Project Project handle.
 	Project string `form:"project" json:"project"`
 
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+	// Action What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+	Action string `form:"action" json:"action"`
+
+	// IfMatch The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a draft. Without it the change is made whatever the listing's revision is.
+	IfMatch *StatusChangeIfMatch `json:"If-Match,omitempty"`
 }
 
 // GetAgentPublicationDraftParams defines parameters for GetAgentPublicationDraft.
@@ -8173,28 +8176,13 @@ type GetAgentPublicationThumbnailParams struct {
 	Project string `form:"project" json:"project"`
 }
 
-// PublishAgentParams defines parameters for PublishAgent.
-type PublishAgentParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
+// ChangeMCPProxyPublicationStatusParams defines parameters for ChangeMCPProxyPublicationStatus.
+type ChangeMCPProxyPublicationStatusParams struct {
+	// Action What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+	Action string `form:"action" json:"action"`
 
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// UnpublishAgentParams defines parameters for UnpublishAgent.
-type UnpublishAgentParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
-type DeprecateMCPProxyParams struct {
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+	// IfMatch The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a draft. Without it the change is made whatever the listing's revision is.
+	IfMatch *StatusChangeIfMatch `json:"If-Match,omitempty"`
 }
 
 // SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
@@ -8245,18 +8233,6 @@ type SaveMCPProxyPublicationDraftThumbnailMultipartBody struct {
 type SaveMCPProxyPublicationDraftThumbnailParams struct {
 	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
 	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// PublishMCPProxyParams defines parameters for PublishMCPProxy.
-type PublishMCPProxyParams struct {
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// UnpublishMCPProxyParams defines parameters for UnpublishMCPProxy.
-type UnpublishMCPProxyParams struct {
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
 }
 
 // ListBudgetsParams defines parameters for ListBudgets.

@@ -413,6 +413,25 @@ func TestUnpublishPortalRefuses(t *testing.T) {
 	assert.ErrorIs(t, err, ErrPortalRejected)
 }
 
+// A listing the portal no longer has (404 on delete) counts as removed: recorded as unpublished,
+// with nothing else asked of the portal. Only agents can be switched off on a portal.
+func TestUnpublishWhenThePortalNoLongerHasTheListing(t *testing.T) {
+	f := newFixture(t)
+	live := f.draft(twoTools)
+	live.IsDraft = false
+	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
+	f.client.DeleteFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
+		assert.Equal(t, portalclient.MCPServer, kind)
+		assert.Equal(t, "deepwiki", handle, "the listing is named by the proxy's handle")
+		return false, nil
+	}
+	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
+	// ServesFunc nil: the portal is not asked whether it serves MCP servers.
+	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
+	assert.Len(t, f.client.DeleteCalls(), 1)
+	assert.Len(t, f.pubs.DemoteCalls(), 1)
+}
+
 // As Platform API: a published proxy can be deleted; its drafts and listing
 // records go, and the portal is not called.
 func TestRemoveProxyListings(t *testing.T) {
@@ -567,7 +586,7 @@ func TestPortalErrorNamesARefusedKey(t *testing.T) {
 	err := f.service().portalError(context.Background(), testPortalOU, f.portal, "publish the listing",
 		&portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: 401})
 	require.ErrorIs(t, err, ErrPortalUnavailable)
-	assert.Contains(t, err.Error(), "portal access key")
+	assert.Contains(t, err.Error(), "access key")
 }
 
 // A caller who disconnects once the portal has answered doesn't leave the portal and the
@@ -679,13 +698,13 @@ func TestPublishingAuditNamesThePortal(t *testing.T) {
 	assert.Equal(t, map[string]any{"portal": "partners"}, rec.details)
 	declared := 0
 	for _, a := range Module().Manifest().AuditActions {
-		if a.Name == ActionPublish || a.Name == ActionUnpublish || a.Name == ActionDeprecate {
-			assert.Equal(t, map[string]string{"portal": "name"}, a.Details, a.Name)
+		if a.Name == ActionChangeStatus {
+			assert.Equal(t, map[string]string{"portal": "name", "action": "enum"}, a.Details, a.Name)
 			assert.Equal(t, "notice", a.Severity, a.Name)
 			declared++
 		}
 	}
-	assert.Equal(t, 3, declared)
+	assert.Equal(t, 1, declared)
 }
 
 // A failing database is an unexpected error of every operation, not a missing listing.
