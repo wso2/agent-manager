@@ -214,7 +214,11 @@ func loadSettings(strict bool) {
 	// about.
 	idpIssuer := strings.TrimSpace(r.readOptionalString("IDP_ISSUER", ""))
 	idpAudience := strings.TrimSpace(r.readOptionalString("IDP_AUDIENCE", ""))
-	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP}
+	idpProvider := strings.TrimSpace(r.readOptionalString("IDP_PROVIDER", IdentityProviderThunderID))
+	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP, Provider: idpProvider}
+	if err := idpProviderError(config.AuthMode, idpProvider, idpIssuer); err != nil {
+		r.errors = append(r.errors, err)
+	}
 	if identityProviderMissing(config.AuthMode, d.idpIssuer, config.KeyManagerConfigurations.JWKSUrl) {
 		slog.Warn("AUTH_MODE is idp but none of IDP_ISSUER, THUNDER_BASE_URL or KEY_MANAGER_JWKS_URL is set: there is no key set to check sign-in tokens against, so every one will be refused; set idp.issuer, or use AUTH_MODE=file")
 	}
@@ -533,6 +537,22 @@ func validateOAuthAuthorizationServers(cfg *Config, r *configReader) {
 			r.errors = append(r.errors, fmt.Errorf("OAUTH_AUTHORIZATION_SERVERS entry %q must have a non-empty host", raw))
 		}
 	}
+}
+
+// idpProviderError checks IDP_PROVIDER: thunderid or oidc, and with idp
+// sign-in an oidc provider must be named by IDP_ISSUER, as nothing else
+// says where it is.
+func idpProviderError(authMode, provider, issuer string) error {
+	switch provider {
+	case IdentityProviderThunderID:
+		return nil
+	case IdentityProviderOIDC:
+		if authMode == AuthModeIDP && issuer == "" {
+			return fmt.Errorf("IDP_PROVIDER is oidc but IDP_ISSUER is unset: name the identity provider's issuer")
+		}
+		return nil
+	}
+	return fmt.Errorf("IDP_PROVIDER must be %q or %q, got %q", IdentityProviderThunderID, IdentityProviderOIDC, provider)
 }
 
 // identityProviderMissing reports idp sign-in with no key set to check tokens

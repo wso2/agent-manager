@@ -104,6 +104,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the ThunderID THUNDER_BASE_URL names, when that is set; with neither, idp sign-in has no provider. |
+| `IDP_PROVIDER` | `idp.provider` | `thunderid` | What kind of identity provider idp sign-in uses: thunderid (ThunderID, whose admin API holds users, groups, roles and agent identities; the console signs in with its SDK) or oidc (any OpenID Connect provider; the console signs in with a standard OIDC client, and the ThunderID-only features are off). |
 | `IDP_AUDIENCE` | `idp.audience` | `the clients of the ThunderID amp init sets up` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
 | `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the ThunderID amp init sets up), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
 
