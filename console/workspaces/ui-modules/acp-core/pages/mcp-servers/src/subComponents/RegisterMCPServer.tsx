@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { type ComponentType, useCallback, useMemo, useRef, useState } from "react";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   useCreateMCPServer,
@@ -25,10 +25,17 @@ import {
 import {
   absoluteRouteMap,
   INPUT_LIMITS,
+  PLUGIN_MOUNT_POINTS,
   type MCPServerInfoFetchResponse,
+  type MCPServerRegisterExtension,
+  type MCPServerRegisterPanelProps,
   type UpstreamAuth,
 } from "@agent-management-platform/types";
-import { PageLayout, TextInput } from "@agent-management-platform/views";
+import {
+  PageLayout,
+  TextInput,
+  useExternalComponentModulesByMountPoint,
+} from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   getErrorMessage,
@@ -100,6 +107,23 @@ export function RegisterMCPServer() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [info, setInfo] = useState<MCPServerInfoFetchResponse | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [registering, setRegistering] = useState(false);
+  // What modules set up along with the server (e.g. a gateway proxy), by module.
+  const panels = useExternalComponentModulesByMountPoint(PLUGIN_MOUNT_POINTS.mcpServerRegister);
+  const [extensions, setExtensions] = useState<Record<string, MCPServerRegisterExtension>>({});
+  const panelChange = useMemo(() => {
+    const byModule: Record<string, MCPServerRegisterPanelProps["onChange"]> = {};
+    panels.forEach((panel) => {
+      byModule[panel.moduleName] = (ext) =>
+        setExtensions((prev) => {
+          const next = { ...prev };
+          if (ext) next[panel.moduleName] = ext;
+          else delete next[panel.moduleName];
+          return next;
+        });
+    });
+    return byModule;
+  }, [panels]);
 
   const listPath = generatePath(absoluteRouteMap.children.org.children.mcpServers.path, {
     orgId,
@@ -163,6 +187,12 @@ export function RegisterMCPServer() {
         serverInfo: { ...info.serverInfo, version: version.trim() },
       },
     });
+    // The server exists either way; a failed step reports its own error.
+    for (const ext of Object.values(extensions)) {
+      await ext
+        .afterRegister({ id: created.id, name: name.trim(), version: version.trim() })
+        .catch(() => undefined);
+    }
     allowNavigation(() =>
       navigate(
         generatePath(absoluteRouteMap.children.org.children.mcpServers.children.view.path, {
@@ -172,7 +202,8 @@ export function RegisterMCPServer() {
       ),
     );
   }, [
-    allowNavigation, auth, create, description, handle, info, name, navigate, orgId, url, version,
+    allowNavigation, auth, create, description, extensions, handle, info, name, navigate, orgId,
+    url, version,
   ]);
 
   if (!canWrite) {
@@ -180,8 +211,12 @@ export function RegisterMCPServer() {
   }
 
   const canFetch = Boolean(url.trim()) && !fetchInfo.isPending;
+  const extensionsReady = Object.values(extensions).every((ext) => ext.ready);
   const canRegister =
-    Boolean(info && name.trim() && handle && version.trim()) && !create.isPending;
+    Boolean(info && name.trim() && handle && version.trim()) &&
+    extensionsReady &&
+    !create.isPending &&
+    !registering;
   const nameError = touched.name && !name.trim() ? "Enter a name" : undefined;
   const versionError = touched.version && !version.trim() ? "Enter a version" : undefined;
   const cancel = () => allowNavigation(() => navigate(listPath));
@@ -341,23 +376,42 @@ export function RegisterMCPServer() {
       backLabel="Back to MCP servers"
       disableIcon
     >
-      {step === "details" ? (
-        <Stack spacing={2.5} sx={{ mt: -2, maxWidth: { lg: "66%" } }}>
-          {detailsForm}
-          <Stack direction="row" spacing={1}>
-            <Button variant="outlined" onClick={() => setStep("connect")}>
-              Back
-            </Button>
-            <Button
-              variant="contained"
-              disabled={!canRegister}
-              onClick={() => void handleRegister().catch(() => undefined)}
-            >
-              Register
-            </Button>
-          </Stack>
+      <Stack
+        spacing={2.5}
+        sx={{ mt: -2, maxWidth: { lg: "66%" }, display: step === "details" ? "flex" : "none" }}
+      >
+        {detailsForm}
+        {panels.map((panel) => {
+          const Panel = panel.component as unknown as ComponentType<MCPServerRegisterPanelProps>;
+          return (
+            <Panel
+              key={panel.moduleName}
+              orgId={orgId}
+              serverName={name}
+              onChange={panelChange[panel.moduleName]}
+            />
+          );
+        })}
+        <Stack direction="row" spacing={1}>
+          <Button variant="outlined" onClick={() => setStep("connect")}>
+            Back
+          </Button>
+          <Button
+            variant="contained"
+            disabled={!canRegister}
+            onClick={() => {
+              setRegistering(true);
+              void handleRegister()
+                .catch(() => undefined)
+                .finally(() => setRegistering(false));
+            }}
+            startIcon={registering ? <CircularProgress size={16} /> : undefined}
+          >
+            Register
+          </Button>
         </Stack>
-      ) : (
+      </Stack>
+      {step === "connect" && (
         <Grid container spacing={3} alignItems="flex-start" sx={{ mt: -2 }}>
           <Grid size={{ xs: 12, md: 6, lg: 5 }}>
             <Stack spacing={2.5}>

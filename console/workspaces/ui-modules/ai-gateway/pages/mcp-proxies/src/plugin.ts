@@ -24,6 +24,7 @@ import { useFeatureManagement } from "@agent-management-platform/feature-managem
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
+  PLUGIN_MOUNT_POINTS,
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { Waypoints } from "@wso2/oxygen-ui-icons-react";
@@ -33,6 +34,9 @@ const orgNav = absoluteRouteMap.children.org.children;
 
 /** MCP proxies are shown to users who can read them. */
 const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
+
+/** Offering to create a proxy needs proxy write access. */
+const useMCPProxiesWrite = () => useFeatureManagement().hasAccess("mcp_proxy_write");
 
 export const mcpProxiesPlugin: PluginManifest = {
   id: "mcp-proxies",
@@ -51,11 +55,19 @@ export const mcpProxiesPlugin: PluginManifest = {
     },
     {
       type: "route",
-      id: "llm-proxies",
+      id: "a2a-proxies",
       level: "org",
-      path: orgNav.llmProxies.path + "/*",
+      path: orgNav.a2aProxies.path + "/*",
       load: () =>
-        import("./index").then((m) => ({ default: m.LLMProxiesOrganization as ComponentType })),
+        import("./index").then((m) => ({ default: m.A2AProxiesOrganization as ComponentType })),
+    },
+    {
+      type: "panel",
+      id: "route-through-gateway",
+      mountPoint: PLUGIN_MOUNT_POINTS.mcpServerRegister,
+      useActivation: useMCPProxiesWrite,
+      load: () =>
+        import("./index").then((m) => ({ default: m.RouteThroughGatewayPanel as ComponentType })),
     },
     {
       type: "nav-item",
@@ -66,7 +78,7 @@ export const mcpProxiesPlugin: PluginManifest = {
       label: "Proxies",
       icon: Waypoints,
       route: orgNav.mcpProxies,
-      activePaths: [orgNav.llmProxies.wildPath],
+      activePaths: [orgNav.a2aProxies.wildPath],
       useActivation: useMCPProxiesRead,
     },
   ],

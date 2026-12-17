@@ -20,17 +20,17 @@ import { PageLayout, StateNotice } from "@agent-management-platform/views";
 import { Network } from "@wso2/oxygen-ui-icons-react";
 import { ProxiesTabs } from "./subComponents/ProxiesTabs";
 
-export function LLMProxiesOrganization() {
+export function A2AProxiesOrganization() {
   return (
     <PageLayout title="Proxies" disableIcon>
-      <ProxiesTabs active="llm" />
+      <ProxiesTabs active="a2a" />
       <StateNotice
         icon={Network}
-        title="LLM proxies are coming soon"
-        description="Serve LLM providers through the AI Gateway, with their own policies and keys."
+        title="A2A proxies are coming soon"
+        description="Serve A2A agents through the AI Gateway, with their own policies and keys."
       />
     </PageLayout>
   );
 }
 
-export default LLMProxiesOrganization;
+export default A2AProxiesOrganization;
