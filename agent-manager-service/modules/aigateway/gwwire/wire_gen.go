@@ -8,6 +8,7 @@ package gwwire
 
 import (
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/wire"
@@ -72,7 +73,8 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	mcpProxyEndpointRepository := gwrepo.NewMCPProxyEndpointRepository(db)
 	mcpProxyScopeRepository := gwrepo.NewMCPProxyScopeRepository(db)
 	identityDirectory := gwsvc.NewIdentityDirectory()
-	mcpProxyService := ProvideMCPProxyService(db, mcpProxyRepository, mcpProxyEndpointRepository, deploymentRepository, gatewayRepository, envAgentMCPMappingRepository, agentConfigurationRepository, gatewayEventsService, apiKeyRepository, logger, store, mcpProxyScopeRepository, identityDirectory, core, mcpProxyKind, coreAPI, subscriptionPlans, importGuard)
+	policyHubClient := ProvidePolicyHubClient(settings)
+	mcpProxyService := ProvideMCPProxyService(db, mcpProxyRepository, mcpProxyEndpointRepository, deploymentRepository, gatewayRepository, envAgentMCPMappingRepository, agentConfigurationRepository, gatewayEventsService, apiKeyRepository, logger, store, mcpProxyScopeRepository, identityDirectory, core, mcpProxyKind, coreAPI, subscriptionPlans, policyHubClient, importGuard)
 	llmProxyDeploymentService := ProvideLLMProxyDeploymentService(txRunner, deploymentRepository, llmProxyRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core, llmProxyKind, projectNamer, importGuard)
 	llmProxyAPIKeyService := gwsvc.NewLLMProxyAPIKeyService(llmProxyRepository, gatewayRepository, gatewayEventsService, apiKeyRepository, coreAPI)
 	llmProviderAPIKeyService := gwsvc.NewLLMProviderAPIKeyService(llmProviderRepository, gatewayRepository, gatewayEventsService, apiKeyRepository)
@@ -84,7 +86,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	llmProviderTemplateNotifier := gwsvc.NewLLMProviderTemplateNotifier(gatewayRepository, gatewayEventsService)
 	llmProviderTemplateConfigService := ProvideLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI, importGuard, llmProviderTemplateNotifier)
 	artifactRepository := ProvideArtifactRepository(db, store)
-	llmProviderService := ProvideLLMProviderService(db, llmProviderRepository, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService, importGuard)
+	llmProviderService := ProvideLLMProviderService(db, llmProviderRepository, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService, policyHubClient, importGuard)
 	llmProviderDeploymentService := ProvideLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core, importGuard)
 	permissions := gwsvc.NewPermissions()
 	llmController := gwctl.NewLLMController(llmProviderTemplateConfigService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, coreAPI, permissions)
@@ -209,7 +211,7 @@ var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardRe
 	ProvideImportGuard,
 	ProvideLLMProviderTemplateConfigService, gwsvc.NewLLMProviderTemplateNotifier, ProvideLLMProviderService,
 	ProvideLLMProxyService,
-	ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, ProvideLLMProxyDeploymentService, gwsvc.NewProjectNamer, ProvideMCPProxyService, gwsvc.NewAgentCatalog, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), gwsvc.NewNotifications, gwsvc.NewMCPProbe, wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, gwsvc.NewMCPProxyIssuerService, wire.Bind(new(gwsvc.MCPProxyIssuerProxies), new(*gwsvc.MCPProxyService)), gwrepo.NewMCPProxyIssuerRepository, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources,
+	ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, ProvideLLMProxyDeploymentService, gwsvc.NewProjectNamer, ProvideMCPProxyService, gwsvc.NewAgentCatalog, ProvidePolicyHubClient, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), gwsvc.NewNotifications, gwsvc.NewMCPProbe, wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, gwsvc.NewMCPProxyIssuerService, wire.Bind(new(gwsvc.MCPProxyIssuerProxies), new(*gwsvc.MCPProxyService)), gwrepo.NewMCPProxyIssuerRepository, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources,
 	ProvideArtifactImportService, gwsvc.NewBudgetService, gwsvc.NewBudgetGateways, wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)), gwsvc.NewBudgetWarningService, gwsvc.NewCostService, wire.Bind(new(gwsvc.CostRecorder), new(gwsvc.CostService)), gwsvc.NewPricingService,
 )
 
@@ -222,6 +224,12 @@ func ProvideSpanKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logg
 
 // ProvideManagedResources is the module's managed-resources API, which the core binds to the module.
 func ProvideManagedResources(core modkit.CoreAPI) modkit.ManagedResources { return core.Managed() }
+
+// ProvidePolicyHubClient builds the cached public policy hub client. An empty
+// base URL (POLICY_HUB_BASE_URL=none) disables the hub.
+func ProvidePolicyHubClient(s gwconfig.Settings) gwsvc.PolicyHubClient {
+	return gwsvc.NewPolicyHubClient(s.PolicyHub.BaseURL, 10*time.Minute, 3*time.Second, &http.Client{})
+}
 
 // ProvideGatewayManifestCacheBackend builds the gateway-manifest cache backend the settings select (gwconfig.Load
 // has refused any other). Not part of the wire provider sets: the cache is a package-level backend (see
@@ -349,10 +357,10 @@ func ProvideLLMProviderService(
 	db *gorm.DB, providerRepo gwrepo.LLMProviderRepository, proxyRepo gwrepo.LLMProxyRepository,
 	artifactRepo gwrepo.ArtifactRepository, gatewayRepo gwrepo.GatewayRepository,
 	deploymentRepo gwrepo.DeploymentRepository, agentMappingRepo gwrepo.EnvAgentModelMappingRepository,
-	apiKeyService *gwsvc.LLMProviderAPIKeyService, guard *gwsvc.ImportGuard,
+	apiKeyService *gwsvc.LLMProviderAPIKeyService, policyHub gwsvc.PolicyHubClient, guard *gwsvc.ImportGuard,
 ) *gwsvc.LLMProviderService {
 	return gwsvc.NewLLMProviderService(db, providerRepo, proxyRepo, artifactRepo, gatewayRepo, deploymentRepo,
-		agentMappingRepo, apiKeyService).WithImportGuard(guard)
+		agentMappingRepo, apiKeyService, policyHub).WithImportGuard(guard)
 }
 
 // ProvideArtifactImportService builds the import service, which syncs the proxies over a provider an import changes.
@@ -404,11 +412,12 @@ func ProvideMCPProxyService(
 	envMCPMappingRepo gwrepo.EnvAgentMCPMappingRepository, agentConfigRepo gwrepo.AgentConfigurationRepository,
 	events *gwsvc.GatewayEventsService, apiKeyRepo gwrepo.APIKeyRepository, logger *slog.Logger, secrets modkit.Secrets,
 	scopeRepo gwrepo.MCPProxyScopeRepository, resolver identityv1.Directory, core *reconcile.Core,
-	kind *gwsvc.MCPProxyKind, ocClient modkit.CoreAPI, plans *gwsvc.SubscriptionPlans, guard *gwsvc.ImportGuard,
+	kind *gwsvc.MCPProxyKind, ocClient modkit.CoreAPI, plans *gwsvc.SubscriptionPlans,
+	policyHub gwsvc.PolicyHubClient, guard *gwsvc.ImportGuard,
 ) *gwsvc.MCPProxyService {
 	return gwsvc.NewMCPProxyService(db, repo, endpointRepo, deploymentRepo, gatewayRepo, envMCPMappingRepo,
-		agentConfigRepo, events, apiKeyRepo, logger, secrets, scopeRepo, resolver, core, kind, ocClient, plans).
-		WithImportGuard(guard)
+		agentConfigRepo, events, apiKeyRepo, logger, secrets, scopeRepo, resolver, core, kind, ocClient, plans,
+		policyHub).WithImportGuard(guard)
 }
 
 // ProvidePlatformGatewayService makes each new gateway-environment mapping place the environment's artifacts, and

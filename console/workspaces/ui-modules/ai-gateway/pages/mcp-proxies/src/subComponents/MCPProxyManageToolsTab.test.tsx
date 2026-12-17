@@ -122,7 +122,7 @@ beforeEach(() => {
   hoisted.canWrite = true;
   hoisted.panel = null;
   hoisted.catalog = {
-    data: { data: [{ name: "mcp-acl-list", version: "v2", displayName: "ACL" }] },
+    data: { data: [{ name: "mcp-acl-list", version: "v2.0.0", savedVersion: "v2", displayName: "ACL", status: "installed" }] },
     isLoading: false,
   };
   onUpdate.mockReset().mockResolvedValue({});
@@ -232,7 +232,7 @@ describe("MCPProxyManageToolsTab", () => {
 
   it.each([
     ["isn't listed", []],
-    ["is listed as one the gateways don't run", [{ name: "mcp-acl-list", version: "v2", unavailableReason: "x" }]],
+    ["is listed as one the gateways don't run", [{ name: "mcp-acl-list", version: "v2", status: "not_installed" }]],
   ])("warns and refuses to save when the ACL policy %s", (_n, data) => {
     hoisted.catalog = { data: { data }, isLoading: false };
     renderTab();

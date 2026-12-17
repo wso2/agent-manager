@@ -35,6 +35,67 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
+// fakePolicyHubClient is a canned PolicyHubClient.
+type fakePolicyHubClient struct {
+	policies []HubPolicy
+	ok       bool
+}
+
+func (f fakePolicyHubClient) Snapshot(_ context.Context) ([]HubPolicy, bool) {
+	return f.policies, f.ok
+}
+
+// undeployedProviderFixture is a provider with no placements and one managed gateway
+// reporting the given policies.
+func undeployedProviderFixture(policies ...map[string]interface{}) *LLMProviderService {
+	provider := &gwmodels.LLMProvider{UUID: uuid.New()}
+	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) { return provider, nil },
+	}
+	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
+		PlacedGatewaysFunc: func(_ context.Context, _ string, _ uuid.UUID) ([]string, error) { return []string{}, nil },
+	}
+	gatewayRepo := &gwrepomocks.GatewayRepositoryMock{
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{catalogGateway("managed", policies...)}, nil
+		},
+	}
+	return &LLMProviderService{providerRepo: providerRepo, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo}
+}
+
+func TestListAvailableLLMPolicies_UndeployedProviderUsesOrgManagedScope(t *testing.T) {
+	svc := undeployedProviderFixture(map[string]interface{}{"name": "word-count-guardrail", "version": "v1.0.0"})
+	svc.policyHub = fakePolicyHubClient{ok: true, policies: []HubPolicy{
+		{Name: "word-count-guardrail", Version: "v1.0.0", Categories: []string{"Guardrails"}},
+		{Name: "pii-masking", Version: "v1.0.0", Categories: []string{"Guardrails"}},
+	}}
+
+	resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", uuid.New().String())
+
+	require.NoError(t, err)
+	assert.Equal(t, gwmodels.PolicyAvailabilityScopeOrgManaged, resp.AvailabilityScope)
+	assert.True(t, resp.HubAvailable)
+	require.Len(t, resp.List, 2)
+	assert.Equal(t, int32(2), resp.Count)
+	assert.Equal(t, "word-count-guardrail", resp.List[0].Name)
+	assert.Equal(t, gwmodels.PolicyCatalogStatusInstalled, resp.List[0].Status)
+	assert.Equal(t, "pii-masking", resp.List[1].Name)
+	assert.Equal(t, gwmodels.PolicyCatalogStatusNotInstalled, resp.List[1].Status)
+}
+
+func TestListAvailableLLMPolicies_HubUnavailable(t *testing.T) {
+	svc := undeployedProviderFixture(map[string]interface{}{"name": "word-count-guardrail", "version": "v1.0.0"})
+	svc.policyHub = fakePolicyHubClient{ok: false}
+
+	resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", uuid.New().String())
+
+	require.NoError(t, err)
+	assert.False(t, resp.HubAvailable)
+	require.Len(t, resp.List, 1)
+	assert.Equal(t, "word-count-guardrail", resp.List[0].Name)
+	assert.Equal(t, gwmodels.PolicyCatalogStatusInstalled, resp.List[0].Status)
+}
+
 // -----------------------------------------------------------------------------
 // ListAvailableLLMPolicies — surfaces full gateway-reported guardrail definitions
 // for the console, replacing the external policy-hub catalog for LLM guardrails.
@@ -54,7 +115,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_NilGatewayRepoReturnsEmpty(
 
 func TestLLMProviderService_ListAvailableLLMPolicies_SurfacesFullDefinitions(t *testing.T) {
 	repo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{
 				gatewayWithLLMPolicyManifest(map[string]interface{}{
 					"name":        "word-count-guardrail",
@@ -87,7 +148,7 @@ func TestLLMProviderService_ListAvailableLLMPolicies_SurfacesFullDefinitions(t *
 
 func TestLLMProviderService_ListAvailableLLMPolicies_IntersectsAcrossActiveGateways(t *testing.T) {
 	repo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{
 				gatewayWithLLMPolicyManifest(
 					map[string]interface{}{"name": "shared-guardrail", "version": "v1"},
@@ -104,13 +165,24 @@ func TestLLMProviderService_ListAvailableLLMPolicies_IntersectsAcrossActiveGatew
 	resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", "")
 
 	require.NoError(t, err)
-	require.Len(t, resp.List, 1)
-	assert.Equal(t, "shared-guardrail", resp.List[0].Name)
+	// Only the shared policy is installed; the one on a single gateway is listed as a disabled row.
+	var installed, notInstalled []string
+	for _, item := range resp.List {
+		if item.Status == gwmodels.PolicyCatalogStatusInstalled {
+			installed = append(installed, item.Name)
+		} else {
+			notInstalled = append(notInstalled, item.Name)
+		}
+	}
+	assert.Equal(t, []string{"shared-guardrail"}, installed)
+	assert.Equal(t, []string{"only-on-first-gateway"}, notInstalled)
 }
 
 func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(t *testing.T) {
 	providerUUID := uuid.New()
 	provider := &gwmodels.LLMProvider{UUID: providerUUID}
+	deployed := gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "deployed-policy", "version": "v1"})
+	deployed.UUID, deployed.OUID = uuid.New(), "org-uuid"
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
@@ -120,16 +192,12 @@ func TestLLMProviderService_ListAvailableLLMPolicies_ScopesToProviderDeployment(
 	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
 		PlacedGatewaysFunc: func(_ context.Context, orgUUID string, artifactUUID uuid.UUID) ([]string, error) {
 			assert.Equal(t, providerUUID, artifactUUID)
-			return []string{"gw-1"}, nil
+			return []string{deployed.UUID.String()}, nil
 		},
 	}
 	gatewayRepo := &gwrepomocks.GatewayRepositoryMock{
-		GetByUUIDFunc: func(_ string) (*gwmodels.Gateway, error) {
-			gw := gatewayWithLLMPolicyManifest(
-				map[string]interface{}{"name": "deployed-policy", "version": "v1"},
-			)
-			gw.OUID = "org-uuid"
-			return gw, nil
+		GetByOrganizationIDFunc: func(context.Context, string) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{deployed}, nil
 		},
 	}
 	svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo}
@@ -262,7 +330,7 @@ func TestUniqueGatewayIDs(t *testing.T) {
 // guardrails; the list leaves them out, for the console and MCP tools alike.
 func TestLLMProviderService_ListAvailableLLMPolicies_LeavesOutNonGuardrails(t *testing.T) {
 	repo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{
 				gatewayWithLLMPolicyManifest(
 					map[string]interface{}{"name": "word-count-guardrail", "version": "v1"},
@@ -291,24 +359,25 @@ func TestIsGuardrailPolicy(t *testing.T) {
 	assert.False(t, IsGuardrailPolicy("model-round-robin"))
 }
 
-// ListDeployableLLMPolicies: the catalog a provider's guardrails are checked
-// against, chosen by placement, not by whether the provider's list is empty.
-func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {
+// ListAvailableLLMPolicies with a provider: the catalog a provider's guardrails
+// are checked against, chosen by placement, not by whether the provider's list
+// is empty.
+func TestLLMProviderService_ListAvailableLLMPolicies_ByPlacement(t *testing.T) {
 	providerUUID := uuid.New()
+	providerGateway := gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "cors", "version": "v1"})
+	providerGateway.UUID, providerGateway.OUID = uuid.New(), "org-uuid"
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
 		GetByUUIDFunc: func(_ context.Context, _ string, _ string) (*gwmodels.LLMProvider, error) {
 			return &gwmodels.LLMProvider{UUID: providerUUID}, nil
 		},
 	}
 	orgGateways := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			return []*gwmodels.Gateway{gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "word-count", "version": "v1"})}, nil
 		},
 		// The provider's own gateway reports only a policy that is not a guardrail.
-		GetByUUIDFunc: func(_ string) (*gwmodels.Gateway, error) {
-			gw := gatewayWithLLMPolicyManifest(map[string]interface{}{"name": "cors", "version": "v1"})
-			gw.OUID = "org-uuid"
-			return gw, nil
+		GetByOrganizationIDFunc: func(_ context.Context, _ string) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{providerGateway}, nil
 		},
 	}
 	placedOn := func(gateways ...string) *gwrepomocks.DeploymentRepositoryMock {
@@ -322,17 +391,20 @@ func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {
 
 	t.Run("placed on no gateway: the org's catalog", func(t *testing.T) {
 		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: placedOn()}
-		resp, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
 		require.NoError(t, err)
+		assert.Equal(t, gwmodels.PolicyAvailabilityScopeOrgManaged, resp.AvailabilityScope)
 		require.Len(t, resp.List, 1)
 		assert.Equal(t, "word-count", resp.List[0].Name)
 	})
 
 	t.Run("placed on gateways reporting no guardrails: empty, not the org's", func(t *testing.T) {
-		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: placedOn("gw-a")}
-		resp, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: placedOn(providerGateway.UUID.String())}
+		resp, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
 		require.NoError(t, err)
-		assert.Empty(t, resp.List)
+		assert.Equal(t, gwmodels.PolicyAvailabilityScopeDeployed, resp.AvailabilityScope)
+		assert.True(t, resp.AvailabilityKnown)
+		assert.Empty(t, resp.List, "cors is left out and the org's word-count is not borrowed")
 	})
 
 	t.Run("placement lookup fails", func(t *testing.T) {
@@ -342,7 +414,7 @@ func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {
 			},
 		}
 		svc := &LLMProviderService{providerRepo: providerRepo, gatewayRepo: orgGateways, deploymentRepo: deployments}
-		_, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		_, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
 		require.Error(t, err)
 	})
 
@@ -353,7 +425,7 @@ func TestLLMProviderService_ListDeployableLLMPolicies(t *testing.T) {
 			},
 		}
 		svc := &LLMProviderService{providerRepo: missing, gatewayRepo: orgGateways, deploymentRepo: placedOn()}
-		_, err := svc.ListDeployableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
+		_, err := svc.ListAvailableLLMPolicies(context.Background(), "org-uuid", providerUUID.String())
 		require.ErrorIs(t, err, gwerr.ErrLLMProviderNotFound)
 	})
 }

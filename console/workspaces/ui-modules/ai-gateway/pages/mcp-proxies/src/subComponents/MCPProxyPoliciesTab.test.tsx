@@ -37,18 +37,21 @@ type SectionProps = {
   onReorder: (next: Selection[]) => void;
   readOnly: boolean;
   filterPolicies: (items: { name: string }[]) => { name: string }[];
-  getPolicyDefinitionVersion: (policy: { version: string; policyHubVersion?: string }) => string;
-  getPolicyUnavailableReason: (policy: { unavailableReason?: string }) => string | undefined;
+  matchApplied: (applied: Selection, item: { name: string; version: string }) => boolean;
 };
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
   section: null as SectionProps | null,
+  catalogArgs: [] as unknown[],
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useMCPPoliciesCatalog: () => ({ data: { data: [] }, isLoading: false, error: null }),
+  useMCPPoliciesCatalog: (...args: unknown[]) => {
+    hoisted.catalogArgs = args;
+    return { data: { data: [] }, isLoading: false, error: null };
+  },
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
@@ -88,6 +91,8 @@ const renderTab = (managed?: ManagedStatus) =>
       selectedEndpointId="primary"
       orgName="acme"
       managed={managed}
+      proxyId="orders"
+      environmentUuid="env-1"
       onUpdate={onUpdate}
       isUpdating={false}
     />,
@@ -109,7 +114,12 @@ describe("MCPProxyPoliciesTab", () => {
     expect(hoisted.section!.readOnly).toBe(false);
   });
 
-  it("hides managed policies from the catalog and prefers the hub version", () => {
+  it("scopes the catalog to the proxy and environment", () => {
+    renderTab();
+    expect(hoisted.catalogArgs).toEqual(["acme", "orders", "env-1", "primary"]);
+  });
+
+  it("hides managed policies from the catalog and matches saved policies by name and major", () => {
     renderTab();
 
     expect(
@@ -119,13 +129,10 @@ describe("MCPProxyPoliciesTab", () => {
         { name: "rate-limit" },
       ]),
     ).toEqual([{ name: "rate-limit" }]);
-    expect(
-      hoisted.section!.getPolicyDefinitionVersion({ version: "v1", policyHubVersion: "1.2.0" }),
-    ).toBe("1.2.0");
-    expect(hoisted.section!.getPolicyDefinitionVersion({ version: "v1" })).toBe("v1");
-    expect(hoisted.section!.getPolicyUnavailableReason({ unavailableReason: "not on the gateways" }))
-      .toBe("not on the gateways");
-    expect(hoisted.section!.getPolicyUnavailableReason({})).toBeUndefined();
+    const saved = { name: "rate-limit", version: "v1" };
+    expect(hoisted.section!.matchApplied(saved, { name: "rate-limit", version: "v1.2.0" })).toBe(true);
+    expect(hoisted.section!.matchApplied(saved, { name: "rate-limit", version: "v2.0.0" })).toBe(false);
+    expect(hoisted.section!.matchApplied(saved, { name: "other", version: "v1.0.0" })).toBe(false);
   });
 
   it("appends a newly added policy", () => {

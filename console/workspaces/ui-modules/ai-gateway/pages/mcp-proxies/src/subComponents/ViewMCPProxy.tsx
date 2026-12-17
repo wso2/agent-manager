@@ -356,6 +356,14 @@ export function ViewMCPProxy() {
   // bindings and per-env deployment status are surfaced separately as chips.
   const selectedConfig: MCPEndpointConfig | undefined = selectedEndpoint;
 
+  // The tabs scope the policy catalog to the selected endpoint's gateways, and further to
+  // one environment's when the endpoint is bound to exactly one. Only a project proxy's
+  // endpoint has environment bindings; one bound to several stays endpoint-wide.
+  const selectedPolicyEnvironmentUuid =
+    selectedEndpoint?.environments?.length === 1
+      ? selectedEndpoint.environments[0].environmentUuid
+      : undefined;
+
   // One chip per gateway the selected endpoint is placed on, with the state the server
   // reports there (Deploying, Deployed, Failed, ...). Read straight from the document's
   // status, so it needs no gateway list and shows a failed deploy as failed.
@@ -697,6 +705,8 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
+                      proxyId={routeProxyId}
+                      environmentUuid={selectedPolicyEnvironmentUuid}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
@@ -725,6 +735,8 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
+                      proxyId={routeProxyId}
+                      environmentUuid={selectedPolicyEnvironmentUuid}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
@@ -744,6 +756,8 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       selectedEndpointId={selectedEndpointId}
                       orgName={orgId}
+                      proxyId={routeProxyId}
+                      environmentUuid={selectedPolicyEnvironmentUuid}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
                       managed={proxy?.managed}

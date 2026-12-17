@@ -26,6 +26,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 // failingPublishing is a PublishingService whose every operation fails with err.
@@ -121,7 +123,8 @@ func TestPublishingRoutesReportServiceErrors(t *testing.T) {
 		"GET " + base + "/publication", "GET " + base + "/publication/definition",
 		"GET " + base + "/publication/synced-definition",
 		"GET " + base + "/publication/thumbnail", "GET " + base + "/publication/landing-page",
-		"POST " + base + "/publish", "POST " + base + "/deprecate", "POST " + base + "/unpublish",
+		"POST " + base + "/change-status?action=PUBLISH", "POST " + base + "/change-status?action=UNPUBLISH",
+		"POST " + base + "/change-status?action=DEPRECATE",
 		"GET /mcp-proxies/deepwiki/publications",
 	} {
 		t.Run(route, func(t *testing.T) {
@@ -132,4 +135,55 @@ func TestPublishingRoutesReportServiceErrors(t *testing.T) {
 			assert.JSONEq(t, `{"code":"module_disabled","module":"ai-gateway","message":"The ai-gateway module is not on in this deployment."}`, w.Body.String())
 		})
 	}
+}
+
+// recordedEvent is the event scope of a request, as the module host gives it to a route that
+// raises a webhook event.
+type recordedEvent struct{ data map[string]any }
+
+func (e *recordedEvent) EventEnvironment(string)          {}
+func (e *recordedEvent) EventProject(string)              {}
+func (e *recordedEvent) EventData(key string, value any)  { e.data[key] = value }
+func (e *recordedEvent) EventAlso(string, map[string]any) {}
+
+// change-status needs a known action, refused before the service is asked; a known one is named
+// on the route's audit record and webhook event.
+func TestChangeStatusAction(t *testing.T) {
+	mux := http.NewServeMux()
+	// Any call to the service answers 412, so a refused action can't be mistaken for one that ran.
+	RegisterMCPRoutes(muxRouter{mux}, NewMCPController(failingPublishing{err: ErrListingChanged}))
+	const path = "/ai-hubs/partners/mcp-proxies/deepwiki/change-status"
+	send := func(query string) (*httptest.ResponseRecorder, *recordedAudit, *recordedEvent) {
+		audit, event := &recordedAudit{details: map[string]any{}}, &recordedEvent{data: map[string]any{}}
+		r := httptest.NewRequest(http.MethodPost, path+query, nil)
+		r = r.WithContext(modkit.WithEventScope(modkit.WithAuditScope(r.Context(), audit), event))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w, audit, event
+	}
+	for _, query := range []string{"", "?action=", "?action=publish", "?action=REPUBLISH", "?action=%20PUBLISH"} {
+		w, audit, _ := send(query)
+		assert.Equal(t, http.StatusBadRequest, w.Code, query)
+		assert.Contains(t, w.Body.String(), "PUBLISH, UNPUBLISH or DEPRECATE", query)
+		assert.Empty(t, audit.details, query)
+	}
+	for _, action := range []string{"PUBLISH", "UNPUBLISH", "DEPRECATE"} {
+		w, audit, event := send("?action=" + action)
+		assert.Equal(t, http.StatusPreconditionFailed, w.Code, action)
+		assert.Equal(t, action, audit.details["action"], action)
+		assert.Equal(t, action, event.data["action"], action)
+	}
+}
+
+// An agent's change-status checks the project first, as every agent route does, then the action.
+func TestAgentChangeStatusChecksTheProjectThenTheAction(t *testing.T) {
+	f := newAgentFixture(t)
+	mux := f.agentRoutes()
+	w := serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?action=PUBLISH", ""))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "project")
+	w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/change-status?project=finance&action=RETIRE", ""))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "PUBLISH, UNPUBLISH or DEPRECATE")
+	assert.Empty(t, f.agents.asked, "the catalog is not asked")
 }

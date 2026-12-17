@@ -18,7 +18,10 @@
 # GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
 # ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
-# when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001).
+# when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001);
+# GATEWAY_POLICY_DEFINITIONS_PATH (./default-policies: the directory the
+# controller reads policy definitions from, and so the policies it reports to
+# Agent Manager; ./policies for a custom-built controller image).
 set -eu
 umask 077
 
@@ -29,6 +32,7 @@ GATEWAY_LISTENER_PORT=${GATEWAY_LISTENER_PORT:-19080}
 GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER:-}
 GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER%/}
 GATEWAY_THUNDER_JWKS_URL=${GATEWAY_THUNDER_JWKS_URL:-}
+GATEWAY_POLICY_DEFINITIONS_PATH=${GATEWAY_POLICY_DEFINITIONS_PATH:-./default-policies}
 
 fail() { echo "gateway-config: $*" >&2; exit 1; }
 
@@ -115,7 +119,8 @@ else
 fi
 GATEWAY_ADMIN_PASSWORD=$(cat "$password_file")
 export GATEWAY_CONTROLPLANE_HOST GATEWAY_CONTROLPLANE_INSECURE GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
-  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
+  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD \
+  GATEWAY_POLICY_DEFINITIONS_PATH
 
 # {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
 # value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The

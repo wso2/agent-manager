@@ -127,18 +127,19 @@ func TestGatewayManifestPushDoesNotLeakAcrossOrgs(t *testing.T) {
 		policyManifest("mcp-auth", "v1", "mcp-authz", "v1", "injected-policy", "v1")))
 
 	repo := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(opts gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, opts gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 			require.Equal(t, "org-b", opts.OrganizationID)
 			return []*gwmodels.Gateway{ours}, nil
 		},
 	}
 
-	llm, err := intersectActiveGatewayLLMPolicies(repo, "org-b")
+	llm, err := activeGatewayPolicies(repo, "org-b")
 	require.NoError(t, err)
 	require.Len(t, llm, 1)
 	require.Contains(t, llm, "word-count-guardrail\x00v1")
 
-	mcp, err := (&MCPProxyService{gatewayRepo: repo}).ListAvailableMCPPolicies(ctx, "org-b")
+	hub := fakePolicyHubClient{ok: true, policies: []HubPolicy{{Name: "word-count-guardrail", Version: "v1", Categories: []string{"MCP"}}}}
+	mcp, err := (&MCPProxyService{gatewayRepo: repo, policyHub: hub}).ListAvailableMCPPolicies(ctx, "org-b", "", "", "")
 	require.NoError(t, err)
 	require.Len(t, mcp.List, 1)
 	require.Equal(t, "word-count-guardrail", mcp.List[0].Name)

@@ -47,9 +47,7 @@ type AgentController interface {
 	ReplaceAgentDraftDefinition(w http.ResponseWriter, r *http.Request)
 	GetAgentPublication(w http.ResponseWriter, r *http.Request)
 	GetAgentPublicationDefinition(w http.ResponseWriter, r *http.Request)
-	PublishAgent(w http.ResponseWriter, r *http.Request)
-	UnpublishAgent(w http.ResponseWriter, r *http.Request)
-	DeprecateAgent(w http.ResponseWriter, r *http.Request)
+	ChangeAgentStatus(w http.ResponseWriter, r *http.Request)
 	ListAgentPublications(w http.ResponseWriter, r *http.Request)
 	GetAgentDraftThumbnail(w http.ResponseWriter, r *http.Request)
 	SaveAgentDraftThumbnail(w http.ResponseWriter, r *http.Request)
@@ -210,7 +208,27 @@ func (c *agentController) GetAgentPublicationDefinition(w http.ResponseWriter, r
 	httpx.WriteSuccessResponse(w, http.StatusOK, card)
 }
 
-func (c *agentController) PublishAgent(w http.ResponseWriter, r *http.Request) {
+// ChangeAgentStatus publishes, unpublishes or deprecates the agent's listing, as the action
+// query parameter says. A missing project is refused first, as on every agent route.
+func (c *agentController) ChangeAgentStatus(w http.ResponseWriter, r *http.Request) {
+	if _, _, _, ok := agentPath(w, r); !ok {
+		return
+	}
+	action, ok := statusAction(w, r)
+	if !ok {
+		return
+	}
+	switch action {
+	case StatusActionPublish:
+		c.publish(w, r)
+	case StatusActionUnpublish:
+		c.unpublish(w, r)
+	default:
+		c.deprecate(w, r)
+	}
+}
+
+func (c *agentController) publish(w http.ResponseWriter, r *http.Request) {
 	ouID, portal, agent, ok := agentPath(w, r)
 	if !ok {
 		return
@@ -233,7 +251,7 @@ func (c *agentController) PublishAgent(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteSuccessResponse(w, status, toAgentPublicationResponse(pub))
 }
 
-func (c *agentController) UnpublishAgent(w http.ResponseWriter, r *http.Request) {
+func (c *agentController) unpublish(w http.ResponseWriter, r *http.Request) {
 	ouID, portal, agent, ok := agentPath(w, r)
 	if !ok {
 		return
@@ -249,7 +267,7 @@ func (c *agentController) UnpublishAgent(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (c *agentController) DeprecateAgent(w http.ResponseWriter, r *http.Request) {
+func (c *agentController) deprecate(w http.ResponseWriter, r *http.Request) {
 	ouID, portal, agent, ok := agentPath(w, r)
 	if !ok {
 		return

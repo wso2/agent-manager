@@ -54,7 +54,7 @@ func TestRedeployMCPProxyQueuesNothingWhenAnArtifactFailsToRender(t *testing.T) 
 		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
 	}
 	svc := NewMCPProxyService(nil, repo, nil, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), gwtest.NewSecrets(),
-		nil, nil, core, kind, nil, nil)
+		nil, nil, core, kind, nil, nil, nil)
 
 	err := svc.RedeployMCPProxy(context.Background(), proxy, "ou-1")
 
@@ -90,7 +90,7 @@ func TestRedeployMCPProxyRereadsTheProxy(t *testing.T) {
 		},
 	}
 	svc := NewMCPProxyService(nil, repo, nil, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), gwtest.NewSecrets(),
-		nil, nil, core, kind, nil, nil)
+		nil, nil, core, kind, nil, nil, nil)
 
 	current = stored
 	assert.ErrorIs(t, svc.RedeployMCPProxy(context.Background(), read, "ou-1"), addedLoaded)

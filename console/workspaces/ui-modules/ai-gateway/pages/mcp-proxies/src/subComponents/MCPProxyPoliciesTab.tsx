@@ -18,8 +18,8 @@
 
 import { useCallback, useMemo } from "react";
 import {
+  normalizePolicyVersionToMajor,
   useMCPPoliciesCatalog,
-  type MCPPolicyDefinition,
 } from "@agent-management-platform/api-client";
 import type {
   ManagedStatus,
@@ -30,11 +30,13 @@ import type {
 import {
   managedLockReason,
   PolicyListSection,
+  type PolicyListSectionProps,
   type PolicySelection,
 } from "@agent-management-platform/shared-component";
 import { Alert, Stack } from "@wso2/oxygen-ui";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { MANAGED_MCP_POLICY_NAMES } from "../constants";
+import { applyPolicySelection } from "./mcpPolicySelection";
 
 function isManagedMCPPolicy(name: string): boolean {
   return MANAGED_MCP_POLICY_NAMES.includes(name);
@@ -62,10 +64,24 @@ function selectionsToMCPPolicies(
   }));
 }
 
+// MCP proxies save the major version (e.g. "v1") while the catalog lists the
+// exact gateway version, so saved policies are matched by name and major.
+const matchApplied: NonNullable<PolicyListSectionProps["matchApplied"]> = (
+  applied,
+  item,
+) =>
+  applied.name === item.name &&
+  normalizePolicyVersionToMajor(applied.version) ===
+    normalizePolicyVersionToMajor(item.version);
+
 export type MCPProxyPoliciesTabProps = {
   config: MCPEndpointConfig | undefined;
   selectedEndpointId: string;
   orgName?: string;
+  /** MCP proxy handle; scopes policy availability to the proxy's gateways. */
+  proxyId?: string;
+  /** Environment UUID; narrows policy availability to that environment's gateways. */
+  environmentUuid?: string;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
   /** Set when an AI Gateway manages the proxy; the tab is then read only. */
@@ -74,7 +90,10 @@ export type MCPProxyPoliciesTabProps = {
 
 export function MCPProxyPoliciesTab({
   config,
+  selectedEndpointId,
   orgName,
+  proxyId,
+  environmentUuid,
   onUpdate,
   isUpdating,
   managed,
@@ -83,10 +102,10 @@ export function MCPProxyPoliciesTab({
   // A proxy an AI Gateway manages is read only here.
   const canWrite = access.canWrite && !managed;
   const {
-    data: catalogData,
+    data: mcpCatalog,
     isLoading: isLoadingCatalog,
     error: catalogError,
-  } = useMCPPoliciesCatalog(orgName);
+  } = useMCPPoliciesCatalog(orgName, proxyId, environmentUuid, selectedEndpointId);
 
   // The selected environment's policies (all of them, including managed ones the
   // other tabs own). Edits are persisted immediately to that environment's block.
@@ -109,20 +128,7 @@ export function MCPProxyPoliciesTab({
 
   const replacePolicy = useCallback(
     (nextSelection: PolicySelection) => {
-      const nextPolicies = [...policies];
-      const existingPolicyIndex = nextPolicies.findIndex(
-        (policy) =>
-          policy.name === nextSelection.name &&
-          policy.version === nextSelection.version,
-      );
-      const mcpPolicy = selectionsToMCPPolicies([nextSelection])[0];
-
-      if (existingPolicyIndex >= 0) {
-        nextPolicies[existingPolicyIndex] = mcpPolicy;
-        onPoliciesChange(nextPolicies);
-      } else {
-        onPoliciesChange([...policies, mcpPolicy]);
-      }
+      onPoliciesChange(applyPolicySelection(policies, nextSelection));
     },
     [onPoliciesChange, policies],
   );
@@ -164,17 +170,12 @@ export function MCPProxyPoliciesTab({
         onRemove={removePolicy}
         onReorder={reorderPolicies}
         readOnly={!canWrite || isUpdating || !config}
-        catalogData={catalogData}
+        catalogData={mcpCatalog}
+        matchApplied={matchApplied}
         isLoadingCatalog={isLoadingCatalog}
         catalogError={catalogError}
         filterPolicies={(items) =>
           items.filter((policy) => !isManagedMCPPolicy(policy.name))
-        }
-        getPolicyDefinitionVersion={(policy) =>
-          (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
-        }
-        getPolicyUnavailableReason={(policy) =>
-          (policy as MCPPolicyDefinition).unavailableReason
         }
         title="Policies"
         description="Add policies to this server and drag to change their execution order."
@@ -189,7 +190,7 @@ export function MCPProxyPoliciesTab({
         catalogErrorLabel="Failed to load policies."
         emptySearchTitle="No policies match your search"
         emptyCatalogTitle="No policies available"
-        emptyCatalogDescription="The policy hub lists no MCP policies."
+        emptyCatalogDescription="No policies are available for this proxy's gateways."
       />
     </Stack>
   );
