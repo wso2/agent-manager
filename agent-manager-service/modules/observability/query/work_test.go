@@ -29,6 +29,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -102,18 +106,53 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 }
 
-// TestDeleteWithNoHandlerWaitsInAmpAPI: with no cleaner login no handler is set, so an agent.deleted message is left unconfirmed.
-func TestDeleteWithNoHandlerWaitsInAmpAPI(t *testing.T) {
+// TestMessageWithNoHandlerWaitsInAmpAPI: a kind of message no handler is set for is left unconfirmed, and logged.
+func TestMessageWithNoHandlerWaitsInAmpAPI(t *testing.T) {
 	f, c, logs := newFakeAmp(t)
 	run(t, c)
 	ws := f.accepted(t)
-	if err := ws.WriteJSON(agentDeleted("m1", "org-a", "x")); err != nil {
+	if err := ws.WriteJSON(work("m1")); err != nil {
 		t.Fatal(err)
 	}
-	f.silent(t, "a delete with no cleaner is not confirmed")
+	f.silent(t, "a message with no handler is not confirmed")
 	if !strings.Contains(logs.String(), "it waits in amp-api") {
-		t.Errorf("the unhandled delete was not logged:\n%s", logs.String())
+		t.Errorf("the unhandled message was not logged:\n%s", logs.String())
 	}
+}
+
+// TestAgentDeleteWithNoCleanerDropsTheMonitorsAndWaits: with no cleaner login, agent.deleted still drops the agent's
+// monitors, but is not confirmed, so it waits in amp-api for a cleaner login. Nothing is logged for it, and the next
+// connection handles it again.
+func TestAgentDeleteWithNoCleanerDropsTheMonitorsAndWaits(t *testing.T) {
+	ts := newTestSettings(t, planeDB(t))
+	m, other := futureMonitor(orgOne, 60), futureMonitor(orgOne, 60)
+	require.NoError(t, ts.copy(t, 1, obsproto.Settings{Monitors: []obsproto.Monitor{m, other}}))
+	gone := func(id string) func() bool {
+		return func() bool {
+			var n int64
+			return ts.db.Model(&monitorCopy{}).Where("id = ?", id).Count(&n).Error == nil && n == 0
+		}
+	}
+	f, c, logs := newFakeAmp(t)
+	c.Handle(obsproto.KindAgentDeleted, AgentDeletes(ts.Settings, nil))
+	run(t, c)
+	ws := f.accepted(t)
+	msg := agentDeleted("m1", orgOne, m.AgentID)
+	require.NoError(t, ws.WriteJSON(msg))
+	require.Eventually(t, gone(m.ID), 5*time.Second, 10*time.Millisecond, "the agent's monitor is dropped")
+	f.silent(t, "a delete with no cleaner is not confirmed")
+	assert.NotNil(t, ts.monitor(t, other.ID), "another agent's monitor stays")
+
+	again := m
+	again.ID = uuid.NewString()
+	require.NoError(t, ts.change(t, 2, monitorChange(again)))
+	_ = ws.Close()
+	ws = f.accepted(t)
+	require.NoError(t, ws.WriteJSON(msg))
+	require.Eventually(t, gone(again.ID), 5*time.Second, 10*time.Millisecond, "the next connection handles it again")
+	f.silent(t, "still not confirmed")
+	assert.NotContains(t, logs.String(), "handling a message from amp-api failed")
+	assert.NotContains(t, logs.String(), "it waits in amp-api")
 }
 
 // TestDeleterOverTheChannel: an agent.deleted message deletes the agent's spans and is confirmed, a failed delete is tried again, and a repeat deletes nothing twice.

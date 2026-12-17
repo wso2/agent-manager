@@ -951,6 +951,27 @@ func (e EvaluatorResponseType) Valid() bool {
 	}
 }
 
+// Defines values for EvaluatorScoreSummaryLevel.
+const (
+	EvaluatorScoreSummaryLevelAgent EvaluatorScoreSummaryLevel = "agent"
+	EvaluatorScoreSummaryLevelLlm   EvaluatorScoreSummaryLevel = "llm"
+	EvaluatorScoreSummaryLevelTrace EvaluatorScoreSummaryLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorScoreSummaryLevel enum.
+func (e EvaluatorScoreSummaryLevel) Valid() bool {
+	switch e {
+	case EvaluatorScoreSummaryLevelAgent:
+		return true
+	case EvaluatorScoreSummaryLevelLlm:
+		return true
+	case EvaluatorScoreSummaryLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EventDeliveryResponseStatus.
 const (
 	EventDeliveryResponseStatusDelivered EventDeliveryResponseStatus = "delivered"
@@ -1905,6 +1926,24 @@ const (
 func (e ModuleDisabledResponseCode) Valid() bool {
 	switch e {
 	case ModuleDisabledResponseCodeModuleDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorLatestRunStatus.
+const (
+	MonitorLatestRunStatusFailed  MonitorLatestRunStatus = "failed"
+	MonitorLatestRunStatusSuccess MonitorLatestRunStatus = "success"
+)
+
+// Valid indicates whether the value is a known member of the MonitorLatestRunStatus enum.
+func (e MonitorLatestRunStatus) Valid() bool {
+	switch e {
+	case MonitorLatestRunStatusFailed:
+		return true
+	case MonitorLatestRunStatusSuccess:
 		return true
 	default:
 		return false
@@ -4376,6 +4415,24 @@ type EvaluatorResponseLevel string
 // EvaluatorResponseType Python code, or a prompt an LLM judge answers.
 type EvaluatorResponseType string
 
+// EvaluatorScoreSummary defines model for EvaluatorScoreSummary.
+type EvaluatorScoreSummary struct {
+	// Aggregations "mean" is always present: a number from 0 to 1, or null when nothing was scored.
+	Aggregations map[string]interface{} `json:"aggregations"`
+
+	// Count Every trace or span the evaluator was given, skipped and failed ones included.
+	Count int `json:"count"`
+
+	// EvaluatorName The evaluator's display name in the monitor.
+	EvaluatorName string                     `json:"evaluatorName"`
+	FailedCount   int                        `json:"failedCount"`
+	Level         EvaluatorScoreSummaryLevel `json:"level"`
+	SkippedCount  int                        `json:"skippedCount"`
+}
+
+// EvaluatorScoreSummaryLevel defines model for EvaluatorScoreSummary.Level.
+type EvaluatorScoreSummaryLevel string
+
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
 	Delivered int `json:"delivered"`
@@ -6438,6 +6495,24 @@ type MonitorEvaluator struct {
 	Identifier string `json:"identifier"`
 }
 
+// MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is
+// absent until a run has ended. The monitor's other runs are read from observability-query.
+type MonitorLatestRun struct {
+	CompletedAt  time.Time `json:"completedAt"`
+	ErrorMessage *string   `json:"errorMessage,omitempty"`
+	Id           string    `json:"id"`
+
+	// Scores The run's totals for each evaluator.
+	Scores     []EvaluatorScoreSummary `json:"scores"`
+	StartedAt  *time.Time              `json:"startedAt,omitempty"`
+	Status     MonitorLatestRunStatus  `json:"status"`
+	TraceEnd   time.Time               `json:"traceEnd"`
+	TraceStart time.Time               `json:"traceStart"`
+}
+
+// MonitorLatestRunStatus defines model for MonitorLatestRun.Status.
+type MonitorLatestRunStatus string
+
 // MonitorListResponse defines model for MonitorListResponse.
 type MonitorListResponse struct {
 	Monitors []MonitorResponse `json:"monitors"`
@@ -6455,13 +6530,21 @@ type MonitorResponse struct {
 	Id          string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
-	IntervalMinutes *int    `json:"intervalMinutes,omitempty"`
-	Name            string  `json:"name"`
-	ProjectName     string  `json:"projectName"`
-	SamplingRate    float64 `json:"samplingRate"`
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
+	// absent until a run has ended. The monitor's other runs are read from observability-query.
+	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
+	Name      string            `json:"name"`
+
+	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
+	// while it is stopped, before its first run ends, and once that time has passed.
+	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
+	ProjectName  string     `json:"projectName"`
+	SamplingRate float64    `json:"samplingRate"`
 
 	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
-	// is Active.
+	// is Failed once the run over its window failed, and Active otherwise.
 	Status     MonitorResponseStatus `json:"status"`
 	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
 	TraceStart *time.Time            `json:"traceStart,omitempty"`
@@ -6469,7 +6552,7 @@ type MonitorResponse struct {
 }
 
 // MonitorResponseStatus A future monitor is Active while started and Suspended while stopped. A past monitor
-// is Active.
+// is Failed once the run over its window failed, and Active otherwise.
 type MonitorResponseStatus string
 
 // MonitorResponseType defines model for MonitorResponse.Type.
@@ -7468,6 +7551,9 @@ type ObservabilityOffset = int
 // ObservabilityProject defines model for ObservabilityProject.
 type ObservabilityProject = string
 
+// ObservabilityRunId defines model for ObservabilityRunId.
+type ObservabilityRunId = openapi_types.UUID
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
@@ -8442,6 +8528,12 @@ type GetMonitorParams struct {
 
 // UpdateMonitorParams defines parameters for UpdateMonitor.
 type UpdateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// RerunMonitorRunParams defines parameters for RerunMonitorRun.
+type RerunMonitorRunParams struct {
 	// Project The name of the agent's project.
 	Project ObservabilityProject `form:"project" json:"project"`
 }

@@ -79,7 +79,7 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	h := startHub(t, db, core, nil)
-	d := deletes{db: func() *gorm.DB { return db }, hub: h.hub, log: h.log}
+	d := deletes{db: func() *gorm.DB { return db }, copy: settingsCopy{db: func() *gorm.DB { return db }, hub: h.hub}, log: h.log}
 	ctx := context.Background()
 	for range 2 {
 		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
@@ -113,6 +113,7 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 
 	// The plane connects after the agents were deleted and is told of each, in order.
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p.fullCopy()
 	for _, r := range rows {
 		msg := p.next()
 		assert.Equal(t, r.ID, msg.ID)
@@ -160,15 +161,13 @@ func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }
 
-// TestAgentDeletedDeletesMonitorsTheHookLeft: agent.deleted deletes the monitors a failed delete hook left, and still tells the plane once.
+// TestAgentDeletedDeletesMonitorsTheHookLeft: agent.deleted deletes the monitors a failed delete hook left, tells the plane of each, and of the agent once.
 func TestAgentDeletedDeletesMonitorsTheHookLeft(t *testing.T) {
 	w := newEvalWorld(t)
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
 
-	db := func() *gorm.DB { return w.db }
-	log := slog.New(slog.DiscardHandler)
-	d := deletes{db: db, hub: newHub(db, log, nil), log: log}
+	d := deletes{db: w.rt.DB, copy: w.copy, log: slog.New(slog.DiscardHandler)}
 	for range 2 {
 		require.NoError(t, d.agentDeleted(context.Background(), agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
 	}
@@ -183,4 +182,9 @@ func TestAgentDeletedDeletesMonitorsTheHookLeft(t *testing.T) {
 	var n int64
 	require.NoError(t, w.db.Model(&planeMessage{}).Where("id = ?", agentDeletedID(orgA, agent1)).Count(&n).Error)
 	assert.Equal(t, int64(1), n, "the plane is told of the deleted agent, once")
+	// The two creates, then the deleted monitor's change before the agent's own message.
+	var kinds []string
+	require.NoError(t, w.db.Model(&planeMessage{}).Order("seq").Pluck("kind", &kinds).Error)
+	changed := obsproto.KindSettingChanged
+	assert.Equal(t, []string{changed, changed, changed, obsproto.KindAgentDeleted}, kinds)
 }

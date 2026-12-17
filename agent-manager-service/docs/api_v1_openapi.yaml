@@ -12970,6 +12970,36 @@ paths:
           $ref: "#/components/responses/ObservabilityResourceNotFound"
         "409":
           $ref: "#/components/responses/ObservabilityConflict"
+  /observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityRunId"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Run a monitor again over one of its runs' window
+      description: |
+        Asks the observability plane for a new run over the named run's time window, with
+        that run's evaluators and their settings. The request is passed to the plane as a
+        message, which waits while the plane is away; the plane skips it when it has no such
+        run, or when the monitor already has 5 runs waiting to start. Recorded in the audit
+        log as `monitor:rerun`.
+      operationId: rerunMonitorRun
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "202":
+          description: The rerun was passed to the plane
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
   /observability/judge-connection:
     get:
       x-amp-module: observability
@@ -13765,6 +13795,14 @@ components:
       description: The monitor's name.
       schema:
         type: string
+    ObservabilityRunId:
+      name: runId
+      in: path
+      required: true
+      description: The ID of one of the monitor's runs.
+      schema:
+        type: string
+        format: uuid
     ObservabilityEvaluatorIdentifier:
       name: identifier
       in: path
@@ -20312,10 +20350,73 @@ components:
           x-enum-varnames: [MonitorResponseStatusActive, MonitorResponseStatusSuspended, MonitorResponseStatusFailed, MonitorResponseStatusUnknown]
           description: |
             A future monitor is Active while started and Suspended while stopped. A past monitor
-            is Active.
+            is Failed once the run over its window failed, and Active otherwise.
+        latestRun:
+          $ref: "#/components/schemas/MonitorLatestRun"
+        nextRunTime:
+          type: string
+          format: date-time
+          description: |
+            When a started future monitor runs next, as its plane last reported; left out
+            while it is stopped, before its first run ends, and once that time has passed.
         createdAt:
           type: string
           format: date-time
+    MonitorLatestRun:
+      type: object
+      description: |
+        The last run of the monitor that observability-query reported, with its totals. It is
+        absent until a run has ended. The monitor's other runs are read from observability-query.
+      required: [id, traceStart, traceEnd, completedAt, status, scores]
+      properties:
+        id:
+          type: string
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [success, failed]
+          x-enum-varnames: [MonitorLatestRunStatusSuccess, MonitorLatestRunStatusFailed]
+        errorMessage:
+          type: string
+        scores:
+          type: array
+          maxItems: 50
+          description: The run's totals for each evaluator.
+          items:
+            $ref: "#/components/schemas/EvaluatorScoreSummary"
+    EvaluatorScoreSummary:
+      type: object
+      required: [evaluatorName, level, count, skippedCount, failedCount, aggregations]
+      properties:
+        evaluatorName:
+          type: string
+          description: The evaluator's display name in the monitor.
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [EvaluatorScoreSummaryLevelTrace, EvaluatorScoreSummaryLevelAgent, EvaluatorScoreSummaryLevelLlm]
+        count:
+          type: integer
+          description: Every trace or span the evaluator was given, skipped and failed ones included.
+        skippedCount:
+          type: integer
+        failedCount:
+          type: integer
+        aggregations:
+          type: object
+          additionalProperties: true
+          description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored.'
     MonitorListResponse:
       type: object
       required: [monitors, total]
