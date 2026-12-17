@@ -7797,7 +7797,7 @@ type UpstreamConfig struct {
 
 // UpstreamEndpoint defines model for UpstreamEndpoint.
 type UpstreamEndpoint struct {
-	// ApiVersion Provider API version sent with the requests Models make, e.g. Azure OpenAI's api-version (required for Azure OpenAI)
+	// ApiVersion Provider API version sent with the requests Models make, for a provider whose API takes one in each request
 	ApiVersion *string       `json:"apiVersion,omitempty"`
 	Auth       *UpstreamAuth `json:"auth,omitempty"`
 
