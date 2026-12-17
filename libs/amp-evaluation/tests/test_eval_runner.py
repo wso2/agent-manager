@@ -267,8 +267,19 @@ class TestMonitorFetchAndSamplePipeline:
         def always_one(trace: Trace) -> EvalResult:
             return EvalResult(score=1.0)
 
-        fetcher = _FakeFetcher(otel_traces)
-        fetcher.failed_trace_ids = {"gone-1", "gone-2"}
+        class _FetcherReportingFailuresWhileIterating(_FakeFetcher):
+            """Like TraceFetcher: starts each fetch with an empty failure set and adds
+            to it only while pages are read, so a count taken before iteration is 0."""
+
+            def fetch_traces(self, start_time, end_time):
+                self.calls.append((start_time, end_time))
+                self.failed_trace_ids = set()
+                for i, trace in enumerate(self._otel_traces):
+                    if i == 0:
+                        self.failed_trace_ids.update({"gone-1", "gone-2"})
+                    yield trace
+
+        fetcher = _FetcherReportingFailuresWhileIterating(otel_traces)
         result = Monitor(evaluators=[always_one], trace_fetcher=fetcher).run(start_time="s", end_time="e")
 
         assert result.metadata["unreadable_trace_count"] == 2
