@@ -71,31 +71,62 @@ jobs:
         with:
           ref: ${{ inputs.branch }}
 
-      - name: Set release tag and version
-        run: |
-          echo "RELEASE_TAG=amp-instrumentation/v${{ inputs.target_version }}" >> $GITHUB_ENV
-          echo "VERSION=${{ inputs.target_version }}" >> $GITHUB_ENV
-
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.10"
 
+      # Before anything changes or is published: the version must be a
+      # canonical PEP 440 public version, and its tag must not exist yet.
+      - name: Check release version and tag
+        env:
+          TARGET_VERSION: ${{ inputs.target_version }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install packaging
+          python - <<'PY'
+          import os, sys
+          from packaging.version import InvalidVersion, Version
+
+          raw = os.environ["TARGET_VERSION"]
+          try:
+              version = Version(raw)
+          except InvalidVersion:
+              sys.exit(f"Error: target_version {raw!r} is not a PEP 440 version, such as 1.2.3 or 1.2.3rc1.")
+          if version.local is not None or version.epoch != 0:
+              sys.exit(f"Error: target_version {raw!r} must have no local part (+...) or epoch (N!).")
+          if str(version) != raw:
+              sys.exit(f"Error: target_version {raw!r} is not in canonical form; use {version}.")
+          PY
+          RELEASE_TAG="amp-instrumentation/v$TARGET_VERSION"
+          # --exit-code: 0 when the tag exists, 2 when it doesn't, anything else is a failed lookup.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "Error: Tag $RELEASE_TAG already exists. Please use a different version." >&2
+            exit 1
+          elif [ "$status" -ne 2 ]; then
+            echo "Error: could not check whether $RELEASE_TAG exists (git ls-remote exit $status)." >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$TARGET_VERSION" >> "$GITHUB_ENV"
+
       - name: Commit package version update
         run: |
           # Update version in pyproject.toml
-          sed -i 's/^version = ".*"/version = "${{ inputs.target_version }}"/' pyproject.toml
-          echo "Updated version to ${{ inputs.target_version }} in pyproject.toml"
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" pyproject.toml
+          echo "Updated version to $VERSION in pyproject.toml"
 
           # Verify the update was successful
-          grep "version = \"${{ inputs.target_version }}\"" pyproject.toml || (echo "Failed to update version in pyproject.toml" && exit 1)
-          echo "Version ${{ inputs.target_version }} successfully set in pyproject.toml"
+          grep -F "version = \"$VERSION\"" pyproject.toml || (echo "Failed to update version in pyproject.toml" && exit 1)
+          echo "Version $VERSION successfully set in pyproject.toml"
 
           # Commit the version update
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add pyproject.toml
-          git commit -m "Bump version to ${{ inputs.target_version }}"
+          git commit -m "Bump version to $VERSION"
 
       - name: Install build tools
         run: |
@@ -115,12 +146,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git rev-parse ${{ env.RELEASE_TAG }} >/dev/null 2>&1; then
-            echo "Error: Tag ${{ env.RELEASE_TAG }} already exists. Please use a different version."
+          if git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Error: Tag $RELEASE_TAG already exists. Please use a different version."
             exit 1
           fi
-          git tag -a ${{ env.RELEASE_TAG }} -m "Release ${{ env.VERSION }}"
-          git push origin ${{ env.RELEASE_TAG }}
+          git tag -a "$RELEASE_TAG" -m "Release $VERSION"
+          git push origin "$RELEASE_TAG"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
