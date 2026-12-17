@@ -207,7 +207,7 @@ An organization can send its spans to a data plane it runs itself, on its own ma
 
 **Connect a plane.** An admin of the organization does it; the routes need `observability:plane:manage`, which only Agent Manager Admin has:
 
-1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane.
+1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane, and one on another organization's plane leaves it first.
 2. On the plane's machine, set up the `observability` folder as in hybrid mode's steps 5 to 9, with that credential as `OBSERVABILITY_QUERY_CREDENTIAL` in `.env`.
 3. Start it. When its observability-query first opens its channel, the organization moves onto the plane. Until then the organization stays where it was.
 

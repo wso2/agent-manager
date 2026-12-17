@@ -611,6 +611,8 @@ func TestJoinCodes(t *testing.T) {
 	assert.Equal(t, obsproto.KindPlaneOrgs, orgs.Kind)
 	assert.Equal(t, obsproto.PlaneOrgs{Orgs: []string{orgA, orgB}}, orgsIn(t, orgs.Body))
 
+	assert.Equal(t, http.StatusConflict, a.call(a.p.connect, orgB, connectBodyOf(orgB), "").code,
+		"an organization on another organization's plane")
 	assert.Equal(t, http.StatusBadRequest, join(orgD, code.Code).code, "a used code")
 	expired := a.joinCode(t, orgA)
 	require.NoError(t, db.Model(&plane{}).Where("id = ?", planeA).Update("join_code_expires_at", dbx.Now().Add(-time.Second)).Error)

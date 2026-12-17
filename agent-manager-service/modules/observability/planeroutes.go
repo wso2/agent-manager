@@ -36,6 +36,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -358,6 +359,15 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	if owned > 0 {
 		writeError(w, http.StatusConflict, "the organization already connected a plane: make a new credential, or disconnect it first")
+		return
+	}
+	on, err := p.hub.planeFor(ctx, p.db(), org)
+	if err != nil {
+		p.fail(w, r, "reading the organization's plane", err)
+		return
+	}
+	if on != "" && on != obsproto.SharedPlane {
+		writeError(w, http.StatusConflict, "the organization is on another organization's plane: leave it before connecting one of its own")
 		return
 	}
 	subject, cred, err := p.issue(ctx)

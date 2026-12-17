@@ -12714,7 +12714,7 @@ paths:
         "403":
           $ref: "#/components/responses/ObservabilityForbidden"
         "409":
-          description: The organization already connected a plane
+          description: The organization already connected a plane, or is on another organization's plane
           content:
             application/json:
               schema:
