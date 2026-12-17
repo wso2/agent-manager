@@ -19,6 +19,8 @@ var _ MappedNullable = &MCPProxyIssuerListResponse{}
 
 // MCPProxyIssuerListResponse struct for MCPProxyIssuerListResponse
 type MCPProxyIssuerListResponse struct {
+	// True once external issuer authorization was configured, even if the last issuer was deleted.
+	ExternalAuthConfigured *bool `json:"externalAuthConfigured,omitempty"`
 	// Number of items in this page.
 	Count *int32                   `json:"count,omitempty"`
 	List  []McpProxyIssuerDocument `json:"list"`
@@ -40,6 +42,38 @@ func NewMCPProxyIssuerListResponse(list []McpProxyIssuerDocument) *MCPProxyIssue
 func NewMCPProxyIssuerListResponseWithDefaults() *MCPProxyIssuerListResponse {
 	this := MCPProxyIssuerListResponse{}
 	return &this
+}
+
+// GetExternalAuthConfigured returns the ExternalAuthConfigured field value if set, zero value otherwise.
+func (o *MCPProxyIssuerListResponse) GetExternalAuthConfigured() bool {
+	if o == nil || IsNil(o.ExternalAuthConfigured) {
+		var ret bool
+		return ret
+	}
+	return *o.ExternalAuthConfigured
+}
+
+// GetExternalAuthConfiguredOk returns a tuple with the ExternalAuthConfigured field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MCPProxyIssuerListResponse) GetExternalAuthConfiguredOk() (*bool, bool) {
+	if o == nil || IsNil(o.ExternalAuthConfigured) {
+		return nil, false
+	}
+	return o.ExternalAuthConfigured, true
+}
+
+// HasExternalAuthConfigured returns a boolean if a field has been set.
+func (o *MCPProxyIssuerListResponse) HasExternalAuthConfigured() bool {
+	if o != nil && !IsNil(o.ExternalAuthConfigured) {
+		return true
+	}
+
+	return false
+}
+
+// SetExternalAuthConfigured gets a reference to the given bool and assigns it to the ExternalAuthConfigured field.
+func (o *MCPProxyIssuerListResponse) SetExternalAuthConfigured(v bool) {
+	o.ExternalAuthConfigured = &v
 }
 
 // GetCount returns the Count field value if set, zero value otherwise.
@@ -108,6 +142,9 @@ func (o MCPProxyIssuerListResponse) MarshalJSON() ([]byte, error) {
 
 func (o MCPProxyIssuerListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.ExternalAuthConfigured) {
+		toSerialize["externalAuthConfigured"] = o.ExternalAuthConfigured
+	}
 	if !IsNil(o.Count) {
 		toSerialize["count"] = o.Count
 	}

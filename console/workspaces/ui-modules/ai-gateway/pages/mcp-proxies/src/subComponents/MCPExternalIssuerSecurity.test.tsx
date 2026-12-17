@@ -37,9 +37,10 @@ const h = vi.hoisted(() => ({
   list: {
     data: {
       list: [] as MCPProxyIssuerDocument[],
+      externalAuthConfigured: false,
     },
     isLoading: false,
-    error: null,
+    error: null as Error | null,
     refetch: vi.fn(),
   },
   providers: {
@@ -51,7 +52,7 @@ const h = vi.hoisted(() => ({
   gateways: {
     data: { gateways: [] as GatewayResponse[] },
     isLoading: false,
-    error: null,
+    error: null as Error | null,
     refetch: vi.fn(),
   },
   proxy: {
@@ -101,6 +102,7 @@ const doc = (
   metadata: { name: id },
   spec: { issuer, audience, tools: [] },
   status: {
+    revision: "r1",
     effectiveAudiences: [
       { environment: "dev", audience: audience ?? "https://mcp.example.com/ledger/mcp" },
     ],
@@ -166,8 +168,10 @@ const addClaim = (key: string, value: string, toolNames = ["read"]) => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.list.data.list = [];
+  h.list.data.externalAuthConfigured = false;
   h.list.isLoading = false;
   h.list.error = null;
+  h.gateways.error = null;
   h.providers.data.list = [
     { id: "corp", displayName: "Corp", type: "oauth2", tokenEndpoint: "", issuer: "https://corp.example.com", keyProperties: [] },
     { id: "partner", displayName: "Partner", type: "oauth2", tokenEndpoint: "", issuer: "https://partner.example.com", keyProperties: [] },
@@ -189,15 +193,16 @@ beforeEach(() => {
   h.gateways.refetch.mockImplementation(async () => ({ data: h.gateways.data }));
   h.proxy.refetch.mockImplementation(async () => ({ data: h.proxy.data }));
   h.create.mockImplementation(async ({ body }) => {
-    const created = { ...body, metadata: { name: `created-${h.list.data.list.length}` } };
+    const created = { ...body, metadata: { name: `created-${h.list.data.list.length}` }, status: { revision: "r1" } };
     h.list.data.list = [...h.list.data.list, created];
     return created;
   });
   h.update.mockImplementation(async ({ body }) => {
+    const updated = { ...body, status: { revision: "r2" } };
     h.list.data.list = h.list.data.list.map((d) =>
-      d.metadata.name === body.metadata.name ? body : d,
+      d.metadata.name === body.metadata.name ? updated : d,
     );
-    return body;
+    return updated;
   });
   h.remove.mockImplementation(async ({ params }) => {
     h.list.data.list = h.list.data.list.filter((d) => d.metadata.name !== params.issuerId);
@@ -451,29 +456,35 @@ describe("unified OAuth draft", () => {
     expect(props.issuerOptions[1].status.effectiveAudiences[0].audience).toBe("api://B");
     click("Save");
     await waitFor(() =>
-      expect(screen.getByTestId("result")).toHaveTextContent("Use the default audience"),
+      expect(screen.getByTestId("result")).toHaveTextContent("Remove issuers until one remains"),
     );
     expect(h.update).not.toHaveBeenCalled();
-    click("Use default audience");
-    click("Save");
-    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Use default audience" })).toBeDisabled();
   });
-  it("keeps partial progress and retries only remaining issuer writes", async () => {
+  it("can remove an issuer to resolve conflicting saved audiences", async () => {
     h.list.data.list = [
-      doc("corp", "https://corp.example.com", "api://old"),
-      doc("partner", "https://partner.example.com", "api://old"),
+      doc("corp", "https://corp.example.com", "api://A"),
+      doc("partner", "https://partner.example.com", "api://B"),
     ];
     render(<Harness />);
-    await screen.findByRole("checkbox", { name: "Corp" });
-    click("Use default audience");
-    const normal = h.update.getMockImplementation()!;
-    h.update.mockImplementationOnce(normal).mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.remove).toHaveBeenCalledOnce();
+    expect(h.update).not.toHaveBeenCalled();
+  });
+  it("keeps partial progress and retries only remaining issuer writes", async () => {
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Partner" }));
+    const normal = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(normal).mockRejectedValueOnce(new Error("offline"));
     click("Save");
     expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
     expect(h.endpoint).not.toHaveBeenCalled();
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
-    expect(h.update).toHaveBeenCalledTimes(3);
+    expect(h.create).toHaveBeenCalledTimes(3);
   });
   it("rejects whole-set concurrent changes before any write", async () => {
     h.list.data.list = [doc("corp", "https://corp.example.com", "api://old")];
@@ -519,5 +530,73 @@ describe("unified OAuth draft", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Corp" }));
     expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeDisabled();
+  });
+  it("keeps external authorization after the last issuer was removed through the API", async () => {
+    h.list.data.externalAuthConfigured = true;
+    render(<Harness legacy />);
+    expect(await screen.findByRole("checkbox", { name: "Agent Identity (Thunder)" })).not.toBeChecked();
+  });
+  it("can save when the user cannot read gateway details", async () => {
+    h.gateways.error = new Error("forbidden");
+    h.gateways.refetch.mockRejectedValue(new Error("forbidden"));
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+  });
+  it("sends the read revision when replacing issuer rules", async () => {
+    h.list.data.list = [doc()];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    await waitFor(() => expect(h.update).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].revision).toBe("r1");
+  });
+  it("reconciles a create that committed before the server returned an error", async () => {
+    const normal = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw new Error("saved but gateway not applied");
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.create).toHaveBeenCalledOnce();
+  });
+  it("reconciles an update that committed before the response failed", async () => {
+    h.list.data.list = [doc()];
+    const normal = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw new Error("saved but response failed");
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledOnce();
+  });
+  it("reconciles a delete that committed before the response failed", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    const normal = h.remove.getMockImplementation()!;
+    h.remove.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw new Error("saved but gateway not applied");
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    expect(h.remove.mock.calls[0][0].revision).toBe("r1");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.remove).toHaveBeenCalledOnce();
   });
 });

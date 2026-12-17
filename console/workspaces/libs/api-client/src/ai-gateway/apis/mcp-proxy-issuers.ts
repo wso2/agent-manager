@@ -64,15 +64,23 @@ export async function updateMCPProxyIssuer(
   p: MCPProxyIssuerPathParams,
   body: MCPProxyIssuerDocument,
   getToken?: Token,
+  revision?: string,
 ): Promise<MCPProxyIssuerDocument> {
-  const res = await httpPUT(detail(p), body, { token: await getToken?.() });
+  const res = await httpPUT(detail(p), body, {
+    token: await getToken?.(),
+    headers: revision ? { "If-Match": `"${revision}"` } : undefined,
+  });
   if (!res.ok) throw await res.json();
   return res.json();
 }
 export async function deleteMCPProxyIssuer(
   p: MCPProxyIssuerPathParams,
   getToken?: Token,
+  revision?: string,
 ): Promise<void> {
-  const res = await httpDELETE(detail(p), { token: await getToken?.() });
+  const res = await httpDELETE(detail(p), {
+    token: await getToken?.(),
+    headers: revision ? { "If-Match": `"${revision}"` } : undefined,
+  });
   if (!res.ok) throw await res.json();
 }

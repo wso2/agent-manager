@@ -529,6 +529,13 @@ type ApiDeleteMCPProxyIssuerRequest struct {
 	ApiService *MCPProxiesAPIService
 	proxyId    string
 	issuerId   string
+	ifMatch    *string
+}
+
+// Revision returned in status.revision; a changed issuer returns 409.
+func (r ApiDeleteMCPProxyIssuerRequest) IfMatch(ifMatch string) ApiDeleteMCPProxyIssuerRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiDeleteMCPProxyIssuerRequest) Execute() (*http.Response, error) {
@@ -591,6 +598,9 @@ func (a *MCPProxiesAPIService) DeleteMCPProxyIssuerExecute(r ApiDeleteMCPProxyIs
 	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
 	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
@@ -1663,10 +1673,17 @@ type ApiUpdateMCPProxyIssuerRequest struct {
 	proxyId                string
 	issuerId               string
 	mcpProxyIssuerDocument *McpProxyIssuerDocument
+	ifMatch                *string
 }
 
 func (r ApiUpdateMCPProxyIssuerRequest) McpProxyIssuerDocument(mcpProxyIssuerDocument McpProxyIssuerDocument) ApiUpdateMCPProxyIssuerRequest {
 	r.mcpProxyIssuerDocument = &mcpProxyIssuerDocument
+	return r
+}
+
+// Revision returned in status.revision; a changed issuer returns 409.
+func (r ApiUpdateMCPProxyIssuerRequest) IfMatch(ifMatch string) ApiUpdateMCPProxyIssuerRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -1736,6 +1753,9 @@ func (a *MCPProxiesAPIService) UpdateMCPProxyIssuerExecute(r ApiUpdateMCPProxyIs
 	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
+	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
 	}
 	// body params
 	localVarPostBody = r.mcpProxyIssuerDocument

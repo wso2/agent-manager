@@ -110,11 +110,12 @@ describe("MCP issuer hooks", () => {
     async (hook, api) => {
       const mutation = hook() as unknown as Mutation;
       const body = { spec: {} };
-      await mutation.mutationFn({ params, body });
+      await mutation.mutationFn({ params, body, revision: "r1" });
       expect(api).toHaveBeenCalledWith(
         params,
         ...(api === h.remove ? [] : [body]),
         expect.any(Function),
+        ...(api === h.create ? [] : ["r1"]),
       );
       mutation.onSuccess();
       for (const key of [

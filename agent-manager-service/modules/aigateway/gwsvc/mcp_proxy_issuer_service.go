@@ -26,6 +26,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -61,10 +62,21 @@ var reservedRuleClaims = map[string]struct{}{"iss": {}, "aud": {}, "exp": {}, "n
 // MCPProxyIssuerService manages the external token issuers an MCP proxy accepts, their audience and tool rules.
 type MCPProxyIssuerService interface {
 	List(ctx context.Context, ouID, proxyHandle string) ([]gwmodels.MCPProxyIssuerView, error)
+	ExternalAuthConfigured(ctx context.Context, ouID, proxyHandle string) (bool, error)
 	Get(ctx context.Context, ouID, proxyHandle, issuerID string) (*gwmodels.MCPProxyIssuerView, error)
 	Create(ctx context.Context, ouID, proxyHandle string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error)
 	Update(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error)
+	UpdateIfMatch(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput, revision string) (*gwmodels.MCPProxyIssuerView, error)
 	Delete(ctx context.Context, ouID, proxyHandle, issuerID string) error
+	DeleteIfMatch(ctx context.Context, ouID, proxyHandle, issuerID, revision string) error
+}
+
+func (s *mcpProxyIssuerService) ExternalAuthConfigured(ctx context.Context, ouID, proxyHandle string) (bool, error) {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, false)
+	if err != nil {
+		return false, err
+	}
+	return s.repo.UsesExternalIssuers(ctx, ouID, proxy.UUID)
 }
 
 // MCPProxyIssuerProxies is the MCPProxyService surface the issuer service needs.
@@ -261,7 +273,22 @@ func lockedWriteError(err error) error {
 	return err
 }
 
+func issuerRevision(issuer gwmodels.MCPProxyIssuer) string {
+	return issuer.UpdatedAt.UTC().Format(time.RFC3339Nano)
+}
+
+func requireIssuerRevision(issuer gwmodels.MCPProxyIssuer, expected string) error {
+	if expected != "" && issuerRevision(issuer) != expected {
+		return fmt.Errorf("%w: issuer settings changed; reload before saving", httpx.ErrConflict)
+	}
+	return nil
+}
+
 func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error) {
+	return s.UpdateIfMatch(ctx, ouID, proxyHandle, issuerID, in, "")
+}
+
+func (s *mcpProxyIssuerService) UpdateIfMatch(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput, revision string) (*gwmodels.MCPProxyIssuerView, error) {
 	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, true)
 	if err != nil {
 		return nil, err
@@ -287,6 +314,9 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 		i := slices.IndexFunc(issuers, func(i gwmodels.MCPProxyIssuer) bool { return i.UUID == existing.UUID })
 		if i < 0 {
 			return gwerr.ErrMCPProxyIssuerNotFound
+		}
+		if err := requireIssuerRevision(issuers[i], revision); err != nil {
+			return err
 		}
 		before, beforeRules = issuers[i].Audience, issuers[i].Rules
 		if err := requireCommonAudience(issuers, existing.UUID, issuer.Audience); err != nil {
@@ -321,6 +351,10 @@ func equalAudience(a, b *string) bool {
 }
 
 func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, issuerID string) error {
+	return s.DeleteIfMatch(ctx, ouID, proxyHandle, issuerID, "")
+}
+
+func (s *mcpProxyIssuerService) DeleteIfMatch(ctx context.Context, ouID, proxyHandle, issuerID, revision string) error {
 	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, true)
 	if err != nil {
 		return err
@@ -355,6 +389,9 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return gwerr.ErrMCPProxyIssuerNotFound
 			}
+			return err
+		}
+		if err := requireIssuerRevision(*issuer, revision); err != nil {
 			return err
 		}
 		if err := s.repo.Delete(ctx, ouID, proxy.UUID, issuer.UUID); err != nil {
