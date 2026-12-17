@@ -134,6 +134,10 @@ var migration060 = migration{
 			)`,
 				`CREATE INDEX IF NOT EXISTS idx_shadow_findings_agent
 				ON shadow_findings (ou_id, provider, kind, external_id)`,
+				// Deleting a scan clears last_scan_id, and a signal's scan_id,
+				// where they point at it.
+				`CREATE INDEX IF NOT EXISTS idx_shadow_findings_last_scan
+				ON shadow_findings (last_scan_id) WHERE last_scan_id IS NOT NULL`,
 				`CREATE TABLE IF NOT EXISTS shadow_finding_signals (
 				id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 				ou_id       TEXT NOT NULL,
@@ -145,6 +149,8 @@ var migration060 = migration{
 				detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 				UNIQUE (finding_id, code, source)
 			)`,
+				`CREATE INDEX IF NOT EXISTS idx_shadow_finding_signals_scan
+				ON shadow_finding_signals (scan_id) WHERE scan_id IS NOT NULL`,
 				// Which findings each scan saw: a finding is merged across scans
 				// and otherwise keeps only its latest scan.
 				`CREATE TABLE IF NOT EXISTS shadow_scan_findings (

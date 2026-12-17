@@ -40,6 +40,9 @@ func TestMigration060CreatesShadowAgentDiscovery(t *testing.T) {
 	assert.EqualValues(t, 5, count(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'
 		AND table_name IN ('shadow_connections', 'shadow_scans', 'shadow_findings',
 			'shadow_finding_signals', 'shadow_scan_findings')`))
+	// Deleting a scan clears the references to it through these indexes.
+	assert.EqualValues(t, 2, count(`SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public'
+		AND indexname IN ('idx_shadow_findings_last_scan', 'idx_shadow_finding_signals_scan')`))
 
 	// Every column of each table, as name|data type|nullable|default, so
 	// the schema cannot drift from what the repositories expect unnoticed.
