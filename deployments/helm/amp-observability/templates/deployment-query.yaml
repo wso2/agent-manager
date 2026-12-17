@@ -1,13 +1,16 @@
 {{- $s := include "obs.secretNames" . | fromYaml -}}
 {{- $f := include "obs.fullname" . -}}
 {{- $am := .Values.agentManager -}}
+{{- $db := .Values.query.database -}}
 # observability-query: serves traces to signed-in users, whose tokens it
 # checks with Agent Manager's public keys; opens one WebSocket to Agent
 # Manager's internal server with its workload credential; signs agents' span
 # keys with the signing key every copy mounts, and serves its public key at
-# /keys for the collector. The only holder of the store's reader and cleaner
-# logins, of the credential and of the signing key. It refuses to start until
-# the schema Job has applied the schema.
+# /keys for the collector; keeps the evaluation settings and runs in its own
+# database, SQLite on its volume or PostgreSQL. The only holder of the store's
+# reader and cleaner logins, of the credential and of the signing and
+# encryption keys. It refuses to start until the schema Job has applied the
+# schema.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -17,6 +20,11 @@ metadata:
     app.kubernetes.io/component: query
 spec:
   replicas: {{ int .Values.query.replicas }}
+  {{- if not $db.url }}
+  # One copy holds the SQLite volume: the old one stops before the new starts.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "obs.selectorLabels" (list . "query") | nindent 6 }}
@@ -41,6 +49,10 @@ spec:
               value: /amp/query/reader-password
             - name: MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE
               value: /amp/query/cleaner-password
+            {{- if $db.url }}
+            - name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE
+              value: /amp/database/password
+            {{- end }}
             {{- if $am.caSecret }}
             # Agent Manager's CA, beside the system's.
             - name: SSL_CERT_DIR
@@ -76,6 +88,14 @@ spec:
             - name: credential
               mountPath: /amp/credential
               readOnly: true
+            {{- if $db.url }}
+            - name: database
+              mountPath: /amp/database
+              readOnly: true
+            {{- else }}
+            - name: data
+              mountPath: /amp/data
+            {{- end }}
             {{- if $am.caSecret }}
             - name: core-ca
               mountPath: /amp/core-ca
@@ -97,6 +117,19 @@ spec:
             items:
               - key: {{ $am.credential.key | default "credential" }}
                 path: credential
+        {{- if $db.url }}
+        - name: database
+          secret:
+            secretName: {{ $db.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: password
+                path: password
+        {{- else }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $f }}-query-data
+        {{- end }}
         {{- with $am.caSecret }}
         - name: core-ca
           secret:

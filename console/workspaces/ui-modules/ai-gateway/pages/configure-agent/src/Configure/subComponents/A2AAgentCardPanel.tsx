@@ -29,7 +29,7 @@ import {
 import { CommandBlock, OverviewSectionCard, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type { AgentCardStatus } from "@agent-management-platform/types";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { hasStoredSecret, KEEP_ORIGIN_HINT } from "./a2aProxyDraft";
 import { AgentCardSourceForm } from "./AgentCardSourceForm";
 import { A2AProxyUnknown, EnvA2AProxySection } from "./EnvA2AProxySection";
@@ -60,19 +60,25 @@ export function A2AAgentCardPanel({
   orgId, projectId, agentId, envId, external,
 }: A2AAgentCardPanelProps) {
   const params = { orgName: orgId, projName: projectId, agentName: agentId, envId };
+  // Reading the proxy needs its own scope; without it the routing is shown as hidden, not failed.
+  const canReadProxy = useFeatureAccess("a2a_proxy_read");
   const { data: proxyData, isError: proxyIsError } =
-    useGetA2AProxy(params, { enabled: !!external });
+    useGetA2AProxy(params, { enabled: !!external && canReadProxy });
   const proxyIsDirect = proxyData === null;
   const proxy = proxyData ?? undefined;
   const proxySaving = useIsSavingA2AProxy(params);
   // A failed background refetch keeps the last known routing on screen.
   const proxyKnown = proxyData !== undefined;
-  const proxyFailed = proxy?.status === "FAILED";
+  const proxyFailed = proxy?.status?.state === "FAILED";
   const { data, isLoading, isError } = useGetAgentCard(params, { poll: !proxyFailed });
   const { mutate: refresh, isPending: isRefreshing } = useRefreshAgentCard();
   const { mutate: removeSource, isPending: isRemoving } = useDeleteAgentCardSource();
   const { addConfirmation } = useConfirmationDialog();
-  const { canWrite } = useResourceAccess("agent");
+  // Card-source writes need agent update and deploy; on a proxied agent, the proxy scope too.
+  const canWrite = useFeatureAccess("agent_deploy_settings_update");
+  const canCreateProxy = useFeatureAccess("a2a_proxy_create");
+  const canUpdateProxy = useFeatureAccess("a2a_proxy_update");
+  const canDeleteProxy = useFeatureAccess("a2a_proxy_delete");
   const [showJson, setShowJson] = useState(false);
   const [editingUrl, setEditingUrl] = useState(false);
 
@@ -88,11 +94,17 @@ export function A2AAgentCardPanel({
   const sourceUrl = card?.sourceUrl;
   const showUrlForm = canWrite && external && noSource;
   const secretPinsOrigin = hasStoredSecret(proxy);
+  // Unknown routing may be proxied, so only a known-direct agent skips the proxy scopes.
+  const canEditUrl = canWrite && external && (proxyIsDirect || canUpdateProxy);
+  const canRemove = canWrite && external && !!sourceUrl && (proxyIsDirect || canDeleteProxy);
 
   const confirmRemove = () => addConfirmation({
     analytics: { entity: "agent-card-source", action: "remove" },
     title: "Remove agent card URL",
-    description: "The stored agent card for this environment will be removed. You can register a URL again later.",
+    description: proxy
+      ? "The stored agent card for this environment will be removed, and the agent will stop being routed "
+        + "through the gateway. You can register a URL again later."
+      : "The stored agent card for this environment will be removed. You can register a URL again later.",
     confirmButtonText: "Remove",
     confirmButtonColor: "error",
     confirmButtonIcon: <Trash size={16} />,
@@ -103,7 +115,7 @@ export function A2AAgentCardPanel({
     <OverviewSectionCard
       title="Agent Card"
       titleAdornment={
-        sourceUrl && (canWrite && editingUrl ? (
+        sourceUrl && (canEditUrl && editingUrl ? (
           <AgentCardSourceForm
             inline
             params={params}
@@ -116,7 +128,7 @@ export function A2AAgentCardPanel({
             <Typography variant="body2" color="text.secondary" noWrap sx={{ fontFamily: "monospace" }}>
               {sourceUrl}
             </Typography>
-            {canWrite && external && (
+            {canEditUrl && (
               <Tooltip title="Edit URL">
                 <IconButton size="small" onClick={() => setEditingUrl(true)} sx={{ p: 0.25, flexShrink: 0 }}>
                   <Edit size={14} />
@@ -140,7 +152,7 @@ export function A2AAgentCardPanel({
         )
       }
     >
-      {canWrite && editingUrl && secretPinsOrigin && (
+      {canEditUrl && editingUrl && secretPinsOrigin && (
         <Alert severity="info" sx={{ mb: 1 }}>{KEEP_ORIGIN_HINT}</Alert>
       )}
       {showUrlForm && (
@@ -148,9 +160,9 @@ export function A2AAgentCardPanel({
           <AgentCardSourceForm
             params={params}
             currentUrl={sourceUrl}
-            offerRouting={proxyIsDirect}
+            offerRouting={proxyIsDirect && canCreateProxy}
           />
-          {!proxyKnown && <A2AProxyUnknown failed={proxyIsError} />}
+          {!proxyKnown && <A2AProxyUnknown failed={proxyIsError} hidden={!canReadProxy} />}
         </>
       )}
       {external && sourceUrl && (proxyKnown
@@ -162,7 +174,7 @@ export function A2AAgentCardPanel({
             saving={proxySaving}
           />
         )
-        : <A2AProxyUnknown failed={proxyIsError} />)}
+        : <A2AProxyUnknown failed={proxyIsError} hidden={!canReadProxy} />)}
       {isLoading && <CircularProgress size={16} />}
       {noSource && (
         <Typography variant="body2" color="text.secondary">
@@ -273,7 +285,7 @@ export function A2AAgentCardPanel({
           )}
         </>
       )}
-      {canWrite && external && sourceUrl && (
+      {canRemove && (
         <Box display="flex" justifyContent="flex-end" sx={{ mt: 3 }}>
           <Button
             size="small"

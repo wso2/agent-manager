@@ -88,7 +88,22 @@ migrate:
 # observability-query: serves traces to signed-in users, signs agents' span
 # keys and serves their public keys to the collector.
 query:
+  # Above 1 needs database.url: SQLite takes one copy.
   replicas: 1
+  # observability-query's own database: its copy of the evaluation settings,
+  # when each monitor runs next, and the runs. Unset url: SQLite on the
+  # PersistentVolumeClaim below. Set: your PostgreSQL, a database of its own,
+  # postgres://host[:port]/name?sslmode=verify-full with no login; user is its
+  # login, and existingSecret a Secret in this namespace with the login's
+  # password under the key password.
+  database:
+    url: ""
+    user: ""
+    existingSecret: ""
+  # The SQLite database's volume, without database.url. Kept on helm uninstall.
+  persistence:
+    size: 1Gi
+    storageClass: ""
   # For browsers and amctl outside the cluster: type LoadBalancer, or the
   # Ingress below. The amp chart's modules.observability.queryUrl names it.
   service:

@@ -335,8 +335,8 @@ func TestGWRoutesAgentDeploySettings(t *testing.T) {
 	rec = a.do(http.MethodPut, gwAgentPath("/agent-card/source"),
 		map[string]any{"url": "https://1.1.1.1/.well-known/agent-card.json"})
 	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodPut, gwAgentPath("/a2a-proxy"), map[string]any{})
-	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	rec = a.do(http.MethodPost, "/a2a-proxies", a2aProxyDoc(gwProject, gwAgent, nil))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
 	rec = a.do(http.MethodPut, path, map[string]any{
 		"enableApiKeySecurity": true, "resilienceTimeoutSeconds": 45,

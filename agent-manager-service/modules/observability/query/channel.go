@@ -51,7 +51,7 @@ const (
 	silentFor = 45 * time.Second
 	// writeWait bounds one write to amp-api.
 	writeWait = 10 * time.Second
-	// maxMessageBytes caps a message from amp-api.
+	// maxMessageBytes caps a message from amp-api; a piece of the full copy, about 1 MiB, is the largest.
 	maxMessageBytes = 32 << 20
 	// keepHandled is how long a handled message's ID is remembered, to confirm a repeat without doing it again.
 	keepHandled = 30 * time.Minute
@@ -60,11 +60,27 @@ const (
 	maxWorkRetry = 5 * time.Minute
 )
 
-// errNotConnected is a message that couldn't be sent because the channel is closed.
-var errNotConnected = errors.New("not connected to amp-api")
+var (
+	// errNotConnected is a message that couldn't be sent because the channel is closed.
+	errNotConnected = errors.New("not connected to amp-api")
+	// errLeaveWaiting is a handler's answer for a message this observability-query can't do yet: it is neither
+	// confirmed nor tried again, so it waits in amp-api and comes again on the next connection.
+	errLeaveWaiting = errors.New("the message is left waiting in amp-api")
+)
 
-// Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later.
+// Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later, and
+// errLeaveWaiting leaves it to amp-api to send again on the next connection.
 type Handler func(ctx context.Context, msg obsproto.Message) error
+
+// CopyHandler replaces what the plane holds of one part of the full copy, which amp-api sends in pieces.
+type CopyHandler interface {
+	// BeginCopy starts a full copy read at message number seq; the pieces of one that never ended are forgotten.
+	BeginCopy(ctx context.Context, seq int64) error
+	// CopyPiece keeps one piece of the part.
+	CopyPiece(ctx context.Context, piece json.RawMessage) error
+	// EndCopy is called after the last piece: what the plane holds of the part and no piece held is dropped.
+	EndCopy(ctx context.Context) error
+}
 
 // Channel is observability-query's end of the one WebSocket to amp-api: it keeps it open and handles each message once.
 type Channel struct {
@@ -78,8 +94,12 @@ type Channel struct {
 	retry     func(failures int) time.Duration
 	workRetry func(failures int) time.Duration
 
-	// workers are set before Run.
+	// workers and copies are set before Run.
 	workers map[string]*worker
+	copies  map[string]CopyHandler
+
+	// copying is set between the first and the last message of a full copy; only serve uses it.
+	copying bool
 
 	// write holds a token while a frame is written: the WebSocket takes one
 	// writer at a time, and a send waiting its turn can give up.
@@ -103,7 +123,7 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 	c := &Channel{
 		url: channelURL, credential: credential, instance: instance, version: version, log: log,
 		dialer:  &websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: dialTimeout},
-		workers: map[string]*worker{}, write: make(chan struct{}, 1),
+		workers: map[string]*worker{}, copies: map[string]CopyHandler{}, write: make(chan struct{}, 1),
 		changed: make(chan struct{}, 1), handled: map[string]time.Time{},
 	}
 	c.retry, c.workRetry = c.retryWait, workBackoff
@@ -115,6 +135,9 @@ func (c *Channel) Handle(kind string, h Handler) {
 	c.workers[kind] = &worker{kind: kind, handle: h, more: make(chan struct{}, 1)}
 }
 
+// HandleCopy sets the handler of one part of the full copy.
+func (c *Channel) HandleCopy(part string, h CopyHandler) { c.copies[part] = h }
+
 // Off reports whether amp-api refused the channel twice in a row: it doesn't know the credential, or the channel URL answers 404.
 func (c *Channel) Off() bool {
 	c.mu.Lock()
@@ -124,6 +147,16 @@ func (c *Channel) Off() bool {
 
 // Changed is signalled each time Off changes.
 func (c *Channel) Changed() <-chan struct{} { return c.changed }
+
+// Reopen closes the open connection, if any; Run opens it again, and amp-api sends a new full copy first.
+func (c *Channel) Reopen() {
+	c.mu.Lock()
+	ws := c.conn
+	c.mu.Unlock()
+	if ws != nil {
+		_ = ws.Close()
+	}
+}
 
 // ready reports whether the channel is open.
 func (c *Channel) ready() bool {
@@ -258,6 +291,7 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 		_ = ws.Close()
 	}()
 	alive := func() { _ = ws.SetReadDeadline(time.Now().Add(silentFor)) }
+	c.copying = false
 	ws.SetReadLimit(maxMessageBytes)
 	ws.SetPingHandler(func(data string) error {
 		alive()
@@ -276,7 +310,9 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 			c.log.Warn("observability-query: amp-api sent a frame that is no message")
 			continue
 		}
-		c.take(msg)
+		if !c.take(ctx, msg) {
+			break
+		}
 	}
 	c.mu.Lock()
 	c.conn = nil
@@ -286,15 +322,18 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 	}
 }
 
-// take passes one message on to its kind's worker.
-func (c *Channel) take(msg obsproto.Message) {
+// take passes one message on; false means the connection must be opened again for a new full copy.
+func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
+	if msg.Kind == obsproto.KindCopy {
+		return c.applyCopy(ctx, msg)
+	}
 	w := c.workers[msg.Kind]
 	if w == nil && msg.Kind == obsproto.KindConfirm {
-		return
+		return true
 	}
 	if w == nil {
 		c.log.Warn("observability-query: amp-api sent a message this observability-query handles no kind of; it waits in amp-api", "kind", msg.Kind)
-		return
+		return true
 	}
 	if msg.ID != "" && msg.Kind != obsproto.KindConfirm {
 		c.mu.Lock()
@@ -307,10 +346,56 @@ func (c *Channel) take(msg obsproto.Message) {
 			if !done.IsZero() {
 				_ = c.send(context.Background(), obsproto.Message{ID: msg.ID, Kind: obsproto.KindConfirm})
 			}
-			return
+			return true
 		}
 	}
 	w.add(job{msg: msg})
+	return true
+}
+
+// applyCopy hands one message of the full copy to the parts' handlers; false when it can't be kept.
+func (c *Channel) applyCopy(ctx context.Context, msg obsproto.Message) bool {
+	var full obsproto.Copy
+	if err := json.Unmarshal(msg.Body, &full); err != nil {
+		c.log.Warn("observability-query: amp-api's full copy is not readable")
+		return false
+	}
+	if err := c.keepCopy(ctx, full); err != nil {
+		c.log.Warn("observability-query: keeping amp-api's full copy failed; opening the channel again", "error", err)
+		return false
+	}
+	return true
+}
+
+// keepCopy begins the full copy at its first message, keeps the message's pieces, and ends the copy at its last.
+func (c *Channel) keepCopy(ctx context.Context, full obsproto.Copy) error {
+	if !c.copying {
+		for part, h := range c.copies {
+			if err := h.BeginCopy(ctx, full.Seq); err != nil {
+				return fmt.Errorf("%s: %w", part, err)
+			}
+		}
+		c.copying = true
+	}
+	for part, piece := range full.Parts {
+		h := c.copies[part]
+		if h == nil {
+			continue
+		}
+		if err := h.CopyPiece(ctx, piece); err != nil {
+			return fmt.Errorf("%s: %w", part, err)
+		}
+	}
+	if full.More {
+		return nil
+	}
+	c.copying = false
+	for part, h := range c.copies {
+		if err := h.EndCopy(ctx); err != nil {
+			return fmt.Errorf("%s: %w", part, err)
+		}
+	}
+	return nil
 }
 
 // finished marks a message handled, forgets those handled long ago, and confirms it.
@@ -327,6 +412,13 @@ func (c *Channel) finished(id string) {
 	_ = c.send(context.Background(), obsproto.Message{ID: id, Kind: obsproto.KindConfirm})
 }
 
+// forget drops a message's ID unconfirmed, so it is handled again when amp-api sends it again.
+func (c *Channel) forget(id string) {
+	c.mu.Lock()
+	delete(c.handled, id)
+	c.mu.Unlock()
+}
+
 // Send sends amp-api a message that asks for no confirmation.
 func (c *Channel) Send(kind string, body any) error {
 	return c.SendContext(context.Background(), kind, body)
@@ -339,6 +431,16 @@ func (c *Channel) SendContext(ctx context.Context, kind string, body any) error 
 		return err
 	}
 	return c.send(ctx, obsproto.Message{Kind: kind, Body: raw})
+}
+
+// SendForConfirm sends amp-api a message it answers with a confirm of the same ID once it handled it, giving up if ctx
+// ends while the message waits its turn.
+func (c *Channel) SendForConfirm(ctx context.Context, id, kind string, body any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return c.send(ctx, obsproto.Message{ID: id, Kind: kind, Body: raw})
 }
 
 // send writes one message on the open connection, unless ctx ends while it waits its turn.
@@ -424,6 +526,8 @@ func (w *worker) run(ctx context.Context, c *Channel) {
 		switch {
 		case ctx.Err() != nil:
 			return
+		case errors.Is(err, errLeaveWaiting):
+			c.forget(j.msg.ID)
 		case err != nil:
 			j.failures++
 			wait := c.workRetry(j.failures)

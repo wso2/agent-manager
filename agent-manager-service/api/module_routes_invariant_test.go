@@ -308,12 +308,14 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 		"DELETE " + monitor:                               perm(observability.MonitorDelete),
 		"POST " + monitor + "/start":                      perm(observability.MonitorExecute),
 		"POST " + monitor + "/stop":                       perm(observability.MonitorExecute),
+		"POST " + monitor + "/runs/{runId}/rerun":         perm(observability.MonitorExecute),
 		"GET /observability/judge-connection":             perm(observability.JudgeManage),
 		"PUT /observability/judge-connection":             perm(observability.JudgeManage),
 	}, perms)
 }
 
-// TestObservabilityRoutesAreAudited: the module's routes meet the audit invariant; start and stop are their own actions.
+// TestObservabilityRoutesAreAudited: the module's routes meet the audit invariant; start, stop and rerun are their own
+// actions.
 func TestObservabilityRoutesAreAudited(t *testing.T) {
 	m := observability.New()
 	_, public, _ := mountedModule(t, m)
@@ -341,6 +343,7 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 	const monitor = "/observability/agents/{agentName}/monitors/{monitorName}"
 	assert.Equal(t, audit.Action("observability:monitor:start"), actions["POST "+monitor+"/start"])
 	assert.Equal(t, audit.Action("observability:monitor:stop"), actions["POST "+monitor+"/stop"])
+	assert.Equal(t, audit.Action("observability:monitor:rerun"), actions["POST "+monitor+"/runs/{runId}/rerun"])
 	for _, pattern := range []string{"POST /observability/evaluators", "PUT /observability/evaluators/{identifier}", "DELETE /observability/evaluators/{identifier}"} {
 		assert.True(t, failClosed[pattern], "%s changes a custom evaluator, so it refuses to run unrecorded", pattern)
 	}
