@@ -17,18 +17,18 @@
  */
 
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { PageLayout } from "@agent-management-platform/views";
 import { mcpProxyPaths } from "@agent-management-platform/shared-component";
 import { AddMCPProxyForm } from "./subComponents/AddMCPProxyForm";
+import { useCanAddMCPProxy } from "./useCanAddMCPProxy";
 
 export const AddMCPProxyOrganization = () => {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const canAdd = useCanAddMCPProxy();
   const backHref = mcpProxyPaths(orgId, projectId).list;
 
-  if (!canWrite) {
+  if (!canAdd) {
     return <Navigate to={backHref} replace />;
   }
 

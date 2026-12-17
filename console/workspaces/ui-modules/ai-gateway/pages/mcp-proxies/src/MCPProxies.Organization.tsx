@@ -25,6 +25,7 @@ import { MCPProxyTable } from "./subComponents/MCPProxyTable";
 import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
 import { EditMCPProxy } from "./subComponents/EditMCPProxy";
 import { ProxiesTabs } from "./subComponents/ProxiesTabs";
+import { useCanAddMCPProxy } from "./useCanAddMCPProxy";
 import {
   Link,
   Navigate,
@@ -39,7 +40,7 @@ export const MCPProxiesOrganization = () => {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const paths = mcpProxyPaths(orgId, projectId);
   const { canWrite } = useResourceAccess("mcp_proxy");
-
+  const canAdd = useCanAddMCPProxy();
 
   // One definition, used both as the page action and as the empty state's CTA.
   const createButton = (
@@ -62,13 +63,13 @@ export const MCPProxiesOrganization = () => {
           <PageLayout title="Proxies" disableIcon>
             <ProxiesTabs active="mcp" />
             <MCPProxyTable
-              createAction={canWrite ? createButton : undefined}
-              toolbarAction={canWrite ? createButton : undefined}
+              createAction={canAdd ? createButton : undefined}
+              toolbarAction={canAdd ? createButton : undefined}
             />
           </PageLayout>
         }
       />
-      {canWrite && <Route path="add" element={<AddMCPProxyOrganization />} />}
+      {canAdd && <Route path="add" element={<AddMCPProxyOrganization />} />}
       <Route path="view/:proxyId" element={<ViewMCPProxy />} />
       {canWrite && <Route path="view/:proxyId/edit" element={<EditMCPProxy />} />}
       <Route

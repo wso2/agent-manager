@@ -27,6 +27,7 @@ vi.setConfig({ testTimeout: 30000 });
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
   canReadA2A: true,
+  canCreateServer: true,
   list: {
     data: undefined as unknown,
     isLoading: false,
@@ -51,7 +52,11 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
-  useFeatureAccess: (key: string) => key !== "a2a_proxy_read" || hoisted.canReadA2A,
+  useFeatureAccess: (key: string) =>
+    ({
+      a2a_proxy_read: hoisted.canReadA2A,
+      mcp_server_create: hoisted.canCreateServer,
+    })[key] ?? true,
 }));
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -119,6 +124,7 @@ const proxies = [
 beforeEach(() => {
   hoisted.canWrite = true;
   hoisted.canReadA2A = true;
+  hoisted.canCreateServer = true;
   hoisted.list = { data: { list: proxies }, isLoading: false, error: null };
   hoisted.deleteProxy.mockReset();
   hoisted.addConfirmation.mockReset();
@@ -228,6 +234,27 @@ describe("MCPProxiesOrganization list", () => {
     expect(
       screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPProxiesOrganization for a proxy writer who can't fetch server info", () => {
+  beforeEach(() => {
+    hoisted.canCreateServer = false;
+  });
+
+  it("offers no Add, but keeps deleting and editing", () => {
+    const { unmount } = renderAt("/org/acme/mcp-proxies");
+    expect(screen.queryByRole("link", { name: "Add MCP proxy" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Delete", hidden: true })).not.toHaveLength(0);
+    unmount();
+    renderAt("/org/acme/mcp-proxies/view/github/edit");
+    expect(screen.getByText("edit page")).toBeInTheDocument();
+  });
+
+  it("sends the add page's URL back to the list", () => {
+    renderAt("/org/acme/mcp-proxies/add");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/mcp-proxies$/);
+    expect(screen.queryByText("add form cancel")).not.toBeInTheDocument();
   });
 });
 

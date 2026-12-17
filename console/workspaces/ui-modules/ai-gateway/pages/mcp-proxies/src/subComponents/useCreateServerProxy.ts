@@ -20,7 +20,7 @@ import { useCallback } from "react";
 import { useCreateMCPProxy } from "@agent-management-platform/api-client";
 import type { MCPProxy } from "@agent-management-platform/types";
 import { newProxyEndpoint } from "./mcpEndpoints";
-import { generatedProxyName, proxyVersion, randomNameSuffix, toHandle } from "./proxyName";
+import { generatedProxyName, proxyVersion, randomNameSuffix } from "./proxyName";
 
 /**
  * Creates an MCP server's proxy on the picked gateways: the server's handle, a generated name.
@@ -38,8 +38,9 @@ export function useCreateServerProxy(orgId: string, projectId?: string) {
         id,
         name,
         version: proxyVersion(server.version),
-        // A project proxy's context is already served under its project.
-        context: `${projectId ? "/" : "/default/"}${toHandle(name)}`,
+        // The server's handle, which is unique, so clients get a URL they can read. A project
+        // proxy's context is already served under its project.
+        context: `${projectId ? "/" : "/default/"}${id}`,
         mcpServer: server.id,
         projectName: projectId,
         endpoints: [newProxyEndpoint(gateways)],

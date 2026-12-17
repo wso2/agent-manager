@@ -111,7 +111,7 @@ describe("RouteThroughGatewayPanel", () => {
         id: "orders",
         name: "Orders-proxy-abcde",
         version: "1.2.0",
-        context: "/default/orders-proxy-abcde",
+        context: "/default/orders",
         mcpServer: "orders",
         endpoints: [expect.objectContaining({ id: "endpoint-1", gateways: ["gw-a"] })],
       },

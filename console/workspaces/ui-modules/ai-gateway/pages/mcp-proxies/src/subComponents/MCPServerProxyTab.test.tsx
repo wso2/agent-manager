@@ -217,7 +217,7 @@ describe("MCPServerProxyTab", () => {
     expect(hoisted.create.mutateAsync.mock.calls[0][0].body).toMatchObject({
       mcpServer: "orders",
       projectName: "web",
-      context: "/orders-proxy-abcde",
+      context: "/orders",
     });
   });
 
