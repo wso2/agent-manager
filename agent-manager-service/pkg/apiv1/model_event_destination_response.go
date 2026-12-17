@@ -20,7 +20,9 @@ var _ MappedNullable = &EventDestinationResponse{}
 
 // EventDestinationResponse struct for EventDestinationResponse
 type EventDestinationResponse struct {
-	Id          string `json:"id"`
+	Id string `json:"id"`
+	// Names the destination for good; modules that name channels, such as budgets, use it.
+	Handle      string `json:"handle"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Kind        string `json:"kind"`
@@ -50,9 +52,10 @@ type EventDestinationResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewEventDestinationResponse(id string, name string, description string, kind string, config map[string]interface{}, availability string, projects []string, usedBy int32, health string, consecutiveFailures int32, createdBy string, createdAt time.Time, updatedAt time.Time) *EventDestinationResponse {
+func NewEventDestinationResponse(id string, handle string, name string, description string, kind string, config map[string]interface{}, availability string, projects []string, usedBy int32, health string, consecutiveFailures int32, createdBy string, createdAt time.Time, updatedAt time.Time) *EventDestinationResponse {
 	this := EventDestinationResponse{}
 	this.Id = id
+	this.Handle = handle
 	this.Name = name
 	this.Description = description
 	this.Kind = kind
@@ -98,6 +101,30 @@ func (o *EventDestinationResponse) GetIdOk() (*string, bool) {
 // SetId sets field value
 func (o *EventDestinationResponse) SetId(v string) {
 	o.Id = v
+}
+
+// GetHandle returns the Handle field value
+func (o *EventDestinationResponse) GetHandle() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.Handle
+}
+
+// GetHandleOk returns a tuple with the Handle field value
+// and a boolean to check if the value has been set.
+func (o *EventDestinationResponse) GetHandleOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Handle, true
+}
+
+// SetHandle sets field value
+func (o *EventDestinationResponse) SetHandle(v string) {
+	o.Handle = v
 }
 
 // GetName returns the Name field value
@@ -527,6 +554,7 @@ func (o EventDestinationResponse) MarshalJSON() ([]byte, error) {
 func (o EventDestinationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
+	toSerialize["handle"] = o.Handle
 	toSerialize["name"] = o.Name
 	toSerialize["description"] = o.Description
 	toSerialize["kind"] = o.Kind

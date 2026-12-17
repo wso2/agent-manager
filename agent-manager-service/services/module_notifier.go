@@ -31,7 +31,7 @@ import (
 )
 
 // moduleNotifier is the core's notifications/v1: a module's event, sent to channels the
-// module names. The event goes through the outbox and the event dispatcher like any
+// module names by handle. The event goes through the outbox and the event dispatcher like any
 // other, but to the named destinations instead of to subscriptions.
 type moduleNotifier struct {
 	// destinations is the event repository on a database or a transaction, so that the channels
@@ -64,7 +64,7 @@ func (n *moduleNotifier) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.No
 	}
 	var ids []string
 	for i := range all {
-		if slices.Contains(in.Channels, all[i].Name) && usableForProject(&all[i], in.Project) {
+		if slices.Contains(in.Channels, all[i].Handle) && usableForProject(&all[i], in.Project) {
 			ids = append(ids, all[i].ID.String())
 		}
 	}
@@ -91,26 +91,26 @@ func (n *moduleNotifier) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.No
 	return nil
 }
 
-func (n *moduleNotifier) Unusable(ctx context.Context, orgID, project string, names []string) ([]notifyv1.Unusable, error) {
-	if len(names) == 0 {
+func (n *moduleNotifier) Unusable(ctx context.Context, orgID, project string, handles []string) ([]notifyv1.Unusable, error) {
+	if len(handles) == 0 {
 		return nil, nil
 	}
 	all, err := n.destinations(n.db).ListDestinations(ctx, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the notification channels: %w", err)
 	}
-	byName := make(map[string]*models.EventDestination, len(all))
+	byHandle := make(map[string]*models.EventDestination, len(all))
 	for i := range all {
-		byName[all[i].Name] = &all[i]
+		byHandle[all[i].Handle] = &all[i]
 	}
 	var out []notifyv1.Unusable
-	for _, name := range names {
-		d, ok := byName[name]
+	for _, handle := range handles {
+		d, ok := byHandle[handle]
 		switch {
 		case !ok:
-			out = append(out, notifyv1.Unusable{Name: name, Missing: true})
+			out = append(out, notifyv1.Unusable{Handle: handle, Missing: true})
 		case !usableForProject(d, project):
-			out = append(out, notifyv1.Unusable{Name: name})
+			out = append(out, notifyv1.Unusable{Handle: handle})
 		}
 	}
 	return out, nil

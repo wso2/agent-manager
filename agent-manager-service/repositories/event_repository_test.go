@@ -38,7 +38,7 @@ func TestEventDestinationMetadataAndEditsSurviveUnreadableCredential(t *testing.
 	gdb := db.GetDB()
 	repo := NewEventRepository(gdb, testSecrets(t))
 	d := &models.EventDestination{
-		ID: uuid.New(), OUID: newOrg(t), Name: "webhook",
+		ID: uuid.New(), OUID: newOrg(t), Handle: "webhook", Name: "webhook",
 		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://hooks.example.com"}`),
 		Secret: "original", Availability: models.DestinationAvailableAll, Projects: []string{},
 	}
@@ -75,7 +75,7 @@ func TestEventDestinationSecretIsNotPairedWithOlderSettings(t *testing.T) {
 	ctx := context.Background()
 	repo := NewEventRepository(db.GetDB(), testSecrets(t))
 	d := &models.EventDestination{
-		ID: uuid.New(), OUID: newOrg(t), Name: "webhook",
+		ID: uuid.New(), OUID: newOrg(t), Handle: "webhook", Name: "webhook",
 		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://old.example.com"}`),
 		Secret: "old-signing-secret", Availability: models.DestinationAvailableAll, Projects: []string{},
 	}
@@ -107,7 +107,7 @@ func TestEventDestinationRejectsStaleWrites(t *testing.T) {
 			ctx := context.Background()
 			repo := NewEventRepository(db.GetDB(), testSecrets(t))
 			d := &models.EventDestination{
-				ID: uuid.New(), OUID: newOrg(t), Name: "webhook",
+				ID: uuid.New(), OUID: newOrg(t), Handle: "webhook", Name: "webhook",
 				Kind:         models.DestinationKindWebhook,
 				Config:       json.RawMessage(`{"url":"https://old.example.com"}`),
 				Secret:       "old-secret",
@@ -161,7 +161,7 @@ func TestEventDeliveryClaimAndFinishedOutcomes(t *testing.T) {
 	ctx := context.Background()
 	repo := NewEventRepository(db.GetDB(), testSecrets(t))
 	d := &models.EventDestination{
-		ID: uuid.New(), OUID: newOrg(t), Name: "webhook",
+		ID: uuid.New(), OUID: newOrg(t), Handle: "webhook", Name: "webhook",
 		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://example.com"}`),
 		Availability: models.DestinationAvailableAll, Projects: []string{},
 	}
@@ -212,7 +212,7 @@ func TestEventDeliveryFailStaleDeliveries(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewEventRepository(gdb, testSecrets(t))
 	d := &models.EventDestination{
-		ID: uuid.New(), OUID: newOrg(t), Name: "webhook",
+		ID: uuid.New(), OUID: newOrg(t), Handle: "webhook", Name: "webhook",
 		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://example.com"}`),
 		Availability: models.DestinationAvailableAll, Projects: []string{},
 	}

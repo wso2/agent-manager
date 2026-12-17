@@ -15659,6 +15659,13 @@ components:
       type: object
       required: [name, kind, config, availability]
       properties:
+        handle:
+          type: string
+          maxLength: 63
+          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+          description: >-
+            Names the destination for good, unique in the organization. Made from the name when left out on
+            create. On update it may be left out or sent as stored; another value is refused.
         name:
           type: string
           maxLength: 100
@@ -15691,10 +15698,13 @@ components:
 
     EventDestinationResponse:
       type: object
-      required: [id, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
+      required: [id, handle, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
       properties:
         id:
           type: string
+        handle:
+          type: string
+          description: Names the destination for good; modules that name channels, such as budgets, use it.
         name:
           type: string
         description:
@@ -15760,9 +15770,11 @@ components:
     EventDestinationSummary:
       type: object
       description: A destination as subscriptions below the organization see it, without its settings.
-      required: [id, name, kind, health]
+      required: [id, handle, name, kind, health]
       properties:
         id:
+          type: string
+        handle:
           type: string
         name:
           type: string
@@ -21251,7 +21263,7 @@ components:
           minItems: 1
           maxItems: 20
           description: >-
-            Names of notification channels (event destinations, unique in the organization)
+            Handles of notification channels (event destinations, unique in the organization)
             available to the budget
           items:
             type: string

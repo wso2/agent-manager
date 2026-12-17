@@ -3803,7 +3803,7 @@ type BudgetUsageListResponse struct {
 
 // BudgetWarnings Warnings the control plane sends to the named notification channels. Control plane only; not sent to gateways.
 type BudgetWarnings struct {
-	// Channels Names of notification channels (event destinations, unique in the organization) available to the budget
+	// Channels Handles of notification channels (event destinations, unique in the organization) available to the budget
 	Channels []string `json:"channels"`
 
 	// Thresholds Whole percentages of the amount, 1-1000; each once per usage per period
@@ -4627,6 +4627,9 @@ type EventDestinationRequest struct {
 	Config      map[string]interface{} `json:"config"`
 	Description *string                `json:"description,omitempty"`
 
+	// Handle Names the destination for good, unique in the organization. Made from the name when left out on create. On update it may be left out or sent as stored; another value is refused.
+	Handle *string `json:"handle,omitempty"`
+
 	// Kind webhook or notify. Cannot change on update.
 	Kind string `json:"kind"`
 
@@ -4654,6 +4657,9 @@ type EventDestinationResponse struct {
 	CreatedAt           time.Time `json:"createdAt"`
 	CreatedBy           string    `json:"createdBy"`
 	Description         string    `json:"description"`
+
+	// Handle Names the destination for good; modules that name channels, such as budgets, use it.
+	Handle string `json:"handle"`
 
 	// Health healthy: the latest delivery succeeded. failing: deliveries failed,
 	// or are being retried, since the latest success. idle: nothing was
@@ -4694,6 +4700,7 @@ type EventDestinationSecretResponse struct {
 
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
 type EventDestinationSummary struct {
+	Handle  string                        `json:"handle"`
 	Health  EventDestinationSummaryHealth `json:"health"`
 	Id      string                        `json:"id"`
 	Kind    string                        `json:"kind"`

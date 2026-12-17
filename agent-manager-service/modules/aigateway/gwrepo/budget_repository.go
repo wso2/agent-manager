@@ -206,11 +206,11 @@ func BudgetsUsing(tx *gorm.DB, ouID string, uses func(gwmodels.BudgetConfig) boo
 }
 
 // ChannelBudgets returns the names of the organization's budgets that send warnings to
-// the channel, sorted: budgets name their channels, so one they name keeps its name and
-// is not deleted.
-func ChannelBudgets(db *gorm.DB, ouID, channel string) ([]string, error) {
+// the channel, sorted: budgets name their channels by handle, so a channel they name is
+// not deleted.
+func ChannelBudgets(db *gorm.DB, ouID, handle string) ([]string, error) {
 	return BudgetsUsing(db, ouID, func(c gwmodels.BudgetConfig) bool {
-		return c.Warnings != nil && slices.Contains(c.Warnings.Channels, channel)
+		return c.Warnings != nil && slices.Contains(c.Warnings.Channels, handle)
 	})
 }
 

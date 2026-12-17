@@ -24,7 +24,9 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -45,11 +47,16 @@ import (
 const (
 	maxEventDestinationsPerOrg = 50
 	maxEventNameLength         = 100
+	maxEventHandleLength       = 63
 	maxEventDescriptionLength  = 500
 	destinationTestMessage     = "Test event from Choreo Agent Manager. No action is needed."
 	// maxNamedSubscriptions bounds how many subscriptions an error names.
 	maxNamedSubscriptions = 5
 )
+
+// eventHandlePattern is a destination handle: lowercase letters, digits and hyphens, starting and ending with
+// a letter or digit, at most maxEventHandleLength characters.
+var eventHandlePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Destination health, derived from its recent deliveries.
 const (
@@ -78,6 +85,9 @@ func DestinationHealthOf(s repositories.DestinationStats) string {
 type EventDestinationInput struct {
 	Name        string
 	Description string
+	// Handle names the destination for good. On create it is made from Name when left out; on update it may
+	// be left out or sent as stored, and any other value is refused.
+	Handle string
 	// Kind decides how events are delivered; it cannot change on update.
 	Kind string
 	// Config is the kind's settings, validated by its driver.
@@ -262,6 +272,10 @@ func (s *eventDestinationService) Create(
 		return nil, "", fmt.Errorf("%w: an organization can have at most %d event destinations",
 			httpx.ErrInvalidInput, maxEventDestinationsPerOrg)
 	}
+	handle := in.Handle
+	if handle == "" {
+		handle = freeDestinationHandle(destinationHandleFromName(in.Name), existing)
+	}
 	secret, err := newDestinationSecret(driver)
 	if err != nil {
 		return nil, "", err
@@ -273,6 +287,7 @@ func (s *eventDestinationService) Create(
 	d := &models.EventDestination{
 		ID:           uuid.New(),
 		OUID:         ouID,
+		Handle:       handle,
 		Name:         in.Name,
 		Description:  in.Description,
 		Kind:         in.Kind,
@@ -287,7 +302,7 @@ func (s *eventDestinationService) Create(
 		return nil, "", err
 	}
 	if err := s.repo.CreateDestination(ctx, d); err != nil {
-		if !errors.Is(err, utils.ErrEventDestinationNameTaken) {
+		if !errors.Is(err, utils.ErrEventDestinationNameTaken) && !errors.Is(err, utils.ErrEventDestinationHandleTaken) {
 			err = fmt.Errorf("failed to create event destination: %w", err)
 		}
 		attempt.Complete(ctx, err)
@@ -306,6 +321,9 @@ func (s *eventDestinationService) Update(
 	}
 	if in.Kind != d.Kind {
 		return nil, fmt.Errorf("%w: the kind of an event destination cannot be changed", httpx.ErrInvalidInput)
+	}
+	if h := strings.TrimSpace(in.Handle); h != "" && h != d.Handle {
+		return nil, fmt.Errorf("%w: the handle of an event destination cannot be changed", httpx.ErrInvalidInput)
 	}
 	driver, credential, err := s.validate(ctx, &in)
 	if err != nil {
@@ -393,7 +411,7 @@ func destinationHooks(ctx context.Context, ouID string, d *models.EventDestinati
 	err := coreext.Begin(ctx, modkit.ResourceEventDestination).Run(ctx, nil, modkit.Validate,
 		modkit.HookRequest{
 			Action: modkit.ActionDelete, OrgID: ouID, ID: d.ID.String(),
-			Object: map[string]any{"name": d.Name},
+			Object: map[string]any{"handle": d.Handle, "name": d.Name},
 		})
 	var rejected *modkit.Error
 	if errors.As(err, &rejected) && rejected.Status == http.StatusConflict {
@@ -509,8 +527,13 @@ func (s *eventDestinationService) validate(
 ) (eventdestinations.Driver, string, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
+	in.Handle = strings.TrimSpace(in.Handle)
 	if in.Name == "" || len(in.Name) > maxEventNameLength {
 		return nil, "", fmt.Errorf("%w: name is required and must be at most %d characters", httpx.ErrInvalidInput, maxEventNameLength)
+	}
+	if in.Handle != "" && !eventHandlePattern.MatchString(in.Handle) {
+		return nil, "", fmt.Errorf("%w: handle must be lowercase letters, digits and hyphens, at most %d characters",
+			httpx.ErrInvalidInput, maxEventHandleLength)
 	}
 	if len(in.Description) > maxEventDescriptionLength {
 		return nil, "", fmt.Errorf("%w: description must be at most %d characters", httpx.ErrInvalidInput, maxEventDescriptionLength)
@@ -540,6 +563,49 @@ func (s *eventDestinationService) validate(
 	}
 	in.Config = cfg
 	return driver, credential, nil
+}
+
+// destinationHandleFromName makes a handle from a destination's name: letters and digits in lowercase, a run
+// of spaces, hyphens and underscores as one hyphen, anything else dropped, at most maxEventHandleLength
+// characters. It is "channel" when nothing is left.
+func destinationHandleFromName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ' || r == '-' || r == '_':
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
+				b.WriteByte('-')
+			}
+		}
+	}
+	handle := b.String()
+	if len(handle) > maxEventHandleLength {
+		handle = handle[:maxEventHandleLength]
+	}
+	if handle = strings.TrimRight(handle, "-"); handle == "" {
+		return "channel"
+	}
+	return handle
+}
+
+// freeDestinationHandle returns base, or base with -2, -3, ... when another of the org's destinations has it.
+func freeDestinationHandle(base string, existing []models.EventDestination) string {
+	taken := make(map[string]bool, len(existing))
+	for i := range existing {
+		taken[existing[i].Handle] = true
+	}
+	handle := base
+	for n := 2; taken[handle]; n++ {
+		suffix := "-" + strconv.Itoa(n)
+		cut := base
+		if len(cut)+len(suffix) > maxEventHandleLength {
+			cut = strings.TrimRight(cut[:maxEventHandleLength-len(suffix)], "-")
+		}
+		handle = cut + suffix
+	}
+	return handle
 }
 
 // newDestinationSecret generates a secret for a destination of driver's kind.

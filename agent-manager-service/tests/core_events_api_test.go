@@ -85,6 +85,11 @@ func webhookDestination(name, url, availability string, projects ...string) apiv
 	}
 }
 
+func withHandle(r apiv1.EventDestinationRequest, handle string) apiv1.EventDestinationRequest {
+	r.Handle = &handle
+	return r
+}
+
 // The event routes over the real database: destinations an org admin
 // registers, subscriptions at org, project and agent level that inherit the
 // wider ones, the delivery log, and a test event that really reaches the
@@ -125,10 +130,16 @@ func TestCoreEventsAPI(t *testing.T) {
 		assert.Equal(t, "webhook", everywhere.Kind)
 		assert.Equal(t, hook.URL+"/hook?token=s3cr3t-path", everywhere.Config["url"])
 		assert.Equal(t, []string{}, everywhere.Projects)
+		assert.Equal(t, "everywhere", everywhere.Handle, "a destination made without a handle gets one from its name")
 
 		shopOnly = decodeAs[apiv1.EventDestinationResponse](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost,
 			w.path("/events/destinations"), webhookDestination("shop-only", hook.URL, "projects", "shop")))
 		assert.Equal(t, []string{"shop"}, shopOnly.Projects)
+
+		named := decodeAs[apiv1.EventDestinationResponse](t, mustCall(t, w.admin, http.StatusCreated, http.MethodPost,
+			w.path("/events/destinations"), withHandle(webhookDestination("Finance team", hook.URL, "all"), "finance")))
+		assert.Equal(t, "finance", named.Handle, "a handle that is sent is kept")
+		mustCall(t, w.admin, http.StatusNoContent, http.MethodDelete, w.path("/events/destinations/%s", named.Id), nil)
 	})
 
 	t.Run("destination refusals", func(t *testing.T) {
@@ -144,6 +155,8 @@ func TestCoreEventsAPI(t *testing.T) {
 			{"unknown kind", apiv1.EventDestinationRequest{Name: "x", Kind: "pigeon", Availability: "all", Config: map[string]interface{}{"url": hook.URL}}, http.StatusBadRequest, ""},
 			{"projects but none chosen", webhookDestination("x", hook.URL, "projects"), http.StatusBadRequest, ""},
 			{"name taken", webhookDestination("everywhere", hook.URL, "all"), http.StatusConflict, "An event destination with this name already exists"},
+			{"handle not valid", withHandle(webhookDestination("x", hook.URL, "all"), "Not A Handle"), http.StatusBadRequest, ""},
+			{"handle taken", withHandle(webhookDestination("elsewhere", hook.URL, "all"), "everywhere"), http.StatusConflict, "An event destination with this handle already exists"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				status, body := call(t, w.admin, http.MethodPost, w.path("/events/destinations"), tc.body)
@@ -341,9 +354,16 @@ func TestCoreEventsAPI(t *testing.T) {
 		updated := decodeAs[apiv1.EventDestinationResponse](t, mustCall(t, w.admin, http.StatusOK, http.MethodPut,
 			w.path("/events/destinations/%s", shopOnly.Id), webhookDestination("shop-and-lab", hook.URL+"/v2", "projects", "shop", "lab")))
 		assert.Equal(t, "shop-and-lab", updated.Name)
+		assert.Equal(t, shopOnly.Handle, updated.Handle, "a rename keeps the handle")
 		assert.ElementsMatch(t, []string{"shop", "lab"}, updated.Projects)
 
 		status, _ := call(t, w.admin, http.MethodPut, w.path("/events/destinations/%s", shopOnly.Id),
+			withHandle(webhookDestination("shop-and-lab", hook.URL, "projects", "shop", "lab"), "another-handle"))
+		assert.Equal(t, http.StatusBadRequest, status, "a destination's handle cannot change")
+		mustCall(t, w.admin, http.StatusOK, http.MethodPut, w.path("/events/destinations/%s", shopOnly.Id),
+			withHandle(webhookDestination("shop-and-lab", hook.URL, "projects", "shop", "lab"), shopOnly.Handle))
+
+		status, _ = call(t, w.admin, http.MethodPut, w.path("/events/destinations/%s", shopOnly.Id),
 			apiv1.EventDestinationRequest{Name: "x", Kind: models.DestinationKindNotify, Availability: "all", Config: map[string]interface{}{"url": hook.URL}})
 		assert.Equal(t, http.StatusBadRequest, status, "a destination's kind cannot change")
 		status, _ = call(t, w.admin, http.MethodPut, w.path("/events/destinations/%s", shopOnly.Id), webhookDestination("everywhere", hook.URL, "all"))

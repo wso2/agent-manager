@@ -216,6 +216,7 @@ erDiagram
     event_destinations {
         id id PK
         id org_id FK
+        text handle
         text name
         text description "nullable"
         text kind
