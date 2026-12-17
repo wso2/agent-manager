@@ -17,10 +17,11 @@
  */
 
 import { useState } from "react";
-import { generatePath, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   useGetMCPProxy,
   useListAllMCPProxies,
+  useListProjectMCPProxies,
   useUpdateMCPProxy,
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -28,13 +29,10 @@ import {
   formatRelativeTime,
   getErrorMessage,
   ManagedBadge,
+  mcpProxyPaths,
   normalizeVersion,
 } from "@agent-management-platform/shared-component";
-import {
-  absoluteRouteMap,
-  type MCPServer,
-  type MCPServerTabProps,
-} from "@agent-management-platform/types";
+import type { MCPServer, MCPServerTabProps } from "@agent-management-platform/types";
 import { IconTile } from "@agent-management-platform/views";
 import {
   Alert,
@@ -65,7 +63,10 @@ const Loading = () => (
  * Gateway and where that runs, or, without one, creating it on a picked gateway.
  */
 export function MCPServerProxyTab({ orgName, server }: MCPServerTabProps) {
-  const { data, isLoading, error } = useListAllMCPProxies({ orgName });
+  // A server's proxy lives in the server's own scope.
+  const orgProxies = useListAllMCPProxies({ orgName: server.projectName ? "" : orgName });
+  const projectProxies = useListProjectMCPProxies({ orgName, projName: server.projectName });
+  const { data, isLoading, error } = server.projectName ? projectProxies : orgProxies;
   // Shown until the list, re-read after a create, has the new proxy.
   const [createdId, setCreatedId] = useState<string | null>(null);
 
@@ -151,14 +152,7 @@ function ServerProxy({
           variant="outlined"
           size="small"
           startIcon={<Waypoints size={16} />}
-          onClick={() =>
-            navigate(
-              generatePath(absoluteRouteMap.children.org.children.mcpProxies.children.view.path, {
-                orgId: orgName,
-                proxyId,
-              }),
-            )
-          }
+          onClick={() => navigate(mcpProxyPaths(orgName, server.projectName).view(proxyId))}
         >
           View MCP proxy
         </Button>
@@ -214,7 +208,7 @@ function CreateServerProxy({
   const egress = useEgressGateways(orgName);
   const [picked, setPicked] = useState<string[] | null>(null);
   const gateways = picked ?? egress.defaultSelection;
-  const { createServerProxy, isPending } = useCreateServerProxy(orgName);
+  const { createServerProxy, isPending } = useCreateServerProxy(orgName, server.projectName);
 
   const create = async () => {
     const version = server.serverInfo?.version;

@@ -19,19 +19,17 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, SearchBar, Stack, Tooltip } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
+import { useNavigate, useParams } from "react-router-dom";
+import { useDeleteMCPProxy } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
   ManagedBadge,
+  mcpProxyPaths,
   ResourceListShell,
   useConfirmationDialog,
   MCPLogo,
 } from "@agent-management-platform/shared-component";
-import {
-  absoluteRouteMap,
-  type MCPProxyListItem,
-} from "@agent-management-platform/types";
+import type { MCPProxyListItem } from "@agent-management-platform/types";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   RESOURCE_ROW_ACTIONS,
@@ -39,6 +37,7 @@ import {
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
+import { useScopedMCPProxies } from "../useScopedMCPProxies";
 
 const DEPLOYED_ON_GATEWAY = "Deployed on its gateway: remove it there first";
 
@@ -50,10 +49,10 @@ interface MCPProxyTableProps {
 }
 
 export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProps) {
-  const { orgId } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   const [searchValue, setSearchValue] = useState("");
-  const { data, isLoading, error } = useListMCPProxies({ orgName: orgId });
+  const { data, isLoading, error } = useScopedMCPProxies(orgId, projectId);
   const { mutate: deleteMCPProxy } = useDeleteMCPProxy();
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_proxy");
@@ -136,13 +135,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                 sx={proxyId && canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 onClick={() => {
                   if (!proxyId) return;
-                  navigate(
-                    generatePath(
-                      absoluteRouteMap.children.org.children.mcpProxies
-                        .children.view.path,
-                      { orgId, proxyId },
-                    ),
-                  );
+                  navigate(mcpProxyPaths(orgId, projectId).view(proxyId));
                 }}
               >
                 <ResourceTable.Cell>

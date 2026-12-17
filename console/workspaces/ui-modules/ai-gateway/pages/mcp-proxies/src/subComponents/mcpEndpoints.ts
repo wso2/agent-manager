@@ -75,14 +75,19 @@ export function placementStatusColor(
 
 /**
  * The URL clients reach the proxy at on a gateway, built as the service does
- * (buildMCPProxyURL): the proxy's own host when it has one, else the gateway's.
+ * (buildMCPProxyURL): the proxy's own host when it has one, else the gateway's. A project
+ * proxy's context is relative to its project, so it is served at /<project><context>.
  */
 export function mcpProxyUrl(
-  proxy: Pick<MCPProxy, "context" | "vhost">,
+  proxy: Pick<MCPProxy, "context" | "vhost" | "projectName">,
   gatewayVhost: string | undefined,
 ): string | undefined {
   const host = proxy.vhost?.trim() || gatewayVhost?.trim();
   if (!host) return undefined;
   const base = (host.includes("://") ? host : `https://${host}`).replace(/\/+$/, "");
-  return `${base}${(proxy.context ?? "").trim().replace(/\/+$/, "")}/mcp`;
+  const context = (proxy.context ?? "").trim();
+  const path = proxy.projectName
+    ? `/${proxy.projectName}/${context.replace(/^\//, "")}`
+    : context;
+  return `${base}${path.replace(/\/+$/, "")}/mcp`;
 }

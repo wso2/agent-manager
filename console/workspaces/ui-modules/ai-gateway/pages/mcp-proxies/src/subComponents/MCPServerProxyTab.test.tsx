@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => ({
   canWrite: true,
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   proxy: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
   getProxy: vi.fn(),
   create: { mutateAsync: vi.fn(), isPending: false },
   update: { mutateAsync: vi.fn(), isPending: false },
@@ -34,6 +35,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useListAllMCPProxies: () => hoisted.list,
+  useListProjectMCPProxies: () => hoisted.projectList,
   useGetMCPProxy: (params: { proxyId: string }, options: unknown) => {
     hoisted.getProxy(params, options);
     return hoisted.proxy;
@@ -84,11 +86,11 @@ const proxy = {
 
 const Location = () => <div>{`at ${useLocation().pathname}`}</div>;
 
-const renderTab = () =>
+const renderTab = (shown = server) =>
   render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
-        <Route path="/" element={<MCPServerProxyTab orgName="acme" server={server} />} />
+        <Route path="/" element={<MCPServerProxyTab orgName="acme" server={shown} />} />
         <Route path="*" element={<Location />} />
       </Routes>
     </MemoryRouter>,
@@ -175,6 +177,30 @@ describe("MCPServerProxyTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "View MCP proxy" }));
     expect(screen.getByText("at /org/acme/mcp-proxies/view/orders-proxy")).toBeInTheDocument();
+  });
+
+  it("creates a project server's proxy in the server's project", async () => {
+    hoisted.projectList = { data: { list: [] }, isLoading: false, error: null };
+    renderTab({ ...server, projectName: "web" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "GW-A" }));
+    fireEvent.click(createButton());
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.create.mutateAsync.mock.calls[0][0].body).toMatchObject({
+      mcpServer: "orders",
+      projectName: "web",
+      context: "/orders-proxy-abcde",
+    });
+  });
+
+  it("finds a project server's proxy in its project and opens it there", () => {
+    hoisted.projectList = {
+      data: { list: [{ id: "orders", mcpServer: "orders", projectName: "web" }] },
+      isLoading: false,
+      error: null,
+    };
+    renderTab({ ...server, projectName: "web" });
+    fireEvent.click(screen.getByRole("button", { name: "View MCP proxy" }));
+    expect(screen.getByText("at /org/acme/project/web/mcp-proxies/view/orders")).toBeInTheDocument();
   });
 
   it("offers no creation when the proxies can't be read", () => {

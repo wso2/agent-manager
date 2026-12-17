@@ -16,24 +16,17 @@
  * under the License.
  */
 
-import { useMemo } from "react";
-import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { PageLayout } from "@agent-management-platform/views";
-import { absoluteRouteMap } from "@agent-management-platform/types";
+import { mcpProxyPaths } from "@agent-management-platform/shared-component";
 import { AddMCPProxyForm } from "./subComponents/AddMCPProxyForm";
 
 export const AddMCPProxyOrganization = () => {
-  const { orgId } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("mcp_proxy");
-  const backHref = useMemo(
-    () =>
-      generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, {
-        orgId: orgId ?? "",
-      }),
-    [orgId],
-  );
+  const backHref = mcpProxyPaths(orgId, projectId).list;
 
   if (!canWrite) {
     return <Navigate to={backHref} replace />;

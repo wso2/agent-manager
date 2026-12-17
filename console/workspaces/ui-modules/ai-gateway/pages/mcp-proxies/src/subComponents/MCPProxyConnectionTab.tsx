@@ -17,9 +17,8 @@
  */
 
 import { useEffect, useState } from "react";
-import { generatePath, Link as RouterLink, useParams } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import {
-  absoluteRouteMap,
   type ManagedStatus,
   type MCPEndpointConfig,
   type MCPProxy,
@@ -39,6 +38,7 @@ import {
 import {
   ResilienceTimeoutFields,
   managedLockReason,
+  mcpServerPaths,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -76,7 +76,7 @@ export function MCPProxyConnectionTab({
   isUpdating,
   managed,
 }: MCPProxyConnectionTabProps) {
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const access = useResourceAccess("mcp_proxy");
   // A proxy an AI Gateway manages is read only here.
   const canWrite = access.canWrite && !managed;
@@ -143,10 +143,7 @@ export function MCPProxyConnectionTab({
                 {mcpServer ? (
                   <Link
                     component={RouterLink}
-                    to={generatePath(
-                      absoluteRouteMap.children.org.children.mcpServers.children.view.path,
-                      { orgId, mcpServerId: mcpServer },
-                    )}
+                    to={mcpServerPaths(orgId, projectId).view(mcpServer)}
                   >
                     {mcpServer}
                   </Link>

@@ -39,14 +39,14 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   managedLockReason,
+  mcpProxyPaths,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
-  absoluteRouteMap,
   type MCPProxy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 
 interface EditMCPProxyFormValues {
@@ -263,12 +263,14 @@ function EditMCPProxyForm({
 }
 
 export function EditMCPProxy() {
-  const { orgId = "", proxyId = "" } = useParams<{ orgId: string; proxyId: string }>();
+  const { orgId = "", projectId, proxyId = "" } = useParams<{
+    orgId: string;
+    projectId?: string;
+    proxyId: string;
+  }>();
   const { data: proxy, isLoading, error, refetch } = useGetMCPProxy({ orgName: orgId, proxyId });
-  const viewHref = generatePath(
-    absoluteRouteMap.children.org.children.mcpProxies.children.view.path,
-    { orgId, proxyId },
-  );
+  const paths = mcpProxyPaths(orgId, projectId);
+  const viewHref = paths.view(proxyId);
 
   return (
     <PageLayout
@@ -284,7 +286,7 @@ export function EditMCPProxy() {
           entityLabel="MCP proxy"
           error={error}
           onRetry={() => refetch()}
-          backHref={generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, { orgId })}
+          backHref={paths.list}
           backLabel="Back to MCP proxies"
         />
       ) : (

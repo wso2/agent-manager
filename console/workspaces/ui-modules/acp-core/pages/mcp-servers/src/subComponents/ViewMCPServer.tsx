@@ -17,14 +17,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useFetchMCPServerInfo,
   useGetMCPServer,
   useUpdateMCPServer,
 } from "@agent-management-platform/api-client";
 import {
-  absoluteRouteMap,
   INPUT_LIMITS,
   PLUGIN_PAGE_TABS,
   type MCPServer,
@@ -46,6 +45,7 @@ import {
   getErrorMessage,
   ManagedBadge,
   managedLockReason,
+  mcpServerPaths,
   monospaceInputSx,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
@@ -99,9 +99,14 @@ const draftOf = (server: MCPServer): Draft => ({
 
 /** An MCP server: its details, what it offers, and how it is reached. */
 export function ViewMCPServer() {
-  const { orgId = "", mcpServerId = "" } = useParams<{ orgId: string; mcpServerId: string }>();
+  const { orgId = "", projectId, mcpServerId = "" } = useParams<{
+    orgId: string;
+    projectId?: string;
+    mcpServerId: string;
+  }>();
   const { data: server, isLoading, error } = useGetMCPServer({ orgName: orgId, mcpServerId });
-  const listPath = generatePath(absoluteRouteMap.children.org.children.mcpServers.path, { orgId });
+  const paths = mcpServerPaths(orgId, projectId);
+  const listPath = paths.list;
   const [tab, setTab] = useState<TabId>("overview");
 
   if (server && !error) {
@@ -111,6 +116,7 @@ export function ViewMCPServer() {
         orgId={orgId}
         server={server}
         listPath={listPath}
+        editPath={paths.edit(server.id)}
         tab={tab}
         onTabChange={setTab}
       />
@@ -136,12 +142,14 @@ function MCPServerDetails({
   orgId,
   server,
   listPath,
+  editPath,
   tab,
   onTabChange,
 }: {
   orgId: string;
   server: MCPServer;
   listPath: string;
+  editPath: string;
   tab: TabId;
   onTabChange: (tab: TabId) => void;
 }) {
@@ -254,10 +262,6 @@ function MCPServerDetails({
   const capabilities = info ?? server;
   const versions = (info ? info.supportedVersions : server.mcpSpecVersions) ?? [];
   const shownVersion = versionOf(server);
-  const editPath = generatePath(
-    absoluteRouteMap.children.org.children.mcpServers.children.view.children.edit.path,
-    { orgId, mcpServerId: server.id },
-  );
   const tabProps: MCPServerTabProps = { orgName: orgId, server };
   const backendDisabled = !canUpdate || locked;
 

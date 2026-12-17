@@ -66,4 +66,13 @@ describe("mcpProxyUrl", () => {
     );
     expect(mcpProxyUrl({ context: "/a" }, undefined)).toBeUndefined();
   });
+
+  it("puts a project proxy's project in front of its context", () => {
+    expect(mcpProxyUrl({ context: "/docs", projectName: "web" }, "gw.example.com")).toBe(
+      "https://gw.example.com/web/docs/mcp",
+    );
+    expect(mcpProxyUrl({ projectName: "web" }, "gw.example.com")).toBe(
+      "https://gw.example.com/web/mcp",
+    );
+  });
 });

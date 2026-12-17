@@ -21,12 +21,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  listProject: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useListMCPServers: () => hoisted.list,
+  useListProjectMCPServers: (params: unknown) => {
+    hoisted.listProject(params);
+    return hoisted.projectList;
+  },
   useDeleteMCPServer: () => ({ mutate: vi.fn() }),
   useDetachMCPServer: () => ({ mutate: vi.fn() }),
 }));
@@ -68,5 +74,35 @@ describe("MCPServersOrganization with no servers", () => {
     renderPage({ mcp_server_write: false });
     expect(screen.getByRole("heading", { name: "Register your first MCP server" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Register MCP server" })).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPServersOrganization in a project", () => {
+  const renderProjectPage = () =>
+    renderWithProviders(<MCPServersOrganization />, {
+      path: "/org/acme/project/web/mcp-servers",
+      route: "/org/:orgId/project/:projectId/mcp-servers/*",
+      access: { mcp_server_write: true },
+    });
+
+  it("lists the project's servers, not the organization's", () => {
+    const item = (id: string, name: string) => ({ id, name, upstream: { url: "https://x" } });
+    hoisted.list = { data: { servers: [item("o", "Org server")], total: 1 }, isLoading: false, error: null };
+    hoisted.projectList = {
+      data: { servers: [item("p", "Project server")], total: 1 }, isLoading: false, error: null,
+    };
+    renderProjectPage();
+    expect(hoisted.listProject).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByText("Project server")).toBeInTheDocument();
+    expect(screen.queryByText("Org server")).not.toBeInTheDocument();
+  });
+
+  it("registers into the project from its empty state", () => {
+    hoisted.projectList = { data: { servers: [], total: 0 }, isLoading: false, error: null };
+    renderProjectPage();
+    expect(screen.getByRole("link", { name: "Register MCP server" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/mcp-servers/add",
+    );
   });
 });

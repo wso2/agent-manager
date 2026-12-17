@@ -33,6 +33,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useListMCPProxies: () => hoisted.list,
+  useListProjectMCPProxies: () => ({}),
   useDeleteMCPProxy: () => ({ mutate: hoisted.deleteProxy, isPending: false }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({

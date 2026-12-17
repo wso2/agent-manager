@@ -244,6 +244,27 @@ describe("RegisterMCPServer", () => {
     expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
 
+  it("registers into the project the page is in, and hands it to the module's step", async () => {
+    const Panel = ({ projectId }: MCPServerRegisterPanelProps) => <div>{`panel in ${projectId}`}</div>;
+    hoisted.panels = [{ moduleName: "gateway", component: Panel }];
+    renderWithProviders(<RegisterMCPServer />, {
+      path: "/org/acme/project/web/mcp-servers/add",
+      route: "/org/:orgId/project/:projectId/mcp-servers/add",
+    });
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(screen.getByText("panel in web")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.create.mutateAsync.mock.calls[0][0].body.projectName).toBe("web");
+    expect(
+      await screen.findByText("at /org/acme/project/web/mcp-servers/view/orders"),
+    ).toBeInTheDocument();
+  });
+
   it("sends users without write access back to the list", () => {
     renderPage({ mcp_server_create: false });
     expect(screen.getByText("at /org/acme/mcp-servers")).toBeInTheDocument();

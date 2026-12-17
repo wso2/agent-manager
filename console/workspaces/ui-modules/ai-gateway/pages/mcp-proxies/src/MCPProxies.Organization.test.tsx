@@ -31,6 +31,8 @@ const hoisted = vi.hoisted(() => ({
     isLoading: false,
     error: null as unknown,
   },
+  projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  listProject: vi.fn(),
   deleteProxy: vi.fn(),
   addConfirmation: vi.fn(),
 }));
@@ -38,6 +40,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useListMCPProxies: () => hoisted.list,
+  useListProjectMCPProxies: (params: unknown) => {
+    hoisted.listProject(params);
+    return hoisted.projectList;
+  },
   useDeleteMCPProxy: () => ({ mutate: hoisted.deleteProxy, isPending: false }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -72,6 +78,15 @@ const renderAt = (path: string) =>
       <Routes>
         <Route
           path="/org/:orgId/mcp-proxies/*"
+          element={
+            <>
+              <MCPProxiesOrganization />
+              <Location />
+            </>
+          }
+        />
+        <Route
+          path="/org/:orgId/project/:projectId/mcp-proxies/*"
           element={
             <>
               <MCPProxiesOrganization />
@@ -206,6 +221,42 @@ describe("MCPProxiesOrganization list", () => {
     expect(
       screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPProxiesOrganization in a project", () => {
+  beforeEach(() => {
+    hoisted.projectList = {
+      data: { list: [{ id: "orders", name: "Orders MCP", projectName: "web" }] },
+      isLoading: false,
+      error: null,
+    };
+  });
+
+  it("lists the project's proxies, without the organization's or the A2A tab", () => {
+    renderAt("/org/acme/project/web/mcp-proxies");
+    expect(hoisted.listProject).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByText("Orders MCP")).toBeInTheDocument();
+    expect(screen.queryByText("GitHub MCP")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "A2A proxies" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add MCP proxy" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/mcp-proxies/add",
+    );
+  });
+
+  it("stays in the project when a proxy is opened or the form is cancelled", () => {
+    const { unmount } = renderAt("/org/acme/project/web/mcp-proxies");
+    fireEvent.click(screen.getByText("Orders MCP"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/org/acme/project/web/mcp-proxies/view/orders",
+    );
+    unmount();
+    renderAt("/org/acme/project/web/mcp-proxies/add");
+    fireEvent.click(screen.getByText("add form cancel"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      /^\/org\/acme\/project\/web\/mcp-proxies$/,
+    );
   });
 });
 

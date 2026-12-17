@@ -49,6 +49,7 @@ import {
   useFetchMCPServerInfo,
   useGetMCPServer,
   useListMCPServers,
+  useListProjectMCPServers,
   useDetachMCPServer,
   useUpdateMCPServer,
 } from "./mcp-servers";
@@ -62,6 +63,14 @@ const doc = {
   metadata: { name: "orders" },
   spec: { displayName: "Orders", upstream: { url: "https://mcp.example" } },
 };
+const project = { orgName: "o", projName: "web" };
+const projectDoc = {
+  ...doc,
+  metadata: {
+    name: "web-orders",
+    annotations: { "ai-control-plane.choreolabs.com/project-id": "web" },
+  },
+};
 const flat = api.mcpServerFromDocument(doc as never);
 
 describeQueryHooks("MCP server queries", [
@@ -71,6 +80,15 @@ describeQueryHooks("MCP server queries", [
     api: m.listMCPServers, args: [org, undefined], key: ["mcp-servers", org, undefined],
     data: { list: [doc] }, expected: { servers: [flat], total: 1 },
     idle: [() => useListMCPServers({ orgName: "" })],
+  },
+  {
+    name: "useListProjectMCPServers leaves out the organization's servers",
+    use: () => useListProjectMCPServers(project),
+    api: m.listMCPServers, args: [project, { limit: 100, offset: 0, project: "web" }],
+    key: ["mcp-servers", project, "project"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: { servers: [api.mcpServerFromDocument(projectDoc as never)], total: 1 },
+    idle: [() => useListProjectMCPServers({ orgName: "o", projName: undefined })],
   },
   {
     name: "useGetMCPServer flattens the document",

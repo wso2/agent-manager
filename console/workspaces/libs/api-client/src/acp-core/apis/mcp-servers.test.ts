@@ -78,6 +78,11 @@ describeHttpCases("MCP server API", httpMocks, [
     call: () => listMCPServers(org, { limit: 50, offset: 0 }, getToken),
     method: "GET", url: SERVERS, searchParams: { limit: "50", offset: "0" },
   },
+  {
+    name: "listMCPServers with a project",
+    call: () => listMCPServers(org, { project: "web" }, getToken),
+    method: "GET", url: SERVERS, searchParams: { project: "web" },
+  },
   { name: "listMCPServers", call: () => listMCPServers(org, undefined, getToken), method: "GET", url: SERVERS },
   {
     name: "createMCPServer posts a document",
@@ -138,6 +143,13 @@ describe("MCP server document conversions", () => {
     const sent = documentFromMCPServer(mcpServerFromDocument(doc));
     expect(sent.metadata).toEqual({ name: "orders" });
     expect(JSON.parse(JSON.stringify(sent.spec))).toEqual(doc.spec);
+  });
+
+  it("keeps a project server's project through a round trip", () => {
+    const annotations = { "ai-control-plane.choreolabs.com/project-id": "web" };
+    const flat = mcpServerFromDocument({ ...doc, metadata: { ...doc.metadata, annotations } });
+    expect(flat.projectName).toBe("web");
+    expect(documentFromMCPServer(flat).metadata).toEqual({ name: "orders", annotations });
   });
 
   it("reads the list total, falling back to the page", () => {

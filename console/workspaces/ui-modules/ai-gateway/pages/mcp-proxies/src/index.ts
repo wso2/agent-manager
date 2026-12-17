@@ -38,6 +38,7 @@ export const metaData: PageMetadata = {
   component: MCPProxiesOrganization,
   levels: {
     organization: MCPProxiesOrganization,
+    project: MCPProxiesOrganization,
     addMCPProxyOrganization: AddMCPProxyOrganization,
     viewMCPProxyOrganization: ViewMCPProxy,
   },

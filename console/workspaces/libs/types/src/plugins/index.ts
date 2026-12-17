@@ -421,6 +421,8 @@ export interface MCPServerRegisterExtension {
 /** Props for panels at PLUGIN_MOUNT_POINTS.mcpServerRegister. */
 export interface MCPServerRegisterPanelProps {
   orgId: string;
+  /** The project the server is registered in; absent at organization level. */
+  projectId?: string;
   /** The server's name as entered on the page. */
   serverName: string;
   /** Called with the panel's step, or null when it has nothing to run. */

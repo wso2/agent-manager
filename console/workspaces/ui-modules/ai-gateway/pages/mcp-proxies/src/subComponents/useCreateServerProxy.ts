@@ -38,8 +38,11 @@ function proxyVersion(serverVersion?: string) {
   return SEMVER.test(v) ? v : DEFAULT_PROXY_VERSION;
 }
 
-/** Creates an MCP server's proxy on the picked gateways: the server's handle, a generated name. */
-export function useCreateServerProxy(orgId: string) {
+/**
+ * Creates an MCP server's proxy on the picked gateways: the server's handle, a generated name.
+ * The proxy must live where its server does: projectId is the server's project, if it has one.
+ */
+export function useCreateServerProxy(orgId: string, projectId?: string) {
   // mutateAsync is stable across renders, unlike the mutation object.
   const { mutateAsync, isPending } = useCreateMCPProxy();
   const createServerProxy = useCallback(
@@ -51,14 +54,16 @@ export function useCreateServerProxy(orgId: string) {
         id,
         name,
         version: proxyVersion(server.version),
-        context: `/default/${toHandle(name)}`,
+        // A project proxy's context is already served under its project.
+        context: `${projectId ? "/" : "/default/"}${toHandle(name)}`,
         mcpServer: server.id,
+        projectName: projectId,
         endpoints: [newProxyEndpoint(gateways)],
       };
       await mutateAsync({ params: { orgName: orgId }, body });
       return id;
     },
-    [mutateAsync, orgId],
+    [mutateAsync, orgId, projectId],
   );
   return { createServerProxy, isPending };
 }

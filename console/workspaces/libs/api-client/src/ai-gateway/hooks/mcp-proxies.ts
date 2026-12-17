@@ -18,17 +18,19 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import type {
-  CreateMCPProxyPathParams,
-  DeleteMCPProxyPathParams,
-  GetMCPProxyPathParams,
-  GetProjectMCPProxyPathParams,
-  ListMCPProxiesPathParams,
-  ListMCPProxiesQuery,
-  MCPProxy,
-  MCPProxyListResponse,
-  ProjectMCPProxy,
-  UpdateMCPProxyPathParams,
+import {
+  projectOf,
+  type CreateMCPProxyPathParams,
+  type DeleteMCPProxyPathParams,
+  type GetMCPProxyPathParams,
+  type GetProjectMCPProxyPathParams,
+  type ListMCPProxiesPathParams,
+  type ListMCPProxiesQuery,
+  type ListProjectMCPProxiesPathParams,
+  type MCPProxy,
+  type MCPProxyListResponse,
+  type ProjectMCPProxy,
+  type UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
 import {
   createMCPProxy,
@@ -77,6 +79,25 @@ export function useListAllMCPProxies(params: ListMCPProxiesPathParams) {
         return { items: page.list, total: page.pagination?.total };
       }).then((list) => proxyListFromDocuments({ list, pagination: { total: list.length } })),
     enabled: gatewayPresent && !!params.orgName,
+  });
+}
+
+/** A project's own MCP proxies, without the organization's, which the API lists along with them. */
+export function useListProjectMCPProxies(params: ListProjectMCPProxiesPathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyListResponse>({
+    queryKey: ["mcp-proxies", params, "project"],
+    queryFn: async () => {
+      const list = await readAllPages(async (limit, offset) => {
+        const query = { limit, offset, project: params.projName };
+        const page = await listMCPProxies(params, query, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      });
+      const own = list.filter((doc) => projectOf(doc.metadata) === params.projName);
+      return proxyListFromDocuments({ list: own, pagination: { total: own.length } });
+    },
+    enabled: gatewayPresent && !!params.orgName && !!params.projName,
   });
 }
 

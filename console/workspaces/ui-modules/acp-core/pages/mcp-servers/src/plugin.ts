@@ -77,6 +77,16 @@ export const mcpServersPlugin: PluginManifest = {
         })),
     },
     {
+      type: "route",
+      id: "project-page",
+      level: "project",
+      path: orgNav.projects.children.mcpServers.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.metaData.levels!.project as ComponentType,
+        })),
+    },
+    {
       type: "nav-item",
       id: "nav",
       level: "org",
@@ -85,6 +95,18 @@ export const mcpServersPlugin: PluginManifest = {
       label: "MCP servers",
       icon: Plug,
       route: orgNav.mcpServers,
+      useActivation: useMCPServersRead,
+    },
+    {
+      // Same label: replaces the organization's item inside a project.
+      type: "nav-item",
+      id: "project-nav",
+      level: "project",
+      section: "resources",
+      order: 20,
+      label: "MCP servers",
+      icon: Plug,
+      route: orgNav.projects.children.mcpServers,
       useActivation: useMCPServersRead,
     },
   ],

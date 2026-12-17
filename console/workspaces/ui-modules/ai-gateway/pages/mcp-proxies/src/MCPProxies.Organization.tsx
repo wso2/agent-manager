@@ -26,18 +26,18 @@ import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
 import { EditMCPProxy } from "./subComponents/EditMCPProxy";
 import { ProxiesTabs } from "./subComponents/ProxiesTabs";
 import {
-  generatePath,
   Link,
   Navigate,
   Route,
   Routes,
   useParams,
 } from "react-router-dom";
-import { absoluteRouteMap } from "@agent-management-platform/types";
+import { mcpProxyPaths } from "@agent-management-platform/shared-component";
 
+/** The MCP proxies pages: the organization's, or a project's own when the URL names one. */
 export const MCPProxiesOrganization = () => {
-  const { orgId } = useParams<{ orgId: string }>();
-  const routeParams = { orgId: orgId ?? "" };
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
+  const paths = mcpProxyPaths(orgId, projectId);
   const { canWrite } = useResourceAccess("mcp_proxy");
 
 
@@ -47,10 +47,7 @@ export const MCPProxiesOrganization = () => {
       variant="contained"
       color="primary"
       component={Link}
-      to={generatePath(
-        absoluteRouteMap.children.org.children.mcpProxies.children.add.path,
-        routeParams,
-      )}
+      to={paths.add}
       startIcon={<Plus size={16} />}
     >
       Add MCP proxy
@@ -62,8 +59,9 @@ export const MCPProxiesOrganization = () => {
       <Route
         index
         element={
-          <PageLayout title="Proxies" disableIcon>
-            <ProxiesTabs active="mcp" />
+          <PageLayout title={projectId ? "MCP proxies" : "Proxies"} disableIcon>
+            {/* A2A proxies have no project page. */}
+            {!projectId && <ProxiesTabs active="mcp" />}
             <MCPProxyTable
               createAction={canWrite ? createButton : undefined}
               toolbarAction={canWrite ? createButton : undefined}
@@ -77,13 +75,7 @@ export const MCPProxiesOrganization = () => {
       <Route
         path="*"
         element={
-          <Navigate
-            to={generatePath(
-              absoluteRouteMap.children.org.children.mcpProxies.path,
-              routeParams,
-            )}
-            replace
-          />
+          <Navigate to={paths.list} replace />
         }
       />
     </Routes>

@@ -59,6 +59,16 @@ export const mcpProxiesPlugin: PluginManifest = {
     },
     {
       type: "route",
+      id: "project-page",
+      level: "project",
+      path: orgNav.projects.children.mcpProxies.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.metaData.levels!.project as ComponentType,
+        })),
+    },
+    {
+      type: "route",
       id: "a2a-proxies",
       level: "org",
       path: orgNav.a2aProxies.path + "/*",
@@ -92,6 +102,18 @@ export const mcpProxiesPlugin: PluginManifest = {
       icon: Waypoints,
       route: orgNav.mcpProxies,
       activePaths: [orgNav.a2aProxies.wildPath],
+      useActivation: useMCPProxiesRead,
+    },
+    {
+      // Same label: replaces the organization's item inside a project.
+      type: "nav-item",
+      id: "project-nav",
+      level: "project",
+      section: "resources",
+      order: 50,
+      label: "Proxies",
+      icon: Waypoints,
+      route: orgNav.projects.children.mcpProxies,
       useActivation: useMCPProxiesRead,
     },
   ],

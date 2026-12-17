@@ -28,6 +28,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useListMCPServers: () => hoisted.list,
+  useListProjectMCPServers: () => ({}),
   useDeleteMCPServer: () => ({ mutate: hoisted.deleteServer }),
 }));
 

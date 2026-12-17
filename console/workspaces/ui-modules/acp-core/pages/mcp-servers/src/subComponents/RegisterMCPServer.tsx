@@ -17,13 +17,12 @@
  */
 
 import { type ComponentType, useCallback, useMemo, useRef, useState } from "react";
-import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   useCreateMCPServer,
   useFetchMCPServerInfo,
 } from "@agent-management-platform/api-client";
 import {
-  absoluteRouteMap,
   INPUT_LIMITS,
   PLUGIN_MOUNT_POINTS,
   type MCPServerInfoFetchResponse,
@@ -39,6 +38,7 @@ import {
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   getErrorMessage,
+  mcpServerPaths,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
@@ -86,10 +86,11 @@ const ADVANCED_SX = {
 };
 
 /**
- * Registers an MCP server: connect and fetch its info, then name it.
+ * Registers an MCP server, in the project the URL names if any: connect and fetch its info,
+ * then name it.
  */
 export function RegisterMCPServer() {
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   // Registering, and the fetch-server-info it starts with, need mcp_server:create.
   const canWrite = useFeatureAccess("mcp_server_create");
@@ -125,9 +126,7 @@ export function RegisterMCPServer() {
     return byModule;
   }, [panels]);
 
-  const listPath = generatePath(absoluteRouteMap.children.org.children.mcpServers.path, {
-    orgId,
-  });
+  const listPath = mcpServerPaths(orgId, projectId).list;
   const isDirty = Boolean(name || version || description || url || authHeader || authValue);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -185,6 +184,7 @@ export function RegisterMCPServer() {
         prompts: info.prompts ?? [],
         resources: info.resources ?? [],
         serverInfo: { ...info.serverInfo, version: version.trim() },
+        projectName: projectId,
       },
     });
     // The server exists either way; a failed step reports its own error.
@@ -193,17 +193,10 @@ export function RegisterMCPServer() {
         .afterRegister({ id: created.id, name: name.trim(), version: version.trim() })
         .catch(() => undefined);
     }
-    allowNavigation(() =>
-      navigate(
-        generatePath(absoluteRouteMap.children.org.children.mcpServers.children.view.path, {
-          orgId,
-          mcpServerId: created.id,
-        }),
-      ),
-    );
+    allowNavigation(() => navigate(mcpServerPaths(orgId, projectId).view(created.id)));
   }, [
     allowNavigation, auth, create, description, extensions, handle, info, name, navigate, orgId,
-    url, version,
+    projectId, url, version,
   ]);
 
   if (!canWrite) {
@@ -387,6 +380,7 @@ export function RegisterMCPServer() {
             <Panel
               key={panel.moduleName}
               orgId={orgId}
+              projectId={projectId}
               serverName={name}
               onChange={panelChange[panel.moduleName]}
               busy={registering}

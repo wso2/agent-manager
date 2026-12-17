@@ -67,6 +67,7 @@ import {
   useGetMCPProxy,
   useGetProjectMCPProxy,
   useListMCPProxies,
+  useListProjectMCPProxies,
   useUpdateMCPProxy,
 } from "./mcp-proxies";
 import {
@@ -91,6 +92,14 @@ const doc = {
   metadata: { name: "orders", createdBy: "chamila" },
   spec: { displayName: "Orders MCP", version: "v1.0", context: "/orders" },
 };
+const project = { orgName: "o", projName: "web" };
+const projectDoc = {
+  ...doc,
+  metadata: {
+    name: "web-orders",
+    annotations: { "ai-control-plane.choreolabs.com/project-id": "web" },
+  },
+};
 const docList = { count: 1, list: [doc], pagination: { limit: 20, offset: 0, total: 1 } };
 const flat = proxiesApi.proxyFromDocument(doc as never);
 const flatList = proxiesApi.proxyListFromDocuments(docList as never);
@@ -112,6 +121,17 @@ describeQueryHooks("MCP proxy queries", [
     api: m.listMCPProxies, args: [org, { project: "p" }], key: ["mcp-proxies", org, { project: "p" }],
     data: docList, expected: flatList,
     idle: [() => useListMCPProxies({ orgName: "" })],
+  },
+  {
+    name: "useListProjectMCPProxies leaves out the organization's proxies",
+    use: () => useListProjectMCPProxies(project),
+    api: m.listMCPProxies, args: [project, { limit: 100, offset: 0, project: "web" }],
+    key: ["mcp-proxies", project, "project"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: proxiesApi.proxyListFromDocuments(
+      { list: [projectDoc], pagination: { total: 1 } } as never,
+    ),
+    idle: [() => useListProjectMCPProxies({ orgName: "o", projName: undefined })],
   },
   {
     name: "useGetMCPProxy",

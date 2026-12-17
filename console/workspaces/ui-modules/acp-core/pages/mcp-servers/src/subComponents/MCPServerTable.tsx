@@ -19,19 +19,16 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Server, Trash } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
-import {
-  useDeleteMCPServer,
-  useListMCPServers,
-} from "@agent-management-platform/api-client";
+import { useNavigate, useParams } from "react-router-dom";
+import { useDeleteMCPServer } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
   ManagedBadge,
   managedLockReason,
+  mcpServerPaths,
   ResourceListShell,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
-import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
   OverflowTooltip,
   RESOURCE_ROW_ACTIONS,
@@ -40,6 +37,7 @@ import {
   ResourceTable,
 } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
+import { useScopedMCPServers } from "../useScopedMCPServers";
 
 interface MCPServerTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -48,11 +46,11 @@ interface MCPServerTableProps {
 
 export function MCPServerTable({ createAction }: MCPServerTableProps) {
   const navigate = useNavigate();
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const [searchValue, setSearchValue] = useState("");
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_server");
-  const { data, isLoading, error } = useListMCPServers({ orgName: orgId }, { limit: 100 });
+  const { data, isLoading, error } = useScopedMCPServers(orgId, projectId);
   const { mutate: deleteServer } = useDeleteMCPServer();
 
   const servers = useMemo(() => data?.servers ?? [], [data]);
@@ -104,14 +102,7 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
               key={server.id}
               hover
               clickable
-              onClick={() =>
-                navigate(
-                  generatePath(
-                    absoluteRouteMap.children.org.children.mcpServers.children.view.path,
-                    { orgId, mcpServerId: server.id },
-                  ),
-                )
-              }
+              onClick={() => navigate(mcpServerPaths(orgId, projectId).view(server.id))}
               sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
             >
               <ResourceTable.Cell>

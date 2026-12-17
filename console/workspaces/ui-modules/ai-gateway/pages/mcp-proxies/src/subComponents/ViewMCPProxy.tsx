@@ -33,7 +33,6 @@ import {
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
-  absoluteRouteMap,
   PLUGIN_PAGE_TABS,
   isSelfHostedGateway,
   stripBasePath,
@@ -63,13 +62,13 @@ import {
 } from "@wso2/oxygen-ui";
 import { AlertTriangle, Edit, Lock, Plug } from "@wso2/oxygen-ui-icons-react";
 import {
-  generatePath,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
 import {
   ManagedBadge,
+  mcpProxyPaths,
   normalizeVersion,
   uniqueEnvironments,
 } from "@agent-management-platform/shared-component";
@@ -108,7 +107,11 @@ const PLANS_TAB = { label: "Subscription Plans", slug: "subscription-plans" };
 const TABS = [...BASE_TABS, PLANS_TAB];
 
 export function ViewMCPProxy() {
-  const { orgId, proxyId } = useParams<{ orgId: string; proxyId: string }>();
+  const { orgId, projectId, proxyId } = useParams<{
+    orgId: string;
+    projectId?: string;
+    proxyId: string;
+  }>();
   const routeProxyId = proxyId ?? "";
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -476,16 +479,13 @@ export function ViewMCPProxy() {
   // the endpoint actually resolves.
   const isResolvingEndpoint = hasEndpoints && !selectedEndpoint;
   const isTabContentLoading = isLoading || isResolvingEndpoint;
-  const backHref = generatePath(
-    absoluteRouteMap.children.org.children.mcpProxies.path,
-    { orgId: orgId ?? "" },
-  );
+  const paths = mcpProxyPaths(orgId ?? "", projectId);
 
   return (
     <>
       <PageLayout
         title={displayName}
-        backHref={backHref}
+        backHref={paths.list}
         backLabel="Back to MCP proxies"
         isLoading={isLoading}
         titleTail={
@@ -530,15 +530,7 @@ export function ViewMCPProxy() {
               variant="outlined"
               size="small"
               startIcon={<Edit size={16} />}
-              onClick={() =>
-                navigate(
-                  generatePath(
-                    absoluteRouteMap.children.org.children.mcpProxies.children.view
-                      .children.edit.path,
-                    { orgId: orgId ?? "", proxyId: routeProxyId },
-                  ),
-                )
-              }
+              onClick={() => navigate(paths.edit(routeProxyId))}
             >
               Edit MCP proxy
             </Button>

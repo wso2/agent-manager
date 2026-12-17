@@ -34,6 +34,12 @@ const hoisted = vi.hoisted(() => ({
       total: 1,
     },
   },
+  projectServers: {
+    data: {
+      servers: [{ id: "orders", name: "Orders", projectName: "web", upstream: { url: "https://o" } }],
+      total: 1,
+    },
+  },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
   pushSnackBar: vi.fn(),
   serverById: {} as Record<string, unknown>,
@@ -43,6 +49,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useCreateMCPProxy: () => hoisted.create,
   useListMCPServers: () => hoisted.servers,
+  useListProjectMCPServers: () => hoisted.projectServers,
   useGetMCPServer: (params: { mcpServerId?: string }) => ({
     data: hoisted.serverById[params.mcpServerId ?? ""],
   }),
@@ -345,5 +352,43 @@ describe("AddMCPProxyForm preselection", () => {
   it("leaves the selector empty for an unknown server", () => {
     renderForm("?mcpServer=missing");
     expect(screen.getByText("Select a registered MCP server")).toBeInTheDocument();
+  });
+});
+
+describe("AddMCPProxyForm in a project", () => {
+  it("offers only the project's servers and creates the proxy in the project", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={["/org/acme/project/web/mcp-proxies/add"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/project/:projectId/mcp-proxies/add"
+            element={<AddMCPProxyForm onCancel={onCancel} />}
+          />
+          <Route path="*" element={<Location />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    const options = within(screen.getByRole("listbox"));
+    expect(options.queryByRole("option", { name: "GitHub Server" })).not.toBeInTheDocument();
+    fireEvent.click(options.getByRole("option", { name: "Orders" }));
+    // The gateway puts the project in front of the context itself.
+    expect(screen.getByLabelText("Context (optional)")).toHaveValue("/orders-proxy-abcde");
+    expect(screen.getByText("Served under /web")).toBeInTheDocument();
+
+    hoisted.create.mutateAsync.mockResolvedValue({ id: "orders" });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.create.mutateAsync.mock.calls[0][0].body).toMatchObject({
+      mcpServer: "orders",
+      projectName: "web",
+      context: "/orders-proxy-abcde",
+    });
+    expect(await screen.findByTestId("location")).toHaveTextContent(
+      "/org/acme/project/web/mcp-proxies/view/orders",
+    );
   });
 });

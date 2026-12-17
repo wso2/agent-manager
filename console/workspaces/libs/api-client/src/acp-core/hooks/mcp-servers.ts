@@ -25,6 +25,7 @@ import type {
   GetMCPServerPathParams,
   ListMCPServersPathParams,
   ListMCPServersQuery,
+  ListProjectMCPServersPathParams,
   MCPServer,
   MCPServerInfoFetchRequest,
   MCPServerInfoFetchResponse,
@@ -66,6 +67,26 @@ export function useListAllMCPServers(params: ListMCPServersPathParams) {
         return { items: page.list, total: page.pagination?.total };
       }).then((list) => mcpServerListFromDocuments({ list, pagination: { total: list.length } })),
     enabled: !!params.orgName,
+  });
+}
+
+/** A project's own MCP servers, without the organization's, which the API lists along with them. */
+export function useListProjectMCPServers(params: ListProjectMCPServersPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPServerListResponse>({
+    queryKey: ["mcp-servers", params, "project"],
+    queryFn: async () => {
+      const list = await readAllPages(async (limit, offset) => {
+        const query = { limit, offset, project: params.projName };
+        const page = await listMCPServers(params, query, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      });
+      const servers = mcpServerListFromDocuments({ list }).servers.filter(
+        (s) => s.projectName === params.projName,
+      );
+      return { servers, total: servers.length };
+    },
+    enabled: !!params.orgName && !!params.projName,
   });
 }
 

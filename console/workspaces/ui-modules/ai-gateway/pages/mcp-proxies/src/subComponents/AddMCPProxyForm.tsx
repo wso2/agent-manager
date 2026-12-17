@@ -17,14 +17,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateMCPProxy,
   useGetMCPServer,
   useListMCPServers,
+  useListProjectMCPServers,
 } from "@agent-management-platform/api-client";
 import {
-  absoluteRouteMap,
   type MCPProxy,
   INPUT_LIMITS,
 } from "@agent-management-platform/types";
@@ -44,7 +44,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { TextInput, useFormValidation } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import { mcpProxyPaths, useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { z } from "zod";
 import { GatewayPicker } from "./GatewayPicker";
 import { newProxyEndpoint } from "./mcpEndpoints";
@@ -76,12 +76,22 @@ interface AddMCPProxyFormProps {
 
 export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const navigate = useNavigate();
-  const { orgId } = useParams<{ orgId: string }>();
+  const { orgId, projectId } = useParams<{ orgId: string; projectId?: string }>();
+  // A project proxy's context is already served under its project.
+  const contextBase = projectId ? "/" : "/default/";
   const createMCPProxy = useCreateMCPProxy();
   const egress = useEgressGateways(orgId ?? "");
   // The proxy fronts a registered MCP server (a core resource), which gives it its upstream,
-  // credential and tools.
-  const { data: serversData } = useListMCPServers({ orgName: orgId ?? "" }, { limit: 100 });
+  // credential and tools. Both live in the same scope, so a project offers only its own servers.
+  const { data: orgServers } = useListMCPServers(
+    { orgName: projectId ? "" : (orgId ?? "") },
+    { limit: 100 },
+  );
+  const { data: projectServers } = useListProjectMCPServers({
+    orgName: orgId,
+    projName: projectId,
+  });
+  const serversData = projectId ? projectServers : orgServers;
   const [searchParams] = useSearchParams();
   const preselectedServer = searchParams.get("mcpServer");
   // Fetched by ID too: the list returns one page, which may not include it.
@@ -91,10 +101,12 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   });
   const servers = useMemo(() => {
     const list = serversData?.servers ?? [];
-    return requestedServer && !list.some((s) => s.id === requestedServer.id)
+    return requestedServer &&
+      requestedServer.projectName === projectId &&
+      !list.some((s) => s.id === requestedServer.id)
       ? [...list, requestedServer]
       : list;
-  }, [serversData, requestedServer]);
+  }, [serversData, requestedServer, projectId]);
   const [mcpServer, setMcpServer] = useState("");
 
   const [nameSuffix] = useState(randomNameSuffix);
@@ -144,16 +156,16 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   const handleNameChange = useCallback(
     (value: string) => {
-      const previousContext = proxyName ? `/default/${toHandle(proxyName)}` : "";
+      const previousContext = proxyName ? `${contextBase}${toHandle(proxyName)}` : "";
       setProxyName(value);
       if (!proxyContext || proxyContext === previousContext) {
-        setProxyContext(value ? `/default/${toHandle(value)}` : "");
+        setProxyContext(value ? `${contextBase}${toHandle(value)}` : "");
       }
       if (!handleEdited && !mcpServer) {
         setHandle(toHandle(value));
       }
     },
-    [proxyContext, proxyName, handleEdited, mcpServer],
+    [contextBase, proxyContext, proxyName, handleEdited, mcpServer],
   );
 
   const handleHandleChange = useCallback((value: string) => {
@@ -199,11 +211,13 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     fill.handle = server.id;
     setHandle(server.id);
     if (!proxyContext) {
-      fill.context = `/default/${toHandle(proxyName || generated)}`;
+      fill.context = `${contextBase}${toHandle(proxyName || generated)}`;
       setProxyContext(fill.context);
     }
     setBaseline(fill);
-  }, [baseline, nameSuffix, preselectedServer, proxyContext, proxyName, servers]);
+  }, [
+    baseline, contextBase, nameSuffix, preselectedServer, proxyContext, proxyName, servers,
+  ]);
 
   const handleCreate = useCallback(async () => {
     if (!orgId || !mcpServer || gateways.length === 0) return;
@@ -220,19 +234,16 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
       description: proxyDescription.trim() || undefined,
       context: proxyContext.trim() || undefined,
       mcpServer,
+      projectName: projectId,
       endpoints: [newProxyEndpoint(gateways)],
     };
 
     const created = await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
     // Land inside the server that was just registered, not back on the listing.
     const proxyId = created?.id ?? body.id;
-    const mcpProxies = absoluteRouteMap.children.org.children.mcpProxies;
+    const paths = mcpProxyPaths(orgId, projectId);
     allowNavigation(() =>
-      navigate(
-        proxyId
-          ? generatePath(mcpProxies.children.view.path, { orgId, proxyId })
-          : generatePath(mcpProxies.path, { orgId }),
-      ),
+      navigate(proxyId ? paths.view(proxyId) : paths.list),
     );
   }, [
     allowNavigation,
@@ -240,6 +251,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     gateways,
     navigate,
     orgId,
+    projectId,
     proxyContext,
     proxyDescription,
     handle,
@@ -285,7 +297,9 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
               </Select>
               {serversData && servers.length === 0 && (
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                  No MCP servers are registered yet. Register one under MCP servers first.
+                  {projectId
+                    ? "No MCP servers are registered in this project yet. Register one under MCP servers first."
+                    : "No MCP servers are registered yet. Register one under MCP servers first."}
                 </Typography>
               )}
             </FormControl>
@@ -362,6 +376,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
               hideCharacterCount={proxyContext.length < INPUT_LIMITS.PATH}
               value={proxyContext}
               onChange={(event) => setProxyContext(event.target.value)}
+              helperText={projectId ? `Served under /${projectId}` : undefined}
             />
           </Grid>
           <Grid

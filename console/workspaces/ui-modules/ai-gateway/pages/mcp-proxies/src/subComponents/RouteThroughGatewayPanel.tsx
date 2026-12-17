@@ -40,6 +40,7 @@ import { useEgressGateways } from "./useEgressGateways";
  */
 export function RouteThroughGatewayPanel({
   orgId,
+  projectId,
   onChange,
   busy = false,
 }: MCPServerRegisterPanelProps) {
@@ -47,7 +48,7 @@ export function RouteThroughGatewayPanel({
   const egress = useEgressGateways(orgId);
   const [pickedGateways, setPickedGateways] = useState<string[] | null>(null);
   const gateways = pickedGateways ?? egress.defaultSelection;
-  const { createServerProxy } = useCreateServerProxy(orgId);
+  const { createServerProxy } = useCreateServerProxy(orgId, projectId);
 
   // With no gateway to pick, the server still registers, without a proxy.
   const unavailable = !egress.isLoading && egress.gateways.length === 0;
