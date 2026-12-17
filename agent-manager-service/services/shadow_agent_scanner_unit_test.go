@@ -423,7 +423,10 @@ func TestShadowScannerStopReleasesTheLease(t *testing.T) {
 		},
 	}}
 	s := fastShadowScanner(h, connectors)
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	// The current time, not a fixed date: the connection's time limit is a
+	// deadline counted from it, and one already past would end the
+	// connection before the stop.
+	now := time.Now().UTC()
 	s.(*shadowAgentScanner).now = func() time.Time { return now }
 	require.NoError(t, s.Start(context.Background()))
 	select {
