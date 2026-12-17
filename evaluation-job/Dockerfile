@@ -27,7 +27,7 @@ LABEL org.opencontainers.image.licenses="Apache-2.0"
 WORKDIR /app
 
 # Install system dependencies
-RUN apk add --no-cache git 'ca-certificates>=20261020' 'ca-certificates-bundle>=20261020' 'krb5-libs>=1.22.3-r0'
+RUN apk add --no-cache git 'ca-certificates>=20261020' 'ca-certificates-bundle>=20261020' 'krb5-libs>=1.22.3-r0' 'sqlite-libs>=3.54.1-r1'
 
 # Install amp-evaluation SDK from local source
 # This is temporary until amp-evaluation is published to PyPI. It allows us to use the latest code without needing a release.
