@@ -19,8 +19,8 @@
 import { type AgentPathParams } from "./common";
 
 export type EvaluationLevel = "trace" | "agent" | "llm";
-/** A chart point: one trace, or the traces that start in an hour, a day or a week. */
-export type MonitorScoreGranularity = "trace" | "hour" | "day" | "week";
+/** A chart point: one trace, or the traces that start in a minute, an hour, a day or a week. */
+export type MonitorScoreGranularity = "trace" | "minute" | "hour" | "day" | "week";
 
 export type MonitorType = "future" | "past";
 export type MonitorStatus = "Active" | "Suspended" | "Failed" | "Unknown";
