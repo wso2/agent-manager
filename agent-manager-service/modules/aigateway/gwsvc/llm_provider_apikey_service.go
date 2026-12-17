@@ -26,6 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // LLMProviderAPIKeyService handles API key management for LLM providers
@@ -90,6 +91,9 @@ func (s *LLMProviderAPIKeyService) CreateAPIKey(
 		return nil, fmt.Errorf("failed to get LLM provider: %w", err)
 	}
 	providerID = provider.UUID.String()
+	if err := refuseModelsOnly(provider); err != nil {
+		return nil, fmt.Errorf("%w: %w", httpx.ErrBadRequest, err)
+	}
 
 	annotateAPIKey(ctx, apiKeyAuditTarget{
 		OwnerType: gwaudit.APIKeyOwnerLLMProvider,

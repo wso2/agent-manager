@@ -57,6 +57,7 @@ type Gateway struct {
 	CostController               gwctl.CostController
 	PricingController            gwctl.PricingController
 	GatewaySpanKeyController     gwctl.GatewaySpanKeyController
+	ModelController              gwctl.ModelController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
@@ -79,6 +80,13 @@ type Gateway struct {
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
 	SpanKeys                     *gwspankey.Service
+	ModelGatewayService          *gwsvc.ModelGatewayService
+	// [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+	// ModelDeploymentService       *gwsvc.ModelDeploymentService
+	// ModelEndpointAPIKeyService   *gwsvc.ModelEndpointAPIKeyService
+	// ModelRepo                    *gwrepo.ModelRepo
+	ModelChecker    *gwsvc.ModelChecker
+	ModelTargetKeys *gwsvc.ModelTargetKeys
 
 	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: the cost routes answer 404.
 	CostManagementDisabled bool `wire:"-"`

@@ -73,6 +73,18 @@ var nonGuardrailPolicies = map[string]bool{
 	"typesafe-jev-tool-filtering":               true,
 }
 
+// modelRateLimitPolicies are the rate limits a Model takes as Model policies. They are not guardrails, so the
+// guardrail catalog leaves them out; the Model's policy catalog has them.
+var modelRateLimitPolicies = map[string]bool{
+	"token-based-ratelimit": true,
+	"basic-ratelimit":       true,
+}
+
+// IsModelPolicy reports whether a gateway policy is one a Model takes: a guardrail or a Model rate limit.
+func IsModelPolicy(name string) bool {
+	return modelRateLimitPolicies[name] || IsGuardrailPolicy(name)
+}
+
 // IsGuardrailPolicy reports whether a gateway policy is an LLM guardrail, one
 // a provider or an agent's LLM configuration can apply, rather than an auth,
 // rate-limit, routing or MCP policy the gateways also report.

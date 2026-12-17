@@ -55,6 +55,7 @@ type LLMController interface {
 
 	// The gateway policies a provider can use
 	ListAvailableLLMPolicies(w http.ResponseWriter, r *http.Request)
+	ListModelsOnlyLLMProviders(w http.ResponseWriter, r *http.Request)
 
 	// Proxy handlers
 	CreateLLMProxy(w http.ResponseWriter, r *http.Request)
@@ -232,6 +233,7 @@ func writeGatewayConfigError(w http.ResponseWriter, ctx context.Context, op, ouI
 	case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
 	case writeArtifactGuardError(w, err):
+	case writeProviderModelRuleError(w, err):
 	case errors.Is(err, httpx.ErrInvalidInput):
 		log.Warn(op+": invalid input", "ouID", ouID, "providerID", providerID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
@@ -398,7 +400,21 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 
 	log.Info("ListAvailableLLMPolicies: starting", "ouID", ouID, "providerID", providerID)
 
-	resp, err := c.providerService.ListAvailableLLMPolicies(ctx, ouID, providerID)
+	var resp *gwmodels.LLMPolicyAvailabilityResponse
+	var err error
+	switch r.URL.Query().Get("for") {
+	case "":
+		resp, err = c.providerService.ListAvailableLLMPolicies(ctx, ouID, providerID)
+	case "model":
+		if providerID != "" {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, "providerId can't be combined with for=model")
+			return
+		}
+		resp, err = c.providerService.ListAvailableModelPolicies(ctx, ouID)
+	default:
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "for must be model")
+		return
+	}
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			log.Warn("ListAvailableLLMPolicies: provider not found", "ouID", ouID, "providerID", providerID)
@@ -412,6 +428,19 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 
 	log.Info("ListAvailableLLMPolicies: completed", "ouID", ouID, "count", resp.Count)
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// ListModelsOnlyLLMProviders handles GET /llm-providers/models-only: the handles of the providers with no route of
+// their own, so a list can mark them without reading each provider's gateway config.
+func (c *llmController) ListModelsOnlyLLMProviders(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	handles, err := c.providerService.ListModelsOnlyProviderHandles(ctx, modkit.OrgID(ctx))
+	if err != nil {
+		logger.GetLogger(ctx).Error("ListModelsOnlyLLMProviders: failed", "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list the Models-only LLM providers")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.LLMProviderModelsOnlyResponse{Handles: handles})
 }
 
 const (
@@ -494,4 +523,24 @@ func (c *llmController) ListLLMProviderConsumers(w http.ResponseWriter, r *http.
 		Total:     int32(len(items)),
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// writeProviderModelRuleError writes the response for a provider rule the Model feature adds, and reports whether
+// err was one.
+func writeProviderModelRuleError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, gwerr.ErrModelEndpointReserved):
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest,
+			"The context /openai/v1 is reserved for the default model endpoint", "", "RESERVED_CONTEXT")
+	case errors.Is(err, gwerr.ErrLLMProviderUsedByModels):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_USED_BY_MODELS")
+	case errors.Is(err, gwerr.ErrLLMProviderExposureInUse):
+		// LLM proxies use the provider's route, so it can't become Models only yet.
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_IN_USE")
+	case errors.Is(err, gwerr.ErrLLMProviderModelsOnly):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_MODELS_ONLY")
+	default:
+		return false
+	}
+	return true
 }

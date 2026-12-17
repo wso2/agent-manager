@@ -294,6 +294,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
 		case errors.Is(err, gwerr.ErrProjectNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Project not found")
+		case writeProviderModelRuleError(w, err):
 		case errors.Is(err, httpx.ErrInvalidInput):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
 		default:
@@ -487,6 +488,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
 		case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Referenced provider not found")
+		case writeProviderModelRuleError(w, err):
 		case errors.Is(err, httpx.ErrInvalidInput):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid input")
 		default:
