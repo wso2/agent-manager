@@ -6,7 +6,7 @@ How an MCP proxy limits its agents with subscription plans, and what has to be i
 
 | Piece | Where | What it is |
 |---|---|---|
-| Plan | The core, **Manage › Subscription Plans** or `/api/v1/subscription-plans` (permissions `subscription_plan:read`, `:create`, `:update` and `:delete`, which deprecates) | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
+| Plan | The core, **Manage › Subscription Plans** or `/api/v1/subscription-plans` (permissions `subscription_plan:read`, `:create`, `:update` and `:delete`, which deletes an unused plan and deprecates one) | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
 | Offer | `ai-gateway`, the MCP proxy's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API; the tab is there while `ai-hub` is on, which brings the subscriptions | The plans an MCP proxy offers, for every endpoint |
 | Subscription | `ai-hub`, copied in from the developer portal | A subscriber's subscription to an MCP proxy on one of its plans, with a subscription key |
 | Policies | The MCP proxy's endpoint policies | `subscription-validation` v2 checks the key; `subscription-tool-ratelimit` v1 holds the subscriber to the plan's tool-call limits |
@@ -67,7 +67,7 @@ Each limit rejects over it (`onExceed: reject`). Their handles are ones a develo
   - it takes no new subscriptions, and no subscription can move onto it; the developer portal's delivery is refused with `409 SUBSCRIPTION_PLAN_DEPRECATED`, which it doesn't retry. Subscriptions already on it keep working and can still change;
   - gateways still get it, with its subscriptions, and pull it when they connect.
 - **Origin.** A plan made here has the origin `ai-control-plane`; one the developer portal copies in has the portal's name, `developer-portal` unless the module's `webhook_source_name` setting (`MODULE_AI_HUB_WEBHOOK_SOURCE_NAME`) names it. The portal can't create a plan with the handle of a plan made elsewhere (`409 SUBSCRIPTION_PLAN_ORIGIN_CONFLICT`).
-- **From the developer portal.** The portal creates, changes and deletes its plans by webhook (`subscription_plan.*`), which the `ai-hub` module receives and copies into the core (`rt.Core().ApplySubscriptionPlanSourceChange` and `DeprecateSubscriptionPlanFromSource`), with the same rules as a plan made here. A deletion there deprecates the plan here; a later change of it is ignored, and a plan made there again with its handle is refused (`409`).
+- **From the developer portal.** The portal creates, changes and deletes its plans by webhook (`subscription_plan.*`), which the `ai-hub` module receives and copies into the core (`rt.Core().ApplySubscriptionPlanSourceChange`, `DeprecateSubscriptionPlanFromSource` and `DeleteSubscriptionPlanFromSource`), with the same rules as a plan made here. A deprecation there deprecates the plan here, and a later change of it is ignored; a deletion there deletes it here (or deprecates it while an MCP proxy here offers it or it has subscriptions).
 
 ## End to end
 
