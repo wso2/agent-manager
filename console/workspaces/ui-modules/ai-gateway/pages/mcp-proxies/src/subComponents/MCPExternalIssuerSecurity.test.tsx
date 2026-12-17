@@ -600,4 +600,72 @@ describe("unified OAuth draft", () => {
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.remove).toHaveBeenCalledOnce();
   });
+  it("rejects an unrelated edit after an update response is lost", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    const normal = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await normal(request);
+      h.list.data.list = h.list.data.list.map((d) => d.metadata.name === "partner"
+        ? { ...d, spec: { ...d.spec, audience: "api://other" }, status: { revision: "r3" } } : d);
+      throw new Error("response lost");
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("response lost");
+    click("Save");
+    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("changed on the server"));
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
+  it("rejects a new issuer after a delete response is lost", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    const normal = h.remove.getMockImplementation()!;
+    h.remove.mockImplementationOnce(async (request) => {
+      await normal(request);
+      h.list.data.list = [...h.list.data.list, doc("new", "https://new.example.com")];
+      throw new Error("response lost");
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("response lost");
+    click("Save");
+    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("changed on the server"));
+    expect(h.remove).toHaveBeenCalledOnce();
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
+  it("keeps failed gateway deployment visible across retries", async () => {
+    const normal = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    click("Save");
+    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"));
+    expect(h.create).toHaveBeenCalledOnce();
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
+  it("retries after an audience change and issuer creation both committed", async () => {
+    h.list.data.list = [doc("corp", "https://corp.example.com", "api://old")];
+    const normal = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw new Error("response lost");
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    click("Use default audience");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(h.create).toHaveBeenCalledOnce();
+  });
 });

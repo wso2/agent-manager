@@ -51,9 +51,9 @@ import {
   ShieldOff,
   Trash,
 } from "@wso2/oxygen-ui-icons-react";
-import { Link, generatePath, useParams, useSearchParams } from "react-router-dom";
+import { Link, generatePath, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { absoluteRouteMap, IDENTITY_ENV_PARAM, type ThunderGroup, type ThunderRole } from "@agent-management-platform/types";
-import { PageLayout, TextInput } from "@agent-management-platform/views";
+import { PageLayout, TextInput, returnToState } from "@agent-management-platform/views";
 import {
   useRouteAgent,
   useAddAgentIdentityGroupMembers,
@@ -730,6 +730,7 @@ export const AgentIdComponent: React.FC = () => {
     agentId: string;
   }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const { data: agent } = useRouteAgent();
   const externalIdentityHref = generatePath(
     absoluteRouteMap.children.org.children.projects.children.agents.children.agentId
@@ -830,7 +831,7 @@ export const AgentIdComponent: React.FC = () => {
       <Stack spacing={2}>
         {agent?.provisioning.type === "external" && !agent.identity && (
           <Alert severity="info" action={
-            <Button component={Link} to={externalIdentityHref} variant="outlined">
+            <Button component={Link} to={externalIdentityHref} state={returnToState(location)} variant="outlined">
               Configure external identity
             </Button>
           }>

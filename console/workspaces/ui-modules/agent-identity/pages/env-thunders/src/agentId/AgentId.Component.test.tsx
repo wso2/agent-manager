@@ -54,6 +54,11 @@ function Location() {
   return <output>{location.search}</output>;
 }
 
+function EditorLocation() {
+  const location = useLocation();
+  return <output>{(location.state as { from?: string } | null)?.from}</output>;
+}
+
 const renderPage = (search = "") =>
   render(
     <MemoryRouter
@@ -70,6 +75,7 @@ const renderPage = (search = "") =>
             </>
           }
         />
+        <Route path="/org/:orgId/project/:projectId/agents/:agentId/agent-id/edit" element={<EditorLocation />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -83,6 +89,7 @@ const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElem
 beforeEach(() => {
   vi.clearAllMocks();
   resetApiState();
+  apiState.queries.useRouteAgent = { data: { provisioning: { type: "internal" } } };
   identity.envs = { environments: [{ name: "dev" }], isLoading: false, isError: false };
   identity.credentials = {
     binding: { status: "completed", clientId: "client-123", provisioningType: "internal" },
@@ -148,6 +155,16 @@ beforeEach(() => {
 });
 
 describe("AgentIdComponent", () => {
+  it("returns from external identity setup to the selected environment", async () => {
+    apiState.queries.useRouteAgent = {
+      data: { provisioning: { type: "external" }, identity: undefined },
+    };
+    renderPage("?identityEnv=dev");
+    fireEvent.click(screen.getByRole("link", { name: "Configure external identity" }));
+    expect(await screen.findByText(
+      "/org/acme/project/shop/agents/support-bot/agent-id?identityEnv=dev",
+    )).toBeInTheDocument();
+  });
   it("shows the client credentials, agent ID and OAuth2 endpoints", () => {
     renderPage();
 

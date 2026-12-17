@@ -93,6 +93,7 @@ const snapshot = (docs: MCPProxyIssuerDocument[]) =>
         d.spec.issuer,
         d.spec.audience ?? null,
         toolKey(d.spec.tools),
+        d.status?.revision ?? null,
       ]),
   );
 const seed = (
@@ -156,6 +157,7 @@ export function MCPExternalIssuerSecurity({
     update = useUpdateMCPProxyIssuer(),
     remove = useDeleteMCPProxyIssuer();
   const baseline = useRef<MCPProxyIssuerDocument[] | null>(null);
+  const deploymentPending = useRef(false);
   const externalAuthMode = useRef(false);
   const [saved, setSaved] = useState<MCPProxyIssuerDocument[] | null>(null);
   const [draft, setDraft] = useState<Draft>(() => seed([], legacyAvailable));
@@ -206,6 +208,7 @@ export function MCPExternalIssuerSecurity({
     [controllerRef, onDirtyChange],
   );
   const adopt = (docs: MCPProxyIssuerDocument[], externalConfigured = false) => {
+    deploymentPending.current = false;
     externalAuthMode.current = externalConfigured || docs.length > 0;
     baseline.current = structuredClone(docs);
     setSaved(structuredClone(docs));
@@ -283,11 +286,31 @@ export function MCPExternalIssuerSecurity({
       );
   };
   const reconcileCommitted = async (
-    matches: (docs: MCPProxyIssuerDocument[]) => boolean,
+    previous: MCPProxyIssuerDocument[],
+    target: MCPProxyIssuerDocument | null,
+    expectedSpec?: MCPProxyIssuerDocument["spec"],
   ) => {
     try {
       const current = await refresh();
-      if (!matches(current)) return false;
+      // Only the requested write may differ; never adopt another writer's changes.
+      const oldName = target?.metadata.name;
+      const untouched = previous.filter((d) => d.metadata.name !== oldName);
+      const expectedCount = previous.length + (target ? (expectedSpec ? 0 : -1) : 1);
+      if (current.length !== expectedCount) return false;
+      if (untouched.some((old) => {
+        const next = current.find((d) => d.metadata.name === old.metadata.name);
+        return !next || snapshot([next]) !== snapshot([old]);
+      })) return false;
+      const reconciled = current.filter(
+        (d) => !untouched.some((old) => old.metadata.name === d.metadata.name),
+      );
+      if (expectedSpec) {
+        if (reconciled.length !== 1 ||
+          (target && reconciled[0].metadata.name !== oldName) ||
+          reconciled[0].spec.issuer !== expectedSpec.issuer ||
+          (reconciled[0].spec.audience ?? null) !== (expectedSpec.audience ?? null) ||
+          toolKey(reconciled[0].spec.tools) !== toolKey(expectedSpec.tools)) return false;
+      } else if (reconciled.length) return false;
       baseline.current = structuredClone(current);
       setSaved(structuredClone(current));
       return true;
@@ -296,6 +319,8 @@ export function MCPExternalIssuerSecurity({
     }
   };
   const save = async () => {
+    if (deploymentPending.current)
+      throw new Error("Issuer settings were saved, but gateway deployment failed. Redeploy the proxy, then Discard to reload before saving again.");
     if (lock.current || !canWrite || disabled)
       throw new Error("Security is not editable.");
     if (saved === null || list.error || (!draft.thunder && loadError))
@@ -351,7 +376,8 @@ export function MCPExternalIssuerSecurity({
         allNames,
         providerResult.data.list,
       );
-      if (draft.audienceChanged && saved.length > 1)
+      if (draft.audienceChanged && saved.length > 1 &&
+          saved.some((d) => (d.spec.audience ?? null) !== draft.audience))
         throw new Error("A shared audience cannot be changed for multiple issuers here.");
       if (audienceDiffers && draft.issuers.length > 1 && !draft.audienceChanged)
         throw new Error(
@@ -414,11 +440,9 @@ export function MCPExternalIssuerSecurity({
               })
             : await create.mutateAsync({ params, body });
         } catch (error) {
-          if (await reconcileCommitted((docs) => docs.some((d) =>
-            d.spec.issuer === issuer &&
-            (d.spec.audience ?? null) === spec.audience &&
-            toolKey(d.spec.tools) === toolKey(spec.tools),
-          ))) done.push(issuer);
+          if ((error as { body?: { code?: string } })?.body?.code === "MCP_PROXY_ISSUER_NOT_APPLIED")
+            deploymentPending.current = true;
+          else if (await reconcileCommitted(fresh, previous ?? null, spec)) done.push(issuer);
           throw error;
         }
         baseline.current = previous
@@ -442,9 +466,9 @@ export function MCPExternalIssuerSecurity({
               revision: current.status.revision,
             });
           } catch (error) {
-            if (await reconcileCommitted((docs) =>
-              !docs.some((d) => d.metadata.name === old.metadata.name)))
-              done.push(old.spec.issuer!);
+            if ((error as { body?: { code?: string } })?.body?.code === "MCP_PROXY_ISSUER_NOT_APPLIED")
+              deploymentPending.current = true;
+            else if (await reconcileCommitted(fresh, old)) done.push(old.spec.issuer!);
             throw error;
           }
           baseline.current = fresh.filter(
@@ -455,8 +479,9 @@ export function MCPExternalIssuerSecurity({
         }
       expected(await refresh());
     } catch (error) {
-      const message =
-        extractServerErrorMessage(error) ?? "Could not save issuer settings.";
+      const message = deploymentPending.current
+        ? "Issuer settings were saved, but gateway deployment failed. Redeploy the proxy, then Discard to reload before saving again."
+        : (extractServerErrorMessage(error) ?? "Could not save issuer settings.");
       const detail = done.length
         ? `Partial save: ${done.join(", ")} saved. Remaining changes are kept. ${message}`
         : message;

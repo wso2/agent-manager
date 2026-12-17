@@ -121,6 +121,11 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	require.Len(t, list.List, 1)
 	require.NotNil(t, list.ExternalAuthConfigured)
 	assert.True(t, *list.ExternalAuthConfigured)
+	// An upgraded proxy can have issuer rows without the newer mode marker.
+	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_mcp_proxy_external_auth WHERE org_id = ?", a.org).Error)
+	legacyList := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	require.NotNil(t, legacyList.ExternalAuthConfigured)
+	assert.True(t, *legacyList.ExternalAuthConfigured)
 
 	// PUT replaces the audience and all rules.
 	updated := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{

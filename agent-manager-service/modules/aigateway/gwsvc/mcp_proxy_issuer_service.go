@@ -76,7 +76,16 @@ func (s *mcpProxyIssuerService) ExternalAuthConfigured(ctx context.Context, ouID
 	if err != nil {
 		return false, err
 	}
-	return s.repo.UsesExternalIssuers(ctx, ouID, proxy.UUID)
+	configured, err := s.repo.UsesExternalIssuers(ctx, ouID, proxy.UUID)
+	if err != nil || configured {
+		return configured, err
+	}
+	// Older proxies may have issuer rows from before the persistent marker existed.
+	issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return false, err
+	}
+	return len(issuers) > 0, nil
 }
 
 // MCPProxyIssuerProxies is the MCPProxyService surface the issuer service needs.

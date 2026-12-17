@@ -147,17 +147,27 @@ func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
 	n, err := repo.PruneRulesForServer(ctx, ou, uuid.NewString(), []string{"kept"}, notAfter)
 	require.NoError(t, err)
 	assert.Zero(t, n)
+	before, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.True(t, issuer.UpdatedAt.Equal(before.UpdatedAt), "a no-op prune keeps the revision")
 
 	n, err = repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, notAfter)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, n, "only the older rule of the tool missing from keep is removed")
 	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
 	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.After(before.UpdatedAt), "pruning changes the issuer revision")
 	var tools []string
 	for _, r := range got.Rules {
 		tools = append(tools, r.ToolName)
 	}
 	assert.Equal(t, []string{"kept", "saved_during_prune"}, tools)
+	n, err = repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, notAfter)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	unchanged, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.Equal(unchanged.UpdatedAt), "a repeated no-op prune keeps the revision")
 }
 
 // WithProxyLock serializes the callers of one proxy: no two run fn at once. Methods called with fn's ctx use its
