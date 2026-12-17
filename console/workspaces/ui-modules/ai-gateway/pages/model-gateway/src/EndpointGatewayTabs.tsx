@@ -19,7 +19,8 @@
 // The AI Gateway's tabs and Overview panel on a model endpoint's page. Each reads the endpoint
 // with its gateway config; the page passes only which endpoint (ModelEndpointTabProps).
 import { useState } from "react";
-import { Alert, AlertTitle, Stack } from "@wso2/oxygen-ui";
+import { Alert, AlertTitle, Grid, MenuItem, Stack, Typography } from "@wso2/oxygen-ui";
+import { TextInput } from "@agent-management-platform/views";
 import { useListAllModels } from "@agent-management-platform/api-client";
 import {
   currentGatewayIds,
@@ -154,6 +155,43 @@ export function EndpointTransformersTab({ orgName, endpointId }: ModelEndpointTa
         </Alert>
       ) : (
         <TransformersCard transformers={tab.config?.transformers} />
+      )}
+    </GatewayTabFrame>
+  );
+}
+
+/**
+ * How clients authenticate to the endpoint. Read only: an endpoint checks API keys sent as
+ * `Authorization: Bearer <key>`, what OpenAI SDKs send, unless its gateway turned that off.
+ */
+export function EndpointSecurityTab({ orgName, endpointId }: ModelEndpointTabProps) {
+  const tab = useEndpointWithGatewayConfig(orgName, endpointId);
+  const keysOn = tab.config?.security?.enabled !== false;
+  return (
+    <GatewayTabFrame tab={tab}>
+      <Typography variant="h6">Authentication</Typography>
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+          <TextInput
+            select
+            label="Method"
+            size="small"
+            value={keysOn ? "apiKey" : "none"}
+            disabled
+            slotProps={{ select: { SelectDisplayProps: { "aria-label": "Method" } } }}
+            helperText={
+              keysOn ? "Clients send an API key as Authorization: Bearer <key>." : undefined
+            }
+          >
+            <MenuItem value="apiKey">API key</MenuItem>
+            <MenuItem value="none">None</MenuItem>
+          </TextInput>
+        </Grid>
+      </Grid>
+      {!keysOn && (
+        <Alert severity="warning">
+          Anyone who can reach the gateway can call the models this endpoint serves.
+        </Alert>
       )}
     </GatewayTabFrame>
   );

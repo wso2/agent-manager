@@ -35,6 +35,7 @@ type Export =
   | "ModelGatewaySummary"
   | "EndpointDeploymentTab"
   | "EndpointTransformersTab"
+  | "EndpointSecurityTab"
   | "EndpointAPIKeysTab"
   | "EndpointGatewaySummary";
 
@@ -78,6 +79,7 @@ export const modelGatewayPlugin: PluginManifest = {
       20,
       "EndpointTransformersTab",
     ),
+    tab(PLUGIN_PAGE_TABS.modelEndpoint, "security", "Security", 25, "EndpointSecurityTab"),
     tab(
       PLUGIN_PAGE_TABS.modelEndpoint,
       "api-keys",

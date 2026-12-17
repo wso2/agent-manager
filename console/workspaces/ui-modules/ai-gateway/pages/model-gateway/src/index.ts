@@ -28,5 +28,6 @@ export {
   EndpointAPIKeysTab,
   EndpointDeploymentTab,
   EndpointGatewaySummary,
+  EndpointSecurityTab,
   EndpointTransformersTab,
 } from "./EndpointGatewayTabs";

@@ -75,10 +75,11 @@ describe("modelGatewayPlugin", () => {
     await expect(modelTabs[1].load()).resolves.toEqual({ default: ModelDeploymentsTab });
   });
 
-  it("adds Deployment, Transformers and API keys to a model endpoint's page", () => {
+  it("adds Deployment, Transformers, Security and API keys to a model endpoint's page", () => {
     expect(tabs(PLUGIN_PAGE_TABS.modelEndpoint).map((t) => t.label)).toEqual([
       "Deployment",
       "Transformers",
+      "Security",
       "API keys",
     ]);
   });

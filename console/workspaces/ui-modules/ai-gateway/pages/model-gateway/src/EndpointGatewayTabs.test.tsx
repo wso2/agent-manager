@@ -30,6 +30,7 @@ import {
   EndpointAPIKeysTab,
   EndpointDeploymentTab,
   EndpointGatewaySummary,
+  EndpointSecurityTab,
   EndpointTransformersTab,
 } from "./EndpointGatewayTabs";
 
@@ -146,7 +147,7 @@ describe("Endpoint · Deployment tab", () => {
       },
     });
     render("partners", <EndpointDeploymentTab {...at("partners")} />, { model_deploy: true });
-    expect(screen.getByText(/Managed by AI Gateway from default/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "default"/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undeploy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy" })).not.toBeInTheDocument();
   });
@@ -175,6 +176,25 @@ describe("Endpoint · Transformers tab", () => {
     expect(
       screen.getByText(/once a connected gateway reports the default endpoint/),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Endpoint · Security tab", () => {
+  it("shows API key authentication, which can't be changed", () => {
+    partners();
+    render("partners", <EndpointSecurityTab {...at("partners")} />);
+    const method = screen.getByRole("combobox", { name: "Method" });
+    expect(method).toHaveTextContent("API key");
+    expect(method).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText(/Authorization: Bearer <key>/)).toBeInTheDocument();
+  });
+
+  it("shows None, with a warning, for an endpoint whose gateway turned keys off", () => {
+    partners();
+    api.endpointGateways.set("partners", { security: { enabled: false }, gateways: ["default"] });
+    render("partners", <EndpointSecurityTab {...at("partners")} />);
+    expect(screen.getByRole("combobox", { name: "Method" })).toHaveTextContent("None");
+    expect(screen.getByText(/Anyone who can reach the gateway/)).toBeInTheDocument();
   });
 });
 

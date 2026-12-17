@@ -119,7 +119,7 @@ describe("Model · Policies tab", () => {
   it("shows a managed Model's policies read-only", () => {
     api.model = query(makeModel({}, { managed })) as never;
     render(<ModelPoliciesTab {...props} />, { model_gateway_write: true });
-    expect(screen.getByText(/Managed by AI Gateway from default/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "default"/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
@@ -242,7 +242,7 @@ describe("Model · Deployments tab", () => {
   it("offers a managed Model no deploy or undeploy", () => {
     api.model = query(makeModel({}, { managed })) as never;
     render(<ModelDeploymentsTab {...props} />, { model_deploy: true });
-    expect(screen.getByText(/Managed by AI Gateway from default/)).toBeInTheDocument();
+    expect(screen.getByText(/Managed by the gateway "default"/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undeploy" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Deploy/ })).not.toBeInTheDocument();
   });
