@@ -22,10 +22,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   access: new Set<string>(),
+  idp: true,
+}));
+
+vi.mock("@agent-management-platform/auth", () => ({
+  get hasIdentityProvider() {
+    return hoisted.idp;
+  },
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({ hasAccess: (key: string) => hoisted.access.has(key) }),
+}));
+vi.mock("./LLMProviderTemplates/LLMProviderTemplates", () => ({
+  LLMProviderTemplates: () => <div>{`templates at ${useLocation().pathname}`}</div>,
 }));
 vi.mock("@agent-management-platform/identities", () => ({
   IdentitiesOrganization: () => <div>{`identities at ${useLocation().pathname}`}</div>,
@@ -45,6 +55,7 @@ const renderAt = (path: string) =>
   );
 
 beforeEach(() => {
+  hoisted.idp = true;
   hoisted.access = new Set(["member_read", "role_read", "group_read"]);
 });
 
@@ -92,5 +103,43 @@ describe("SettingsOrganization", () => {
 
     expect(screen.queryByText("User management")).not.toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("adds the LLM provider templates page for users who can read templates", () => {
+    hoisted.access.add("llm_provider_template_read");
+    renderAt("/org/acme/settings/llm-provider-templates/acme-llm");
+
+    expect(screen.getByText("LLM providers")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Templates" })).toHaveAttribute(
+      "href",
+      "/org/acme/settings/llm-provider-templates",
+    );
+    expect(screen.getByRole("button", { name: "Templates" })).toHaveClass("Mui-selected");
+    expect(screen.getByText("templates at /org/acme/settings/llm-provider-templates/acme-llm"))
+      .toBeInTheDocument();
+  });
+
+  it("opens on the templates for users who can read only them", () => {
+    hoisted.access = new Set(["llm_provider_template_read"]);
+    renderAt("/org/acme/settings");
+
+    expect(screen.queryByText("User management")).not.toBeInTheDocument();
+    expect(screen.getByText("templates at /org/acme/settings/llm-provider-templates")).toBeInTheDocument();
+  });
+
+  it("shows only the templates with file sign-in, which has no users, groups or roles here", () => {
+    hoisted.idp = false;
+    hoisted.access.add("llm_provider_template_read");
+    renderAt("/org/acme/settings/identities/users");
+
+    expect(screen.queryByText("User management")).not.toBeInTheDocument();
+    expect(screen.getByText("templates at /org/acme/settings/llm-provider-templates")).toBeInTheDocument();
+  });
+
+  it("hides the templates from users who can't read them", () => {
+    renderAt("/org/acme/settings/llm-provider-templates");
+
+    expect(screen.queryByText("LLM providers")).not.toBeInTheDocument();
+    expect(screen.getByText("identities at /org/acme/settings/identities/users")).toBeInTheDocument();
   });
 });

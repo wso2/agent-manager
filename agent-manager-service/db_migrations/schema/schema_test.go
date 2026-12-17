@@ -172,13 +172,16 @@ func TestModuleMigrationsAreGenerated(t *testing.T) {
 	root := filepath.Join("..", "..")
 	modules, err := ModuleSchemas(root)
 	require.NoError(t, err)
-	for _, m := range modules {
+	planes, err := PlaneSchemas(root)
+	require.NoError(t, err)
+	require.NotEmpty(t, planes, "the observability plane's own database")
+	for _, m := range append(modules, planes...) {
 		name, err := m.Module()
 		require.NoError(t, err)
 		migrations, err := RenderModule(name, m.Files)
 		require.NoError(t, err)
 		for _, mig := range migrations {
-			for _, dialect := range Dialects {
+			for _, dialect := range m.Dialects {
 				got, err := os.ReadFile(filepath.Join(root, ModuleMigrationPath(m.Dir, dialect, mig.Version)))
 				require.NoError(t, err)
 				assert.Equal(t, mig.SQL[dialect], string(got), "%s %s is stale: run `make schema`", m.Dir, mig.Version)

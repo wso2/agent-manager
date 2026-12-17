@@ -104,7 +104,9 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `clickhouse.existingSecret` | | Your own ClickHouse's four passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
 | `migrate.timeoutSeconds` | `900` | How long the schema Job tries to reach the store. |
-| `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. |
+| `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. More than one observability-query needs `query.database.url`. |
+| `query.database.url`, `.user`, `.existingSecret` | | observability-query's own database as your PostgreSQL: `postgres://host[:port]/name?sslmode=verify-full` with no login, its login, and a Secret with that login's password under the key `password`. Unset: SQLite on the volume below. |
+| `query.persistence.size`, `.storageClass` | `1Gi` | observability-query's SQLite volume, without `query.database.url`. One copy holds it at a time, so an upgrade stops the old copy before it starts the new one. |
 | `query.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. |
 | `query.ingress`, `collector.ingress` | off | An Ingress with `className`, `annotations`, `host` and `tls`. |
 | `image` | `amp-observability` | The image of observability-query, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
@@ -164,11 +166,11 @@ The notes in [Your own ClickHouse](../../../docs/platform/observability.md#your-
 The init Job runs before every install, upgrade and rollback. It runs `amp-observability init` with the settings from `config` and writes, in the release namespace:
 
 - `<fullname>-query-files`, `-migrate-files`, `-collector-files` and `-store-files`: each reader's settings and its own passwords, and the store's user file and setup SQL. Only the pod that reads a Secret mounts it. With the bundled ClickHouse the passwords are made on the first install and kept: the Job reads them back from these Secrets each time. With your own, they come from `clickhouse.existingSecret`.
-- `<fullname>-signing-key`, the private key observability-query signs agents' span keys with, made once and never replaced. Back it up: a new key makes every span key signed before it fail.
+- `<fullname>-signing-key`, the private key observability-query signs agents' span keys with, and the key it encrypts the stored judge keys with, both made once and never replaced. Back it up, but not to the same place as observability-query's database: a new signing key makes every span key signed before it fail, and whoever holds the encryption key and the database can read the judge keys.
 
-The Job's ServiceAccount may read and update only the four Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing key: it creates it, and keeps the one there if it already exists. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
+The Job's ServiceAccount may read and update only the four Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing and encryption keys: it creates their Secret, and keeps the one there if it already exists. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
 
-The Secrets do not belong to the release: `helm uninstall` leaves them, and the bundled ClickHouse's volume, so a reinstall keeps the passwords, the signing key and the traces. To start fresh, delete them after the uninstall:
+The Secrets do not belong to the release: `helm uninstall` leaves them, the bundled ClickHouse's volume and observability-query's, so a reinstall keeps the passwords, the keys, the traces and the runs. To start fresh, delete them after the uninstall:
 
 ```bash
 kubectl -n observability delete secret -l app.kubernetes.io/name=amp-observability,app.kubernetes.io/instance=amp-observability

@@ -27,10 +27,16 @@ export const agentCardQueryKey = (p: AgentCardPathParams) => [...a2aEnvQueryKey(
 
 export const a2aProxyQueryKey = (p: AgentCardPathParams) => [...a2aEnvQueryKey(p), "proxy"] as const;
 
-/** A card or proxy change also changes the other, so both are refetched. */
+/**
+ * A card or proxy change also changes the other, so both are refetched, and the agent's AI Hub
+ * publications, whose card status and offered URLs come from them.
+ */
 export async function invalidateA2AQueries(
   queryClient: QueryClient,
   params: AgentCardPathParams,
 ): Promise<void> {
-  await queryClient.invalidateQueries({ queryKey: a2aEnvQueryKey(params) });
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: a2aEnvQueryKey(params) }),
+    queryClient.invalidateQueries({ queryKey: ["agent-publications"] }),
+  ]);
 }

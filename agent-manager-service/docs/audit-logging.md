@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:a2a_proxy:create` / `:update` / `:delete`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -355,9 +355,9 @@ The operations below emit a record describing what actually changed, not just th
 | Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
 | A2A card source | `ai_gateway:agent:set_card_source` | Fail-open |
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
-| A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
+| A2A proxy | `ai_gateway:a2a_proxy:create` / `ai_gateway:a2a_proxy:update` / `ai_gateway:a2a_proxy:delete` | Fail-closed |
 | Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
-| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle) | Fail-open |
+| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle; the handle is recorded as `secretId` and `secretVersion`) | Fail-open |
 
 Three of these carry detail worth calling out:
 
@@ -437,6 +437,10 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
+| `ai_gateway:a2a_proxy:create` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:a2a_proxy:delete` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:a2a_proxy:refresh` | config | 1 info | — |
+| `ai_gateway:a2a_proxy:update` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `ai_gateway:agent_config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
 | `ai_gateway:agent_config:update` | config | 1 info | `agentName`, `configName`, `configType`, `updatedFields` |
 | `ai_gateway:agent_identity:add_group_member` | credential | 4 critical | — |
@@ -446,11 +450,8 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's
 | `ai_gateway:agent_identity:remove_group_member` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:unassign_role` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:update` | credential | 4 critical | — |
-| `ai_gateway:agent:refresh_a2a_proxy` | config | 1 info | — |
 | `ai_gateway:agent:refresh_card` | config | 1 info | — |
-| `ai_gateway:agent:remove_a2a_proxy` | credential | 4 critical | — |
 | `ai_gateway:agent:remove_card_source` | config | 2 notice | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
-| `ai_gateway:agent:set_a2a_proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `ai_gateway:agent:set_card_source` | config | 1 info | `agentName`, `sourceUrl` |
 | `ai_gateway:agent:update_deploy_settings` | config | 1 info | — |
 | `ai_gateway:api_key:create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
@@ -501,7 +502,6 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
-| `ai_hub:api_portal:check_connection` | config | 1 info | — |
 | `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
 | `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
@@ -519,7 +519,7 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
-| `ai_gateway:secret:read` | read | 2 notice | `secretHandle` |
+| `ai_gateway:secret:read` | read | 2 notice | `secretId`, `secretVersion` |
 | `ai_gateway:secret:sync` | read | 2 notice | `includeValues`, `secretCount` |
 
 Observability actions (`modules/observability/observability.go`), all the module's manifest declares:

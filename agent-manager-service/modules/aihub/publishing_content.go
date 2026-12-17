@@ -195,10 +195,11 @@ func cleanList(name string, items []string) ([]string, error) {
 }
 
 // portalListing is what the portal is sent for a listing, with status, and
-// without its definition.
-func portalListing(p *Publication, status string) portalclient.Listing {
+// without its definition. handle is the item's own, which names the listing on the
+// portal, as Platform API: handles are unique in the organization and never change.
+func portalListing(p *Publication, handle, status string) portalclient.Listing {
 	return portalclient.Listing{
-		Handle:          p.PortalRef,
+		Handle:          handle,
 		DisplayName:     p.DisplayName,
 		Version:         p.Version,
 		Description:     valueOrEmpty(p.Description),
@@ -214,7 +215,7 @@ func portalListing(p *Publication, status string) portalclient.Listing {
 		},
 		ProductionURL:     productionURL(p),
 		SandboxURL:        valueOrEmpty(p.SandboxURL),
-		SubscriptionPlans: p.SubscriptionPlans,
+		SubscriptionPlans: p.PlanHandles(),
 	}
 }
 
@@ -222,15 +223,15 @@ func portalListing(p *Publication, status string) portalclient.Listing {
 // content ZIP the portal takes.
 func (s *publishingService) contentArchive(ctx context.Context, orgID string, pub *Publication) ([]byte, error) {
 	var thumb *portalclient.Thumbnail
-	c, err := s.optionalContent(ctx, orgID, pub, ContentThumbnail)
+	c, err := s.optionalContent(ctx, orgID, pub, ContentImage)
 	if err != nil {
 		return nil, err
 	}
 	if c != nil {
-		thumb = &portalclient.Thumbnail{MediaType: c.MediaType, Content: c.Content}
+		thumb = &portalclient.Thumbnail{MediaType: c.ContentType, Content: c.Content}
 	}
 	var landing []byte
-	if c, err = s.optionalContent(ctx, orgID, pub, ContentLandingPage); err != nil {
+	if c, err = s.optionalContent(ctx, orgID, pub, ContentMarketing); err != nil {
 		return nil, err
 	}
 	if c != nil {
@@ -282,7 +283,7 @@ func (s *publishingService) Deprecate(
 	// with the new status, without the definition, which the portal keeps.
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
 	defer cancel()
-	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, StatusDeprecated)); err != nil {
+	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, proxy.Handle, StatusDeprecated)); err != nil {
 		return nil, s.portalError(ctx, orgID, portal, "deprecate the listing", err)
 	}
 	rctx, recorded := recordContext(ctx)
@@ -356,7 +357,7 @@ func (s *publishingService) SaveDraftThumbnail(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentThumbnail, c, match)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentImage, c, match)
 }
 
 // thumbnailContent checks a thumbnail and makes it a listing's content.
@@ -379,7 +380,7 @@ func thumbnailContent(fileName string, data []byte) (*Content, error) {
 	if utf8.RuneCountInString(name) > maxContentFileName {
 		name = string([]rune(name)[:maxContentFileName])
 	}
-	return &Content{MediaType: mediaType, FileName: &name, Content: data}, nil
+	return &Content{ContentType: mediaType, FileName: &name, Content: data}, nil
 }
 
 func (s *publishingService) SaveDraftLandingPage(
@@ -389,7 +390,7 @@ func (s *publishingService) SaveDraftLandingPage(
 	if err != nil {
 		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentLandingPage, c, match)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentMarketing, c, match)
 }
 
 // landingPageContent checks a Markdown landing page and makes it a listing's
@@ -403,7 +404,7 @@ func landingPageContent(markdown []byte) (*Content, error) {
 		return nil, fmt.Errorf("%w: the landing page must be UTF-8 text", ErrContentInvalid)
 	}
 	cleaned := []byte(stripEmbeddedHTML(string(markdown)))
-	return &Content{MediaType: "text/markdown", Content: cleaned}, nil
+	return &Content{ContentType: "text/markdown", Content: cleaned}, nil
 }
 
 func (s *publishingService) DeleteDraftContent(

@@ -59,7 +59,7 @@ var (
 	portalOrgPathPattern   = regexp.MustCompile(`^(.*?/api-portal/[^/]+)(/.*)?$`)
 	portalSharedKeyPattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	// reservedPortalHandles would clash with the console's own paths under
-	// /api-portals (the create page).
+	// /ai-hubs (the create page).
 	reservedPortalHandles = map[string]bool{"create": true}
 )
 
@@ -405,7 +405,7 @@ func (s *registryService) urlTaken(ctx context.Context, orgID, pushURL, self str
 // without credentials, query or fragment. Unless private addresses are allowed,
 // its host must resolve to public addresses only; with them allowed, never to a
 // link-local (cloud metadata), unspecified, multicast or broadcast one. A host
-// that doesn't resolve yet is saved: the connection check reports it.
+// that doesn't resolve yet is saved: publishing to it reports it.
 func (s *registryService) validatePushURL(ctx context.Context, raw string) (string, error) {
 	u, err := parsePortalURL(raw, "spec.url", false)
 	if err != nil {

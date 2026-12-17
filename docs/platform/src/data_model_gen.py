@@ -507,8 +507,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation runs", "runs, scores, alerts",
-     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; running them comes with its data plane."),
+    ("d_eval", "Evaluation scores", "scores, alerts",
+     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs and their totals live in observability-query's own database."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -547,9 +547,9 @@ card("hportal", "hub", 740, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
-card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
-     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
-     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
+card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, publication_plan_mappings",
+     "An MCP proxy's or agent's draft or live listing on a portal, with what it holds and the plans it offers.",
+     [("item_id", "the MCP proxy or agent"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
@@ -565,8 +565,8 @@ EW = 320
 card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
      "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
      [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
-card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
-     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window.",
+card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, last_runs",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-query reported for it.",
      [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
       ("started", "false while stopped")])
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",

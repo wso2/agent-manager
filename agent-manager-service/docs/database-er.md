@@ -121,6 +121,41 @@ erDiagram
         time created_at
         time updated_at
     }
+    models {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text version
+        text model_name
+        json endpoints
+        json routing "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    model_targets {
+        id model_id PK,FK
+        int position PK
+        id org_id FK
+        id provider_id
+        text upstream_name
+        text alias "nullable"
+    }
+    model_endpoints {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text version
+        text context
+        text inbound_format
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
     subscription_plans {
         id id PK
         id org_id
@@ -380,6 +415,7 @@ erDiagram
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
     agents ||--o| agent_external_identities : owns
+    models ||--o{ model_targets : owns
     subscription_plans ||--o{ subscription_plan_conditions : owns
     secrets ||--o{ identity_providers : has
     identity_providers ||--o{ oauth2_keys : has

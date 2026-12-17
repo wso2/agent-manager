@@ -63,11 +63,11 @@ func SetEnvironment(ctx context.Context, env string) {
 	}
 }
 
-// SetProject records the project the request acted on, when its path and query do not name it. A
+// SetProject records the project the request acted on, over the one its path or query names. A
 // no-op outside an event-emitting route.
 func SetProject(ctx context.Context, project string) {
 	if a := annotationsFrom(ctx); a != nil {
-		a.project = project
+		a.EventProject(project)
 	}
 }
 
@@ -82,6 +82,11 @@ func AddData(ctx context.Context, key string, value any) {
 // EventEnvironment implements modkit.EventScope.
 func (a *annotations) EventEnvironment(name string) {
 	a.environment = name
+}
+
+// EventProject implements modkit.EventScope.
+func (a *annotations) EventProject(name string) {
+	a.project = name
 }
 
 // EventData implements modkit.EventScope.
