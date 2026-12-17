@@ -222,7 +222,7 @@ services:
   # gateway/config.toml.tmpl with the registration token amp-init wrote and the
   # settings below. Runs the controller's image, which has the tools it needs.
   gateway-config:
-    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
     # Reads amp-init's registration token, which only root and amp-api may, and
     # gives each file to the gateway's user.
     user: "0:0"
@@ -254,7 +254,7 @@ services:
   # registration token amp-api registered at startup; amp-api pushes its APIs
   # over that connection.
   gateway-controller:
-    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
     command: ["-config", "/amp/gw/config.toml"]
     deploy: *bundled-gateway
     environment:
@@ -283,7 +283,7 @@ services:
   # without the profile until it is restarted. Otherwise it reads config.toml,
   # with tracing off.
   gateway-runtime:
-    image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
+    image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:latest}
     entrypoint:
       - /usr/bin/tini
       - --
