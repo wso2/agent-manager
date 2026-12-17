@@ -67,9 +67,8 @@ func runPaths(m monitorCopy, runID string) map[string][2]string {
 	base := "/monitors/" + m.ID + "/runs"
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
 	return map[string][2]string{
-		"list":  {http.MethodGet, base + ids},
-		"get":   {http.MethodGet, base + "/" + runID + ids},
-		"rerun": {http.MethodPost, base + "/" + runID + "/rerun" + ids},
+		"list": {http.MethodGet, base + ids},
+		"get":  {http.MethodGet, base + "/" + runID + ids},
 	}
 }
 
@@ -82,8 +81,8 @@ func decode[T any](t *testing.T, w *httptest.ResponseRecorder, status int) T {
 	return out
 }
 
-// TestRunRoutesNeedTheirPermission: listing and reading runs need the permission to read monitors, and a rerun the
-// permission to run them; a token with neither, or none, gets nothing.
+// TestRunRoutesNeedTheirPermission: listing and reading runs need the permission to read monitors; a token without
+// it, or none, gets nothing.
 func TestRunRoutesNeedTheirPermission(t *testing.T) {
 	db := planeDB(t)
 	srv, core := runServer(t, db)
@@ -93,12 +92,10 @@ func TestRunRoutesNeedTheirPermission(t *testing.T) {
 	tokens := map[string]string{
 		"traces only": tokenWith(t, core, orgOne, obsproto.UserTracesScope),
 		"read":        tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope),
-		"execute":     tokenWith(t, core, orgOne, obsproto.UserMonitorExecuteScope),
 	}
 	want := map[string]map[string]int{
-		"traces only": {"list": http.StatusForbidden, "get": http.StatusForbidden, "rerun": http.StatusForbidden},
-		"read":        {"list": http.StatusOK, "get": http.StatusOK, "rerun": http.StatusForbidden},
-		"execute":     {"list": http.StatusForbidden, "get": http.StatusForbidden, "rerun": http.StatusCreated},
+		"traces only": {"list": http.StatusForbidden, "get": http.StatusForbidden},
+		"read":        {"list": http.StatusOK, "get": http.StatusOK},
 	}
 	for who, token := range tokens {
 		for route, path := range paths {
@@ -122,10 +119,9 @@ func TestRunRoutesNeedTheirPermission(t *testing.T) {
 			}
 		}
 	}
-	require.Len(t, runsOf(t, db, mon.ID), 2, "only the allowed rerun made a run")
 }
 
-// TestAnotherOrganizationsRunsStayHidden: a token reads and reruns only the runs of its own organization's monitors,
+// TestAnotherOrganizationsRunsStayHidden: a token reads only the runs of its own organization's monitors,
 // under the project and agent the monitor belongs to, and a run only under its own monitor.
 func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	db := planeDB(t)
@@ -134,7 +130,7 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	run := addRun(t, db, mon, testNow)
 	other := addMonitor(t, db, orgOne, monitorFuture, nil, testNow)
 	otherRun := addRun(t, db, other, testNow)
-	all := []string{obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope}
+	all := []string{obsproto.UserMonitorReadScope}
 
 	elsewhere := mon
 	elsewhere.AgentID = uuid.NewString()
@@ -148,8 +144,8 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 		"an organization named":    {tokenWith(t, core, "acme-id", all...), runPaths(mon, run)},
 		"another agent":            {tokenWith(t, core, orgOne, all...), runPaths(elsewhere, run)},
 		"a project that is no ID":  {tokenWith(t, core, orgOne, all...), runPaths(noUUID, run)},
-		"another monitor's run":    {tokenWith(t, core, orgOne, all...), map[string][2]string{"get": runPaths(mon, otherRun)["get"], "rerun": runPaths(mon, otherRun)["rerun"]}},
-		"a run that is no ID":      {tokenWith(t, core, orgOne, all...), map[string][2]string{"get": runPaths(mon, "latest")["get"], "rerun": runPaths(mon, "latest")["rerun"]}},
+		"another monitor's run":    {tokenWith(t, core, orgOne, all...), map[string][2]string{"get": runPaths(mon, otherRun)["get"]}},
+		"a run that is no ID":      {tokenWith(t, core, orgOne, all...), map[string][2]string{"get": runPaths(mon, "latest")["get"]}},
 		"a monitor that is no ID":  {tokenWith(t, core, orgOne, all...), runPaths(monitorCopy{ID: "quality", ProjectID: mon.ProjectID, AgentID: mon.AgentID}, run)},
 		"a monitor nobody has yet": {tokenWith(t, core, orgOne, all...), runPaths(monitorCopy{ID: uuid.NewString(), ProjectID: mon.ProjectID, AgentID: mon.AgentID}, run)},
 	} {
@@ -167,13 +163,55 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	require.Equal(t, run, mine.Runs[0].ID)
 }
 
-// TestRerunMakesANewRunOverTheSameWindow: a rerun adds a pending run with the first run's window and evaluators, even
-// after the monitor's evaluators changed; the sixth run waiting is refused.
+// TestRunTotalsNeedScoreAndTraceRead: a run's totals show only to a token that may also read scores and traces; any
+// other token that may read monitors gets the run without them.
+func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
+	db := planeDB(t)
+	srv, core := runServer(t, db)
+	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
+	run := addRun(t, db, mon, testNow.Add(-time.Hour))
+	mean := 500_000
+	require.NoError(t, db.Create(&runTotalRow{
+		OrgID: orgOne, RunID: run, DisplayName: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
+		Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &mean,
+	}).Error)
+	paths := runPaths(mon, run)
+	for _, c := range []struct {
+		name   string
+		scopes []string
+		totals bool
+	}{
+		{"monitor read only", []string{obsproto.UserMonitorReadScope}, false},
+		{"no trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserScoresScope}, false},
+		{"no score read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope}, false},
+		{"score and trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope, obsproto.UserScoresScope}, true},
+	} {
+		token := tokenWith(t, core, orgOne, c.scopes...)
+		list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
+		require.Len(t, list.Runs, 1, c.name)
+		one := decode[RunResponse](t, send(srv, http.MethodGet, paths["get"][1], token), http.StatusOK)
+		for _, got := range []RunResponse{list.Runs[0], one} {
+			require.Equal(t, run, got.ID, c.name)
+			require.Equal(t, c.totals, len(got.Scores) == 1, "%s: %+v", c.name, got.Scores)
+		}
+	}
+}
+
+// rerunMessage is the run.rerun message amp-api sends for a run of a monitor.
+func rerunMessage(t *testing.T, orgID, monitorID, runID string) obsproto.Message {
+	t.Helper()
+	body, err := json.Marshal(obsproto.RunRerun{OrgID: orgID, MonitorID: monitorID, RunID: runID})
+	require.NoError(t, err)
+	return obsproto.Message{ID: uuid.NewString(), Kind: obsproto.KindRunRerun, Body: body}
+}
+
+// TestRerunMakesANewRunOverTheSameWindow: a run.rerun message adds a pending run with the first run's window and
+// evaluators, even after the monitor's evaluators changed, and the run routes list it before the first.
 func TestRerunMakesANewRunOverTheSameWindow(t *testing.T) { eachDB(t, rerunMakesANewRun) }
 
 func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	srv, core := runServer(t, db)
-	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
+	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserTracesScope, obsproto.UserScoresScope)
 	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
 	first := addRun(t, db, mon, testNow.Add(-time.Hour))
 	done, half, most := testNow.Add(-30*time.Minute), 500_000, 875_000
@@ -188,17 +226,19 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)
 	paths := runPaths(mon, first)
 
-	again := decode[RunResponse](t, send(srv, http.MethodPost, paths["rerun"][1], token), http.StatusCreated)
-	orig := runNow(t, db, first)
-	require.NotEqual(t, first, again.ID)
-	require.Equal(t, runPending, again.Status)
+	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), rerunMessage(t, orgOne, mon.ID, first)))
+	runs := runsOf(t, db, mon.ID)
+	require.Len(t, runs, 2)
+	orig, again := runs[0], runs[1]
+	require.Equal(t, first, orig.ID)
+	require.Equal(t, runPending, again.State)
 	require.True(t, again.TraceStart.Equal(orig.TraceStart) && again.TraceEnd.Equal(orig.TraceEnd), "the same window")
 	require.Equal(t, speed[0].DisplayName, again.Evaluators[0].DisplayName, "the first run's evaluators")
-	require.Empty(t, again.Scores)
 
 	list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
 	require.Equal(t, 2, list.Total)
 	require.Equal(t, []string{again.ID, first}, []string{list.Runs[0].ID, list.Runs[1].ID}, "newest first")
+	require.Empty(t, list.Runs[0].Scores)
 	require.Equal(t, mon.Name, list.Runs[1].MonitorName)
 	require.Equal(t, []ScoreSummary{{EvaluatorName: "Speed", Level: "trace", Count: 4, SkippedCount: 1, Aggregations: map[string]any{"mean": 0.75}}}, list.Runs[1].Scores)
 
@@ -213,26 +253,60 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	for _, bad := range []string{"&limit=0", "&limit=many", "&offset=-1"} {
 		require.Equal(t, http.StatusBadRequest, send(srv, http.MethodGet, paths["list"][1]+bad, token).Code, bad)
 	}
+}
+
+// TestRerunThatCantBeDoneIsConfirmed: a run.rerun message that names no run, a monitor or run the plane doesn't have,
+// or a monitor with maxWaitingRuns runs waiting adds no run and is confirmed; a database error has it tried again.
+func TestRerunThatCantBeDoneIsConfirmed(t *testing.T) {
+	db := planeDB(t)
+	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
+	first := addRun(t, db, mon, testNow.Add(-time.Hour))
+	other := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
+	otherRun := addRun(t, db, other, testNow.Add(-time.Hour))
+	var logs strings.Builder
+	rerun := Reruns(db, slog.New(slog.NewTextHandler(&logs, nil)))
+	ctx := context.Background()
+
+	unreadable, noRun := rerunMessage(t, orgOne, mon.ID, first), rerunMessage(t, orgOne, mon.ID, first)
+	unreadable.Body = []byte(`not json`)
+	noRun.Body = []byte(`{"orgId":"` + orgOne + `"}`)
+	for name, msg := range map[string]obsproto.Message{
+		"unreadable":            unreadable,
+		"names no run":          noRun,
+		"a monitor it hasn't":   rerunMessage(t, orgOne, uuid.NewString(), first),
+		"another organization":  rerunMessage(t, orgTwo, mon.ID, first),
+		"a run it hasn't":       rerunMessage(t, orgOne, mon.ID, uuid.NewString()),
+		"another monitor's run": rerunMessage(t, orgOne, mon.ID, otherRun),
+	} {
+		require.NoError(t, rerun(ctx, msg), name)
+	}
+	require.Len(t, runsOf(t, db, mon.ID), 1)
+	require.Len(t, runsOf(t, db, other.ID), 1)
 
 	for range maxWaitingRuns - 1 {
-		require.Equal(t, http.StatusCreated, send(srv, http.MethodPost, paths["rerun"][1], token).Code)
+		require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, first)))
 	}
-	w := send(srv, http.MethodPost, paths["rerun"][1], token)
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	require.Len(t, runsOf(t, db, mon.ID), 1+maxWaitingRuns)
+	require.Len(t, runsOf(t, db, mon.ID), maxWaitingRuns)
+	require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, first)), "a full queue is confirmed")
+	require.Len(t, runsOf(t, db, mon.ID), maxWaitingRuns, "no sixth run waiting")
+	require.Contains(t, logs.String(), "runs waiting")
+
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	require.Error(t, rerun(gone, rerunMessage(t, orgOne, other.ID, otherRun)), "a database error is tried again")
 }
 
 // TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow: a run no runner started fails at its
-// deadline, and the monitor's next run takes its window again; a rerun of the failed run is then refused, so that
-// window isn't counted twice, while a rerun of the later run is taken.
+// deadline, and the monitor's next run takes its window again; a rerun of the failed run is then skipped and
+// confirmed, so that window isn't counted twice, while a rerun of the later run is taken.
 func TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow(t *testing.T) {
 	eachDB(t, rerunOfARunThatNeverStarted)
 }
 
 func rerunOfARunThatNeverStarted(t *testing.T, db *gorm.DB) {
-	srv, core := runServer(t, db)
-	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
 	ctx := context.Background()
+	var logs strings.Builder
+	rerun := Reruns(db, slog.New(slog.NewTextHandler(&logs, nil)))
 	clock := &testClock{t: dbx.Now()}
 	mon := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
 	sched := newTestScheduler(db, "q-0", clock)
@@ -248,11 +322,11 @@ func rerunOfARunThatNeverStarted(t *testing.T, db *gorm.DB) {
 	require.Nil(t, unstarted.StartedAt)
 	require.True(t, later.TraceStart.Equal(unstarted.TraceStart) && later.TraceEnd.After(unstarted.TraceEnd), "the later run covers the failed run's window")
 
-	w := send(srv, http.MethodPost, runPaths(mon, unstarted.ID)["rerun"][1], token)
-	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-	require.Contains(t, w.Body.String(), "rerun the later run instead")
-	require.Len(t, runsOf(t, db, mon.ID), 2, "the refused rerun made a run")
-	require.Equal(t, http.StatusCreated, send(srv, http.MethodPost, runPaths(mon, later.ID)["rerun"][1], token).Code)
+	require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, unstarted.ID)), "the skipped rerun is confirmed")
+	require.Contains(t, logs.String(), "a later run covers its window")
+	require.Len(t, runsOf(t, db, mon.ID), 2, "the skipped rerun made a run")
+	require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, later.ID)))
+	require.Len(t, runsOf(t, db, mon.ID), 3, "the later run's rerun is taken")
 }
 
 // TestRunRoutesAnswerABrowserOnlyWithTheirMethod: a preflight from the console is told the method each run route is

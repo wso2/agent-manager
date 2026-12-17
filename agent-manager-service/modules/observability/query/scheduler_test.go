@@ -132,7 +132,7 @@ func scoreRuns(t *testing.T, db *gorm.DB, monitorID string, now time.Time) {
 }
 
 // TestSchedulerMakesOneRunPerWindow: a due future monitor gets one pending run over its window, with its evaluators,
-// and its next run one interval after the window; the next window starts where the last one ended, at most a day
+// and its next run one interval after it was due; the next window starts where the last one ended, at most a day
 // back. A past monitor gets its one run, and no more. A stopped monitor gets none.
 func TestSchedulerMakesOneRunPerWindow(t *testing.T) {
 	eachDB(t, func(t *testing.T, db *gorm.DB) {
@@ -158,7 +158,7 @@ func TestSchedulerMakesOneRunPerWindow(t *testing.T) {
 		assert.Equal(t, speed, first.Evaluators)
 		next := monitorNow(t, db, future.ID).NextRunAt
 		require.NotNil(t, next)
-		assert.True(t, next.Equal(first.TraceEnd.Add(time.Hour)), *next)
+		assert.True(t, next.Equal(now.Add(-time.Second+time.Hour)), "one interval after it was due: %s", *next)
 
 		pastRuns := runsOf(t, db, past.ID)
 		require.Len(t, pastRuns, 1)
@@ -261,7 +261,8 @@ func TestSchedulerCapsWaitingRuns(t *testing.T) {
 		ctx := context.Background()
 		clock := &testClock{t: dbx.Now()}
 		s := newTestScheduler(db, "query-1", clock)
-		m := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
+		begin := clock.now()
+		m := addMonitor(t, db, orgOne, monitorFuture, at(begin), begin)
 		// schedule, not tick: no deadline ends the waiting runs.
 		for range maxWaitingRuns + 10 {
 			require.NoError(t, s.schedule(ctx, clock.now()))
@@ -272,7 +273,8 @@ func TestSchedulerCapsWaitingRuns(t *testing.T) {
 		lastEnd := runs[maxWaitingRuns-1].TraceEnd
 		next := monitorNow(t, db, m.ID).NextRunAt
 		require.NotNil(t, next)
-		assert.True(t, next.Equal(lastEnd.Add(time.Hour)), "the next run time stays")
+		// The last run was made 2 hours apart from the one before, at begin + 8 hours.
+		assert.True(t, next.Equal(begin.Add(time.Duration(2*maxWaitingRuns-1)*time.Hour)), "the next run time stays: %s", *next)
 
 		require.NoError(t, db.Model(&runRow{}).Where("id = ?", runs[0].ID).Update("state", runRunning).Error)
 		require.NoError(t, s.schedule(ctx, clock.now()))
@@ -281,6 +283,38 @@ func TestSchedulerCapsWaitingRuns(t *testing.T) {
 		newest := runs[len(runs)-1]
 		assert.True(t, newest.TraceStart.Equal(lastEnd), "the window starts where the last one ended")
 		assert.True(t, newest.TraceEnd.Equal(clock.now().Add(-3*time.Minute)), "and covers the wait")
+	})
+}
+
+// TestScheduleKeepsItsTimeOfDay: a 24-hour monitor whose ticks come 40 seconds late runs at the same time each day,
+// and one due three intervals ago runs next at the first of its times after now.
+func TestScheduleKeepsItsTimeOfDay(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		ctx := context.Background()
+		due := dbx.Now().Truncate(time.Hour)
+		clock := &testClock{t: due}
+		s := newTestScheduler(db, "query-1", clock)
+		m := addMonitor(t, db, orgOne, monitorFuture, at(due), due)
+		day := 24 * 60
+		require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", m.ID).Update("interval_minutes", day).Error)
+		for i := range 3 {
+			clock.t = due.Add(40 * time.Second)
+			require.NoError(t, s.schedule(ctx, clock.now()))
+			require.Len(t, runsOf(t, db, m.ID), i+1)
+			scoreRuns(t, db, m.ID, clock.now())
+			next := monitorNow(t, db, m.ID).NextRunAt
+			require.NotNil(t, next)
+			require.True(t, next.Equal(due.Add(24*time.Hour)), "run %d: next %s, want %s", i+1, *next, due.Add(24*time.Hour))
+			due = *next
+		}
+
+		away := addMonitor(t, db, orgOne, monitorFuture, at(due.Add(-3*time.Hour)), due)
+		clock.t = due.Add(10 * time.Minute)
+		require.NoError(t, s.schedule(ctx, clock.now()))
+		require.Len(t, runsOf(t, db, away.ID), 1)
+		next := monitorNow(t, db, away.ID).NextRunAt
+		require.NotNil(t, next)
+		assert.True(t, next.Equal(due.Add(time.Hour)), "the first of its times after now: %s", *next)
 	})
 }
 

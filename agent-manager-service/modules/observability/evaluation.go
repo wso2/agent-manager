@@ -64,10 +64,11 @@ const (
 	ScoreRead          = "observability:score:read"
 )
 
-// Starting and stopping share monitor:execute, so each is recorded as its own action.
+// Starting, stopping and rerunning share monitor:execute, so each is recorded as its own action.
 const (
 	ActionMonitorStart = "monitor:start"
 	ActionMonitorStop  = "monitor:stop"
+	ActionMonitorRerun = "monitor:rerun"
 )
 
 // evaluationPermissions are evaluation's permissions in the manifest.
@@ -103,6 +104,9 @@ var evaluatorAuditDetails = map[string]string{"evaluatorType": "enum", "level": 
 // monitorAuditDetails are what a monitor change records.
 var monitorAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list"}
 
+// monitorRerunAuditDetails are what a rerun records: the monitor and the run asked for again.
+var monitorRerunAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "runId": "identifier"}
+
 // evaluationAuditActions classify evaluation's changes and declare their details.
 var evaluationAuditActions = []modkit.AuditAction{
 	{Name: PermEvaluatorCreate, Severity: "notice", Description: "Create a custom evaluator", Details: evaluatorAuditDetails},
@@ -113,6 +117,7 @@ var evaluationAuditActions = []modkit.AuditAction{
 	{Name: PermMonitorDelete, Description: "Delete a monitor", Details: monitorAuditDetails},
 	{Name: ActionMonitorStart, Description: "Start a monitor", Details: monitorAuditDetails},
 	{Name: ActionMonitorStop, Description: "Stop a monitor", Details: monitorAuditDetails},
+	{Name: ActionMonitorRerun, Description: "Run a monitor again over one of its runs' window", Details: monitorRerunAuditDetails},
 	{Name: ActionJudgeSet, Class: "credential", Description: "Set the judge connection LLM judges call", Details: judgeAuditDetails},
 }
 
@@ -152,6 +157,7 @@ func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
 		{http.MethodDelete, monitor, PermMonitorDelete, e.deleteMonitor, nil},
 		{http.MethodPost, monitor + "/start", PermMonitorExecute, e.startMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStart)}},
 		{http.MethodPost, monitor + "/stop", PermMonitorExecute, e.stopMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStop)}},
+		{http.MethodPost, monitor + "/runs/{runId}/rerun", PermMonitorExecute, e.rerunRun, []modkit.RouteOption{modkit.Audit(ActionMonitorRerun)}},
 		{http.MethodGet, "/observability/judge-connection", PermJudgeManage, e.getJudge, nil},
 		{http.MethodPut, "/observability/judge-connection", PermJudgeManage, e.putJudge, []modkit.RouteOption{modkit.Audit(ActionJudgeSet), modkit.AuditFailClosed()}},
 	} {

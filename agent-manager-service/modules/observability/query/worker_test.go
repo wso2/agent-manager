@@ -417,7 +417,7 @@ func TestRunIsScoredWhileAmpAPIIsDownAndItsReportWaits(t *testing.T) {
 	runID := addRunOver(t, db, m, testNow.Add(-time.Hour), testNow.Add(time.Hour))
 	down := true
 	var sent []obsproto.RunReport
-	reports := NewRunReports(db, func(_, _ string, body any) error {
+	reports := NewRunReports(db, func(_ context.Context, _, _ string, body any) error {
 		if down {
 			return errNotConnected
 		}
