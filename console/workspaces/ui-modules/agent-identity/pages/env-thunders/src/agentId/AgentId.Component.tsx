@@ -53,6 +53,7 @@ import {
 } from "@wso2/oxygen-ui-icons-react";
 import { Link, generatePath, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { absoluteRouteMap, IDENTITY_ENV_PARAM, type ThunderGroup, type ThunderRole } from "@agent-management-platform/types";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { PageLayout, TextInput, returnToState } from "@agent-management-platform/views";
 import {
   useRouteAgent,
@@ -732,6 +733,7 @@ export const AgentIdComponent: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const { data: agent } = useRouteAgent();
+  const { canWrite: canEditAgent } = useResourceAccess("agent");
   const externalIdentityHref = generatePath(
     absoluteRouteMap.children.org.children.projects.children.agents.children.agentId
       .children.edit.path,
@@ -830,11 +832,16 @@ export const AgentIdComponent: React.FC = () => {
     >
       <Stack spacing={2}>
         {agent?.provisioning.type === "external" && !agent.identity && (
-          <Alert severity="info" action={
-            <Button component={Link} to={externalIdentityHref} state={returnToState(location)} variant="outlined">
+          <Alert severity="info" action={canEditAgent ? (
+            <Button
+              component={Link}
+              to={externalIdentityHref}
+              state={returnToState(location)}
+              variant="outlined"
+            >
               Configure external identity
             </Button>
-          }>
+          ) : undefined}>
             Bring an identity from a trusted provider for this agent.
           </Alert>
         )}
