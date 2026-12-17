@@ -33,6 +33,7 @@ import (
 type Core struct {
 	GetAgentFunc         func(ctx context.Context, orgID, projectName, agentName string) (*modkit.Agent, error)
 	GetAgentByIDFunc     func(ctx context.Context, orgID, agentID string) (modkit.Agent, error)
+	ListAgentsFunc       func(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error)
 	GetProjectFunc       func(ctx context.Context, orgID, projectName string) (*modkit.Project, error)
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
@@ -209,8 +210,11 @@ func (c *Core) GetProject(context.Context, string, string) (modkit.Project, erro
 	panic("gwtest.Core: GetProject")
 }
 
-func (c *Core) ListAgents(context.Context, string, string) ([]modkit.Agent, error) {
-	panic("gwtest.Core: ListAgents")
+func (c *Core) ListAgents(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error) {
+	if c.ListAgentsFunc == nil {
+		panic("gwtest.Core: ListAgents")
+	}
+	return c.ListAgentsFunc(ctx, orgID, projectID)
 }
 
 func (c *Core) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
@@ -328,7 +332,7 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
 		credentials:      next.credentials,
-		GetAgentByIDFunc: next.GetAgentByIDFunc, TrustedIssuers: next.TrustedIssuers,
+		GetAgentByIDFunc: next.GetAgentByIDFunc, ListAgentsFunc: next.ListAgentsFunc, TrustedIssuers: next.TrustedIssuers,
 	}
 	if m.providers == nil && m.servers == nil {
 		m.providers, m.servers, m.credentials, m.credentialVersions = c.providers, c.servers, c.credentials, c.credentialVersions

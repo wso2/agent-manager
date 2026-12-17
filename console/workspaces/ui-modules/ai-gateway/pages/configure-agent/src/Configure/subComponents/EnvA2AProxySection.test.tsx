@@ -103,6 +103,11 @@ describe("EnvA2AProxySection", () => {
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     });
 
+    it("hides the security settings without the agent update and deploy scopes", () => {
+      withAccess({ agent_deploy_settings_update: false }, stored);
+      expect(screen.queryByRole("button", { name: "Security settings" })).toBeNull();
+    });
+
     it("hides the edit and retry controls without the proxy update and delete scopes", () => {
       withAccess(
         { a2a_proxy_update: false, a2a_proxy_delete: false },

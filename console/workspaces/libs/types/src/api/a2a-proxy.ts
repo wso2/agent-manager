@@ -59,7 +59,7 @@ export interface A2AProxy {
 export interface A2AProxyListResponse {
   count: number;
   list: A2AProxy[];
-  pagination: { count: number; offset: number; limit: number; total: number };
+  pagination: { offset: number; limit: number; total: number };
 }
 
 /** A routing save: omitting upstreamAuth clears the stored credential. */

@@ -92,9 +92,11 @@ const a2aProxy = (
   status: { state, reason, gatewayUrl },
 });
 
-const renderPage = (canManageKeys = true) =>
+const renderPage = (canManageKeys = true, canReadProxy = true) =>
   render(
-    <FeatureManagementProvider featureAccess={{ agent_api_key_manage: canManageKeys }}>
+    <FeatureManagementProvider
+      featureAccess={{ agent_api_key_manage: canManageKeys, a2a_proxy_read: canReadProxy }}
+    >
       <MemoryRouter
         initialEntries={["/org/o/project/p/agents/a/environment/dev/security"]}
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
@@ -159,6 +161,15 @@ describe("SecurityComponent", () => {
     renderPage();
     expect(screen.getByText(/could not load gateway routing/i)).toBeInTheDocument();
     expect(screen.queryByText(/not routed through the gateway/i)).not.toBeInTheDocument();
+  });
+
+  it("does not read the routing, and says it is hidden, without the proxy read scope", () => {
+    externalA2A();
+    routedProxy();
+    renderPage(true, false);
+    expect(vi.mocked(useGetA2AProxy).mock.lastCall?.[1]).toEqual({ enabled: false });
+    expect(screen.getByText("Gateway routing is hidden")).toBeInTheDocument();
+    expect(screen.queryByText("Could not load gateway routing")).toBeNull();
   });
 
   it("reports a failed agent lookup instead of saying the agent is not routed", () => {

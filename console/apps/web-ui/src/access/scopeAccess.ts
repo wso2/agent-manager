@@ -45,7 +45,7 @@ const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
 const mcpProxy = gatewayResource('mcp_proxy');
-// A2A proxy writes also deploy to a non-production environment, so the server requires that scope too.
+// These writes also deploy to a non-production environment, so the server requires that scope too.
 const deployNonProduction = 'amp:ai_gateway:deploy:non_production';
 const a2aProxyWrite = (actions: string[]): ScopeRule => ({
   anyOf: actions.map((action) => gatewayScope('a2a_proxy', action)),
@@ -74,6 +74,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   agent_write: agent.write,
   agent_create: { anyOf: ['amp:agent:create'] },
   agent_delete: { anyOf: ['amp:agent:delete'] },
+  agent_deploy_settings_update: { anyOf: ['amp:agent:update'], allOf: [deployNonProduction] },
   agent_identity_read: agentIdentity.read,
   agent_identity_write: agentIdentity.write,
   gateway_read: gateway.read,

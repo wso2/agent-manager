@@ -22,7 +22,7 @@ import { Copy, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useDeleteA2AProxy, useRefreshA2AProxy, useSetA2AProxy } from "@agent-management-platform/api-client";
 import { copyToClipboard, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { a2aProxyAuthHeader, type A2AProxy, type A2AProxyStatus, type AgentCardPathParams } from "@agent-management-platform/types";
-import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { A2AProxyFields } from "./A2AProxyFields";
 import {
   draftChanged,
@@ -58,7 +58,14 @@ interface EnvA2AProxySectionProps {
 }
 
 /** Stands in for the routing controls until the environment's routing is known. */
-export function A2AProxyUnknown({ failed }: { failed: boolean }) {
+export function A2AProxyUnknown({ failed, hidden = false }: { failed: boolean; hidden?: boolean }) {
+  if (hidden) {
+    return (
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+        Your role can&apos;t view gateway routing.
+      </Typography>
+    );
+  }
   return failed ? (
     <Typography variant="body2" color="error" sx={{ mb: 2 }}>Couldn&apos;t load gateway routing.</Typography>
   ) : (
@@ -136,7 +143,8 @@ export function EnvA2AProxySection({
   const { mutate: removeProxy, isPending: isRemoving } = useDeleteA2AProxy();
   const { mutate: republish, isPending: isRepublishing } = useRefreshA2AProxy();
   const { addConfirmation } = useConfirmationDialog();
-  const { canWrite } = useResourceAccess("agent");
+  // The security drawer saves deploy settings.
+  const canEditSecurity = useFeatureAccess("agent_deploy_settings_update");
   const canCreate = useFeatureAccess("a2a_proxy_create");
   const canUpdate = useFeatureAccess("a2a_proxy_update");
   const canDelete = useFeatureAccess("a2a_proxy_delete");
@@ -201,7 +209,7 @@ export function EnvA2AProxySection({
         {proxyState && (
           <Chip size="small" variant="outlined" label={PROXY_CHIP[proxyState].label} color={PROXY_CHIP[proxyState].color} />
         )}
-        {canWrite && proxy && (
+        {canEditSecurity && proxy && (
           <Button size="small" variant="text" startIcon={<ShieldCheck size={14} />} onClick={() => setSecurityOpen(true)}>
             Security settings
           </Button>
@@ -235,7 +243,7 @@ export function EnvA2AProxySection({
           </Box>
         </>
       )}
-      {canWrite && proxy && securityOpen && (
+      {canEditSecurity && proxy && securityOpen && (
         <Suspense fallback={null}>
           <ProxySecurityDrawer
             open

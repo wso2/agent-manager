@@ -43,6 +43,11 @@ export interface FeatureAccessConfig {
   agent_create: boolean;
   /** Delete agents. */
   agent_delete: boolean;
+  /**
+   * Change what an agent deploys with: deploy settings and its agent card URL.
+   * Needs the agent update scope and the non-production deploy scope.
+   */
+  agent_deploy_settings_update: boolean;
   agent_identity_read: boolean;
   agent_identity_write: boolean;
   gateway_read: boolean;

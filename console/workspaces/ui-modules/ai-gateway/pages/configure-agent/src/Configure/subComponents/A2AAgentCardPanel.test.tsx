@@ -46,6 +46,9 @@ import {
   useSetA2AProxy,
   useSetAgentCardSource,
 } from "@agent-management-platform/api-client";
+import {
+  FeatureManagementProvider, type FeatureAccessConfig,
+} from "@agent-management-platform/feature-management";
 import { A2AAgentCardPanel } from "./A2AAgentCardPanel";
 import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
 
@@ -426,5 +429,57 @@ describe("A2AAgentCardPanel", () => {
     fireEvent.change(screen.getByLabelText("Header value"), { target: { value: "secret" } });
     expect(screen.getByText("The card URL must use https to send a header value")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+
+  describe("card source permissions", () => {
+    const stored = { data: { source: "external", status: "fetched", sourceUrl: "https://agent.example/.well-known/agent-card.json", lastError: "" } };
+    const proxied = { data: a2aProxy({ state: "DEPLOYED" }), isSuccess: true };
+    const withAccess = (access: Partial<FeatureAccessConfig>) => render(
+      <FeatureManagementProvider featureAccess={access}>
+        <MemoryRouter>
+          <A2AAgentCardPanel orgId="org" projectId="proj" agentId="agent" envId="dev" external />
+        </MemoryRouter>
+      </FeatureManagementProvider>,
+    );
+
+    it("hides edit, refetch and remove without the agent update and deploy scopes", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      withAccess({ agent_write: true, agent_deploy_settings_update: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refetch" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("needs the proxy update scope to change a proxied agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy(proxied);
+      withAccess({ a2a_proxy_update: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
+
+    it("needs the proxy delete scope to remove a proxied agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy(proxied);
+      withAccess({ a2a_proxy_delete: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("does not read the routing, and says it is hidden, without the proxy read scope", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false });
+      expect(vi.mocked(useGetA2AProxy).mock.lastCall?.[1]).toEqual({ enabled: false });
+      expect(screen.getByText("Your role can't view gateway routing.")).toBeInTheDocument();
+      expect(screen.queryByText("Couldn't load gateway routing.")).toBeNull();
+    });
+
+    it("needs no proxy scope for a direct agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      withAccess({ a2a_proxy_update: false, a2a_proxy_delete: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
   });
 });

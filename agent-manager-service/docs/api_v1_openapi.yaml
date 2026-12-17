@@ -8212,7 +8212,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Missing the environment tier permission
+          description: >-
+            Missing the environment tier permission, or `ai_gateway:a2a_proxy:update` when the agent is routed through the gateway
           content:
             application/json:
               schema:
@@ -8256,7 +8257,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Missing the environment tier permission
+          description: >-
+            Missing the environment tier permission, or `ai_gateway:a2a_proxy:delete` when the agent is routed through the gateway, since removing the source also removes its A2A proxy
           content:
             application/json:
               schema:

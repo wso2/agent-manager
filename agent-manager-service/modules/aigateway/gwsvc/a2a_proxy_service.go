@@ -28,6 +28,8 @@ import (
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -148,8 +150,9 @@ func (t a2aProxyTarget) cardRow(sourceURL string) *gwmodels.A2AAgentCard {
 }
 
 func (s *a2aProxyService) GetA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string) (*gwmodels.A2AProxyStatus, error) {
-	// Resolved like every other operation: a row a failed cleanup left under a re-created name must not answer.
-	t, err := s.target(ctx, ouID, projectName, agentName, envName)
+	// Resolved like every other operation, so a row left under a re-created name does not answer, but without the
+	// deploy tier: reads need only the read permission, as the list does.
+	t, err := s.readTarget(ctx, ouID, projectName, agentName, envName)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +169,8 @@ func (s *a2aProxyService) GetA2AProxy(ctx context.Context, ouID, projectName, ag
 func (s *a2aProxyService) ListA2AProxies(
 	ctx context.Context, ouID, projectName, envName string, limit, offset int,
 ) ([]gwmodels.A2AProxyStatus, int, error) {
-	if _, err := LookupProject(ctx, s.ocClient, ouID, projectName); err != nil {
+	project, err := LookupProject(ctx, s.ocClient, ouID, projectName)
+	if err != nil {
 		return nil, 0, err
 	}
 	env, err := LookupEnvironment(ctx, s.ocClient, ouID, envName)
@@ -182,6 +186,15 @@ func (s *a2aProxyService) ListA2AProxies(
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list the A2A proxies: %w", err)
 	}
+	// The project's agents are read once, after the rows, so an agent missing from them was deleted meanwhile.
+	agents, err := s.ocClient.ListAgents(ctx, ouID, project.ID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list the project's agents: %w", err)
+	}
+	byName := make(map[string]*modkit.Agent, len(agents))
+	for i := range agents {
+		byName[agents[i].Name] = &agents[i]
+	}
 	// Each row is checked against its agent before paging, so a stale row never takes a page slot.
 	type listed struct {
 		target a2aProxyTarget
@@ -192,12 +205,9 @@ func (s *a2aProxyService) ListA2AProxies(
 		if row.ProjectName != projectName || row.AgentName == "" {
 			continue
 		}
-		agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, row.AgentName)
-		if errors.Is(err, gwerr.ErrAgentNotFound) {
+		agent, ok := byName[row.AgentName]
+		if !ok {
 			continue // deleted since the rows were read
-		}
-		if err != nil {
-			return nil, 0, err
 		}
 		t, err := newA2AProxyTarget(agent, ouID, projectName, env)
 		if err != nil {
@@ -221,6 +231,18 @@ func (s *a2aProxyService) ListA2AProxies(
 		out = append(out, *status)
 	}
 	return out, total, nil
+}
+
+// requireProxyPermission refuses a card-source write that would change or remove the proxy when the caller lacks
+// perm: the card-source routes need only agent permissions.
+func (s *a2aProxyService) requireProxyPermission(ctx context.Context, perm, action string) error {
+	if s.perms.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":")) {
+		return nil
+	}
+	modkit.AuditDetail(ctx, "reason", "missing-a2a-proxy-scope")
+	modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(perm))
+	return fmt.Errorf("%w: %s is required to %s while the agent is routed through the gateway",
+		httpx.ErrForbidden, gwperm.Scope(perm), action)
 }
 
 // sameAgent is true when both ids are known and equal.
@@ -354,7 +376,8 @@ func (s *a2aProxyService) DeleteA2AProxy(ctx context.Context, ouID, projectName,
 	if err != nil {
 		return err
 	}
-	return s.removeProxy(ctx, t, requeueDirectCardFetch, nil)
+	// The route already requires the delete permission.
+	return s.removeProxy(ctx, t, "", requeueDirectCardFetch, nil)
 }
 
 func (s *a2aProxyService) RefreshA2AProxy(ctx context.Context, ouID, projectName, agentName, envName string) error {
@@ -379,6 +402,10 @@ func (s *a2aProxyService) StoreCardSource(
 			return err
 		}
 		if proxy != nil {
+			// Re-pointing the gateway at a new URL changes the proxy, so it needs the proxy's own permission.
+			if err := s.requireProxyPermission(ctx, gwperm.A2AProxyUpdate, "change the card URL"); err != nil {
+				return err
+			}
 			if err := requireProxyableCardURL(sourceURL); err != nil {
 				return err
 			}
@@ -418,7 +445,8 @@ func (s *a2aProxyService) RemoveCardSource(
 	if err != nil {
 		return err
 	}
-	return s.removeProxy(ctx, t, deleteCardRow, deleteCardRow)
+	// Removing the card URL also removes the proxy, so it needs the proxy's delete permission too.
+	return s.removeProxy(ctx, t, gwperm.A2AProxyDelete, deleteCardRow, deleteCardRow)
 }
 
 func (s *a2aProxyService) RefreshCardSource(
@@ -429,6 +457,19 @@ func (s *a2aProxyService) RefreshCardSource(
 		return err
 	}
 	return s.republish(ctx, t, requeueCardFetch)
+}
+
+// readTarget resolves an external agent and an environment without the deploy-tier check writes need.
+func (s *a2aProxyService) readTarget(ctx context.Context, ouID, projectName, agentName, envName string) (a2aProxyTarget, error) {
+	agent, err := getExternalAgent(ctx, s.ocClient, ouID, projectName, agentName, gwerr.ErrA2AProxyAgentNotExternal)
+	if err != nil {
+		return a2aProxyTarget{}, err
+	}
+	env, err := LookupEnvironment(ctx, s.ocClient, ouID, envName)
+	if err != nil {
+		return a2aProxyTarget{}, err
+	}
+	return newA2AProxyTarget(agent, ouID, projectName, env)
 }
 
 // target resolves an external agent and an environment the caller may act on.
@@ -632,7 +673,8 @@ func deleteCardRow(ctx context.Context, cards gwrepo.A2AAgentCardRepository, key
 }
 
 // removeProxy switches to direct, discarding the secret, so it is refused unrecorded; a direct environment gets ifDirect (nil: ErrEnvironmentNotProxied).
-func (s *a2aProxyService) removeProxy(ctx context.Context, t a2aProxyTarget, cardStep, ifDirect a2aCardStep) error {
+// removeProxy removes the proxy, if any; a non-empty perm is the permission the caller also needs when there is one.
+func (s *a2aProxyService) removeProxy(ctx context.Context, t a2aProxyTarget, perm string, cardStep, ifDirect a2aCardStep) error {
 	err := s.tx(ctx, func(tx *gorm.DB) error {
 		existing, err := s.lockedProxy(ctx, tx, t)
 		if err != nil {
@@ -640,6 +682,11 @@ func (s *a2aProxyService) removeProxy(ctx context.Context, t a2aProxyTarget, car
 		}
 		if existing == nil {
 			return onDirect(ctx, tx, s.cardRepo, t, ifDirect)
+		}
+		if perm != "" {
+			if err := s.requireProxyPermission(ctx, perm, "remove the card URL"); err != nil {
+				return err
+			}
 		}
 		annotateA2AProxy(ctx, t, existing.UpstreamAuthHeader, existing.HasUpstreamSecret())
 		return s.switchToDirect(ctx, tx, t, cardStep)

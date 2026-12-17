@@ -266,7 +266,7 @@ func TestRemovingAProxiedEnvironmentsCardURLUndeploysAndDeletesTheProxyTogether(
 		return nil
 	}
 
-	err := f.proxies.RemoveCardSource(tierGrantedCtx(t), f.external, f.sync.ouID, "proj", f.envResponse())
+	err := f.proxies.RemoveCardSource(proxyGrantedCtx(t), f.external, f.sync.ouID, "proj", f.envResponse())
 
 	require.ErrorContains(t, err, "event hub is down")
 	_, err = proxies.GetByEnvUUID(context.Background(), f.sync.ouID, "proj", f.external.Name, f.env)
@@ -276,7 +276,7 @@ func TestRemovingAProxiedEnvironmentsCardURLUndeploysAndDeletesTheProxyTogether(
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, f.row(t, artifact).StatusDesired)
 
 	f.hub.fail = nil
-	require.NoError(t, f.proxies.RemoveCardSource(tierGrantedCtx(t), f.external, f.sync.ouID, "proj", f.envResponse()))
+	require.NoError(t, f.proxies.RemoveCardSource(proxyGrantedCtx(t), f.external, f.sync.ouID, "proj", f.envResponse()))
 
 	_, err = proxies.GetByEnvUUID(context.Background(), f.sync.ouID, "proj", f.external.Name, f.env)
 	assert.ErrorIs(t, err, gwrepo.ErrA2AProxyNotFound)
