@@ -69,6 +69,10 @@ const (
 	slowQuery = time.Second
 )
 
+// urlSettings are the only settings a PostgreSQL URL may carry: the rest would change the login, the host or the
+// database checked here, or reach the server as startup settings.
+var urlSettings = []string{"sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name"}
+
 // migrationsDDL creates migrationsTable on either database.
 const migrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
     component VARCHAR(63) NOT NULL,
@@ -80,7 +84,7 @@ const migrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 
 // Config says where the database is.
 type Config struct {
-	// URL is a PostgreSQL database, postgres://host[:port]/name with no login; empty means the SQLite file.
+	// URL is a PostgreSQL database, postgres://host[:port]/name with no login and only urlSettings in its query; empty means the SQLite file.
 	URL string
 	// User and Password are the PostgreSQL login.
 	User     string
@@ -117,6 +121,11 @@ func (c Config) dsn() (string, error) {
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Host == "" || u.User != nil ||
 		strings.Trim(u.Path, "/") == "" || u.Fragment != "" {
 		return "", errors.New("the database URL must be postgres://host[:port]/name, with no login")
+	}
+	for key := range u.Query() {
+		if !slices.Contains(urlSettings, key) {
+			return "", fmt.Errorf("the database URL may carry only these settings: %s", strings.Join(urlSettings, ", "))
+		}
 	}
 	if c.User == "" {
 		return "", errors.New("the database user is not set")

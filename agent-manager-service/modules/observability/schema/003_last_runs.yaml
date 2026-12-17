@@ -22,7 +22,7 @@ tables:
       - {name: error, type: text, size: 1024, nullable: true}
       - {name: totals, type: json}
       - {name: received_at, type: time}
-      # When the monitor runs next, as the report said; cleared when it is started or stopped.
+      # When the monitor runs next, as the report said; cleared when it is started, stopped or given a new interval.
       - {name: next_run_at, type: time, nullable: true}
     primary_key: [monitor_id]
     foreign_keys:

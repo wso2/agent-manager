@@ -245,7 +245,8 @@ func TestPastMonitorFailsWithItsRun(t *testing.T) {
 }
 
 // TestNextRunTimeIsTheLastReports: a started future monitor shows when it runs next as its last report said. Stopping
-// and starting it clear the stored time, and a stopped monitor and a past monitor never show one.
+// and starting it, and changing its interval, clear the stored time, and a stopped monitor and a past monitor never
+// show one.
 func TestNextRunTimeIsTheLastReports(t *testing.T) {
 	w, p := lastRunWorld(t)
 	var m MonitorResponse
@@ -285,6 +286,11 @@ func TestNextRunTimeIsTheLastReports(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
 	require.NotNil(t, m.NextRunTime)
 	assert.True(t, m.NextRunTime.Equal(now.Add(3*time.Hour)), "the newest report's time: %s", m.NextRunTime)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"description": "Same interval", "intervalMinutes": 60}, &m))
+	assert.NotNil(t, m.NextRunTime, "a change that keeps the interval keeps the time")
+	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"intervalMinutes": 15}, &m))
+	assert.Nil(t, m.NextRunTime, "a new interval clears it until the next report")
+	assert.Nil(t, stored())
 
 	var past MonitorResponse
 	body := map[string]any{

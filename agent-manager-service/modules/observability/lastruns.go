@@ -49,7 +49,7 @@ type lastRunRow struct {
 	Error       *string             `gorm:"column:error"`
 	Totals      []obsproto.RunTotal `gorm:"column:totals;serializer:json"`
 	ReceivedAt  time.Time           `gorm:"column:received_at"`
-	// NextRunAt is when the monitor runs next, as the report said; cleared when the monitor is started or stopped.
+	// NextRunAt is when the monitor runs next, as the report said; cleared when the monitor is started, stopped or given a new interval.
 	NextRunAt *time.Time `gorm:"column:next_run_at"`
 }
 

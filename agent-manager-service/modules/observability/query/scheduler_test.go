@@ -290,27 +290,32 @@ func TestSchedulerEndsExpiredRuns(t *testing.T) {
 		ctx := context.Background()
 		clock := &testClock{t: dbx.Now()}
 		s := newTestScheduler(db, "query-1", clock)
-		m := addMonitor(t, db, orgOne, monitorFuture, nil, clock.now())
 		now, lease := clock.now(), "lease-1"
-		leaseEnded := runRow{
-			ID: uuid.NewString(), OrgID: orgOne, MonitorID: m.ID, TraceStart: now.Add(-time.Hour), TraceEnd: now,
-			Evaluators: speed, State: runRunning, Attempts: 1, ClaimedBy: &lease, ClaimedUntil: at(now.Add(-time.Second)), CreatedAt: now.Add(-5 * time.Minute),
+		m := addMonitor(t, db, orgOne, monitorFuture, at(now.Add(time.Hour)), now)
+		stopped := addMonitor(t, db, orgOne, monitorFuture, nil, now)
+		leaseEnded := func(m monitorCopy) runRow {
+			return runRow{
+				ID: uuid.NewString(), OrgID: orgOne, MonitorID: m.ID, TraceStart: now.Add(-time.Hour), TraceEnd: now, Evaluators: speed, State: runRunning,
+				Attempts: 1, ClaimedBy: &lease, ClaimedUntil: at(now.Add(-time.Second)), StartedAt: at(now.Add(-4 * time.Minute)), CreatedAt: now.Add(-5 * time.Minute),
+			}
 		}
+		returns, stops := leaseEnded(m), leaseEnded(stopped)
 		old := runRow{
 			ID: uuid.NewString(), OrgID: orgOne, MonitorID: m.ID, TraceStart: now.Add(-time.Hour), TraceEnd: now,
 			Evaluators: speed, State: runPending, CreatedAt: now.Add(-runDeadline - time.Second),
 		}
-		require.NoError(t, db.Create(&leaseEnded).Error)
-		require.NoError(t, db.Create(&old).Error)
+		require.NoError(t, db.Create(&[]runRow{returns, stops, old}).Error)
 
 		require.NoError(t, s.Tick(ctx))
-		var returned, failed runRow
-		require.NoError(t, db.Where("id = ?", leaseEnded.ID).Take(&returned).Error)
+		returned := runNow(t, db, returns.ID)
 		assert.Equal(t, runPending, returned.State)
 		assert.Nil(t, returned.ClaimedBy)
-		require.NoError(t, db.Where("id = ?", old.ID).Take(&failed).Error)
+		require.NotNil(t, returned.StartedAt, "it keeps its first start")
+		failed := runNow(t, db, old.ID)
 		assert.Equal(t, runFailed, failed.State)
 		assert.Equal(t, errNotStarted, deref(failed.Error))
+		ended := runNow(t, db, stops.ID)
+		assert.Equal(t, []any{runFailed, errStoppedInRunning}, []any{ended.State, deref(ended.Error)}, "a run of a stopped monitor is not taken again")
 	})
 }
 
@@ -655,5 +660,49 @@ func TestDeletedMonitorsAndAgentsTakeTheirRuns(t *testing.T) {
 		require.NoError(t, w.AgentDeleted(context.Background(), body(orgOne, ofAgent.AgentID)))
 		assert.Equal(t, []int64{1, 1, 1}, []int64{count(&monitorCopy{}), count(&runRow{}), count(&runTotalRow{})})
 		assert.Len(t, runsOf(t, db, kept.ID), 1, "another organization's monitor keeps its run")
+	})
+}
+
+// TestExpiredWaitingRunFailsTheMonitorsOtherWaitingRuns: a 5-minute monitor with 5 runs waiting. When the oldest finds
+// no runner within 30 minutes, no later run is taken, all 5 fail, and the next run's window starts where the last
+// scored run ended, so no window is lost.
+func TestExpiredWaitingRunFailsTheMonitorsOtherWaitingRuns(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		ctx := context.Background()
+		clock := &testClock{t: dbx.Now()}
+		s := newTestScheduler(db, "query-1", clock)
+		m := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
+		require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", m.ID).Update("interval_minutes", 5).Error)
+
+		require.NoError(t, s.Tick(ctx))
+		scoreRuns(t, db, m.ID, clock.now())
+		scored := runsOf(t, db, m.ID)[0]
+		for range maxWaitingRuns {
+			clock.add(5 * time.Minute)
+			require.NoError(t, s.Tick(ctx))
+		}
+		waiting := runsOf(t, db, m.ID)[1:]
+		require.Len(t, waiting, maxWaitingRuns)
+		for _, run := range waiting {
+			require.Equal(t, runPending, run.State)
+		}
+
+		clock.t = waiting[0].CreatedAt.Add(runDeadline + time.Second)
+		run, err := runQueue{db: db, now: clock.now}.claim(ctx)
+		require.NoError(t, err)
+		require.Nil(t, run, "no later run is taken before the expired one ends")
+		require.NoError(t, s.Tick(ctx))
+		runs := runsOf(t, db, m.ID)
+		require.Len(t, runs, maxWaitingRuns+2, "the scored run, the 5 that failed and the next")
+		for i, run := range runs[1 : maxWaitingRuns+1] {
+			want := errOlderNotStarted
+			if i == 0 {
+				want = errNotStarted
+			}
+			assert.Equal(t, []any{runFailed, want}, []any{run.State, deref(run.Error)}, "waiting run %d", i)
+		}
+		next := runs[maxWaitingRuns+1]
+		assert.Equal(t, runPending, next.State)
+		assert.True(t, next.TraceStart.Equal(scored.TraceEnd), "the next window starts where the scored run ended: %s, want %s", next.TraceStart, scored.TraceEnd)
 	})
 }

@@ -86,13 +86,20 @@ func TestSealedSecretOpensOnlyWithItsKey(t *testing.T) {
 	}
 }
 
-// TestSealerRefusesAKeyFileOthersMayRead: a key file its group may read, or one that is not a key, stops the start without printing the file.
+// TestSealerRefusesAKeyFileOthersMayRead: a key file others may read or its group may change, or one that is not a
+// key, stops the start without printing the file. One its group may only read, as a Kubernetes Secret is mounted, loads.
 func TestSealerRefusesAKeyFileOthersMayRead(t *testing.T) {
-	_, path := newSealer(t)
-	require.NoError(t, os.Chmod(path, 0o640))
-	_, err := LoadSealer(path)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "0600")
+	first, path := newSealer(t)
+	for _, mode := range []os.FileMode{0o644, 0o604, 0o660, 0o620} {
+		require.NoError(t, os.Chmod(path, mode))
+		_, err := LoadSealer(path)
+		require.Error(t, err, "mode %v", mode)
+		assert.Contains(t, err.Error(), "0440", "mode %v", mode)
+	}
+	require.NoError(t, os.Chmod(path, 0o440))
+	again, err := LoadSealer(path)
+	require.NoError(t, err, "mode 0440")
+	assert.Equal(t, first.key, again.key)
 
 	bad := filepath.Join(t.TempDir(), "encryption-key")
 	body := "not-a-key-" + strings.Repeat("x", 8)

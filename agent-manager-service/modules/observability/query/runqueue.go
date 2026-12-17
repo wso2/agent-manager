@@ -45,7 +45,7 @@ const (
 const (
 	// runLease is how long a taken run is its holder's unless it asks again.
 	runLease = 2 * time.Minute
-	// runDeadline is how long after it is made a run fails if it has not ended.
+	// runDeadline is how long a run may wait for its first start, and how long it may take from that start.
 	runDeadline = 30 * time.Minute
 	// maxRunAttempts is how many times a run is taken before it fails.
 	maxRunAttempts = 3
@@ -60,10 +60,12 @@ const (
 
 // Why the queue fails a run on its own.
 const (
-	errNotStarted     = "no runner started the run within 30 minutes: the evaluation runner may not be running"
-	errTooLong        = "the run did not finish within 30 minutes"
-	errNoReport       = "the run was started 3 times and never finished"
-	errMonitorStopped = "the monitor was stopped before the run started"
+	errNotStarted       = "no runner started the run within 30 minutes: the evaluation runner may not be running"
+	errOlderNotStarted  = "an older run of the monitor found no runner within 30 minutes; the monitor's next run takes this window"
+	errTooLong          = "the run did not finish within 30 minutes"
+	errNoReport         = "the run was started 3 times and never finished"
+	errMonitorStopped   = "the monitor was stopped before the run started"
+	errStoppedInRunning = "the monitor was stopped while the run was running"
 )
 
 var (
@@ -150,8 +152,11 @@ func (q runQueue) claim(ctx context.Context) (*runRow, error) {
 	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
 		Table: runsTable, Key: []string{"id"}, Limit: 1, Now: now, Lease: runLease,
 		Due: func(c *gorm.DB) *gorm.DB {
-			return c.Where("state = ? AND created_at >= ?", runPending, now.Add(-runDeadline)).
+			cutoff := now.Add(-runDeadline)
+			return c.Where("state = ? AND COALESCE(started_at, created_at) >= ?", runPending, cutoff).
 				Where("NOT EXISTS (SELECT 1 FROM "+runsTable+" r WHERE r.monitor_id = "+runsTable+".monitor_id AND r.state = ?)", runRunning).
+				// A monitor whose oldest waiting run expired waits for expire, which fails its other waiting runs too.
+				Where("NOT EXISTS (SELECT 1 FROM "+runsTable+" r WHERE r.monitor_id = "+runsTable+".monitor_id AND r.state = ? AND r.started_at IS NULL AND r.created_at < ?)", runPending, cutoff).
 				Order(runOrder)
 		},
 	})
@@ -181,8 +186,13 @@ func (q runQueue) claim(ctx context.Context) (*runRow, error) {
 		if run.StartedAt == nil {
 			run.StartedAt = &now
 		}
-		return tx.Model(&runRow{}).Where("id = ?", id).
-			Updates(map[string]any{"state": run.State, "attempts": run.Attempts, "started_at": run.StartedAt}).Error
+		// Still pending under this claim: a stop or the deadline may have failed it since it was read.
+		res := tx.Model(&runRow{}).Where("id = ? AND state = ? AND claimed_by = ?", id, runPending, claimed.Token).
+			Updates(map[string]any{"state": run.State, "attempts": run.Attempts, "started_at": run.StartedAt})
+		if res.Error == nil && res.RowsAffected == 0 {
+			run = runRow{}
+		}
+		return res.Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && run.ID == "") {
 		// Stopped, deleted or failed by its deadline meanwhile, or another of its monitor's runs started first.
@@ -229,7 +239,9 @@ func (q runQueue) finish(ctx context.Context, runID, lease, state, message strin
 	})
 }
 
-// expire fails runs past their deadline, and returns a run whose lease ended to pending, or fails it after its last attempt.
+// expire fails runs past their deadline: one that never started 30 minutes after it was made, with the other runs of
+// its monitor that never started, and one that started 30 minutes after its first start. A run whose lease ended
+// goes back to pending, or fails after its last attempt or when its monitor was stopped.
 func (q runQueue) expire(ctx context.Context, now time.Time) error {
 	db := q.db.WithContext(ctx)
 	failed := func(message string) map[string]any {
@@ -241,12 +253,23 @@ func (q runQueue) expire(ctx context.Context, now time.Time) error {
 		args   []any
 		fields map[string]any
 	}{
-		{"state = ? AND created_at < ?", []any{runPending, cutoff}, failed(errNotStarted)},
-		{"state = ? AND created_at < ?", []any{runRunning, cutoff}, failed(errTooLong)},
+		{
+			"state = ? AND started_at IS NULL AND monitor_id IN (SELECT r.monitor_id FROM " + runsTable + " r WHERE r.state = ? AND r.started_at IS NULL AND r.created_at < ?) AND created_at >= ?",
+			[]any{runPending, runPending, cutoff, cutoff},
+			failed(errOlderNotStarted),
+		},
+		{"state = ? AND started_at IS NULL AND created_at < ?", []any{runPending, cutoff}, failed(errNotStarted)},
+		{"state IN ? AND started_at < ?", []any{[]string{runPending, runRunning}, cutoff}, failed(errTooLong)},
 		{"state = ? AND claimed_until < ? AND attempts >= ?", []any{runRunning, now, maxRunAttempts}, failed(errNoReport)},
 		{
-			"state = ? AND claimed_until < ? AND attempts < ?",
-			[]any{runRunning, now, maxRunAttempts},
+			"state = ? AND claimed_until < ? AND NOT EXISTS (SELECT 1 FROM " + monitorCopiesTable + " m WHERE m.id = " + runsTable + ".monitor_id AND m.started = ?)",
+			[]any{runRunning, now, true},
+			failed(errStoppedInRunning),
+		},
+		{
+			// Checked again here, so a stop that lands after the step above leaves the run to fail on the next pass.
+			"state = ? AND claimed_until < ? AND attempts < ? AND EXISTS (SELECT 1 FROM " + monitorCopiesTable + " m WHERE m.id = " + runsTable + ".monitor_id AND m.started = ?)",
+			[]any{runRunning, now, maxRunAttempts, true},
 			map[string]any{"state": runPending, "claimed_by": nil, "claimed_until": nil},
 		},
 	} {
