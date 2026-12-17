@@ -175,6 +175,7 @@ CREATE TABLE mcp_servers (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    project_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NULL,
     display_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     description NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
     url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -191,6 +192,7 @@ CREATE TABLE mcp_servers (
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
     CONSTRAINT ck_mcp_servers_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mcp_servers_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mcp_servers_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1024),
@@ -204,6 +206,7 @@ CREATE TABLE mcp_servers (
     CONSTRAINT ck_mcp_servers_11 CHECK (server_info IS NULL OR ISJSON(server_info, VALUE) = 1),
     CONSTRAINT ck_mcp_servers_12 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
+CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
 
 CREATE TABLE subscription_plans (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,

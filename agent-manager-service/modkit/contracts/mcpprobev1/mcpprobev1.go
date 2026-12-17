@@ -21,6 +21,7 @@ package mcpprobev1
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
@@ -35,9 +36,22 @@ type Offers struct {
 	SpecVersions              []string
 }
 
+// Errors a probe wraps when the failure is the caller's, so a module can answer without knowing the core's errors.
+var (
+	// ErrRefused: the URL is not one the core connects to, such as a private address.
+	ErrRefused = errors.New("the MCP server URL is not allowed")
+	// ErrUnreachable: nothing answered as an MCP server at the URL.
+	ErrUnreachable = errors.New("the MCP server URL is unreachable")
+	// ErrUnauthorized: the server refused the credential.
+	ErrUnauthorized = errors.New("the MCP server refused the credential")
+	// ErrBusy: too many probes are running.
+	ErrBusy = errors.New("too many MCP server probes in progress")
+)
+
 // Prober asks MCP servers what they offer.
 type Prober interface {
 	// Probe calls the server at url, sending value in header when header is not empty. Like the console's probe, it
 	// refuses a URL that isn't publicly reachable, bounds its calls, and refuses when too many probes are running.
+	// Those failures wrap the errors above; any other error is the core's.
 	Probe(ctx context.Context, orgID, url, header, value string) (Offers, error)
 }

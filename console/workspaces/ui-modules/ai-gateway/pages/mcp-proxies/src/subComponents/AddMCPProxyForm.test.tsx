@@ -185,9 +185,10 @@ describe("AddMCPProxyForm", () => {
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
 
     chooseServer("GitHub Server");
-    // The proxy fields are seeded from the server.
+    // The proxy fields are seeded from the server, and its handle is the server's.
     expect(screen.getByLabelText("Name")).toHaveValue("GitHub Server");
-    expect(screen.getByLabelText("Handle")).toHaveValue("github-server");
+    expect(screen.getByLabelText("Handle")).toHaveValue("github");
+    expect(screen.queryByRole("button", { name: "Edit handle" })).not.toBeInTheDocument();
 
     await addEndpoint();
     // No URL, credential or tools on an endpoint: they are the server's.
@@ -202,7 +203,7 @@ describe("AddMCPProxyForm", () => {
     expect(hoisted.create.mutateAsync).toHaveBeenCalledWith({
       params: { orgName: "acme" },
       body: {
-        id: "github-server",
+        id: "github",
         name: "GitHub Server",
         version: "1.0.0",
         description: "Code tools",

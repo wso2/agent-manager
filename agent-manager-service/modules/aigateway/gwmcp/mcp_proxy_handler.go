@@ -31,7 +31,7 @@ func NewMCPProxyHandler(proxySvc *gwsvc.MCPProxyService) *MCPProxyHandler {
 }
 
 func (h *MCPProxyHandler) ListMCPProxies(ctx context.Context, ouID string, limit int, offset int) (*gwmodels.MCPProxyListResponse, error) {
-	return h.proxySvc.List(ctx, ouID, nil, limit, offset)
+	return h.proxySvc.List(ctx, ouID, nil, false, limit, offset)
 }
 
 func (h *MCPProxyHandler) GetMCPProxy(ctx context.Context, ouID string, proxyID string) (*gwmodels.MCPProxyDTO, error) {

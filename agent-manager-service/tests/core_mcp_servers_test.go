@@ -272,26 +272,30 @@ func TestMCPServerUpdateWithoutAuthRemovesTheCredential(t *testing.T) {
 	assert.Empty(t, storedMCPServerSecretID(t, org, "drop-auth"))
 }
 
-// seedMCPProxy writes the gateway's rows of an org MCP proxy with the handle that fronts the server, as the gateway
-// would: its tables exist, and its delete hooks run, whether it is on or off.
-func seedMCPProxy(t *testing.T, org, serverID, handle string) {
+// seedMCPProxyInUse writes the gateway's rows of an org MCP proxy with the handle that fronts the server, as the gateway
+// would, and an agent MCP connection that uses it: its tables exist, and its delete hooks run, whether it is on or off.
+func seedMCPProxyInUse(t *testing.T, org, serverID, handle string) {
 	t.Helper()
 	gdb := db.GetDB()
-	id := uuid.Must(uuid.NewV7())
+	id, config := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	now := time.Now().UTC()
 	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_artifacts (id, org_id, kind, handle, name, version, in_catalog,
 		created_at, updated_at) VALUES (?, ?, 'McpProxy', ?, ?, 'v1.0', ?, ?, ?)`, id, org, handle, handle, true, now, now).Error)
 	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_mcp_proxies (id, org_id, mcp_server_id, status, configuration)
 		VALUES (?, ?, ?, 'CREATED', '{}')`, id, org, serverID).Error)
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at,
+		updated_at) VALUES (?, ?, ?, 'weather', 'mcp', ?, ?)`, config, org, uuid.Must(uuid.NewV7()), now, now).Error)
+	require.NoError(t, gdb.Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp (config_id, org_id, mcp_proxy_id, created_at,
+		updated_at) VALUES (?, ?, ?, ?, ?)`, config, org, id, now, now).Error)
 }
 
-// With the gateway off, an MCP server an MCP proxy fronts cannot be deleted: the gateway's delete hooks run whether
-// it is on or off, and the refusal names the proxy.
+// With the gateway off, an MCP server whose proxy an agent uses cannot be deleted: the gateway's delete hooks run
+// whether it is on or off, and the refusal names the proxy. (A proxy no agent uses is deleted with its server.)
 func TestServerInUseRefusesDeleteWhenGatewayOff(t *testing.T) {
 	app, org := mcpServersApp(t, "")
 	created := decodeAs[mcpServerDoc](t, mustCall(t, app, http.StatusCreated, http.MethodPost, mcpServersPath(""),
 		mcpServerDocument("in-use", "In use", "https://mcp.example.com/mcp", apiKeyAuth("Bearer x"))))
-	seedMCPProxy(t, org, created.Metadata.UID, "fronting-mcp-proxy")
+	seedMCPProxyInUse(t, org, created.Metadata.UID, "fronting-mcp-proxy")
 
 	status, body := call(t, app, http.MethodDelete, mcpServersPath("/in-use"), nil)
 	require.Equal(t, http.StatusConflict, status, string(body))

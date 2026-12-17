@@ -229,6 +229,20 @@ func (g *ImportGuard) DeletesToSentGatewaysOnly(
 	return claim != nil, nil
 }
 
+// ServerClaimed reports whether a gateway ever imported the core MCP server serverID, detached or not. The claim
+// outlives the server's delete until ForgetServer, so the delete of the server's proxies can still ask.
+func (g *ImportGuard) ServerClaimed(ctx context.Context, ouID, serverID string) (bool, error) {
+	return g.DeletesToSentGatewaysOnly(ctx, ouID, false, &serverID)
+}
+
+// ForgetServer drops the claim on, and the import marks of, the deleted core MCP server serverID.
+func (g *ImportGuard) ForgetServer(ctx context.Context, ouID, serverID string) error {
+	if g == nil {
+		return nil
+	}
+	return g.imports.ForgetCore(ctx, nil, ouID, gwmodels.CoreKindMCPServer, serverID)
+}
+
 // prepareDeleteEvents builds an artifact's delete events in tx. With sentOnly they go to the gateways the control
 // plane sent the artifact to; otherwise to every gateway PrepareDelete names.
 func prepareDeleteEvents(

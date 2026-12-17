@@ -186,7 +186,7 @@ describe("useGetMCPProxy", () => {
   it("fills each endpoint with what its MCP server serves", async () => {
     m.getMCPProxy.mockReset().mockResolvedValue({
       ...doc,
-      spec: { ...doc.spec, mcpServer: "orders-server", endpoints: [{ id: "primary", gateways: ["gw"] }] },
+      spec: { ...doc.spec, mcpServer: "orders-server", gateways: ["gw"] },
     } as never);
     vi.mocked(serversApi.getMCPServer).mockReset().mockResolvedValue({
       apiVersion: "ai-control-plane.choreolabs.com/v1",
@@ -202,7 +202,7 @@ describe("useGetMCPProxy", () => {
     const cached = qc.getQueryData<{ endpoints?: unknown[] }>(["mcp-proxy", proxy]);
     const endpoint = cached?.endpoints?.[0];
     expect(endpoint).toMatchObject({
-      id: "primary",
+      id: "default",
       upstream: { main: { url: "https://mcp.example" } },
       capabilities: { tools: [{ name: "lookup" }] },
     });
@@ -211,7 +211,7 @@ describe("useGetMCPProxy", () => {
   it("still serves the proxy when its MCP server cannot be read, and says so", async () => {
     m.getMCPProxy.mockReset().mockResolvedValue({
       ...doc,
-      spec: { ...doc.spec, mcpServer: "orders-server", endpoints: [{ id: "primary", gateways: ["gw"] }] },
+      spec: { ...doc.spec, mcpServer: "orders-server", gateways: ["gw"] },
     } as never);
     // e.g. mcp_proxy:read without mcp_server:read.
     vi.mocked(serversApi.getMCPServer).mockReset().mockRejectedValue({ status: 403 });
@@ -223,7 +223,7 @@ describe("useGetMCPProxy", () => {
       proxy,
     ]);
     expect(cached?.mcpServerUnreadable).toBe(true);
-    expect(cached?.endpoints?.[0]).toEqual({ id: "primary", gateways: ["gw"], placements: [] });
+    expect(cached?.endpoints?.[0]).toEqual({ id: "default", gateways: ["gw"], placements: [] });
   });
 });
 

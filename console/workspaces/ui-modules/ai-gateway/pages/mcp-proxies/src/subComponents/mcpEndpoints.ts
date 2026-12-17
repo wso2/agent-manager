@@ -181,6 +181,9 @@ export function draftToEndpoint(
     policies: existing?.policies,
     security: existing?.security ?? DEFAULT_ENDPOINT_SECURITY,
     gateways: draftGateways(draft),
+    // A URL proxy's source is its endpoint's upstream: the form doesn't edit it, but the API
+    // needs it on every write, so an edited endpoint keeps the one it was read with.
+    ...(existing?.upstream !== undefined ? { upstream: existing.upstream } : {}),
   };
 }
 

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -89,9 +90,9 @@ func TestScaffoldMcpServerParsesAsApplyDoc(t *testing.T) {
 }
 
 func TestScaffoldMcpProxyParsesAsApplyDoc(t *testing.T) {
-	f := McpProxy("github-mcp", "github")
-	if _, ok := f[".env.example"]; ok {
-		t.Error("proxy has no secrets, so no .env.example")
+	f := McpProxy("weather", "https://mcp.example.com/mcp", "")
+	if !strings.Contains(string(f[".env.example"]), "CHOREO_AM_WEATHER_TOKEN") {
+		t.Error(".env.example should name the variable the commented credential reads")
 	}
 	docs := readBack(t, f)
 	k := kinds(docs)
@@ -102,8 +103,41 @@ func TestScaffoldMcpProxyParsesAsApplyDoc(t *testing.T) {
 		t.Error("org-level proxy must not carry a project")
 	}
 	spec := docs[0].Body["spec"].(map[string]any)
-	if spec["mcpServer"] != "github" || spec["context"] != "/github-mcp" {
+	up, _ := spec["upstream"].(map[string]any)
+	if up["url"] != "https://mcp.example.com/mcp" || spec["context"] != "/weather" || spec["mcpServer"] != nil {
 		t.Errorf("spec = %v", spec)
+	}
+	if !reflect.DeepEqual(spec["gateways"], []any{"default"}) {
+		t.Errorf("gateways = %v", spec["gateways"])
+	}
+	if err := apply.Validate(docs); err != nil {
+		t.Errorf("the scaffold must validate: %v", err)
+	}
+
+	docs = readBack(t, McpProxy("weather", "https://mcp.example.com/mcp", "shop"))
+	if docs[0].Project != "shop" {
+		t.Errorf("project = %q", docs[0].Project)
+	}
+}
+
+// The server's proxy is commented out, so applying the folder as written
+// deploys nothing; uncommented, it expands to the server and its proxy.
+func TestScaffoldMcpServerProxyIsCommented(t *testing.T) {
+	text := string(McpServer("github")["mcp-server.yaml"])
+	if !strings.Contains(text, "# mcpProxy:") {
+		t.Fatalf("no commented mcpProxy:\n%s", text)
+	}
+	i := strings.Index(text, "  # mcpProxy:")
+	uncommented := text[:i] + strings.NewReplacer("  # mcpProxy:", "  mcpProxy:", "  #   ", "    ").Replace(text[i:])
+	f := McpServer("github")
+	f["mcp-server.yaml"] = []byte(uncommented)
+	docs, err := apply.Expand(readBack(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := kinds(docs)
+	if k[apply.KindMcpServer] != 1 || k[apply.KindMcpProxy] != 1 {
+		t.Fatalf("kinds = %v\n%s", k, uncommented)
 	}
 }
 
@@ -252,9 +286,9 @@ func TestScaffoldQuotesValuesYAMLWouldRetype(t *testing.T) {
 		if d := readBack(t, McpServer(n)); d[0].Name != n {
 			t.Errorf("%s: server name = %q", n, d[0].Name)
 		}
-		px := readBack(t, McpProxy(n, n))
-		if px[0].Name != n || px[0].Body["spec"].(map[string]any)["mcpServer"] != n {
-			t.Errorf("%s: proxy = %q, mcpServer %#v", n, px[0].Name, px[0].Body["spec"].(map[string]any)["mcpServer"])
+		px := readBack(t, McpProxy(n, "https://mcp.example.com/mcp", ""))
+		if px[0].Name != n || px[0].Body["spec"].(map[string]any)["context"] != "/"+n {
+			t.Errorf("%s: proxy = %q, context %#v", n, px[0].Name, px[0].Body["spec"].(map[string]any)["context"])
 		}
 	}
 }

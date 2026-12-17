@@ -39,7 +39,10 @@ const mcpServerSecretOwner = modkit.ResourceMCPServer
 // Value keeps the one the server has; an auth block left out removes it. Tools, Prompts, Resources and ServerInfo
 // are stored as given, or not at all when nil.
 type MCPServerInput struct {
-	Handle       string
+	Handle string
+	// Project is the handle of the project the server lives in; empty for an organization-level server. It is
+	// fixed once the server is created.
+	Project      string
 	DisplayName  string
 	Description  string
 	Upstream     models.MCPServerUpstream
@@ -55,10 +58,19 @@ type MCPServerInput struct {
 // are secrets the server owns; modules learn of every change through the
 // server events, raised in the change's transaction.
 //
+// MCPServerListFilter narrows List. The zero value lists organization-level servers only.
+//
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/mcp_server_repository_mock.go . MCPServerRepository:MCPServerRepositoryMock
+type MCPServerListFilter struct {
+	// Project, a project's handle, adds that project's servers to the organization-level ones.
+	Project string
+	// AllProjects adds every project's servers. Project is ignored.
+	AllProjects bool
+}
+
 type MCPServerRepository interface {
 	// List lists the organization's MCP servers, oldest first.
-	List(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error)
+	List(ctx context.Context, ouID string, f MCPServerListFilter) ([]*models.MCPServerResponse, error)
 	// Get is utils.ErrMCPServerNotFound when the organization has no server with the handle.
 	Get(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error)
 	// Create is utils.ErrMCPServerExists when the handle is taken.
@@ -107,6 +119,9 @@ func mcpServerResponse(s *models.MCPServer) (*models.MCPServerResponse, error) {
 		Tools: rawJSON(s.Tools), Prompts: rawJSON(s.Prompts), Resources: rawJSON(s.Resources), ServerInfo: rawJSON(s.ServerInfo),
 		CreatedBy: deref(s.CreatedBy), CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
+	if s.ProjectID != nil {
+		out.ProjectID = s.ProjectID.String()
+	}
 	if s.AuthType != nil {
 		out.Upstream.Auth = &models.MCPServerAuth{Type: *s.AuthType, Header: deref(s.AuthHeader), SecretID: s.SecretID}
 	}
@@ -130,6 +145,7 @@ func MCPServerForModules(s *models.MCPServerResponse) modkit.MCPServer {
 	}
 	return modkit.MCPServer{
 		ID: s.UUID, Handle: s.Handle, DisplayName: s.DisplayName, Description: s.Description, Upstream: up,
+		ProjectID:    s.ProjectID,
 		SpecVersions: s.SpecVersions, Tools: s.Tools, Prompts: s.Prompts, Resources: s.Resources, UpdatedAt: s.UpdatedAt,
 	}
 }
@@ -156,13 +172,29 @@ func (r *mcpServerRepo) row(ctx context.Context, db *gorm.DB, orgID uuid.UUID, h
 	return &s, nil
 }
 
-func (r *mcpServerRepo) List(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error) {
+func (r *mcpServerRepo) List(ctx context.Context, ouID string, f MCPServerListFilter) ([]*models.MCPServerResponse, error) {
 	orgID, err := EnsureOrg(ctx, r.db, ouID)
 	if err != nil {
 		return nil, err
 	}
+	q := r.db.WithContext(ctx).Where("org_id = ?", orgID)
+	switch {
+	case f.AllProjects:
+	case f.Project != "":
+		projectID, err := projectIDByName(ctx, r.db, orgID, f.Project)
+		if err != nil {
+			return nil, err
+		}
+		q = q.Where("project_id IS NULL OR project_id = ?", projectID)
+	default:
+		q = q.Where("project_id IS NULL")
+	}
 	var rows []models.MCPServer
-	if err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("created_at, id").Find(&rows).Error; err != nil {
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	names, err := projectNames(ctx, r.db, orgID, rows...)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]*models.MCPServerResponse, 0, len(rows))
@@ -171,9 +203,67 @@ func (r *mcpServerRepo) List(ctx context.Context, ouID string) ([]*models.MCPSer
 		if err != nil {
 			return nil, err
 		}
+		s.ProjectName = names[s.ProjectID]
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// projectIDByName is the id of the organization's project with the handle; utils.ErrProjectNotFound when there is
+// none.
+func projectIDByName(ctx context.Context, db *gorm.DB, orgID uuid.UUID, name string) (uuid.UUID, error) {
+	var p struct{ ID uuid.UUID }
+	err := db.WithContext(ctx).Table("projects").Select("id").Where("org_id = ? AND name = ?", orgID, name).Take(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return uuid.Nil, utils.ErrProjectNotFound
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return p.ID, nil
+}
+
+// projectNames names the projects the servers live in, by project id.
+func projectNames(ctx context.Context, db *gorm.DB, orgID uuid.UUID, servers ...models.MCPServer) (map[string]string, error) {
+	ids := map[uuid.UUID]struct{}{}
+	for _, s := range servers {
+		if s.ProjectID != nil {
+			ids[*s.ProjectID] = struct{}{}
+		}
+	}
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list := make([]uuid.UUID, 0, len(ids))
+	for id := range ids {
+		list = append(list, id)
+	}
+	// Chunked: an all-projects listing may name more projects than one statement may bind.
+	for _, chunk := range dbx.Chunks(list) {
+		var rows []struct {
+			ID   uuid.UUID
+			Name string
+		}
+		if err := db.WithContext(ctx).Table("projects").Select("id, name").Where("org_id = ? AND id IN ?", orgID, chunk).
+			Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the projects of MCP servers: %w", err)
+		}
+		for _, p := range rows {
+			out[p.ID.String()] = p.Name
+		}
+	}
+	return out, nil
+}
+
+// withProjectName names the project the server lives in.
+func withProjectName(ctx context.Context, db *gorm.DB, s *models.MCPServer, out *models.MCPServerResponse) error {
+	names, err := projectNames(ctx, db, s.OrgID, *s)
+	if err != nil {
+		return err
+	}
+	out.ProjectName = names[out.ProjectID]
+	return nil
 }
 
 func (r *mcpServerRepo) Get(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error) {
@@ -185,7 +275,11 @@ func (r *mcpServerRepo) Get(ctx context.Context, ouID, handle string) (*models.M
 	if err != nil {
 		return nil, err
 	}
-	return mcpServerResponse(s)
+	out, err := mcpServerResponse(s)
+	if err != nil {
+		return nil, err
+	}
+	return out, withProjectName(ctx, r.db, s, out)
 }
 
 // fill sets the stored fields of s from in, sealing a new credential, owned by s, and releasing the one it drops.
@@ -267,6 +361,13 @@ func (r *mcpServerRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	s := models.MCPServer{
 		ID: NewID(), OrgID: orgID, Handle: in.Handle, CreatedBy: optional(in.CreatedBy), CreatedAt: now, UpdatedAt: now,
 	}
+	if in.Project != "" {
+		projectID, err := projectIDByName(ctx, tx, orgID, in.Project)
+		if err != nil {
+			return nil, err
+		}
+		s.ProjectID = &projectID
+	}
 	if err := fillFields(&s, in); err != nil {
 		return nil, err
 	}
@@ -290,6 +391,7 @@ func (r *mcpServerRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	out.ProjectName = in.Project
 	if err := r.emit(ctx, tx, modkit.EventMCPServerCreated, out); err != nil {
 		return nil, err
 	}
@@ -336,6 +438,18 @@ func (r *mcpServerRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	}); err != nil {
 		return nil, err
 	}
+	// The project is fixed once the server is made: its proxy, named after it, lives there too.
+	names, err := projectNames(ctx, tx, orgID, *s)
+	if err != nil {
+		return nil, err
+	}
+	project := ""
+	if s.ProjectID != nil {
+		project = names[s.ProjectID.String()]
+	}
+	if in.Project != project {
+		return nil, utils.ErrMCPServerProjectFixed
+	}
 	if err := r.fill(tx, s, in); err != nil {
 		return nil, err
 	}
@@ -350,6 +464,7 @@ func (r *mcpServerRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UU
 	if err != nil {
 		return nil, err
 	}
+	out.ProjectName = project
 	if err := r.emit(ctx, tx, modkit.EventMCPServerUpdated, out); err != nil {
 		return nil, err
 	}

@@ -31,6 +31,9 @@ import (
 //			ExistsFunc: func(ctx context.Context, handle string, orgUUID string) (bool, error) {
 //				panic("mock out the Exists method")
 //			},
+//			ExistsForServerFunc: func(ctx context.Context, orgUUID string, serverID string) (bool, error) {
+//				panic("mock out the ExistsForServer method")
+//			},
 //			GetByHandleFunc: func(ctx context.Context, handle string, orgUUID string) (*gwmodels.MCPProxy, error) {
 //				panic("mock out the GetByHandle method")
 //			},
@@ -73,6 +76,9 @@ type MCPProxyRepositoryMock struct {
 
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(ctx context.Context, handle string, orgUUID string) (bool, error)
+
+	// ExistsForServerFunc mocks the ExistsForServer method.
+	ExistsForServerFunc func(ctx context.Context, orgUUID string, serverID string) (bool, error)
 
 	// GetByHandleFunc mocks the GetByHandle method.
 	GetByHandleFunc func(ctx context.Context, handle string, orgUUID string) (*gwmodels.MCPProxy, error)
@@ -147,6 +153,15 @@ type MCPProxyRepositoryMock struct {
 			Handle string
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
+		}
+		// ExistsForServer holds details about calls to the ExistsForServer method.
+		ExistsForServer []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+			// ServerID is the serverID argument value.
+			ServerID string
 		}
 		// GetByHandle holds details about calls to the GetByHandle method.
 		GetByHandle []struct {
@@ -241,6 +256,7 @@ type MCPProxyRepositoryMock struct {
 	lockCreate               sync.RWMutex
 	lockDeleteTx             sync.RWMutex
 	lockExists               sync.RWMutex
+	lockExistsForServer      sync.RWMutex
 	lockGetByHandle          sync.RWMutex
 	lockGetByHandleForUpdate sync.RWMutex
 	lockGetByUUID            sync.RWMutex
@@ -432,6 +448,46 @@ func (mock *MCPProxyRepositoryMock) ExistsCalls() []struct {
 	mock.lockExists.RLock()
 	calls = mock.calls.Exists
 	mock.lockExists.RUnlock()
+	return calls
+}
+
+// ExistsForServer calls ExistsForServerFunc.
+func (mock *MCPProxyRepositoryMock) ExistsForServer(ctx context.Context, orgUUID string, serverID string) (bool, error) {
+	if mock.ExistsForServerFunc == nil {
+		panic("MCPProxyRepositoryMock.ExistsForServerFunc: method is nil but MCPProxyRepository.ExistsForServer was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		OrgUUID  string
+		ServerID string
+	}{
+		Ctx:      ctx,
+		OrgUUID:  orgUUID,
+		ServerID: serverID,
+	}
+	mock.lockExistsForServer.Lock()
+	mock.calls.ExistsForServer = append(mock.calls.ExistsForServer, callInfo)
+	mock.lockExistsForServer.Unlock()
+	return mock.ExistsForServerFunc(ctx, orgUUID, serverID)
+}
+
+// ExistsForServerCalls gets all the calls that were made to ExistsForServer.
+// Check the length with:
+//
+//	len(mockedMCPProxyRepository.ExistsForServerCalls())
+func (mock *MCPProxyRepositoryMock) ExistsForServerCalls() []struct {
+	Ctx      context.Context
+	OrgUUID  string
+	ServerID string
+} {
+	var calls []struct {
+		Ctx      context.Context
+		OrgUUID  string
+		ServerID string
+	}
+	mock.lockExistsForServer.RLock()
+	calls = mock.calls.ExistsForServer
+	mock.lockExistsForServer.RUnlock()
 	return calls
 }
 

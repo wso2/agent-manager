@@ -31,7 +31,8 @@ import (
 // the description (editable), or not a user-editable value at all (identity). A field added to an input fails here
 // until it is classified, and a locked one is then added to the change check.
 func TestEveryManagedInputFieldIsClassified(t *testing.T) {
-	identity := []string{"Handle", "CreatedBy"}
+	// Project is fixed once the row is made: an update cannot change it, managed or not.
+	identity := []string{"Handle", "CreatedBy", "Project"}
 	editable := []string{"Description"}
 	for _, c := range []struct {
 		input  any

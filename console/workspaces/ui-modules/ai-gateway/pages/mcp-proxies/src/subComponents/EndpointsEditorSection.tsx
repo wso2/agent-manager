@@ -49,6 +49,8 @@ export interface EndpointsEditorSectionProps {
   onEndpointFormDirtyChange?: (dirty: boolean) => void;
   /** Locks adding, editing and removing endpoints. */
   disabled?: boolean;
+  /** At most this many endpoints: an MCP proxy has one. Unset, any number. */
+  maxEndpoints?: number;
 }
 
 // Shared by AddMCPProxyForm and EditMCPProxy: renders the endpoint list with
@@ -68,6 +70,7 @@ export function EndpointsEditorSection({
   emptyStateText,
   onEndpointFormDirtyChange,
   disabled = false,
+  maxEndpoints,
 }: EndpointsEditorSectionProps) {
   const environmentLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -133,6 +136,7 @@ export function EndpointsEditorSection({
 
   const noEnvironmentsLeft =
     environments.length > 0 && availableEnvironments.length === 0;
+  const atMaxEndpoints = maxEndpoints !== undefined && endpoints.length >= maxEndpoints;
 
   return (
     <>
@@ -213,7 +217,7 @@ export function EndpointsEditorSection({
         </Box>
       )}
 
-      {!addOpen && editingId === null && (
+      {!addOpen && editingId === null && !atMaxEndpoints && (
         <Box>
           <Tooltip
             title={

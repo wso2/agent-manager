@@ -147,14 +147,15 @@ describe("MCP proxy document conversions", () => {
     subscriptionPlans: ["gold", "silver"],
   };
 
-  it("maps the handle to metadata.name and the label to spec.displayName", () => {
+  it("names a server's proxy after its server, and the label to spec.displayName", () => {
     const document = documentFromProxy(full as never);
     expect(document.apiVersion).toBe("ai-control-plane.choreolabs.com/v1");
     expect(document.kind).toBe("McpProxy");
-    expect(document.metadata.name).toBe("orders");
+    expect(document.metadata.name).toBe("orders-server");
     expect(document.spec.displayName).toBe("Orders MCP");
     expect(document.spec).not.toHaveProperty("id");
     expect(document.spec).not.toHaveProperty("name");
+    expect(documentFromProxy({ ...full, mcpServer: undefined } as never).metadata.name).toBe("orders");
   });
 
   it("leaves the offered plans out when the body has none, so an update keeps them", () => {
@@ -164,48 +165,63 @@ describe("MCP proxy document conversions", () => {
     expect(none.spec.subscriptionPlans).toEqual([]);
   });
 
-  it("carries every spec key back through a round trip", () => {
+  it("sends the one endpoint's settings flat on the spec", () => {
+    const security = { enabled: true, apiKey: { enabled: true, key: "X-API-Key", in: "header" } };
+    const policies = [{ name: "guard", version: "v1" }];
+    const endpoints = [{ ...full.endpoints[0], security, policies }];
+    const document = documentFromProxy({ ...full, endpoints } as never);
+    expect(document.spec).toMatchObject({
+      gateways: ["egress"], resilience: { timeout: "15s" }, security, policies,
+    });
+    expect(document.spec).not.toHaveProperty("endpoints");
+  });
+
+  it("carries every spec key back through a round trip, as the one endpoint", () => {
     // A document without status places the endpoint nowhere.
     expect(proxyFromDocument(documentFromProxy(full as never))).toEqual({
       ...full,
-      endpoints: [{ ...full.endpoints[0], placements: [] }],
+      id: "orders-server",
+      projectName: undefined,
+      endpoints: [{ ...full.endpoints[0], id: "default", placements: [] }],
     });
   });
 
-  it("reports each endpoint's placement with the state the server gives", () => {
+  it("places the one endpoint on every gateway status reports", () => {
     const placed = {
-      ...documentFromProxy({
-        ...full,
-        endpoints: [
-          ...full.endpoints,
-          { id: "secondary", gateways: ["other"] },
-        ],
-      } as never),
+      ...documentFromProxy(full as never),
       status: {
         gateways: [
-          { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
-          { gatewayId: "22222222-2222-2222-2222-222222222222", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
+          { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "egress", status: "DEPLOYING" },
+          { gatewayId: "22222222-2222-2222-2222-222222222222", gatewayName: "other", status: "FAILED" },
         ],
       },
     };
 
-    const [primary, secondary] = proxyFromDocument(placed as never).endpoints ?? [];
+    const [endpoint, extra] = proxyFromDocument(placed as never).endpoints ?? [];
 
-    expect(primary.gateways).toEqual(["egress"]);
-    expect(primary.placements).toEqual([placed.status.gateways[0]]);
-    expect(secondary.placements).toEqual([placed.status.gateways[1]]);
-    expect(primary).not.toHaveProperty("environments");
+    expect(extra).toBeUndefined();
+    expect(endpoint.gateways).toEqual(["egress"]);
+    expect(endpoint.placements).toEqual(placed.status.gateways);
+    expect(endpoint).not.toHaveProperty("environments");
   });
 
-  it("sends an endpoint's gateways, never its derived environments or placements", () => {
+  it("sends the endpoint's gateways, never its derived environments or placements", () => {
     const endpoint = {
       ...full.endpoints[0],
       placements: [{ gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYED" }],
       environments: [{ environmentUuid: "env-1", gatewayId: "gw-1" }],
     };
     const document = documentFromProxy({ ...full, endpoints: [endpoint] } as never);
-    expect(document.spec.endpoints).toEqual([full.endpoints[0]]);
+    expect(document.spec.gateways).toEqual(["egress"]);
     expect(JSON.stringify(document)).not.toContain("environments");
+    expect(JSON.stringify(document)).not.toContain("placements");
+  });
+
+  it("only the first endpoint reaches the document: a proxy has one", () => {
+    const document = documentFromProxy({
+      ...full, endpoints: [...full.endpoints, { id: "secondary", gateways: ["other"] }],
+    } as never);
+    expect(document.spec.gateways).toEqual(["egress"]);
   });
 
   it("names the update document after the path's proxy, not the body", () => {
@@ -214,14 +230,79 @@ describe("MCP proxy document conversions", () => {
     expect(document.spec.displayName).toBe("Orders MCP");
   });
 
-  it("keeps an absent endpoints key absent rather than sending an empty list", () => {
+  it("keeps the placement on an update without endpoints, and undeploys on an empty list", () => {
     const withoutEndpoints = { ...full, endpoints: undefined };
     const document = documentFromProxy(withoutEndpoints as never);
-    expect(document.spec).not.toHaveProperty("endpoints");
-    expect(JSON.stringify(document)).not.toContain("endpoints");
+    expect(document.spec).not.toHaveProperty("gateways");
+    expect(document.spec).not.toHaveProperty("security");
 
     const cleared = documentFromProxy({ ...full, endpoints: [] } as never);
-    expect(cleared.spec.endpoints).toEqual([]);
+    expect(cleared.spec.gateways).toEqual([]);
+  });
+
+  it("carries the project as the project-id annotation, both ways", () => {
+    const document = documentFromProxy({ ...full, projectName: "shop" } as never);
+    expect(document.metadata.annotations).toEqual({ "ai-control-plane.choreolabs.com/project-id": "shop" });
+    expect(document.spec).not.toHaveProperty("projectName");
+    expect(proxyFromDocument(document).projectName).toBe("shop");
+    expect(updateDocumentFromProxy("x", { ...full, projectName: "shop" } as never).metadata.annotations)
+      .toEqual({ "ai-control-plane.choreolabs.com/project-id": "shop" });
+  });
+
+  it("reads a URL proxy's upstream and what it serves onto its endpoint", () => {
+    const tools = [{ name: "forecast" }];
+    const [endpoint] = proxyFromDocument({
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "weather" },
+      spec: {
+        displayName: "Weather", version: "v1.0", upstream: { url: "https://mcp.example.com/mcp" },
+        tools, mcpSpecVersions: ["2025-06-18"], gateways: [],
+      },
+    } as never).endpoints ?? [];
+    expect(endpoint.upstream).toEqual({ main: { url: "https://mcp.example.com/mcp", auth: undefined } });
+    expect(endpoint.capabilities).toEqual({ tools, resources: [], prompts: [] });
+    expect(endpoint.mcpSpecVersions).toEqual(["2025-06-18"]);
+  });
+
+  it("sends a URL proxy's upstream back on update, keeping the stored credential", () => {
+    const read = proxyFromDocument({
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "weather" },
+      spec: {
+        displayName: "Weather", version: "v1.0", gateways: ["blue"], tools: [{ name: "forecast" }],
+        upstream: { url: "https://mcp.example.com/mcp", auth: { type: "api-key", header: "X-Key" } },
+      },
+    } as never);
+    const update = updateDocumentFromProxy("weather", read);
+    expect(update.spec.upstream).toEqual({ url: "https://mcp.example.com/mcp", auth: { type: "api-key", header: "X-Key" } });
+    expect(update.spec.mcpServer).toBeUndefined();
+    expect(update.spec).not.toHaveProperty("tools");
+
+    const [endpoint] = read.endpoints ?? [];
+    const withKey = { ...read, endpoints: [{ ...endpoint, upstream: { main: { url: "https://mcp.example.com/mcp",
+      auth: { type: "api-key", header: "X-Key", value: "new-key" } } } }] };
+    expect(updateDocumentFromProxy("weather", withKey as never).spec.upstream?.auth?.value).toBe("new-key");
+  });
+
+  it("sends no upstream for a server's proxy, whose server is its source", () => {
+    const serverProxy = hydrateProxyFromServer(
+      proxyFromDocument({
+        apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "github" },
+        spec: { displayName: "GitHub", version: "v1.0", mcpServer: "github", gateways: [] },
+      } as never),
+      { upstream: { url: "https://api.githubcopilot.com/mcp" } } as never,
+    );
+    const update = updateDocumentFromProxy("github", serverProxy);
+    expect(update.spec.mcpServer).toBe("github");
+    expect(update.spec).not.toHaveProperty("upstream");
+  });
+
+  it("gives a proxy with neither an MCP server nor a URL no endpoint, as before", () => {
+    const leftover = proxyFromDocument({
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy",
+      metadata: { name: "published", annotations: { "ai-control-plane.choreolabs.com/project-id": "shop" } },
+      spec: { displayName: "Published", version: "v1.0" },
+    } as never);
+    expect(leftover.endpoints).toBeUndefined();
+    expect(leftover.projectName).toBe("shop");
   });
 
   it("reads a page of sparse documents as the flat list the table renders", () => {
@@ -235,7 +316,7 @@ describe("MCP proxy document conversions", () => {
     expect(list.list[0]).toEqual({
       managed: undefined,
       gateways: undefined,
-      id: "orders",
+      id: "orders-server",
       name: "Orders MCP",
       version: "v1.0",
       description: "order tools",
@@ -268,7 +349,7 @@ describe("MCP proxy document conversions", () => {
           status: {
             managed,
             gateways: [
-              { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED", endpoint: "primary" },
+              { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED" },
             ],
           },
         },
@@ -289,7 +370,9 @@ describe("MCP proxy document conversions", () => {
       mcpSpecVersions: ["2025-11-25"],
     };
     const document = documentFromProxy({ ...full, endpoints: [endpoint] } as never);
-    expect(document.spec.endpoints).toEqual([full.endpoints[0]]);
+    expect(document.spec).not.toHaveProperty("upstream");
+    expect(document.spec).not.toHaveProperty("tools");
+    expect(document.spec).not.toHaveProperty("mcpSpecVersions");
     expect(document.spec.mcpServer).toBe("orders-server");
   });
 });
