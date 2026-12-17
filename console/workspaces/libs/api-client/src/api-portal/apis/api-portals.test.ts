@@ -167,11 +167,23 @@ describe("replaceMCPProxyPublicationDraftDefinition", () => {
   });
 });
 
-describe("deprecateMCPProxy", () => {
-  it("posts to deprecate and returns the listing", async () => {
+describe("changing an MCP proxy listing's status", () => {
+  it.each([
+    ["PUBLISH", publishMCPProxy],
+    ["UNPUBLISH", unpublishMCPProxy],
+    ["DEPRECATE", deprecateMCPProxy],
+  ])("posts %s to change-status", async (action, call) => {
+    http.httpPOST.mockResolvedValue(json({ status: "PUBLISHED" }));
+    await call(params);
+    expect(http.httpPOST).toHaveBeenCalledWith(`${base}/change-status`, {}, {
+      searchParams: { action },
+      token: undefined,
+    });
+  });
+
+  it("returns the deprecated listing", async () => {
     http.httpPOST.mockResolvedValue(json({ status: "DEPRECATED" }));
     await expect(deprecateMCPProxy(params)).resolves.toEqual({ status: "DEPRECATED" });
-    expect(http.httpPOST).toHaveBeenCalledWith(`${base}/deprecate`, {}, { token: undefined });
   });
 });
 
@@ -488,7 +500,7 @@ describe("apiPortalErrorMessage", () => {
       "An AI Hub with this handle already exists. Choose another handle.",
     );
     expect(apiPortalErrorMessage(err("API_PORTAL_URL_TAKEN"))).toContain("already added as an AI Hub");
-    expect(apiPortalErrorMessage(err("API_PORTAL_UNAVAILABLE"))).toContain("Portal Access Key");
+    expect(apiPortalErrorMessage(err("API_PORTAL_UNAVAILABLE"))).toContain("Access Key");
     expect(apiPortalErrorMessage(err("CONFLICT"))).toContain("changed at the same time");
     expect(apiPortalErrorMessage(err("INVALID_INPUT"))).toBeUndefined();
     expect(apiPortalErrorMessage(new Error("network"))).toBeUndefined();

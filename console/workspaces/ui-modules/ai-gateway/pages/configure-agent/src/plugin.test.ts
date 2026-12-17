@@ -28,10 +28,12 @@ type Loadable = {
   load?: () => Promise<{ default: unknown }>;
 };
 
-const contributions = configureAgentPlugin.contributions as unknown as Loadable[];
+const contributions =
+  configureAgentPlugin.contributions as unknown as Loadable[];
 const byId = (id: string) => contributions.find((c) => c.id === id) as Loadable;
 const configure =
-  absoluteRouteMap.children.org.children.projects.children.agents.children.configure;
+  absoluteRouteMap.children.org.children.projects.children.agents.children
+    .configure;
 
 describe("configureAgentPlugin", () => {
   it.each([
@@ -46,6 +48,7 @@ describe("configureAgentPlugin", () => {
   });
 
   it.each([
+    ["agent-identity-access", pages.AgentIdentityAccess],
     ["overview-setup-checklist", pages.AgentSetupChecklist],
     ["overview-agent-map", pages.EnvAgentMap],
   ])("mounts the %s panel on the agent overview", async (id, component) => {
@@ -55,6 +58,10 @@ describe("configureAgentPlugin", () => {
   });
 
   it("adds a Configure agent tab", () => {
-    expect(byId("nav")).toMatchObject({ type: "agent-tab", label: "Configure", route: configure });
+    expect(byId("nav")).toMatchObject({
+      type: "agent-tab",
+      label: "Configure",
+      route: configure,
+    });
   });
 });

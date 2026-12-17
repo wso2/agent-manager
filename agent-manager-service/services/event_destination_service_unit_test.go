@@ -247,6 +247,9 @@ func (m *memEventStore) mock() *repomocks.EventRepositoryMock {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			for _, other := range m.destinations {
+				if other.OUID == d.OUID && other.Handle == d.Handle {
+					return utils.ErrEventDestinationHandleTaken
+				}
 				if other.OUID == d.OUID && strings.EqualFold(other.Name, d.Name) {
 					return utils.ErrEventDestinationNameTaken
 				}
@@ -759,4 +762,154 @@ func TestEventDestinationService_DeleteRefusedByAModule(t *testing.T) {
 	assert.Equal(t, modkit.ActionDelete, modules.seen[0].Action)
 	assert.Equal(t, "ou-1", modules.seen[0].OrgID)
 	assert.Equal(t, "renamed", modules.seen[0].Object["name"])
+	assert.NotEmpty(t, modules.seen[0].Object["handle"], "a module that names channels by handle is told the handle")
+}
+
+// A destination created without a handle gets one made from its name, and a name that makes the same
+// handle gets the next free number.
+func TestEventDestinationService_HandleIsMadeFromTheName(t *testing.T) {
+	svc, _, _ := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	create := func(org, name string) *models.EventDestination {
+		in := validDestinationInput()
+		in.Name = name
+		d, _, err := svc.Create(ctx, org, in)
+		require.NoError(t, err)
+		return d
+	}
+
+	assert.Equal(t, "ops-channel", create("ou-1", "  Ops channel ").Handle)
+	assert.Equal(t, "ops-channel-2", create("ou-1", "Ops_Channel!").Handle)
+	assert.Equal(t, "ops-channel-3", create("ou-1", "ops-channel").Handle)
+	assert.Equal(t, "ops-channel", create("ou-2", "Ops channel").Handle, "handles are unique per organization")
+}
+
+// A handle made from the name can be taken by a create that lands after the list was read: the service reads
+// the list again and takes the next free handle. A handle the caller chose is refused, and the retries stop.
+func TestEventDestinationService_HandleTakenAfterTheListWasRead(t *testing.T) {
+	svc, store, repo := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	rival := func(handle, name string) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		id := uuid.New()
+		store.destinations[id] = models.EventDestination{ID: id, OUID: "ou-1", Handle: handle, Name: name}
+	}
+	list := repo.ListDestinationsFunc
+	reads := 0
+	repo.ListDestinationsFunc = func(c context.Context, ouID string) ([]models.EventDestination, error) {
+		out, err := list(c, ouID)
+		if reads++; reads == 1 {
+			rival("ops-a", "Ops A") // lands after the first read
+		}
+		return out, err
+	}
+
+	in := validDestinationInput()
+	in.Name = "Ops_A"
+	d, _, err := svc.Create(ctx, "ou-1", in)
+	require.NoError(t, err)
+	assert.Equal(t, "ops-a-2", d.Handle, "the next free handle, not a refusal the caller did not cause")
+	assert.Len(t, repo.CreateDestinationCalls(), 2)
+	assert.Equal(t, 2, reads, "the list is read again")
+
+	chosen := validDestinationInput()
+	chosen.Name = "Chosen"
+	chosen.Handle = "ops-a"
+	before := len(repo.CreateDestinationCalls())
+	_, _, err = svc.Create(ctx, "ou-1", chosen)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationHandleTaken, "a handle the caller chose is refused")
+	assert.Len(t, repo.CreateDestinationCalls(), before+1, "and not tried again")
+
+	repo.CreateDestinationFunc = func(context.Context, *models.EventDestination) error {
+		return utils.ErrEventDestinationHandleTaken
+	}
+	before = len(repo.CreateDestinationCalls())
+	in.Name = "Never free"
+	_, _, err = svc.Create(ctx, "ou-1", in)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationHandleTaken)
+	assert.Len(t, repo.CreateDestinationCalls(), before+maxHandleAttempts, "the retries are bounded")
+}
+
+// An explicit handle is checked, kept as given and unique per organization.
+func TestEventDestinationService_ExplicitHandle(t *testing.T) {
+	svc, _, repo := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	in := validDestinationInput()
+	in.Handle = " finance-slack "
+	d, _, err := svc.Create(ctx, "ou-1", in)
+	require.NoError(t, err)
+	assert.Equal(t, "finance-slack", d.Handle)
+
+	for _, bad := range []string{"Finance", "-finance", "finance-", "finance_slack", "finance slack", strings.Repeat("a", 64)} {
+		in := validDestinationInput()
+		in.Name = "Other " + bad
+		in.Handle = bad
+		_, _, err := svc.Create(ctx, "ou-1", in)
+		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "handle %q", bad)
+	}
+	assert.Len(t, repo.CreateDestinationCalls(), 1, "a refused handle stores nothing")
+
+	taken := validDestinationInput()
+	taken.Name = "Another channel"
+	taken.Handle = "finance-slack"
+	_, _, err = svc.Create(ctx, "ou-1", taken)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationHandleTaken)
+	_, _, err = svc.Create(ctx, "ou-2", taken)
+	assert.NoError(t, err, "another org may use the handle")
+}
+
+// The name can be edited; the handle stays, and an update may not send another one.
+func TestEventDestinationService_HandleNeverChanges(t *testing.T) {
+	svc, _, _ := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	d, _, err := svc.Create(ctx, "ou-1", validDestinationInput())
+	require.NoError(t, err)
+	require.Equal(t, "ops-channel", d.Handle)
+
+	in := validDestinationInput()
+	in.Name = "Renamed channel"
+	renamed, err := svc.Update(ctx, "ou-1", d.ID, in)
+	require.NoError(t, err)
+	assert.Equal(t, "Renamed channel", renamed.Name)
+	assert.Equal(t, "ops-channel", renamed.Handle, "a rename keeps the handle")
+
+	in.Handle = "ops-channel"
+	_, err = svc.Update(ctx, "ou-1", d.ID, in)
+	assert.NoError(t, err, "the stored handle may be sent back")
+
+	in.Handle = "renamed-channel"
+	_, err = svc.Update(ctx, "ou-1", d.ID, in)
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+	got, err := svc.Get(ctx, "ou-1", d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "ops-channel", got.Handle)
+}
+
+func TestDestinationHandleFromName(t *testing.T) {
+	cases := map[string]string{
+		"Ops channel":                   "ops-channel",
+		"  --Ops__ channel--  ":         "ops-channel",
+		"Finance (EMEA) #1":             "finance-emea-1",
+		"Équipe":                        "quipe",
+		"日本語":                           "channel",
+		"":                              "channel",
+		"!!!":                           "channel",
+		strings.Repeat("a", 70):         strings.Repeat("a", 63),
+		strings.Repeat("a", 62) + " bc": strings.Repeat("a", 62),
+	}
+	for name, want := range cases {
+		got := destinationHandleFromName(name)
+		assert.Equal(t, want, got, "name %q", name)
+		assert.Regexp(t, eventHandlePattern, got)
+	}
+}
+
+func TestFreeDestinationHandleKeepsWithinTheLimit(t *testing.T) {
+	long := strings.Repeat("a", 63)
+	taken := []models.EventDestination{{Handle: long}, {Handle: strings.Repeat("a", 61) + "-2"}}
+	got := freeDestinationHandle(long, taken)
+	assert.Equal(t, strings.Repeat("a", 61)+"-3", got)
+	assert.Regexp(t, eventHandlePattern, got)
+	assert.Equal(t, "ops", freeDestinationHandle("ops", nil))
 }

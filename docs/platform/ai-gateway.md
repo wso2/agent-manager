@@ -166,3 +166,22 @@ In reference mode the gateway receives a placeholder such as `{{ secret "acp-<id
 - `GET /api/internal/v1/secrets/{handle}/value` returns one current credential. Unknown, stale and out-of-scope handles return 404. This is the only call that reads the vault.
 
 Each write of a credential is a new version. Rotating it redeploys the artifacts that use it, with a new handle the gateway fetches; the old handle returns 404. Deleting a credential, or removing the artifact from the gateway, takes its handle out of `GET /secrets`, and its value endpoint returns 404. The gateway keeps the copy it already fetched until it drops handles that leave `GET /secrets`; until it does, revoke the upstream credential if a copy must stop working immediately.
+
+## Console OAuth screens for MCP proxies
+
+For an MCP proxy using an external issuer, Security shows the trusted issuers
+and deployed gateway audience. Authorization has Tools and Claims views. A
+claim is a token key/value pair assigned to one or more tools; a tool can
+require multiple claims. Create and edit use the same drawer, and deleting a
+claim removes that pair from every tool when the page is saved. Claims must be
+assigned to at least one tool because the issuer API stores rules on tools.
+The page's Save action persists issuer and tool-rule changes together.
+
+Test a token decodes it locally and reports the matching tools with a summary.
+It does not verify the signature or call the gateway. The optional permission
+claim override is for gateways configured to extract permissions from a
+nonstandard token claim; the default check reads `scope` and `scp`.
+
+On an external agent's Agent ID page, MCP access requirements lists each MCP
+the agent is connected to with the claims every tool requires of the agent's
+token.

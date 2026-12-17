@@ -346,7 +346,7 @@ The operations below emit a record describing what actually changed, not just th
 | Subscription plans | `subscription_plan:delete` (a plan is deprecated, by the API or by a deletion at the developer portal it was copied from) | Fail-open |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
-| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes an Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
@@ -399,9 +399,9 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
-| `identity_provider:create` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
-| `identity_provider:delete` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
-| `identity_provider:update` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:create` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:delete` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:update` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
 | `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |
@@ -506,15 +506,13 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
 | `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:portal:sync` | config | 1 info | — |
+| `ai_hub:publication:change_status` | deployment | 2 notice | `action`, `portal` |
 | `ai_hub:publication:delete_landing_page` | config | 1 info | `portal` |
 | `ai_hub:publication:delete_thumbnail` | config | 1 info | `portal` |
-| `ai_hub:publication:deprecate` | deployment | 2 notice | `portal` |
-| `ai_hub:publication:publish` | deployment | 2 notice | `portal` |
 | `ai_hub:publication:replace_definition` | config | 1 info | `portal` |
 | `ai_hub:publication:save_draft` | config | 1 info | `portal` |
 | `ai_hub:publication:save_landing_page` | config | 1 info | `portal` |
 | `ai_hub:publication:save_thumbnail` | config | 1 info | `portal` |
-| `ai_hub:publication:unpublish` | deployment | 2 notice | `portal` |
 | `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |

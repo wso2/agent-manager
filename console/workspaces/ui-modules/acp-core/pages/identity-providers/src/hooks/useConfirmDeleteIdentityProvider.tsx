@@ -35,7 +35,11 @@ export function useConfirmDeleteIdentityProvider(orgName: string, onDeleted?: ()
       title: "Delete Identity Provider",
       description:
         `This removes "${idp.displayName}" from the platform, with its stored credential. Its ` +
-        "OAuth2 clients must be deleted first. This can't be undone.",
+        "OAuth2 clients must be deleted first." +
+        (idp.agentId?.enabled
+          ? " It is configured for AgentID, so it cannot be deleted while agents have an identity from it."
+          : "") +
+        " This can't be undone.",
       confirmButtonText: "Delete",
       confirmButtonColor: "error",
       confirmButtonIcon: <Trash size={16} />,

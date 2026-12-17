@@ -208,6 +208,9 @@ func init() {
 		"issuer":            KindName,
 		"jwksUri":           KindURL,
 		"jwksSkipTlsVerify": KindFlag,
+		// Whether agents take their identity from it, and the claim names (never values) that name them.
+		"agentId":       KindFlag,
+		"agentIdClaims": KindNameList,
 	}
 	registerCredential(ActionIdentityProviderCreate, identityProviderFields)
 	registerCredential(ActionIdentityProviderUpdate, identityProviderFields)

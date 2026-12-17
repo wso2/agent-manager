@@ -23,7 +23,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 
   With several gateways, also turn on `[redis]` so they share one spend total. Without it each gateway counts and enforces on its own, and the console adds what they count.
 - You have the cost permissions: `amp:ai_gateway:cost:read` to see budgets, costs and prices, `amp:ai_gateway:budget:create` to create a budget, `amp:ai_gateway:budget:update` to change one, and `amp:ai_gateway:budget:delete` to delete one. Importing budgets needs both create and update, because an import can change a budget that exists.
-- For warnings, an organization notification channel exists (for example an email channel named `cost-owners-email`) and is available to the whole organization.
+- For warnings, an organization notification channel exists (for example an email channel with the handle `cost-owners-email`) and is available to the whole organization.
 
 ## How a budget works
 
@@ -34,7 +34,7 @@ How to see what your agents spend on LLM calls, and how to cap it with budgets. 
 | **Separate limit per** | Optional. Gives each value of a type (agent, project, provider, API key or a request attribute) its own full limit, instead of one shared limit. |
 | **Enforcement** | **Block** refuses requests once spend reaches the limit; **Block at** (1–100%) lets you refuse earlier. **Allow** only counts and warns, and never refuses. |
 | **Exemptions** | Traffic the budget leaves out, by provider, project, agent, API key or your own condition. |
-| **Warnings** | Percentages of the amount (1–1000, up to 10) and the notification channels to tell. Each percentage is sent once per usage and period. |
+| **Warnings** | Percentages of the amount (1–1000, up to 10) and the handles of the notification channels to tell. Each percentage is sent once per usage and period. |
 | **Status** | An inactive budget is kept and listed, but nothing is counted or refused. |
 | **Labels** | Up to 10 one-word labels to find and group budgets. |
 

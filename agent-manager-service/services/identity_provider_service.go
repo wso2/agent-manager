@@ -117,6 +117,8 @@ type identityProviderService struct {
 	allowHTTP bool
 	logger    *slog.Logger
 	drivers   driverCache
+	// platformIssuer is the platform's own identity server, whose tokens are not an agent's identity.
+	platformIssuer string
 }
 
 // identityProviderDiscoveryTimeout bounds discovery as a whole: reading the document and resolving
@@ -195,6 +197,7 @@ func (c *driverCache) forget(ouID, handle string) {
 func NewIdentityProviderService(repo repositories.IdentityProviderRepository, cfg config.Config, logger *slog.Logger) IdentityProviderService {
 	return &identityProviderService{
 		repo: repo, allowPrivate: cfg.IdentityProviderAllowPrivateEndpoints, allowHTTP: cfg.IdentityProviderAllowHTTPEndpoints, logger: logger,
+		platformIssuer: strings.TrimRight(strings.TrimSpace(cfg.Thunder.BaseURL), "/"),
 	}
 }
 
@@ -271,6 +274,9 @@ func (s *identityProviderService) Create(ctx context.Context, ouID, handle strin
 	if err := s.applyCommon(ctx, idp, req); err != nil {
 		return nil, err
 	}
+	if err := s.requireSoleAgentIDProvider(ctx, ouID, idp); err != nil {
+		return nil, err
+	}
 	secretChanged := false
 	// Validated before anything is written, so a rejected provisioning block leaves no half-made
 	// identity provider behind.
@@ -317,6 +323,12 @@ func (s *identityProviderService) Update(ctx context.Context, ouID, handle strin
 	}
 	stored := idp.Config
 	if err := s.applyCommon(ctx, idp, req); err != nil {
+		return nil, err
+	}
+	if err := s.requireSoleAgentIDProvider(ctx, ouID, idp); err != nil {
+		return nil, err
+	}
+	if err := s.keepAgentIDWhileInUse(ctx, ouID, stored, idp.Config); err != nil {
 		return nil, err
 	}
 	secretChanged := false
@@ -442,6 +454,9 @@ func (s *identityProviderService) applyCommon(ctx context.Context, idp *models.I
 		return httpx.NewInvalidInputError(fmt.Sprintf("The issuer field must be at most %d characters.", identityProviderMaxURL), "")
 	}
 	idp.Config.Issuer = issuer
+	if err = s.applyAgentID(idp, req.AgentId); err != nil {
+		return err
+	}
 	jwks := trimmed(req.JwksUri)
 	if jwks != "" && jwks != idp.Config.JWKSURI {
 		if jwks, err = s.browserURL(jwks, "jwksUri"); err != nil {
@@ -457,6 +472,9 @@ func (s *identityProviderService) applyCommon(ctx context.Context, idp *models.I
 func (s *identityProviderService) Delete(ctx context.Context, ouID, handle string) error {
 	idp, err := s.repo.GetByHandle(ctx, ouID, strings.TrimSpace(handle))
 	if err != nil {
+		return err
+	}
+	if err := s.keepAgentIDWhileInUse(ctx, ouID, idp.Config, models.IdentityProviderConfig{}); err != nil {
 		return err
 	}
 	attempt, err := audit.Begin(ctx, audit.ActionIdentityProviderDelete, identityProviderAuditOptions(idp, false)...)
@@ -642,6 +660,8 @@ func (s *identityProviderService) applyProvisioning(ctx context.Context, idp *mo
 	cfg := models.IdentityProviderConfig{
 		TokenEndpoint: idp.Config.TokenEndpoint, AuthorizationEndpoint: idp.Config.AuthorizationEndpoint,
 		Issuer: idp.Config.Issuer, JWKSURI: idp.Config.JWKSURI, JWKSSkipTLSVerify: idp.Config.JWKSSkipTLSVerify,
+		// Carried over with the other settings applyCommon has already set: this config replaces the whole one.
+		AgentID:              idp.Config.AgentID,
 		RegistrationEndpoint: registration, AuthMethod: method, SupportedGrantTypes: grants,
 	}
 	var secret string
@@ -869,6 +889,9 @@ func identityProviderDocument(idp *models.IdentityProvider) apiv1.IdentityProvid
 	if cfg.JWKSURI != "" {
 		doc.Spec.JwksSkipTlsVerify = &cfg.JWKSSkipTLSVerify
 	}
+	if cfg.AgentID != nil {
+		doc.Spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: cfg.AgentID.Enabled, Claims: cfg.AgentID.Claims}
+	}
 	if km, ok := keymanager.New(idp.Type, keymanager.Config{}, nil); ok {
 		doc.Status.KeyProperties = toKeyProperties(KeyProperties(idp, km))
 	}
@@ -918,6 +941,10 @@ func identityProviderAuditOptions(idp *models.IdentityProvider, secretChanged bo
 		opts = append(opts, audit.Detail("jwksUri", idp.Config.JWKSURI),
 			audit.Detail("jwksSkipTlsVerify", idp.Config.JWKSSkipTLSVerify))
 	}
+	// Whether agents take their identity from it, and by which claim names (never their values).
+	if claims, ok := idp.Config.AgentIDClaims(); ok {
+		opts = append(opts, audit.Detail("agentId", true), audit.Detail("agentIdClaims", claims))
+	}
 	return opts
 }
 
@@ -940,3 +967,98 @@ func toKeyProperties(properties []keymanager.Property) []apiv1.IdentityProviderK
 }
 
 func trimmed(s *string) string { return strings.TrimSpace(utils.StrPointerAsStr(s, "")) }
+
+// applyAgentID validates the agentId block of a request against the issuer the identity provider is being
+// saved with and sets what to store: nothing when it is not used for agent identity.
+func (s *identityProviderService) applyAgentID(idp *models.IdentityProvider, req *apiv1.IdentityProviderAgentID) error {
+	idp.Config.AgentID = nil
+	if req == nil || !req.Enabled {
+		if req != nil && len(req.Claims) > 0 {
+			return httpx.NewInvalidInputError("The agentId claims apply only when agentId is enabled.", "")
+		}
+		return nil
+	}
+	issuer := idp.Config.Issuer
+	if issuer == "" {
+		return httpx.NewInvalidInputError("An identity provider needs an issuer to be used for agent identity: "+
+			"agents are matched on the iss claim of their tokens.", "")
+	}
+	// Agent identities are held to the same rules, so a provider they would refuse is never enabled.
+	if err := validateIdentityIssuer(issuer); err != nil {
+		return err
+	}
+	if s.platformIssuer != "" && strings.TrimRight(issuer, "/") == s.platformIssuer {
+		return httpx.NewInvalidInputError("The platform's own identity server cannot be used for agent identity.", "")
+	}
+	names, err := agentIDClaimNames(req.Claims)
+	if err != nil {
+		return err
+	}
+	idp.Config.AgentID = &models.IdentityProviderAgentID{Enabled: true, Claims: names}
+	return nil
+}
+
+// agentIDClaimNames checks the claim names agents of an identity provider are identified by, by the rules
+// an agent identity's own claims follow, and returns them sorted.
+func agentIDClaimNames(claims []string) ([]string, error) {
+	if len(claims) == 0 || len(claims) > maxIdentityClaims {
+		return nil, httpx.NewInvalidInputError(
+			fmt.Sprintf("Add between 1 and %d claims that identify an agent.", maxIdentityClaims), "")
+	}
+	seen := make(map[string]bool, len(claims))
+	for _, claim := range claims {
+		switch {
+		case !identityClaimPattern.MatchString(claim):
+			return nil, httpx.NewInvalidInputError("Enter valid claim names: letters, digits and _ . : / -.", "")
+		case forbiddenIdentityClaims[strings.ToLower(claim)]:
+			return nil, httpx.NewInvalidInputError(
+				fmt.Sprintf("The %s claim cannot identify an agent; use a claim such as oid or sub.", claim), "")
+		case seen[claim]:
+			return nil, httpx.NewInvalidInputError(fmt.Sprintf("The %s claim is listed more than once.", claim), "")
+		}
+		seen[claim] = true
+	}
+	names := slices.Clone(claims)
+	slices.Sort(names)
+	return names, nil
+}
+
+// keepAgentIDWhileInUse refuses to change or remove what agents were identified by while any agent has an
+// identity from the issuer: their stored claims would no longer match the identity provider.
+func (s *identityProviderService) keepAgentIDWhileInUse(ctx context.Context, ouID string, stored, updated models.IdentityProviderConfig) error {
+	if _, enabled := stored.AgentIDClaims(); !enabled {
+		return nil
+	}
+	if updatedClaims, ok := updated.AgentIDClaims(); ok && updated.Issuer == stored.Issuer &&
+		slices.Equal(updatedClaims, stored.AgentID.Claims) {
+		return nil
+	}
+	inUse, err := s.repo.IssuerInUse(ctx, ouID, stored.Issuer)
+	if err != nil {
+		return err
+	}
+	if inUse {
+		return refuseIdentityProviderChange(utils.AgentIDInUseMessage)
+	}
+	return nil
+}
+
+// requireSoleAgentIDProvider refuses to enable agent identity on an identity provider while another of the
+// organization's identity providers has it: agents are identified through one provider. The check reads the
+// others before the write, so two providers enabled at the same moment could both pass; the agent identity
+// check still holds each agent to a provider that is enabled.
+func (s *identityProviderService) requireSoleAgentIDProvider(ctx context.Context, ouID string, idp *models.IdentityProvider) error {
+	if _, enabled := idp.Config.AgentIDClaims(); !enabled {
+		return nil
+	}
+	idps, _, err := s.repo.List(ctx, ouID, repositories.Page{})
+	if err != nil {
+		return err
+	}
+	for i := range idps {
+		if _, other := idps[i].Config.AgentIDClaims(); other && idps[i].Handle != idp.Handle {
+			return refuseIdentityProviderChange(utils.AgentIDProviderTakenMessage(idps[i].DisplayName))
+		}
+	}
+	return nil
+}

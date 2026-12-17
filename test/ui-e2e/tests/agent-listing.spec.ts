@@ -21,7 +21,7 @@ import { orgName, uniqueName } from '../support/env';
 
 // Publishing an external A2A agent to an API portal from its Publish tab. Needs a reachable
 // portal (PORTAL_URL, default: a portal on the host) with agents turned on that accepts
-// PORTAL_SHARED_KEY (a portal access key made in it). Skipped without PORTAL_SHARED_KEY.
+// PORTAL_SHARED_KEY (an access key made in it). Skipped without PORTAL_SHARED_KEY.
 //
 // The full publish needs an agent the gateway serves: an A2A proxy in front of a public A2A
 // agent whose card URL is A2A_AGENT_CARD_URL (the AI Gateway fetches only public card URLs).
@@ -48,7 +48,7 @@ test.describe('A2A agent listing', () => {
     `/org/${orgName}/project/${project}/agents/${agentName}/environment/default/publish/${portalHandle}`;
 
   test.beforeAll(async ({ api, workerProject }) => {
-    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
     project = workerProject;
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
@@ -75,7 +75,7 @@ test.describe('A2A agent listing', () => {
     };
     await step(async () => {
       // Not published (409) or never registered (404) is fine.
-      const gone = await api.ctx.post(`${listing()}/unpublish${q()}`);
+      const gone = await api.ctx.post(`${listing()}/change-status${q()}&action=UNPUBLISH`);
       expect([204, 404, 409], await gone.text()).toContain(gone.status());
     });
     await step(() => api.delete(api.agentPath(project, agentName)));
@@ -117,7 +117,7 @@ test.describe('A2A agent listing', () => {
       data: { displayName: 'Agent', version: 'v1', productionUrl: 'https://agent.example.com/a2a' },
     });
     expect(draft.status(), await draft.text()).toBe(200);
-    const publish = await api.ctx.post(`${listing()}/publish${q()}`);
+    const publish = await api.ctx.post(`${listing()}/change-status${q()}&action=PUBLISH`);
     expect(publish.status(), await publish.text()).toBe(400);
     expect((await publish.json()).code ?? '').toContain('DEFINITION_INVALID');
   });
@@ -131,7 +131,17 @@ test.describe('A2A agent listing', () => {
       data: { url: cardUrl },
     });
     expect(src.status(), await src.text()).toBeLessThan(300);
-    const proxy = await api.ctx.put(`${hub}/agents/${agentName}/a2a-proxy${q()}`, { data: {} });
+    const proxy = await api.ctx.post(`${hub}/a2a-proxies`, {
+      data: {
+        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        kind: 'A2aProxy',
+        metadata: {
+          name: agentName,
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+        },
+        spec: { agent: agentName },
+      },
+    });
     expect(proxy.status(), await proxy.text()).toBeLessThan(300);
     await expect
       .poll(async () => (await api.get(`${hub}/agents/${agentName}/publications${q()}`)).body?.cardStatus, {

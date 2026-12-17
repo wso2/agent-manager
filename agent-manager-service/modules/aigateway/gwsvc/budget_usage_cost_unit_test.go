@@ -999,7 +999,7 @@ func (twoProjectChannels) Unusable(_ context.Context, _, project string, names [
 	}
 	var out []notifyv1.Unusable
 	for _, name := range names {
-		out = append(out, notifyv1.Unusable{Name: name})
+		out = append(out, notifyv1.Unusable{Handle: name})
 	}
 	return out, nil
 }
@@ -1335,9 +1335,9 @@ func (testChannels) Unusable(_ context.Context, _, project string, names []strin
 		case name == "finance-email":
 		case name == "platform-slack" && project == "api-platform":
 		case name == "platform-slack":
-			out = append(out, notifyv1.Unusable{Name: name})
+			out = append(out, notifyv1.Unusable{Handle: name})
 		default:
-			out = append(out, notifyv1.Unusable{Name: name, Missing: true})
+			out = append(out, notifyv1.Unusable{Handle: name, Missing: true})
 		}
 	}
 	return out, nil

@@ -44,7 +44,10 @@ const hoisted = vi.hoisted(() => ({
   apiKeys: { keys: [], isLoading: false } as unknown,
   dirty: false,
   providers: [] as unknown[],
-  destinations: [{ name: "finance-alerts" }, { name: "cost-owners-email" }],
+  destinations: [
+    { name: "Finance alerts", handle: "finance-alerts" },
+    { name: "Cost owners email", handle: "cost-owners-email" },
+  ],
   scopes: [] as string[],
 }));
 
@@ -365,7 +368,7 @@ describe("BudgetWizard (create)", () => {
     fireEvent.keyDown(warn, { key: "Enter" });
     fireEvent.mouseDown(screen.getByLabelText("Notification channels"));
     fireEvent.click(
-      await screen.findByRole("option", { name: "finance-alerts" }),
+      await screen.findByRole("option", { name: "Finance alerts" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Create budget" }));
     await waitFor(() => expect(hoisted.create).toHaveBeenCalledTimes(1));
@@ -494,6 +497,22 @@ describe("BudgetWizard (edit)", () => {
     expect(hoisted.update.mock.calls[0][0].body.spec.warnings.channels).toEqual(
       ["finance-alerts"],
     );
+  });
+
+  it("shows a stored channel by its name, or by its handle when the list has none", async () => {
+    hoisted.existing.data = {
+      ...stored,
+      spec: {
+        ...stored.spec,
+        warnings: {
+          thresholds: [75],
+          channels: ["finance-alerts", "retired-channel"],
+        },
+      },
+    };
+    renderWizard({ budgetName: "org-monthly" });
+    expect(await screen.findByText("Finance alerts")).toBeInTheDocument();
+    expect(screen.getByText("retired-channel")).toBeInTheDocument();
   });
 
   it("saves through update, with the budget's own name, not a new one", async () => {

@@ -878,10 +878,8 @@ function ListingEditor() {
     },
     formatRelativeTime,
   );
-  // The gateway URL, offered for the production URL: where the server is served now, else
-  // where it was when the listing was last saved.
-  const gatewayUrl =
-    listingsQuery.data?.gatewayUrl || undefined;
+  // The gateway URL, offered for the production URL: where the server is served now.
+  const gatewayUrl = listingsQuery.data?.gatewayUrl || undefined;
 
   // The published version, read-only.
   const publishedDetails: ListingDetails | undefined = live

@@ -43,10 +43,8 @@ type MCPController interface {
 	GetMCPProxyPublicationSyncedDefinition(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyPublication(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyPublicationDefinition(w http.ResponseWriter, r *http.Request)
-	PublishMCPProxy(w http.ResponseWriter, r *http.Request)
-	UnpublishMCPProxy(w http.ResponseWriter, r *http.Request)
+	ChangeMCPProxyStatus(w http.ResponseWriter, r *http.Request)
 	ListMCPProxyPublications(w http.ResponseWriter, r *http.Request)
-	DeprecateMCPProxy(w http.ResponseWriter, r *http.Request)
 	GetMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
 	SaveMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
 	DeleteMCPProxyDraftThumbnail(w http.ResponseWriter, r *http.Request)
@@ -233,7 +231,24 @@ func (c *mcpController) GetMCPProxyPublicationDefinition(w http.ResponseWriter, 
 	httpx.WriteSuccessResponse(w, http.StatusOK, def)
 }
 
-func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+// ChangeMCPProxyStatus publishes, unpublishes or deprecates the proxy's listing, as the action
+// query parameter says.
+func (c *mcpController) ChangeMCPProxyStatus(w http.ResponseWriter, r *http.Request) {
+	action, ok := statusAction(w, r)
+	if !ok {
+		return
+	}
+	switch action {
+	case StatusActionPublish:
+		c.publish(w, r)
+	case StatusActionUnpublish:
+		c.unpublish(w, r)
+	default:
+		c.deprecate(w, r)
+	}
+}
+
+func (c *mcpController) publish(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return
@@ -252,7 +267,7 @@ func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) 
 	httpx.WriteSuccessResponse(w, status, toPublicationResponse(pub))
 }
 
-func (c *mcpController) UnpublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+func (c *mcpController) unpublish(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return
@@ -282,7 +297,7 @@ func (c *mcpController) ListMCPProxyPublications(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-func (c *mcpController) DeprecateMCPProxy(w http.ResponseWriter, r *http.Request) {
+func (c *mcpController) deprecate(w http.ResponseWriter, r *http.Request) {
 	match, ok := c.match(w, r)
 	if !ok {
 		return

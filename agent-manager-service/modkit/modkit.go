@@ -290,7 +290,7 @@ const (
 	// Object carries its handle.
 	ResourceMCPServer = "mcp_server"
 	// ResourceEventDestination is a notification channel; its ID is the
-	// channel's id and Object carries its "name". A module that names channels
+	// channel's id and Object carries its "handle" and "name". A module that names channels
 	// may refuse its delete in Validate.
 	ResourceEventDestination = "event_destination"
 	// ResourceSubscriptionPlan is a subscription plan. It takes only
@@ -475,6 +475,9 @@ type TrustedIssuer struct {
 	DisplayName string `json:"displayName"`
 	Issuer      string `json:"issuer"`
 	Platform    bool   `json:"platform,omitempty"`
+	// AgentIDClaims are the claim names agents are identified by, set when agents take their identity
+	// from this identity provider.
+	AgentIDClaims []string `json:"agentIdClaims,omitempty"`
 }
 
 // Environment is an environment of an organization.

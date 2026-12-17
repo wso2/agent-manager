@@ -15,7 +15,7 @@ This package has its own `package.json` and lockfile; it is not part of the cons
 | `gateways.spec.ts` | Register a self-hosted gateway, issue and revoke a registration token, remove the gateway |
 | `members.spec.ts` | Invite a user by email; add a user, assign a role, see both in the member list. Identity provider only: with file sign-in there are no users, groups or roles |
 | `subscription-plans.spec.ts` | Create a plan with a tool-call limit; edit its description and switch its status; an MCP server offers it but never a deprecated plan; deprecate it, after which it is read only and its offer stays; another plan is offered beside it, and removing the deprecated one asks first, then saves. The MCP server step is skipped when no active gateway serves the default environment |
-| `portal-add.spec.ts` | Add an API portal with a portal access key made in the portal, see it connected, refuse the same portal twice, replace the key through Edit |
+| `portal-add.spec.ts` | Add an API portal with an access key made in the portal, refuse the same portal twice, replace the key through Edit |
 | `portal-events.spec.ts` | Issue a portal's webhook secret (value shown once), rotate it, delete a version, and see how to add the webhook in the portal |
 | `mcp-listing.spec.ts` | Publish an MCP server to a portal from its Publish tab: edit the draft (details, tools, landing page, thumbnail), publish, republish, deprecate, unpublish, then publish again |
 | `agent-listing.spec.ts` | An external A2A agent whose card nobody can read: its Publish tab asks for a card URL, the listing page keeps Publish off, and the API refuses to publish a draft without a card. With `A2A_AGENT_CARD_URL`: route the agent through the gateway, load its card into the draft, publish from the listing page and unpublish |
@@ -56,7 +56,7 @@ With an identity provider, global setup signs the admin in through the console's
 | `AMP_IDP_CLIENT_ID`, `AMP_IDP_CLIENT_SECRET` | `amp-api-client`, `amp-api-client-secret` | The API's machine client in ThunderID, with `idp`; the secret is the CI settings' |
 | `PORTAL_URL` | `https://host.docker.internal:19543` | An API portal the stack can reach, for the portal specs |
 | `PORTAL_PUBLIC_URL` | `https://localhost:19543/api-portal/default` | The same portal as the browser reaches it |
-| `PORTAL_SHARED_KEY` | | A portal access key the portal accepts; without it the portal specs are skipped |
+| `PORTAL_SHARED_KEY` | | An access key the portal accepts; without it the portal specs are skipped |
 | `MCP_SERVER` | `deepwiki` | A deployed organization MCP server with tools, for `mcp-listing.spec.ts` |
 | `A2A_AGENT_CARD_URL` | | A public A2A agent's card URL, for the publish journey of `agent-listing.spec.ts` (the portal must have agents turned on); without it that journey is skipped |
 

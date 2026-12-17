@@ -435,4 +435,91 @@ describe("PolicyParameterEditor", () => {
     expect(within(nestedAdvanced).getByText("Extra")).toBeInTheDocument();
     expect(within(nestedAdvanced).queryByText("* Inner")).not.toBeInTheDocument();
   });
+
+  describe("schema changes while the form is open", () => {
+    const before = policy({
+      type: "object",
+      properties: { word: { type: "string" }, legacy: { type: "string" } },
+    });
+    const after = policy({
+      type: "object",
+      properties: {
+        word: { type: "string" },
+        limit: { type: "string", default: "10" },
+      },
+    });
+    const rerenderWith = (
+      rerender: (ui: React.ReactElement) => void,
+      definition: PolicyDefinition,
+      props: Partial<React.ComponentProps<typeof PolicyParameterEditor>>,
+    ) =>
+      rerender(
+        <ThemeProvider theme={createTheme()}>
+          <PolicyParameterEditor
+            policyDefinition={definition}
+            onSubmit={vi.fn()}
+            onCancel={vi.fn()}
+            {...props}
+          />
+        </ThemeProvider>,
+      );
+
+    it("keeps compatible draft values, sets dropped ones aside and holds Save until they are discarded", () => {
+      const existingValues = { word: "saved", legacy: "old" };
+      const props = { existingValues, isEditMode: true };
+      const { rerender } = renderEditor(before, props);
+      fireEvent.change(screen.getByDisplayValue("saved"), { target: { value: "draft" } });
+      fireEvent.change(screen.getByDisplayValue("old"), { target: { value: "draft-legacy" } });
+
+      rerenderWith(rerender, after, props);
+
+      expect(screen.getByDisplayValue("draft")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("10")).toBeInTheDocument();
+      expect(screen.getByText(/draft-legacy/)).toBeInTheDocument();
+      expect(submitButton()).toBeDisabled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+      expect(screen.queryByText(/draft-legacy/)).not.toBeInTheDocument();
+      expect(screen.getByDisplayValue("draft")).toBeInTheDocument();
+      expect(submitButton()).toBeEnabled();
+    });
+
+    it("reports set-aside values as unsaved until they are discarded", () => {
+      const onDirtyChange = vi.fn<(dirty: boolean) => void>();
+      const { rerender } = renderEditor(before, { onDirtyChange });
+      fireEvent.change(inputByLabel("Legacy"), { target: { value: "only-edit" } });
+
+      rerenderWith(rerender, after, { onDirtyChange });
+
+      expect(screen.getByText(/only-edit/)).toBeInTheDocument();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("does not report an untouched form as unsaved when a refresh sets its saved values aside", () => {
+      const onDirtyChange = vi.fn<(dirty: boolean) => void>();
+      const props = { existingValues: { word: "saved", legacy: "old" }, isEditMode: true, onDirtyChange };
+      const { rerender } = renderEditor(before, props);
+
+      rerenderWith(rerender, after, props);
+
+      expect(screen.getByText(/"old"/)).toBeInTheDocument();
+      expect(submitButton()).toBeDisabled();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("keeps the draft as it is when the schema is unchanged", () => {
+      const { rerender } = renderEditor(before);
+      fireEvent.change(inputByLabel("Word"), { target: { value: "draft" } });
+
+      rerenderWith(rerender, policy(structuredClone(before.parameters)), {});
+
+      expect(screen.getByDisplayValue("draft")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    });
+  });
 });

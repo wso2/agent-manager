@@ -29,13 +29,13 @@ import (
 // ID is the capability. The core provides it; a module looks it up when it sends.
 var ID = modkit.Cap[Notifier]("notifications/v1")
 
-// Notification is one event for named channels.
+// Notification is one event for the channels it names.
 type Notification struct {
 	// OrgID is the organization whose channels are named.
 	OrgID string
 	// OrgName is the organization's handle, set on the event for channels that show it.
 	OrgName string
-	// Channels are the organization's notification channels, by name. A name with no
+	// Channels are the organization's notification channels, by handle. A handle with no
 	// channel, or whose channel may not be used for Project, is skipped.
 	Channels []string
 	// Type is the event type, "<module>.<event>".
@@ -54,20 +54,20 @@ type Notification struct {
 	Data map[string]any
 }
 
-// Unusable is a channel name that cannot be used.
+// Unusable is a channel handle that cannot be used.
 type Unusable struct {
-	Name string
-	// Missing is true when the organization has no channel of that name, false when the
+	Handle string
+	// Missing is true when the organization has no channel of that handle, false when the
 	// channel exists but may not be used for the project.
 	Missing bool
 }
 
-// Notifier sends events to named channels.
+// Notifier sends events to channels named by handle.
 type Notifier interface {
 	// Notify queues n for its channels inside tx, so it is sent only if tx commits, with
 	// the core's delivery retries and channel kinds. A nil tx uses the core's database.
 	Notify(ctx context.Context, tx *gorm.DB, n Notification) error
-	// Unusable returns the names among names that cannot be used for project ("" for the
+	// Unusable returns the handles among handles that cannot be used for project ("" for the
 	// whole organization), in their order.
-	Unusable(ctx context.Context, orgID, project string, names []string) ([]Unusable, error)
+	Unusable(ctx context.Context, orgID, project string, handles []string) ([]Unusable, error)
 }

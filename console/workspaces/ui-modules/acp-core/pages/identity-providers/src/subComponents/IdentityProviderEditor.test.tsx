@@ -473,6 +473,49 @@ describe("adding an identity provider", () => {
     expect(body.provisioning.auth.scopes).toEqual(["internal_dcr_create"]);
   });
 
+  it("asks which claims identify an agent once it is used for agent identity", async () => {
+    api.create.mutateAsync.mockResolvedValue(provisionIdentityProvider);
+    renderAt(<IdentityProvidersOrganization />, ADD);
+    fireEvent.click(screen.getByText("In the identity server"));
+    await waitFor(() => expect(field("registrationEndpoint")).toBeNull());
+    type("displayName", "Entra");
+    type("tokenEndpoint", "https://login.example.com/token");
+    expect(field("agent-id-claims")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Use this identity provider for agent identity"));
+    expect(field("agent-id-claims")).not.toBeNull();
+    // Enabled without an issuer or claims: refused, and nothing is sent.
+    await act(async () => {
+      fireEvent.click(submit());
+    });
+    expect(api.create.mutateAsync).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(/Issuer is required to use this identity provider/),
+    ).toBeInTheDocument();
+
+    type("issuer", "https://login.example.com/t/v2.0");
+    fireEvent.change(field("agent-id-claims"), { target: { value: "oid " } });
+    // A claim still being typed is sent too.
+    fireEvent.change(field("agent-id-claims"), { target: { value: "tid" } });
+    await act(async () => {
+      fireEvent.click(submit());
+    });
+    expect(api.create.mutateAsync.mock.calls[0][0].body.agentId).toEqual({
+      enabled: true,
+      claims: ["oid", "tid"],
+    });
+  });
+
+  it("sends no agentId while the identity provider is not used for agent identity", async () => {
+    api.create.mutateAsync.mockResolvedValue(registeringIdentityProvider);
+    renderAt(<IdentityProvidersOrganization />, ADD);
+    fillPlatformManaged();
+    await act(async () => {
+      fireEvent.click(submit());
+    });
+    expect(api.create.mutateAsync.mock.calls[0][0].body.agentId).toBeUndefined();
+  });
+
   it("returns to the list on cancel", () => {
     renderAt(<IdentityProvidersOrganization />, ADD);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

@@ -75,6 +75,26 @@ type IdentityProviderConfig struct {
 	Username            string   `json:"username,omitempty"`
 	HeaderName          string   `json:"headerName,omitempty"`
 	Scheme              string   `json:"scheme,omitempty"`
+	// AgentID is set when agents take their identity from this identity provider. Absent on a row written
+	// before it existed, which reads as not used for agent identity.
+	AgentID *IdentityProviderAgentID `json:"agentId,omitempty"`
+}
+
+// IdentityProviderAgentID says an identity provider issues the tokens agents are identified by, and which
+// claims name an agent in them. Enabled needs an issuer and at least one claim.
+type IdentityProviderAgentID struct {
+	Enabled bool `json:"enabled"`
+	// Claims are the claim names an agent identity carries, each with a value, sorted.
+	Claims []string `json:"claims,omitempty"`
+}
+
+// AgentIDClaims returns the claim names agents of this identity provider are identified by, and whether
+// it is used for agent identity at all.
+func (c IdentityProviderConfig) AgentIDClaims() ([]string, bool) {
+	if c.AgentID == nil || !c.AgentID.Enabled {
+		return nil, false
+	}
+	return c.AgentID.Claims, true
 }
 
 // RegistersClients reports whether the platform registers OAuth2 clients on the identity provider, as on

@@ -209,13 +209,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
-| `CONSOLE_GUARDRAILS_CATALOG_URL` | `console.guardrails_catalog_url` |  | Guardrail catalog URL. |
-| `CONSOLE_GUARDRAILS_DEFINITION_BASE_URL` | `console.guardrails_definition_base_url` |  | Guardrail definitions URL. |
-| `CONSOLE_GUARDRAIL_CAP_AWS_BEDROCK` | `console.guardrail_cap_aws_bedrock` |  | Offer the AWS Bedrock guardrail. |
-| `CONSOLE_GUARDRAIL_CAP_AZURE_CONTENT_SAFETY` | `console.guardrail_cap_azure_content_safety` |  | Offer the Azure Content Safety guardrail. |
-| `CONSOLE_GUARDRAIL_CAP_GRANITE_GUARDIAN` | `console.guardrail_cap_granite_guardian` |  | Offer the Granite Guardian guardrail. |
-| `CONSOLE_GUARDRAIL_CAP_NEMO_GUARD` | `console.guardrail_cap_nemo_guard` |  | Offer the NeMo guardrail. |
-| `CONSOLE_GUARDRAIL_CAP_SEMANTIC_GUARDRAILS` | `console.guardrail_cap_semantic_guardrails` |  | Offer the semantic guardrails. |
 | `CONSOLE_FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY` | `console.feature_flag_externally_managed_gateway` |  | Externally managed gateways. |
 
 ## amp init
@@ -270,6 +263,7 @@ modules:
 | `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none. |
 | `span_keys_file` | `MODULE_AI_GATEWAY_SPAN_KEYS_FILE` |  | Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none. |
 | `default_gateway_secret_delivery` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` | `reference` | The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts. |
+| `policy_hub_base_url` | `MODULE_AI_GATEWAY_POLICY_HUB_BASE_URL` | `https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies` | The public policy hub's policies endpoint, merged into the LLM guardrail and MCP policy pickers; none disables it. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |

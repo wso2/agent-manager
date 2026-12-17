@@ -94,6 +94,16 @@ export interface IdentityProviderProvisioning {
   hasApiKey: boolean;
 }
 
+/**
+ * Whether agents take their identity from an identity provider, and the claims that
+ * name an agent in its tokens (`oid` and `tid` for Microsoft Entra ID). `claims` is
+ * required when enabled and left out otherwise.
+ */
+export interface IdentityProviderAgentId {
+  enabled: boolean;
+  claims?: string[];
+}
+
 export interface IdentityProvider {
   id: string;
   displayName: string;
@@ -108,6 +118,8 @@ export interface IdentityProvider {
   jwksUri?: string;
   /** Whether a gateway skips TLS certificate verification when it fetches jwksUri. */
   jwksSkipTlsVerify?: boolean;
+  /** Left out when agents do not take their identity from it. */
+  agentId?: IdentityProviderAgentId;
   provisioning?: IdentityProviderProvisioning;
   /** What an OAuth2 key on this identity provider takes, grants narrowed. */
   keyProperties: IdentityProviderKeyProperty[];
@@ -161,6 +173,8 @@ export interface IdentityProviderSpec {
   jwksUri?: string;
   /** Whether a gateway skips TLS certificate verification when it fetches jwksUri. */
   jwksSkipTlsVerify?: boolean;
+  /** Left out when agents do not take their identity from it. */
+  agentId?: IdentityProviderAgentId;
   provisioning?: IdentityProviderProvisioningRequest;
 }
 

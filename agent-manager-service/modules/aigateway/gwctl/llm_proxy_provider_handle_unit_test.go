@@ -54,7 +54,7 @@ func TestProviderHandleOnlyFallsBackWhenTheProviderIsGone(t *testing.T) {
 			repo := &gwrepomocks.LLMProviderRepositoryMock{
 				GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return tt.get() },
 			}
-			ctrl := &llmController{providerService: gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil)}
+			ctrl := &llmController{providerService: gwsvc.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil)}
 			cache := map[uuid.UUID]string{}
 
 			handle, err := ctrl.providerHandle(context.Background(), "ou", providerUUID, cache)

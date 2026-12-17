@@ -498,10 +498,11 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 
 	t.Run("notification channel", func(t *testing.T) {
 		validate := hook(modkit.ResourceEventDestination, modkit.Validate)
-		req := func(org, name string) modkit.HookRequest {
+		// The channel's name is the used handle in every request, so only the handle can tell them apart.
+		req := func(org, handle string) modkit.HookRequest {
 			return modkit.HookRequest{
 				Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
-				Object: map[string]any{"name": name},
+				Object: map[string]any{"handle": handle, "name": channel},
 			}
 		}
 		assert.Contains(t, refusedBy(t, validate(ctx, req(org, channel))), "budget(s) team-cap send warnings to it")

@@ -62,11 +62,14 @@ const (
 // or a notification service. Org admins register destinations; subscriptions
 // at org, project and agent level pick one to send their events to.
 type EventDestination struct {
-	ID          uuid.UUID `gorm:"column:id;primaryKey" json:"id"`
-	OUID        string    `gorm:"column:org_id" json:"ouId"`
-	Name        string    `gorm:"column:name" json:"name"`
-	Description string    `gorm:"column:description" json:"description"`
-	Kind        string    `gorm:"column:kind" json:"kind"`
+	ID   uuid.UUID `gorm:"column:id;primaryKey" json:"id"`
+	OUID string    `gorm:"column:org_id" json:"ouId"`
+	// Handle names the destination for good: unique in the org, set when it is created and never
+	// changed, so modules that name channels keep working when the Name is edited.
+	Handle      string `gorm:"column:handle" json:"handle"`
+	Name        string `gorm:"column:name" json:"name"`
+	Description string `gorm:"column:description" json:"description"`
+	Kind        string `gorm:"column:kind" json:"kind"`
 	// Config holds the kind's non-secret settings, e.g. {"url": "..."}.
 	Config json.RawMessage `gorm:"column:config;serializer:json" json:"config"`
 	// SecretID is the secrets row holding Secret.

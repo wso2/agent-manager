@@ -77,7 +77,9 @@ var _ = Describe("Agent identity:", Label("agent", "agent-identity"), Ordered, f
 	})
 
 	It("provisions the agent's identity in the environment", func(ctx context.Context) {
-		framework.Call(Default, Client, http.MethodPut, agentPath("/identities?environment="+Cfg.DefaultEnv), nil, http.StatusOK)
+		// Creating an agent no longer provisions an identity, so this request creates it: 202 Accepted, where
+		// 200 answered a request for one that already existed.
+		framework.Call(Default, Client, http.MethodPut, agentPath("/identities?environment="+Cfg.DefaultEnv), nil, http.StatusAccepted)
 		Eventually(func(g Gomega) {
 			views, _ := agentops.ListAgentIdentities(ctx, g, Client, Cfg.DefaultOrg, proj, agentName, Cfg.DefaultEnv)
 			g.Expect(views).To(HaveLen(1))

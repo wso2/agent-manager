@@ -381,11 +381,11 @@ var projectTables = []struct{ table, what string }{
 }
 
 // channelInUse refuses to delete a notification channel that budgets send warnings to
-// by name.
+// by handle.
 func channelInUse(db func() *gorm.DB) modkit.HookFunc {
 	return func(ctx context.Context, req modkit.HookRequest) error {
-		name, _ := req.Object["name"].(string)
-		budgets, err := gwrepo.ChannelBudgets(db().WithContext(ctx), req.OrgID, name)
+		handle, _ := req.Object["handle"].(string)
+		budgets, err := gwrepo.ChannelBudgets(db().WithContext(ctx), req.OrgID, handle)
 		if err != nil || len(budgets) == 0 {
 			return err
 		}
