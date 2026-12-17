@@ -33,6 +33,7 @@ import type {
   MonitorScoresQueryParams,
   MonitorScoresResponse,
   MonitorScoresTimeSeriesQueryParams,
+  RerunMonitorPathParams,
   StartMonitorPathParams,
   StopMonitorPathParams,
   TimeRange,
@@ -48,7 +49,7 @@ import {
   nullIfNotFound,
   SERVICE_BASE,
 } from "../../shared/utils";
-import { queryGET, queryPOST } from "./traces";
+import { queryGET } from "./traces";
 import type { TraceReader } from "./traceAccess";
 
 /** An agent's monitors in the observability module, and the project query they need. */
@@ -177,18 +178,15 @@ export async function getMonitorRun(
   return res.json();
 }
 
-/** Asks observability-query for a new run over the window of runId. */
+/** Asks Agent Manager for a new run over the window of runId. */
 export async function rerunMonitor(
-  monitorId: string,
-  runId: string,
-  reader: TraceReader,
-): Promise<MonitorRunResponse> {
-  const res = await queryPOST(
-    runsPath(monitorId, `/${encodeRequired(runId, "runId")}/rerun`),
-    {},
-    reader,
-  );
-  return res.json();
+  params: RerunMonitorPathParams,
+  getToken?: () => Promise<string>
+): Promise<void> {
+  const searchParams = projectQuery(params);
+  const token = getToken ? await getToken() : undefined;
+  const run = encodeRequired(params.runId, "runId");
+  await httpPOST(monitorPath(params, `/runs/${run}/rerun`), {}, { searchParams, token });
 }
 
 /** A monitor's score path in observability-query, by the monitor's ID. */

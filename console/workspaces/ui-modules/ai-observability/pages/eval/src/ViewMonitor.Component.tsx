@@ -411,7 +411,7 @@ export const ViewMonitorComponent: React.FC = () => {
               },
             )}
           >
-            <MonitorRunList monitor={readParams} />
+            <MonitorRunList monitor={readParams} monitorPath={commonParams} />
           </PageLayout>
         }
       />

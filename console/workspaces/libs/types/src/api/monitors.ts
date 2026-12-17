@@ -121,6 +121,10 @@ export type DeleteMonitorPathParams = MonitorPathParams;
 export type StopMonitorPathParams = MonitorPathParams;
 export type StartMonitorPathParams = MonitorPathParams;
 
+export interface RerunMonitorPathParams extends MonitorPathParams {
+  runId: string | undefined;
+}
+
 /** A monitor whose runs and scores observability-query serves, by the IDs Agent Manager gives. */
 export interface MonitorReadParams {
   orgName: string;
