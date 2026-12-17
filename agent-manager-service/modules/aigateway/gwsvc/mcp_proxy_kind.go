@@ -118,17 +118,20 @@ func loadMCPArtifact(ctx context.Context, tx *gorm.DB, artifact gwmodels.Artifac
 			return nil, fmt.Errorf("failed to load proxy scopes: %w", err)
 		}
 		a := newMCPArtifact(proxy, endpoint, &binding, scopes)
-		var modes int64
-		if err := tx.WithContext(ctx).Model(&gwmodels.MCPProxyExternalAuth{}).Where("org_id = ? AND mcp_proxy_id = ?", artifact.OUID, proxy.UUID).Count(&modes).Error; err != nil {
-			return nil, fmt.Errorf("read MCP authorization mode: %w", err)
-		}
-		a.externalAuth = modes > 0
 		if mcpIdentityEnabled(endpoint.Configuration.Security) {
 			a.issuers, err = gwrepo.NewMCPProxyIssuerRepository(tx).ListByProxy(ctx, artifact.OUID, proxy.UUID)
 			if err != nil {
 				return nil, err
 			}
 		}
+		// Read after the issuers: the mark is only ever added, in the transaction that deletes an issuer, so an
+		// issuer list found empty by a concurrent delete is always followed by a mark that is found. Read first,
+		// the two could disagree and the proxy fall back to platform tokens for the moment between them.
+		var modes int64
+		if err := tx.WithContext(ctx).Model(&gwmodels.MCPProxyExternalAuth{}).Where("org_id = ? AND mcp_proxy_id = ?", artifact.OUID, proxy.UUID).Count(&modes).Error; err != nil {
+			return nil, fmt.Errorf("read MCP authorization mode: %w", err)
+		}
+		a.externalAuth = modes > 0
 		return a, nil
 	}
 	return nil, gorm.ErrRecordNotFound

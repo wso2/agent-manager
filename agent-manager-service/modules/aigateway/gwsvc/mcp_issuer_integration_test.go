@@ -22,6 +22,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -345,4 +346,35 @@ func TestIssuerDriftQueuesOnlyChangedAuthorization(t *testing.T) {
 
 	// A revision that is not the current render cannot be restored over it.
 	require.ErrorContains(t, f.svc.kind.ValidateRestore(ctx, placement.ArtifactRef, gateway, []byte("stale revision")), "cannot restore stale")
+}
+
+// An issuer deleted while a render loads the proxy cannot make it fall back to platform tokens: the delete's
+// mark is found even when the issuer list is read first and finds the issuer already gone.
+func TestLoadSeesTheMarkOfAnIssuerDeletedMidRead(t *testing.T) {
+	ctx := context.Background()
+	f, _, issuer := newIssuerRenderFixture(t)
+	ref := gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: f.artifact, Kind: gwmodels.KindMCPMapping}
+	// The upgrade state: an issuer, and no mark yet.
+	require.NoError(t, db.GetDB().Exec("DELETE FROM mod_ai_gateway_mcp_proxy_external_auth WHERE org_id = ?", f.sync.ouID).Error)
+
+	// The last issuer is deleted, with its mark, just before the render reads the issuer list (a Scan, which gorm
+	// runs as a row read).
+	fired := false
+	name := "test:delete-issuer-before-list"
+	hook := func(tx *gorm.DB) {
+		// The list reads the issuers' table under an alias, which gorm keeps in the table expression.
+		if fired || tx.Statement.TableExpr == nil || !strings.HasPrefix(tx.Statement.TableExpr.SQL, (gwmodels.MCPProxyIssuer{}).TableName()+" ") {
+			return
+		}
+		fired = true
+		require.NoError(t, gwrepo.NewMCPProxyIssuerRepository(db.GetDB()).Delete(ctx, f.sync.ouID, f.proxy.UUID, issuer.UUID))
+	}
+	require.NoError(t, db.GetDB().Callback().Row().Before("gorm:row").Register(name, hook))
+	t.Cleanup(func() { _ = db.GetDB().Callback().Row().Remove(name) })
+
+	a, err := loadMCPArtifact(ctx, db.GetDB(), ref)
+	require.NoError(t, err)
+	require.True(t, fired)
+	assert.Empty(t, a.issuers)
+	assert.True(t, a.externalAuth, "no issuer left, but the proxy stays external")
 }
