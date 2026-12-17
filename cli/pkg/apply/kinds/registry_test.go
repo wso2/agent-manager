@@ -35,7 +35,8 @@ func TestRegistryCoversEveryKind(t *testing.T) {
 		apply.KindAgent, apply.KindAgentModelConfig, apply.KindAgentMcpConfig, apply.KindAgentA2A,
 		apply.KindAgentGatewaySettings, apply.KindAgentModelConfigSet, apply.KindAgentMcpConfigSet,
 		apply.KindLlmProvider, apply.KindLlmProviderGatewayConfig, apply.KindMcpServer,
-		apply.KindMcpProxy, apply.KindMcpProxyScope,
+		apply.KindMcpProxy, apply.KindMcpProxyScope, apply.KindModel, apply.KindModelGatewayConfig,
+		apply.KindModelEndpoint, apply.KindModelEndpointGatewayConfig,
 	} {
 		h, ok := reg[kind]
 		if !ok || h == nil {
