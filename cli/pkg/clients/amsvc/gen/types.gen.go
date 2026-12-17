@@ -63,33 +63,6 @@ func (e APIKeySecurityIn) Valid() bool {
 	}
 }
 
-// Defines values for APIPortalConnectionCheckResponseFailure.
-const (
-	Rejected         APIPortalConnectionCheckResponseFailure = "rejected"
-	Tls              APIPortalConnectionCheckResponseFailure = "tls"
-	Unauthorized     APIPortalConnectionCheckResponseFailure = "unauthorized"
-	UnexpectedStatus APIPortalConnectionCheckResponseFailure = "unexpected_status"
-	Unreachable      APIPortalConnectionCheckResponseFailure = "unreachable"
-)
-
-// Valid indicates whether the value is a known member of the APIPortalConnectionCheckResponseFailure enum.
-func (e APIPortalConnectionCheckResponseFailure) Valid() bool {
-	switch e {
-	case Rejected:
-		return true
-	case Tls:
-		return true
-	case Unauthorized:
-		return true
-	case UnexpectedStatus:
-		return true
-	case Unreachable:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AgentCardResponseSource.
 const (
 	AgentCardResponseSourceExternal AgentCardResponseSource = "external"
@@ -2620,19 +2593,6 @@ type APIKeySecurity struct {
 // APIKeySecurityIn Where the API key is located
 type APIKeySecurityIn string
 
-// APIPortalConnectionCheckResponse defines model for APIPortalConnectionCheckResponse.
-type APIPortalConnectionCheckResponse struct {
-	// Failure Why the call failed; absent when ok.
-	Failure *APIPortalConnectionCheckResponseFailure `json:"failure,omitempty"`
-
-	// Message What the call showed, and what to fix when it failed.
-	Message string `json:"message"`
-	Ok      bool   `json:"ok"`
-}
-
-// APIPortalConnectionCheckResponseFailure Why the call failed; absent when ok.
-type APIPortalConnectionCheckResponseFailure string
-
 // AgentCard An A2A Agent Card, as the agent or the gateway serves it.
 type AgentCard map[string]interface{}
 
@@ -3136,9 +3096,6 @@ type AgentPublicationDraftResponse struct {
 	Description string `json:"description"`
 	DisplayName string `json:"displayName"`
 
-	// EndpointUrl The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the gateway doesn't serve it; empty when neither was known.
-	EndpointUrl string `json:"endpointUrl"`
-
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
 
@@ -3205,7 +3162,6 @@ type AgentPublicationResponse struct {
 	CardUrl     string `json:"cardUrl"`
 	Description string `json:"description"`
 	DisplayName string `json:"displayName"`
-	EndpointUrl string `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -5614,6 +5570,9 @@ type LLMProviderTemplateMetadata struct {
 	// LogoUrl URL of the provider logo
 	LogoUrl *string `json:"logoUrl,omitempty"`
 
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it that brings no specification of its own. Never sent to gateways, and left out of list responses; read a single template to get it.
+	Openapi *string `json:"openapi,omitempty"`
+
 	// OpenapiSpecUrl URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
 }
@@ -5974,7 +5933,7 @@ type MCPProxyPublicationDraftRequest struct {
 	// Owners Contacts the portal shows with the listing.
 	Owners *ListingOwners `json:"owners,omitempty"`
 
-	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
+	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; the listings response's gatewayUrl is the one to offer.
 	ProductionUrl *string `json:"productionUrl,omitempty"`
 
 	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
@@ -5996,9 +5955,6 @@ type MCPProxyPublicationDraftResponse struct {
 	Definition      MCPDefinitionSummary                            `json:"definition"`
 	Description     string                                          `json:"description"`
 	DisplayName     string                                          `json:"displayName"`
-
-	// EndpointUrl The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
-	EndpointUrl string `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -6048,7 +6004,6 @@ type MCPProxyPublicationResponse struct {
 	Definition      MCPDefinitionSummary                       `json:"definition"`
 	Description     string                                     `json:"description"`
 	DisplayName     string                                     `json:"displayName"`
-	EndpointUrl     string                                     `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`

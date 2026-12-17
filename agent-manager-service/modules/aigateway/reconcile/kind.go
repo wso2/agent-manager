@@ -67,6 +67,13 @@ type Kind interface {
 	RendersInline() bool
 }
 
+// DeployPrerequisites is implemented by a kind whose deployment needs something on the gateway first. Its events
+// are written just before the deploy event, to the same gateway and in the same transaction (ref.Tx), so the gateway
+// handles them first. An error fails the deploy.
+type DeployPrerequisites interface {
+	PrerequisiteEvents(ctx context.Context, ref EventRef) ([]eventhub.Event, error)
+}
+
 // ArtifactKinds is implemented by a kind that deploys artifacts whose artifacts.kind differs from its Name (MCP
 // proxies and their mappings are both the gateway's Mcp). Without it, the kind deploys artifacts of kind Name.
 type ArtifactKinds interface {

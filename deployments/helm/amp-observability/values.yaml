@@ -1,0 +1,150 @@
+# The observability data plane of the Choreo AI Management Platform on
+# Kubernetes: the OTel collector, observability-query and, for trials, a
+# bundled ClickHouse. It runs on its own, in another namespace or another
+# cluster than Agent Manager, as deployments/compose/observability runs it on
+# a host of its own. README.md describes every setting below. Every name
+# follows the release: release amp-observability runs the Services
+# amp-observability-query and amp-observability-collector.
+
+# The amp-observability image: init, the schema Job and observability-query.
+# A release pins it to its own published image.
+image:
+  repository: amp-observability
+  tag: dev
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Agent Manager, which observability-query connects to. internalUrl and
+# credential.existingSecret are required.
+agentManager:
+  # Agent Manager's internal server as observability-query reaches it,
+  # https://<host>:<port>: https://amp.amp.svc:9243 for the amp chart's
+  # release amp in namespace amp. observability-query opens its channel there.
+  internalUrl: ""
+  # A Secret in this namespace (key ca.crt) with the CA that signed the
+  # internal server's certificate (the amp chart's internalTls). Empty: the
+  # system's CAs.
+  caSecret: ""
+  # Skips checking the internal server's certificate: only for a trial against
+  # the certificate Agent Manager generates, self-signed for localhost.
+  insecureSkipVerify: false
+  # observability-query's workload credential: a Secret you make once in this
+  # namespace from `amp module credential observability observability-query`
+  # (README.md).
+  credential:
+    existingSecret: ""
+    key: credential
+
+# observability.yaml: the data plane's settings, which the init Job writes
+# into each reader's Secret (docs/platform/observability.md lists every key).
+# No password goes here. The chart sets the keys only it knows: the bundled
+# ClickHouse's URL, Agent Manager's channel, the credential's file and
+# observability-query's keys URL for the collector.
+config:
+  # Agent Manager's public keys, which check signed-in users' tokens with file
+  # sign-in: <public URL>/auth/external/jwks.json, or, with both in one
+  # cluster, http://amp.amp.svc:8080/auth/external/jwks.json. Whoever answers
+  # there decides which tokens are accepted.
+  query.keys-url: ""
+  # The console's origin, which may read traces from a browser: Agent
+  # Manager's public URL, https://amp.example.com.
+  query.allowed-origins: ""
+  # clickhouse.database: otel
+  # clickhouse.ttl-days: 30
+
+# The trace store.
+clickhouse:
+  # true: the bundled ClickHouse, one replica, for trials. false: your own,
+  # at config's clickhouse.url, with existingSecret.
+  bundled: true
+  # Your own ClickHouse: a Secret in this namespace with its four logins'
+  # passwords, under the keys migrator-password, reader-password,
+  # cleaner-password and writer-password.
+  existingSecret: ""
+  image:
+    repository: docker.io/clickhouse/clickhouse-server
+    tag: "25.8.33.6"
+    pullPolicy: IfNotPresent
+  # The bundled ClickHouse's data. Kept on helm uninstall.
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+
+# The schema Job: applies the trace store's schema on every install and
+# upgrade, trying again until the store answers, for at most timeoutSeconds.
+migrate:
+  timeoutSeconds: 900
+  resources: {}
+
+# observability-query: serves traces to signed-in users, signs agents' span
+# keys and serves their public keys to the collector.
+query:
+  replicas: 1
+  # For browsers and amctl outside the cluster: type LoadBalancer, or the
+  # Ingress below. The amp chart's modules.observability.queryUrl names it.
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+
+# The OTel collector: takes agents' spans over OTLP/HTTP, checks their span
+# keys and writes the spans to the trace store.
+collector:
+  image:
+    repository: docker.io/otel/opentelemetry-collector-contrib
+    tag: "0.166.0"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  # For agents outside the cluster: type LoadBalancer, or the Ingress below.
+  # The amp chart's modules.observability.otlpUrl names it.
+  service:
+    type: ClusterIP
+    port: 4318
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 1Gi
+
+# Writes the data plane's Secrets before every install, upgrade and rollback:
+# runs amp-observability init (image), then kubectl (initJob.image).
+initJob:
+  image:
+    repository: docker.io/alpine/k8s
+    tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pin-compose-images.sh — point the Compose bundle and the Helm chart at
+# pin-compose-images.sh — point the Compose bundle and the Helm charts at
 # released images.
 #
 # Rewrites the AMP image lines in deployments/compose/.env.example, and in
@@ -7,8 +7,10 @@
 # locally built `amp-*:dev` tags to <registry>/<image>:<tag>, and the Helm
 # chart's image (deployments/helm/amp/values.yaml) the same way, so a release
 # bundle and chart run the images published for that release without
-# building anything. A release tree from before the chart (a promotion of an
-# older release candidate) has no chart, and only its bundle is pinned.
+# building anything. The observability data plane's chart
+# (deployments/helm/amp-observability/values.yaml) is pinned too where the
+# tree has it. A release tree from before the chart (a promotion of an older
+# release candidate) has no chart, and only its bundle is pinned.
 #
 # Usage: pin-compose-images.sh <tag> <registry/org>   (run from the repo root)
 #   e.g. pin-compose-images.sh v1.2.0 ghcr.io/wso2
@@ -19,6 +21,7 @@ PREFIX="${2:?usage: pin-compose-images.sh <tag> <registry/org>}"
 ENV_FILE="deployments/compose/.env.example"
 PLANE_ENV_FILE="deployments/compose/observability/.env.example"
 CHART_VALUES="deployments/helm/amp/values.yaml"
+PLANE_CHART_VALUES="deployments/helm/amp-observability/values.yaml"
 
 for f in "$ENV_FILE" "$PLANE_ENV_FILE"; do
     [ -f "$f" ] || { echo "missing $f (run from the repo root)" >&2; exit 1; }
@@ -47,4 +50,14 @@ sed -e "/^image:/,/^[^ ]/ s#^  repository: .*#  repository: ${PREFIX}/amp-api#" 
 mv "$tmp" "$CHART_VALUES"
 [ "$(sed -n '/^image:/,/^[^ ]/p' "$CHART_VALUES" | grep -cE "^  (repository: ${PREFIX}/amp-api|tag: ${TAG})\$")" = 2 ] \
     || { echo "failed to pin the image in $CHART_VALUES" >&2; exit 1; }
+# The observability data plane's chart, where the tree has it.
+if [ -f "$PLANE_CHART_VALUES" ]; then
+    tmp="$(mktemp)"
+    sed -e "/^image:/,/^[^ ]/ s#^  repository: .*#  repository: ${PREFIX}/amp-observability#" \
+        -e "/^image:/,/^[^ ]/ s#^  tag: .*#  tag: ${TAG}#" \
+        "$PLANE_CHART_VALUES" > "$tmp"
+    mv "$tmp" "$PLANE_CHART_VALUES"
+    [ "$(sed -n '/^image:/,/^[^ ]/p' "$PLANE_CHART_VALUES" | grep -cE "^  (repository: ${PREFIX}/amp-observability|tag: ${TAG})\$")" = 2 ] \
+        || { echo "failed to pin the image in $PLANE_CHART_VALUES" >&2; exit 1; }
+fi
 echo "Pinned the Compose bundle and the Helm chart images to ${PREFIX}/*:${TAG}"

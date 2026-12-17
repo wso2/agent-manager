@@ -103,6 +103,14 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
+	publicURL, authorizationServer, err := mcpSettings(config)
+	if err != nil {
+		return err
+	}
+	// Tokens for the MCP server's address are accepted too, as amp-api accepts its own MCP server's.
+	if publicURL != "" {
+		users.Audiences = append(users.Audiences, publicURL+"/mcp")
+	}
 	// With file login, user tokens are checked with amp-api's keys.
 	whose, keysURL := "the identity provider", idp.keysURL
 	if idp == (identityProvider{}) {
@@ -125,9 +133,11 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		}
 	}
 	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
+	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
-		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).Handler(),
+		Addr: cmp.Or(config("query.listen"), defaultListen),
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).
+			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -145,6 +155,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
 	}
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	channel.Handle(obsproto.KindNamesFound, names.Found)
 	go channel.Run(ctx)
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)

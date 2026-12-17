@@ -50,6 +50,10 @@ const (
 	KindKeySign = "key.sign"
 	// KindKeySigned, from the plane, answers a key.sign; its body is a KeySigned.
 	KindKeySigned = "key.signed"
+	// KindNamesLookup, from the plane, asks for a project's and an agent's IDs by name; its body is a NamesLookup.
+	KindNamesLookup = "names.lookup"
+	// KindNamesFound, from amp-api, answers a names.lookup on the same connection; its body is a NamesFound.
+	KindNamesFound = "names.found"
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )

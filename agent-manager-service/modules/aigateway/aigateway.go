@@ -78,7 +78,8 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
-			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
+			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Manages: []string{
@@ -163,6 +164,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
+		gwsvc.NewGatewayEventsService(gw.EventHub)))
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
 	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
 	// from this module, and is told when one is deleted, in the delete's transaction.

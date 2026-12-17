@@ -80,7 +80,9 @@ Then sign in at http://localhost:8080 as `admin` with that password. Every name 
 | Upgrade to a new release | `helm get values amp -n amp -o yaml > my-values.yaml`, then `helm upgrade amp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <new-version> -n amp -f my-values.yaml`; this keeps your settings and takes the new release's defaults, such as its image (`--reuse-values` would keep the old ones) |
 | Remove it | `helm uninstall amp -n amp`; the generated Secrets and the `amp-data` volume stay, so a reinstall keeps the data |
 
-Every value, bringing your own gateway, and the observability module's data plane are in [the chart's README](../deployments/helm/amp/README.md).
+Every value and bringing your own gateway are in [the chart's README](../deployments/helm/amp/README.md).
+
+Each release also publishes a chart for the observability module's data plane, `amp-observability`, at `oci://ghcr.io/wso2/agent-manager/helm-charts/amp-observability`. It runs in another namespace or cluster than Agent Manager: you turn the module on in the product chart, make the data plane's credential once with `amp module credential`, and install the chart with Agent Manager's internal address. [Its README](../deployments/helm/amp-observability/README.md) shows how.
 
 ## Settings
 

@@ -111,6 +111,8 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{
 			modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
 			modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
+			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
+			modkit.EventLLMProviderTemplateDeleted,
 		},
 		Events: []modkit.EventType{
 			{Name: WidgetCreated, Description: "A widget was created."},
@@ -323,6 +325,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	for _, t := range []string{
 		modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
 		modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
+		modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
+		modkit.EventLLMProviderTemplateDeleted,
 	} {
 		rt.Subscribe(t, record)
 	}

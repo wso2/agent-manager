@@ -501,7 +501,6 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
-| `ai_hub:api_portal:check_connection` | config | 1 info | — |
 | `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
 | `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
