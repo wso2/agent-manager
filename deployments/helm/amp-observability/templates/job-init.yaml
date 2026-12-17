@@ -125,14 +125,6 @@ spec:
             - |
               set -eu
               {{- .Files.Get "files/signing-key.sh" | trimSuffix "\n" | nindent 14 }}
-              # exists NAME: whether the Secret is there; any error but
-              # NotFound stops the Job.
-              exists() {
-                if out=$(kubectl get secret "$1" -o name 2>&1); then return 0; fi
-                case "$out" in *NotFound*) return 1 ;; esac
-                echo "$out" >&2
-                exit 1
-              }
               # save NAME DIR: Secret NAME holds DIR's files, created or
               # updated to them.
               save() {
@@ -146,15 +138,21 @@ spec:
               save {{ $s.collector }} collector
               # The signing key every observability-query copy mounts, made
               # once and never replaced: a new key fails every span key
-              # signed before it.
-              if exists {{ $s.signing }}; then
-                echo "kept Secret {{ $s.signing }}"
+              # signed before it. Created only if missing, without reading
+              # the one there.
+              (umask 077 && signing_key /tmp/signing-key.pem)
+              made=0
+              out=$(kubectl create secret generic {{ $s.signing }} --from-file=signing-key.pem=/tmp/signing-key.pem --dry-run=client -o yaml |
+                kubectl label --local -f - {{ $labels }} -o yaml |
+                kubectl create -f - 2>&1) || made=$?
+              rm -f /tmp/signing-key.pem
+              if [ "$made" = 0 ]; then
+                echo "made Secret {{ $s.signing }}"
               else
-                (umask 077 && signing_key /tmp/signing-key.pem)
-                kubectl create secret generic {{ $s.signing }} --from-file=signing-key.pem=/tmp/signing-key.pem --dry-run=client -o yaml |
-                  kubectl label --local -f - {{ $labels }} -o yaml |
-                  kubectl create -f -
-                rm -f /tmp/signing-key.pem
+                case "$out" in
+                  *AlreadyExists*) echo "kept Secret {{ $s.signing }}" ;;
+                  *) echo "$out" >&2; exit 1 ;;
+                esac
               fi
           env:
             # kubectl's cache, on the writable /tmp.

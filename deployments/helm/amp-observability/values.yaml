@@ -45,8 +45,9 @@ agentManager:
 # observability-query's keys URL for the collector.
 config:
   # Agent Manager's public keys, which check signed-in users' tokens with file
-  # sign-in: http://amp.amp.svc:8080/auth/external/jwks.json in the cluster,
-  # or <public URL>/auth/external/jwks.json.
+  # sign-in: <public URL>/auth/external/jwks.json, or, with both in one
+  # cluster, http://amp.amp.svc:8080/auth/external/jwks.json. Whoever answers
+  # there decides which tokens are accepted.
   query.keys-url: ""
   # The console's origin, which may read traces from a browser: Agent
   # Manager's public URL, https://amp.example.com.

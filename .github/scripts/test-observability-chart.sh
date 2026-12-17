@@ -97,10 +97,11 @@ done
 for d in query migrate collector; do
 	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
 done
-check "init: makes the signing key once" grep -q 'if exists amp-observability-signing-key; then' <<<"$init"
+check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
+none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
 check "init: runs amp-observability init" grep -q 'exec amp-observability init /work/out --config /work/observability.yaml' <<<"$init"
 role="$(doc "$def" Role amp-observability-init)"
-check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files, amp-observability-signing-key\]' <<<"$role"
+check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files\]' <<<"$role"
 check "init: its account is a hook" grep -q 'helm.sh/hook-weight: "-10"' <<<"$(doc "$def" ServiceAccount amp-observability-init)"
 
 # The settings init gets: the values' config, with what the chart knows.
@@ -212,6 +213,8 @@ refuses "an issuer that is no URL, with no keys" config.query.keys-url -f "$defa
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp'
 refuses "a keys address with file sign-in's issuer" config.query.key-manager-issuer -f "$defaults" \
 	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys'
+refuses "a password in config" "config.clickhouse.cleaner-password is a password" -f "$defaults" \
+	--set 'config.clickhouse\.cleaner-password=from-a-file'
 refuses "an identity provider beside other issuers, with no keys address" config.query.key-manager-jwks-url -f "$defaults" \
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\,amp-file-auth'
 check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \

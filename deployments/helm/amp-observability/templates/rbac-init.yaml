@@ -1,7 +1,8 @@
 {{- $s := include "obs.secretNames" . | fromYaml -}}
 {{- $f := include "obs.fullname" . -}}
-# The init Job's account: it reads and updates the Secrets it writes, by
-# name, reads your ClickHouse's passwords, and creates the missing Secrets.
+# The init Job's account: it reads and updates the Secrets of files it writes,
+# by name, reads your ClickHouse's passwords, and creates the missing Secrets.
+# It can't read or change the signing key: it only creates it.
 # Hooks, removed once the Job succeeds.
 apiVersion: v1
 kind: ServiceAccount
@@ -27,7 +28,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [{{ $s.query }}, {{ $s.migrate }}, {{ $s.store }}, {{ $s.collector }}, {{ $s.signing }}]
+    resourceNames: [{{ $s.query }}, {{ $s.migrate }}, {{ $s.store }}, {{ $s.collector }}]
     verbs: [get, patch]
   {{- if not .Values.clickhouse.bundled }}
   - apiGroups: [""]

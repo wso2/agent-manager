@@ -73,12 +73,12 @@ The commands below put Agent Manager's release `amp` in namespace `amp` and the 
      --set agentManager.internalUrl=https://amp.amp.svc:9243 \
      --set agentManager.caSecret=amp-ca \
      --set agentManager.credential.existingSecret=observability-query-credential \
-     --set 'config.query\.keys-url=http://amp.amp.svc:8080/auth/external/jwks.json' \
+     --set 'config.query\.keys-url=https://amp.example.com/auth/external/jwks.json' \
      --set 'config.query\.allowed-origins=https://amp.example.com' \
      --wait
    ```
 
-   `<version>` is the Agent Manager release. `query.keys-url` is Agent Manager's public keys, which check signed-in users' tokens; from another cluster, use `https://<Agent Manager's public host>/auth/external/jwks.json`. `query.allowed-origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
+   `<version>` is the Agent Manager release. `query.keys-url` is Agent Manager's public keys at its public host, which check signed-in users' tokens. Use https: whoever answers there decides which tokens are accepted. With both in one cluster, `http://amp.amp.svc:8080/auth/external/jwks.json` also reaches them, without TLS. `query.allowed-origins` is the console's origin, which may read traces from a browser. With your own ClickHouse, leave out `--wait` ([Your own ClickHouse](#your-own-clickhouse)).
 
 5. Check that observability-query connected:
 
@@ -166,7 +166,7 @@ The init Job runs before every install, upgrade and rollback. It runs `amp-obser
 - `<fullname>-query-files`, `-migrate-files`, `-collector-files` and `-store-files`: each reader's settings and its own passwords, and the store's user file and setup SQL. Only the pod that reads a Secret mounts it. With the bundled ClickHouse the passwords are made on the first install and kept: the Job reads them back from these Secrets each time. With your own, they come from `clickhouse.existingSecret`.
 - `<fullname>-signing-key`, the private key observability-query signs agents' span keys with, made once and never replaced. Back it up: a new key makes every span key signed before it fail.
 
-The Job's ServiceAccount may read and update only these Secrets, read `clickhouse.existingSecret`, and create Secrets. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
+The Job's ServiceAccount may read and update only the four Secrets of files, read `clickhouse.existingSecret`, and create Secrets. It can't read or change the signing key: it creates it, and keeps the one there if it already exists. It runs `amp-observability` for `init` and `docker.io/alpine/k8s` for kubectl; for a private registry, set `initJob.image` as well as the other images.
 
 The Secrets do not belong to the release: `helm uninstall` leaves them, and the bundled ClickHouse's volume, so a reinstall keeps the passwords, the signing key and the traces. To start fresh, delete them after the uninstall:
 

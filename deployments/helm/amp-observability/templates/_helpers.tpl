@@ -156,6 +156,9 @@ value to set.
 {{- if or (kindIs "map" $v) (kindIs "slice" $v) -}}
 {{- fail (printf "config.%s is not a single value: each config key is one name with dots, such as query.keys-url, so escape the dots with --set ('config.query\\.keys-url=...')." $k) -}}
 {{- end -}}
+{{- if hasSuffix "password" $k -}}
+{{- fail (printf "config.%s is a password, and no password goes in config: the bundled ClickHouse's are made at install, and your own ClickHouse's are read from clickhouse.existingSecret." $k) -}}
+{{- end -}}
 {{- end -}}
 {{- $owned := dict
   "query.channel-url" "set agentManager.internalUrl"
@@ -206,7 +209,7 @@ value to set.
 {{- fail "config.query.key-manager-jwks-url is set: set config.query.key-manager-issuer to the identity provider's issuer too." -}}
 {{- end -}}
 {{- else if and (eq $providers 0) (not (or (get $set "query.keys-url") (get $set "query.core-host"))) -}}
-{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, http://amp.amp.svc:8080/auth/external/jwks.json in the cluster or <public URL>/auth/external/jwks.json. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
+{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
 {{- else if and (gt $providers 0) (gt (len $issuers) 1) -}}
 {{- fail "config.query.key-manager-issuer names an identity provider and other issuers: set config.query.key-manager-jwks-url to the keys address they share." -}}
 {{- end -}}
