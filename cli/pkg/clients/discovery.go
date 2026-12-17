@@ -144,9 +144,7 @@ func insertWellKnown(issuer, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.Path = "/.well-known/" + name + strings.TrimRight(u.Path, "/")
-	u.RawPath = ""
-	return u.String(), nil
+	return withEscapedPath(u, "/.well-known/"+name+strings.TrimRight(u.EscapedPath(), "/"))
 }
 
 // joinWellKnown appends the well-known segment to base's path, the layout of
@@ -156,7 +154,17 @@ func joinWellKnown(base, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/.well-known/" + name
+	return withEscapedPath(u, strings.TrimRight(u.EscapedPath(), "/")+"/.well-known/"+name)
+}
+
+// withEscapedPath sets u's path from its escaped form, so an encoded segment
+// of the issuer's path such as %2F reaches the server still encoded.
+func withEscapedPath(u *url.URL, escaped string) (string, error) {
+	path, err := url.PathUnescape(escaped)
+	if err != nil {
+		return "", err
+	}
+	u.Path, u.RawPath = path, escaped
 	return u.String(), nil
 }
 

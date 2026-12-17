@@ -122,6 +122,9 @@ func TestDiscoverAuthorizationServerMetadataErrors(t *testing.T) {
 	}
 }
 
+// TestDiscoverAuthorizationServerLocations checks that login finds providers
+// that publish RFC 8414 or only OpenID Connect metadata, with or without a
+// path in the issuer.
 func TestDiscoverAuthorizationServerLocations(t *testing.T) {
 	for name, tc := range map[string]struct {
 		issuerPath string
@@ -183,6 +186,8 @@ func TestDiscoverAuthorizationServerLocations(t *testing.T) {
 	}
 }
 
+// TestDiscoverRejectsMetadataForAnotherIssuer checks that a metadata document
+// cannot send the login to endpoints of an issuer AMP did not advertise.
 func TestDiscoverRejectsMetadataForAnotherIssuer(t *testing.T) {
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -203,12 +208,15 @@ func TestDiscoverRejectsMetadataForAnotherIssuer(t *testing.T) {
 	}
 }
 
+// TestInsertWellKnown checks the RFC 8414 §3.1 URL layout, and that an
+// encoded segment of the issuer's path stays encoded.
 func TestInsertWellKnown(t *testing.T) {
 	for issuer, want := range map[string]string{
 		"https://idp.example":            "https://idp.example/.well-known/oauth-authorization-server",
 		"https://idp.example/":           "https://idp.example/.well-known/oauth-authorization-server",
 		"https://idp.example/realms/amp": "https://idp.example/.well-known/oauth-authorization-server/realms/amp",
 		"https://idp.example/tenant/v2/": "https://idp.example/.well-known/oauth-authorization-server/tenant/v2",
+		"https://idp.example/a%2Fb":      "https://idp.example/.well-known/oauth-authorization-server/a%2Fb",
 	} {
 		got, err := insertWellKnown(issuer, "oauth-authorization-server")
 		if err != nil {
@@ -217,5 +225,17 @@ func TestInsertWellKnown(t *testing.T) {
 		if got != want {
 			t.Errorf("insertWellKnown(%q) = %q, want %q", issuer, got, want)
 		}
+	}
+}
+
+// TestJoinWellKnownKeepsEscapedPath checks that the OpenID Connect location
+// keeps an encoded segment of the issuer's path encoded.
+func TestJoinWellKnownKeepsEscapedPath(t *testing.T) {
+	got, err := joinWellKnown("https://idp.example/a%2Fb/", "openid-configuration")
+	if err != nil {
+		t.Fatalf("joinWellKnown() error = %v", err)
+	}
+	if want := "https://idp.example/a%2Fb/.well-known/openid-configuration"; got != want {
+		t.Errorf("joinWellKnown() = %q, want %q", got, want)
 	}
 }
