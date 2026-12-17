@@ -110,7 +110,10 @@ function IdentityEditForm({
     agent.identity ?? { source: "trusted_idp", issuer: "", claims: [] },
   );
   const [initial] = useState(() => snapshot(agent.identity));
-  const dirty = agent.identity
+  // What the draft started from decides how it is compared, not the latest agent read: a refresh
+  // that finds an identity another session saved must not turn an untouched setup into a change.
+  const [started] = useState(() => !!agent.identity);
+  const dirty = started
     ? snapshot(identity) !== initial
     : identity.claims.some((row) => row.value.trim() !== "");
   const [ready, setReady] = useState(false);

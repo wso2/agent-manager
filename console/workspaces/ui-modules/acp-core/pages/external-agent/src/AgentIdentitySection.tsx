@@ -84,8 +84,9 @@ export function AgentIdentitySection({
   useEffect(() => {
     onValidityChange?.(valid);
   }, [valid, onValidityChange]);
-  // The identity is the identity provider's issuer and claims, keeping the values already typed for
-  // claims it shares.
+  // The identity is the identity provider's issuer and claims. The values already typed are kept
+  // for the claims it shares only while the issuer is the one they were typed for: another
+  // issuer's values are not the agent's there, and are asked for again.
   useEffect(() => {
     if (!available || !provider?.issuer || current) return;
     onChange({
@@ -93,7 +94,10 @@ export function AgentIdentitySection({
       issuer: provider.issuer,
       claims: claimNames.map((claim) => ({
         claim,
-        value: value.claims.find((row) => row.claim === claim)?.value ?? "",
+        value:
+          value.issuer === provider.issuer
+            ? (value.claims.find((row) => row.claim === claim)?.value ?? "")
+            : "",
       })),
     });
   });

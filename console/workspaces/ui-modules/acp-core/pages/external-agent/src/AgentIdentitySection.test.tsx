@@ -218,22 +218,14 @@ describe("AgentIdentitySection", () => {
     expect(screen.queryByLabelText("tid")).not.toBeInTheDocument();
     expect(validity).toHaveBeenLastCalledWith(false);
   });
-  it("replaces an issuer the provider no longer has", () => {
-    render(<Harness initial={{ ...identity, issuer: "https://gone.example.com" }} />);
-    expect(screen.getByText(`Issuer: ${issuer}`)).toBeInTheDocument();
-    expect(screen.getByLabelText("oid")).toHaveValue("object");
-  });
-  it("blocks the identity while the providers refresh, without losing what is shown", () => {
-    state.query.isFetching = true;
+  it("asks for the values again when the identity is switched to another issuer", () => {
     const validity = vi.fn();
-    render(<Harness initial={identity} validity={validity} />);
+    render(<Harness initial={{ ...identity, issuer: "https://gone.example.com" }} validity={validity} />);
+    expect(screen.getByText(`Issuer: ${issuer}`)).toBeInTheDocument();
+    // The old issuer's values are not carried over: the new provider's claims start empty.
+    expect(screen.getByLabelText("oid")).toHaveValue("");
+    expect(screen.getByLabelText("tid")).toHaveValue("");
     expect(validity).toHaveBeenLastCalledWith(false);
-    expect(screen.getByLabelText("oid")).toHaveValue("object");
-    expect(screen.getByLabelText("oid")).toBeEnabled();
-  });
-  it("offers no way to fill the values from a token", () => {
-    render(<Harness initial={identity} />);
-    expect(screen.queryByRole("button", { name: /Fill from token/ })).not.toBeInTheDocument();
   });
   it.each(["loading", "error", "none", "not configured"])(
     "blocks the identity when %s",

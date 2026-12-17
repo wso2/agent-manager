@@ -274,6 +274,16 @@ describe("External identity view and edit", () => {
       claims: [{ claim: "sub", value: "updated" }],
     });
   });
+  it("does not count an untouched setup as a change when the agent is read again", () => {
+    h.agent!.identity = undefined;
+    const { rerender } = page(true);
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    // Another session saved an identity: the read has one, the draft is still the untouched setup.
+    h.agent = { ...h.agent!, identity } as AgentResponse;
+    rerender(pageElement(true));
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
   it("cancels without a write", () => {
     page(true);
     fireEvent.click(screen.getByRole("button", { name: "Change identity" }));
