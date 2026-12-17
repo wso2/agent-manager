@@ -30,14 +30,9 @@ import {
   SETUP_AGENT_SEARCH_PARAM,
 } from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
-import {
-  absoluteRouteMap,
-  OrgProjPathParams,
-  type AgentExternalIdentity,
-} from "@agent-management-platform/types";
+import { absoluteRouteMap, OrgProjPathParams } from "@agent-management-platform/types";
 import { useCreateAgent } from "@agent-management-platform/api-client";
 import { ExternalAgentForm } from "./ExternalAgentForm";
-import { AgentIdentitySection } from "./AgentIdentitySection";
 
 export const ExternalAgentFlow: React.FC = () => {
   const navigate = useNavigate();
@@ -51,24 +46,12 @@ export const ExternalAgentFlow: React.FC = () => {
     displayName: "",
     description: "",
   });
-  const [identityReady, setIdentityReady] = useState(true);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const isDirty = Boolean(
     formData.displayName ||
       formData.description ||
       formData.name ||
-      formData.identity ||
       Object.keys(formData.labels ?? {}).length,
-  );
-  const changeIdentity = useCallback(
-    (identity: AgentExternalIdentity | undefined) => {
-      if (identity && identity.source !== "trusted_idp") return;
-      setFormData((previous) => ({
-        ...previous,
-        identity: identity ? { ...identity, source: "trusted_idp" } : undefined,
-      }));
-    },
-    [],
   );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const { returnTo, wizardState } = useAgentWizardReturn();
@@ -115,9 +98,9 @@ export const ExternalAgentFlow: React.FC = () => {
 
   const handleConnect = useCallback(() => {
     setAttemptedSubmit(true);
-    if (!validateForm(formData) || !identityReady) return;
+    if (!validateForm(formData)) return;
     onSubmit(formData);
-  }, [validateForm, formData, onSubmit, identityReady]);
+  }, [validateForm, formData, onSubmit]);
 
 
 
@@ -139,14 +122,6 @@ export const ExternalAgentFlow: React.FC = () => {
           validateField={validateField}
         />
 
-        <AgentIdentitySection
-          value={formData.identity}
-          onChange={changeIdentity}
-          error={errors.identity}
-          disabled={isPending}
-          onValidityChange={setIdentityReady}
-        />
-
         {!!error && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {error instanceof Error ? error.message : "Failed to register agent"}
@@ -158,7 +133,7 @@ export const ExternalAgentFlow: React.FC = () => {
           isPending={isPending}
           onCancel={handleCancel}
           onSubmit={handleConnect}
-          isNameEmpty={!formData.name.trim() || !identityReady}
+          isNameEmpty={!formData.name.trim()}
         />
       </Form.Stack>
     </PageLayout>

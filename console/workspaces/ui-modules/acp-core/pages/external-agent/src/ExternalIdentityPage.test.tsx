@@ -73,22 +73,21 @@ vi.mock("./AgentIdentitySection", () => ({
   AgentIdentitySection: ({
     value,
     onChange,
-    locked,
     onValidityChange,
   }: {
-    value?: AgentExternalIdentity;
-    locked?: boolean;
-    onChange: (v: AgentExternalIdentity | undefined) => void;
+    value: AgentExternalIdentity;
+    onChange: (v: AgentExternalIdentity) => void;
     onValidityChange: (v: boolean) => void;
   }) => {
     useEffect(() => onValidityChange(true), [onValidityChange]);
     return (
       <>
-        <span>{locked ? "removal locked" : "removal allowed"}</span>
+        <span>{value.issuer ? `issuer ${value.issuer}` : "no issuer yet"}</span>
         <button
           onClick={() =>
             onChange({
-              ...value!,
+              ...value,
+              issuer: value.issuer || "https://configured.example.com",
               claims: [{ claim: "sub", value: " updated " }],
             })
           }
@@ -257,9 +256,23 @@ describe("External identity view and edit", () => {
     });
     expect(h.guard).toHaveBeenLastCalledWith(true);
   });
-  it("does not allow removing a saved identity", () => {
+  it("sets an agent without an identity up from an empty one, and saves it", async () => {
+    h.agent!.identity = undefined;
     page(true);
-    expect(screen.getByText("removal locked")).toBeInTheDocument();
+    expect(screen.getByText("Configure agent identity")).toBeInTheDocument();
+    expect(screen.getByText("no issuer yet")).toBeInTheDocument();
+    // Nothing typed yet: nothing to save, and nothing lost by leaving.
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "Change identity" }));
+    expect(h.guard).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
+    expect(h.save.mock.calls[0][0].body.identity).toEqual({
+      source: "trusted_idp",
+      issuer: "https://configured.example.com",
+      claims: [{ claim: "sub", value: "updated" }],
+    });
   });
   it("cancels without a write", () => {
     page(true);

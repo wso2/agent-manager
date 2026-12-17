@@ -17,31 +17,18 @@
  */
 
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  FormControlLabel,
-  Stack,
-  Typography,
-} from "@wso2/oxygen-ui";
+import { Alert, Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { DrawerContent, DrawerHeader, DrawerWrapper, TextInput } from "@agent-management-platform/views";
 import { IdCard } from "@wso2/oxygen-ui-icons-react";
-import {
-  AGENT_IDENTITY_LIMITS,
-  type AgentExternalIdentity,
-} from "@agent-management-platform/types";
-import {
-  decodeIdentityToken,
-  IDENTITY_TOKEN_LIMIT,
-  SUGGESTED_IDENTITY_CLAIMS,
-} from "./identityToken";
+import type { AgentExternalIdentity } from "@agent-management-platform/types";
+import { decodeIdentityToken, IDENTITY_TOKEN_LIMIT } from "./identityToken";
 
 export interface FillFromTokenDrawerProps {
   open: boolean;
   canApply: boolean;
   issuer: string;
+  /** The claims the identity provider identifies an agent by; the token supplies their values. */
+  claimNames: string[];
   onClose: () => void;
   onApply: (claims: AgentExternalIdentity["claims"]) => void;
 }
@@ -55,14 +42,18 @@ export function FillFromTokenDrawer(props: FillFromTokenDrawerProps) {
   );
 }
 
-function TokenContents({ issuer, onClose, onApply, canApply }: FillFromTokenDrawerProps) {
+function TokenContents({
+  issuer,
+  claimNames,
+  onClose,
+  onApply,
+  canApply,
+}: FillFromTokenDrawerProps) {
   const [token, setToken] = useState("");
   const [claims, setClaims] = useState<AgentExternalIdentity["claims"]>([]);
-  const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const clearResults = () => {
     setClaims([]);
-    setSelected([]);
     setError("");
   };
   const close = () => {
@@ -75,22 +66,27 @@ function TokenContents({ issuer, onClose, onApply, canApply }: FillFromTokenDraw
     const timer = window.setTimeout(() => {
       try {
         const result = decodeIdentityToken(token, issuer);
-        setClaims(result);
-        if (!result.length)
-          setError("No eligible string claims were found. Enter identifying claims manually.");
+        const missing = claimNames.filter((name) => !result.some((row) => row.claim === name));
+        if (missing.length) {
+          setError(`The token has no usable ${missing.join(", ")} claim. Enter the values manually.`);
+        } else {
+          setClaims(
+            claimNames.flatMap((name) => result.filter((row) => row.claim === name).slice(0, 1)),
+          );
+        }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Could not decode this token.");
       }
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [token, issuer]);
+  }, [token, issuer, claimNames]);
   return (
     <>
       <DrawerHeader icon={<IdCard size={24} />} title="Fill from token" onClose={close} />
       <DrawerContent>
       <Stack spacing={2}>
         <Alert severity="info">
-          Decoded locally in your browser. The signature is not verified. Only selected identifying
+          Decoded locally in your browser. The signature is not verified. Only the identifying
           claims are copied; the token is never sent or stored.
         </Alert>
         <TextInput
@@ -99,7 +95,7 @@ function TokenContents({ issuer, onClose, onApply, canApply }: FillFromTokenDraw
           multiline
           minRows={4}
           value={token}
-          placeholder="Paste a JWT to inspect its identifying claims"
+          placeholder="Paste a JWT to read its identifying claims"
           maxLength={IDENTITY_TOKEN_LIMIT}
           hideCharacterCount
           autoComplete="off"
@@ -112,50 +108,25 @@ function TokenContents({ issuer, onClose, onApply, canApply }: FillFromTokenDraw
         {claims.length > 0 && (
           <>
             <Typography>
-              Select 1–{AGENT_IDENTITY_LIMITS.claims} claims. All selected claims must match to
-              identify this agent.
+              The token carries these values for this identity provider&apos;s claims.
             </Typography>
             {claims.map((row) => (
-              <FormControlLabel
-                key={row.claim}
-                control={
-                  <Checkbox
-                    checked={selected.includes(row.claim)}
-                    disabled={
-                      selected.length >= AGENT_IDENTITY_LIMITS.claims &&
-                      !selected.includes(row.claim)
-                    }
-                    onChange={(_, checked) =>
-                      setSelected(
-                        checked
-                          ? [...selected, row.claim]
-                          : selected.filter((name) => name !== row.claim),
-                      )
-                    }
-                  />
-                }
-                label={
-                  <Box sx={{ overflowWrap: "anywhere" }}>
-                    {row.claim}: {row.value}
-                    {SUGGESTED_IDENTITY_CLAIMS.includes(row.claim) ? " (suggested)" : ""}
-                  </Box>
-                }
-              />
+              <Box key={row.claim} sx={{ overflowWrap: "anywhere" }}>
+                {row.claim}: {row.value}
+              </Box>
             ))}
           </>
         )}
         <Stack direction="row" spacing={1} justifyContent="flex-end">
           <Button
             variant="contained"
-            disabled={
-              !canApply || !selected.length || selected.length > AGENT_IDENTITY_LIMITS.claims
-            }
+            disabled={!canApply || claims.length === 0}
             onClick={() => {
-              onApply(claims.filter((row) => selected.includes(row.claim)));
+              onApply(claims);
               close();
             }}
           >
-            Use selected claims
+            Use these values
           </Button>
         </Stack>
       </Stack>

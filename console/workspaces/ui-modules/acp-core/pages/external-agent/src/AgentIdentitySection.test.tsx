@@ -17,19 +17,15 @@
  */
 
 import { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentExternalIdentity } from "@agent-management-platform/types";
 import { AgentIdentitySection } from "./AgentIdentitySection";
 const state = vi.hoisted(() => ({
-  installed: true as boolean | undefined,
   options: [] as unknown[],
   query: {
     data: {
-      list: [
-        { displayName: "Example", issuer: "https://idp.example.com" },
-        { displayName: "Duplicate", issuer: "https://idp.example.com" },
-      ],
+      list: [] as unknown[],
     },
     isLoading: false,
     isFetching: false,
@@ -51,7 +47,6 @@ vi.mock("@agent-management-platform/views", () => ({
     open ? <div>{children}</div> : null,
   DrawerHeader: () => null,
   DrawerContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  useIsUIModuleInstalled: () => state.installed,
   StateNotice: ({
     title,
     description,
@@ -119,13 +114,19 @@ vi.mock("@wso2/oxygen-ui", async (original) => ({
     </option>
   ),
 }));
+const issuer = "https://idp.example.com";
+const entra = { displayName: "Entra", issuer, agentId: { enabled: true, claims: ["oid", "tid"] } };
+const blank: AgentExternalIdentity = { source: "trusted_idp", issuer: "", claims: [] };
 const identity: AgentExternalIdentity = {
   source: "trusted_idp",
-  issuer: "https://idp.example.com",
-  claims: [{ claim: "sub", value: "agent" }],
+  issuer,
+  claims: [
+    { claim: "oid", value: "object" },
+    { claim: "tid", value: "tenant" },
+  ],
 };
 function Harness({
-  initial,
+  initial = blank,
   validity = vi.fn(),
   disabled = false,
 }: {
@@ -144,72 +145,41 @@ function Harness({
   );
 }
 beforeEach(() => {
-  state.installed = true;
   state.options = [];
   state.query.isLoading = false;
   state.query.isFetching = false;
   state.query.error = null;
-  state.query.data.list = [
-    { displayName: "Example", issuer: identity.issuer },
-    { displayName: "Duplicate", issuer: identity.issuer },
-  ];
+  state.query.data.list = [entra];
   vi.clearAllMocks();
 });
 describe("AgentIdentitySection", () => {
-  it("preserves legacy off state, defaults on, and reports validity", () => {
+  it("shows the configured identity provider and asks only for the claim values", () => {
     const validity = vi.fn();
     render(<Harness validity={validity} />);
-    expect(validity).toHaveBeenLastCalledWith(true);
-    fireEvent.click(screen.getByRole("switch"));
-    expect(screen.getByLabelText("Claim 1")).toHaveValue("sub");
-    expect(screen.getByLabelText("Value 1")).toHaveValue("");
+    expect(screen.getByText("Entra")).toBeInTheDocument();
+    expect(screen.getByText(`Issuer: ${issuer}`)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Identity provider")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Identity mode/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("oid")).toHaveValue("");
+    expect(screen.getByLabelText("tid")).toHaveValue("");
     expect(validity).toHaveBeenLastCalledWith(false);
-    expect(
-      screen.queryByText(/unique identifying claims/),
-    ).not.toBeInTheDocument();
-    expect(
-      within(
-        screen.getByRole("group", { name: "Identifying claims" }),
-      ).getByRole("button", { name: "Fill from token" }),
-    ).toBeInTheDocument();
-    fireEvent.blur(screen.getByLabelText("Value 1"));
-    expect(screen.getByText(/unique identifying claims/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Identity provider"), {
-      target: { value: identity.issuer },
-    });
-    fireEvent.change(screen.getByLabelText("Value 1"), {
-      target: { value: "agent" },
-    });
+    expect(screen.queryByText(/Enter a value for every claim/)).not.toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText("oid"));
+    expect(screen.getByText(/Enter a value for every claim/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("oid"), { target: { value: "object" } });
+    fireEvent.change(screen.getByLabelText("tid"), { target: { value: "tenant" } });
     expect(validity).toHaveBeenLastCalledWith(true);
-    expect(
-      screen.queryByText(/unique identifying claims/),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch"));
-    expect(validity).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText(/Enter a value for every claim/)).not.toBeInTheDocument();
   });
-  it("uses compact icon controls and resets interaction errors when re-enabled", () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByRole("switch"));
-    expect(
-      screen.getByRole("button", { name: "Add claim" }),
-    ).toHaveTextContent("Add claim");
-    expect(
-      screen.getByRole("button", { name: "Remove claim 1" }),
-    ).not.toHaveTextContent("Remove");
-    fireEvent.blur(screen.getByLabelText("Value 1"));
-    expect(screen.getByText(/unique identifying claims/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("switch"));
-    fireEvent.click(screen.getByRole("switch"));
-    expect(screen.getByLabelText("Claim 1")).toHaveValue("sub");
-    expect(
-      screen.queryByText(/unique identifying claims/),
-    ).not.toBeInTheDocument();
-  });
-  it("loads identity providers only while identity is on", () => {
-    render(<Harness />);
-    expect(state.options[state.options.length - 1]).toEqual({ enabled: false });
-    fireEvent.click(screen.getByRole("switch"));
-    expect(state.options[state.options.length - 1]).toEqual({ enabled: true });
+  it("has no controls to add, rename or remove claims", () => {
+    render(<Harness initial={identity} />);
+    expect(screen.queryByRole("button", { name: /Add claim|Remove claim/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Claim \d/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("textbox").map((box) => box.getAttribute("value"))).toEqual([
+      "object",
+      "tenant",
+    ]);
   });
   it("keeps the token drawer mounted during a provider refresh", () => {
     const { rerender } = render(<Harness initial={identity} />);
@@ -221,114 +191,85 @@ describe("AgentIdentitySection", () => {
     rerender(<Harness initial={identity} />);
     expect(screen.getByLabelText("Token")).toHaveValue("pasted token");
   });
-  it("does not offer a provider whose issuer an agent identity cannot use", () => {
+  it("uses only a provider configured for AgentID whose issuer an identity can use", () => {
     state.query.data.list = [
-      { displayName: "Example", issuer: identity.issuer },
-      { displayName: "With query", issuer: "https://idp.example.com?tenant=a" },
+      { displayName: "Not enabled", issuer: "https://off.example.com" },
+      { displayName: "Turned off", issuer: "https://off2.example.com", agentId: { enabled: false } },
+      {
+        displayName: "With query",
+        issuer: "https://idp.example.com?tenant=a",
+        agentId: { enabled: true, claims: ["sub"] },
+      },
+      entra,
     ];
-    render(<Harness initial={identity} />);
-    expect(screen.getByRole("option", { name: "Example" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: "With query" }),
-    ).not.toBeInTheDocument();
+    render(<Harness />);
+    expect(screen.getByText("Entra")).toBeInTheDocument();
+    expect(screen.queryByText(/Not enabled|Turned off|With query/)).not.toBeInTheDocument();
   });
-  it("deduplicates exact issuers, excludes Thunder and disables future modes", () => {
-    render(<Harness initial={identity} />);
-    expect(
-      screen.queryByRole("option", { name: /Duplicate|Thunder/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("option", { name: /ACP managed/ })).toBeDisabled();
-    expect(
-      screen.getByRole("option", { name: /Identity only/ }),
-    ).toBeDisabled();
-    expect(screen.getByText(`Issuer: ${identity.issuer}`)).toBeInTheDocument();
-  });
-  it("adds, validates, and removes rows up to ten", () => {
+  it("takes the provider's issuer and claims, keeping the values they share", () => {
+    state.query.data.list = [{ ...entra, agentId: { enabled: true, claims: ["oid", "sub"] } }];
     const validity = vi.fn();
     render(<Harness initial={identity} validity={validity} />);
-    fireEvent.click(screen.getByRole("button", { name: "Add claim" }));
-    fireEvent.change(screen.getByLabelText("Claim 2"), {
-      target: { value: "sub" },
-    });
-    fireEvent.change(screen.getByLabelText("Value 2"), {
-      target: { value: "other" },
-    });
+    expect(screen.getByLabelText("oid")).toHaveValue("object");
+    expect(screen.getByLabelText("sub")).toHaveValue("");
+    expect(screen.queryByLabelText("tid")).not.toBeInTheDocument();
     expect(validity).toHaveBeenLastCalledWith(false);
-    fireEvent.change(screen.getByLabelText("Claim 2"), {
-      target: { value: "oid" },
-    });
-    expect(validity).toHaveBeenLastCalledWith(true);
-    for (let i = 2; i < 10; i++)
-      fireEvent.click(screen.getByRole("button", { name: "Add claim" }));
-    expect(screen.getByRole("button", { name: "Add claim" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Remove claim 10" }));
-    expect(screen.getByRole("button", { name: "Add claim" })).toBeEnabled();
   });
-  it.each([
-    "loading",
-    "detecting",
-    "error",
-    "empty",
-    "stale",
-    "off",
-    "refreshing",
-  ])("blocks enabled identity when %s", (mode) => {
-    if (mode === "loading") state.query.isLoading = true;
-    if (mode === "detecting") state.installed = undefined;
-    if (mode === "error") state.query.error = new Error("unavailable");
-    if (mode === "empty") state.query.data.list = [];
-    if (mode === "stale")
-      state.query.data.list = [
-        { displayName: "Other", issuer: identity.issuer + "/" },
-      ];
-    if (mode === "off") state.installed = false;
-    if (mode === "refreshing") state.query.isFetching = true;
+  it("replaces an issuer the provider no longer has", () => {
+    render(<Harness initial={{ ...identity, issuer: "https://gone.example.com" }} />);
+    expect(screen.getByText(`Issuer: ${issuer}`)).toBeInTheDocument();
+    expect(screen.getByLabelText("oid")).toHaveValue("object");
+  });
+  it("blocks the identity while the providers refresh, without losing what is shown", () => {
+    state.query.isFetching = true;
     const validity = vi.fn();
     render(<Harness initial={identity} validity={validity} />);
     expect(validity).toHaveBeenLastCalledWith(false);
-    expect(
-      screen.getByRole("button", { name: "Fill from token" }),
-    ).toBeDisabled();
-    if (["error", "empty", "stale"].includes(mode)) {
-      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-      expect(state.query.refetch).toHaveBeenCalledOnce();
-    }
-    if (["loading", "detecting", "refreshing"].includes(mode))
-      expect(
-        screen.getByLabelText("Loading identity providers"),
-      ).toBeInTheDocument();
-    expect(screen.getByText(`Issuer: ${identity.issuer}`)).toBeInTheDocument();
+    expect(screen.getByLabelText("oid")).toHaveValue("object");
+    expect(screen.getByRole("button", { name: "Fill from token" })).toBeDisabled();
   });
-  it("accepts 256 Unicode characters and guards the next character without a native value cap", () => {
+  it.each(["loading", "error", "none", "not configured"])(
+    "blocks the identity when %s",
+    (mode) => {
+      if (mode === "loading") state.query.isLoading = true;
+      if (mode === "error") state.query.error = new Error("unavailable");
+      if (mode === "none") state.query.data.list = [];
+      if (mode === "not configured") state.query.data.list = [{ displayName: "Entra", issuer }];
+      const validity = vi.fn();
+      render(<Harness initial={identity} validity={validity} />);
+      expect(validity).toHaveBeenLastCalledWith(false);
+      expect(screen.queryByLabelText("oid")).not.toBeInTheDocument();
+      if (["error", "none", "not configured"].includes(mode)) {
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+        expect(state.query.refetch).toHaveBeenCalledOnce();
+      }
+      if (mode === "none" || mode === "not configured")
+        expect(screen.getByText("No identity provider is configured for AgentID")).toBeInTheDocument();
+      if (mode === "loading")
+        expect(screen.getByLabelText("Loading identity providers")).toBeInTheDocument();
+    },
+  );
+  it("guards the value length without a native cap, counting characters", () => {
     render(<Harness initial={identity} />);
-    const input = screen.getByLabelText("Value 1");
+    const input = screen.getByLabelText("oid");
     const boundary = "😀".repeat(256);
     expect(input).not.toHaveAttribute("maxlength");
-    expect(screen.getByLabelText("Claim 1")).toHaveAttribute(
-      "maxlength",
-      "100",
-    );
     fireEvent.change(input, { target: { value: boundary } });
     expect(input).toHaveValue(boundary);
     fireEvent.change(input, { target: { value: boundary + "😀" } });
     expect(input).toHaveValue(boundary);
   });
-  it("keeps off valid without providers and respects disabled", () => {
-    state.installed = false;
-    const validity = vi.fn();
-    const { rerender } = render(<Harness validity={validity} />);
-    expect(validity).toHaveBeenLastCalledWith(true);
-    rerender(
+  it("respects disabled and shows a server error", () => {
+    render(
       <AgentIdentitySection
         value={identity}
         onChange={vi.fn()}
         disabled
-        error="Identity rejected"
+        error="Another agent already uses this identity"
       />,
     );
-    expect(screen.getByRole("switch")).toBeDisabled();
-    expect(screen.getByLabelText("Claim 1")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add claim" })).toBeDisabled();
-    expect(screen.getByText("Identity rejected")).toBeInTheDocument();
+    expect(screen.getByLabelText("oid")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fill from token" })).toBeDisabled();
+    expect(screen.getByText("Another agent already uses this identity")).toBeInTheDocument();
   });
 });
