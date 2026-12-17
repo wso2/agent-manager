@@ -28,9 +28,9 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // gatewayKeysTable holds the gateway keys' public halves in the plane's own database.
@@ -110,11 +110,11 @@ func (s *Signer) SignGatewayKey(ctx context.Context, k GatewayKey) (string, erro
 		return "", err
 	}
 	row := gatewayKeyRow{ID: k.ID, OrgID: org, GatewayID: gateway, CreatedAt: now, PublicKey: string(b)}
-	res := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
-	if res.Error != nil {
-		return "", fmt.Errorf("saving a gateway key's public half: %w", res.Error)
+	inserted, err := dbx.InsertIfAbsent(s.db.WithContext(ctx), &row)
+	if err != nil {
+		return "", fmt.Errorf("saving a gateway key's public half: %w", err)
 	}
-	if res.RowsAffected == 0 {
+	if !inserted {
 		return "", fmt.Errorf("gateway key %s was signed before", k.ID)
 	}
 	return signed, nil
