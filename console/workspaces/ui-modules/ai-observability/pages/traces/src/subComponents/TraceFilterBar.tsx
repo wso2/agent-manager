@@ -150,16 +150,17 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
     <>
       {/* Trace ID search holds the left corner. Filters and the list tools hold the right,
           and the chips sit just left of Filters, wrapping leftwards onto more lines when
-          they don't fit, so neither end moves. */}
+          they don't fit, so neither end moves. On narrower screens the row wraps, with the
+          chips on a line of their own below. */}
       <Stack
         direction="row"
         spacing={1}
         useFlexGap
         alignItems="flex-start"
-        sx={{ mb: 2, minWidth: 0 }}
+        sx={{ mb: 2, minWidth: 0, flexWrap: { xs: "wrap", lg: "nowrap" } }}
       >
         {onTraceSearch && (
-          <Box sx={{ flexShrink: 0 }}>
+          <Box sx={{ flexShrink: 0, maxWidth: "100%" }}>
             <TraceIdSearch onSearch={onTraceSearch} />
           </Box>
         )}
@@ -169,8 +170,14 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           useFlexGap
           flexWrap="wrap"
           alignItems="center"
-          justifyContent="flex-end"
-          sx={{ flex: 1, minWidth: 0, minHeight: 40 }}
+          sx={{
+            flex: { xs: "1 1 100%", lg: 1 },
+            order: { xs: 1, lg: 0 },
+            justifyContent: { xs: "flex-start", lg: "flex-end" },
+            minWidth: 0,
+            minHeight: { xs: 0, lg: 40 },
+            "&:empty": { display: { xs: "none", lg: "flex" } },
+          }}
         >
           {chips.filter((c) => !c.fixed).length >= 2 && (
             <Button size="small" variant="text" onClick={clearAll}>
@@ -191,7 +198,7 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           spacing={1}
           useFlexGap
           alignItems="center"
-          sx={{ flexShrink: 0, minHeight: 40 }}
+          sx={{ flexShrink: 0, minHeight: 40, ml: "auto" }}
         >
           <Button
             ref={setFiltersButton}

@@ -250,11 +250,13 @@ export function ScoreCards({ label, values, layout = "grid" }: ScoreCardsProps) 
           py: 0.75,
           minHeight: 48,
           display: "flex",
-          alignItems: "center",
           ...(row ? { overflowX: "auto" } : { maxHeight: 112, overflowY: "auto" }),
         }}
       >
         <Stack
+          // Auto margins centre the list but give way once it overflows; alignItems on the
+          // card would push the first line, the lowest scores, out of scrolling reach.
+          sx={{ my: "auto" }}
           role="list"
           aria-label={label}
           direction="row"

@@ -29,17 +29,6 @@ import { useEntityCost } from "./EntityCostPanel";
 
 const agentNav = absoluteRouteMap.children.org.children.projects.children.agents.children;
 
-/** This month against last, as "+21% vs last month"; nothing to compare without last month. */
-export function monthOverMonth(current: number, last: number) {
-  if (last <= 0) return null;
-  const change = Math.round(((current - last) / last) * 100);
-  return {
-    label: `${change > 0 ? "+" : ""}${change}% vs last month`,
-    // More spend reads as a warning, less as good news.
-    color: change > 0 ? "warning.main" : change < 0 ? "success.main" : "text.secondary",
-  };
-}
-
 /** A figure under its label; the lead one large, the others small. */
 function Figure({
   label,
@@ -73,15 +62,14 @@ function Figure({
 }
 
 /**
- * The agent overview's Cost section: the agent's LLM cost this month so far, with its
- * change from last month, then last month and the three kept months; linking to the
- * agent's Cost tab. A section of the overview's side column, whose card it sits in.
+ * The agent overview's Cost section: the agent's LLM cost this month so far, then last
+ * month and the three kept months; linking to the agent's Cost tab. A section of the
+ * overview's side column, whose card it sits in.
  */
 export function AgentOverviewCostPanel({ orgId, projectId, agentId }: AgentOverviewPanelProps) {
   // The agent as cost names it: names are unique only per project.
   const cost = useEntityCost(orgId, `agent:${projectId}/${agentId}`);
   const href = generatePath(agentNav.costManagement.path, { orgId, projectId, agentId });
-  const change = monthOverMonth(cost.current, cost.last);
   return (
     <Box>
       <OverviewCardHeader title="Cost" icon={CircleDollarSign} actionHref={href} />
@@ -91,19 +79,14 @@ export function AgentOverviewCostPanel({ orgId, projectId, agentId }: AgentOverv
         </Typography>
       ) : (
         <Stack spacing={1.5} mt={1}>
-          <Stack direction="row" spacing={1.5} alignItems="flex-end" flexWrap="wrap" useFlexGap>
-            <Figure
-              label="This month"
-              value={formatUsdCents(cost.current)}
-              loading={cost.isLoading}
-              lead
-            />
-            {change && !cost.isLoading && (
-              <Typography variant="caption" color={change.color} sx={{ pb: 0.75 }}>
-                {change.label}
-              </Typography>
-            )}
-          </Stack>
+          {/* No change from last month: costs come as monthly totals, and a part month
+              against a whole one always reads as a saving. */}
+          <Figure
+            label="This month so far"
+            value={formatUsdCents(cost.current)}
+            loading={cost.isLoading}
+            lead
+          />
           <Stack direction="row" spacing={3}>
             <Figure label="Last month" value={formatUsdCents(cost.last)} loading={cost.isLoading} />
             <Figure

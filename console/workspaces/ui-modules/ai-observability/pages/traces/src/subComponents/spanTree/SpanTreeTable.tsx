@@ -816,12 +816,12 @@ export function SpanTreeTable({
             density="standard"
             aria-label="Spans"
             stickyHeader
-            // No row lines: the cards and tree lines already show where rows are.
-            // sx={{ "& .MuiTableCell-body": { borderBottomColor: "transparent" } }}
             // ListingTable's heading is translucent, so rows would show through it as they
             // scroll. Fill it with the card's colour made opaque (Oxygen's own trick for
             // surfaces over acrylic), falling back to background.paper.
             sx={(theme) => ({
+              // No row lines: the cards and tree lines already show where rows are.
+              "& .MuiTableCell-body": { borderBottomColor: "transparent" },
               "& .MuiTableCell-head.MuiTableCell-stickyHeader": {
                 bgcolor: "background.paper",
                 "@supports (color: rgb(from red r g b))": {
@@ -1144,7 +1144,7 @@ export function SpanTreeTable({
                   size="small"
                   onClick={() => setFilter({ ...filter, status: "error" })}
                 >
-                  Filter
+                  Show errors
                 </Button>
               }
             >

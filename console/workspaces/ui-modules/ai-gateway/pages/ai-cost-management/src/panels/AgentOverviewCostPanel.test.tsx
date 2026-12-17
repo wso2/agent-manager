@@ -42,7 +42,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   ),
 }));
 
-import { AgentOverviewCostPanel, monthOverMonth } from "./AgentOverviewCostPanel";
+import { AgentOverviewCostPanel } from "./AgentOverviewCostPanel";
 
 const months = (costs: [string, string, string]): CostByGroup =>
   ({
@@ -81,10 +81,11 @@ describe("AgentOverviewCostPanel", () => {
       { orgName: "acme" },
       { groupBy: "organization", filter: ["agent:shop/bot"] },
     );
-    expect(screen.getByText("This month").nextElementSibling).toHaveTextContent("$13.50");
+    expect(screen.getByText("This month so far").nextElementSibling).toHaveTextContent("$13.50");
     expect(screen.getByText("Last month").nextElementSibling).toHaveTextContent("$11.20");
     expect(screen.getByText("Past 3 months").nextElementSibling).toHaveTextContent("$36.80");
-    expect(screen.getByText("+21% vs last month")).toBeInTheDocument();
+    // A part month can't be compared fairly with a whole one.
+    expect(screen.queryByText(/vs last month/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Cost" })).toHaveAttribute(
       "href",
       "/org/acme/project/shop/agents/bot/cost-management",
@@ -95,13 +96,5 @@ describe("AgentOverviewCostPanel", () => {
     hoisted.state = { data: undefined, isLoading: false, error: new Error("down") };
     renderPanel();
     expect(screen.getByText(/Couldn.t load cost/)).toBeInTheDocument();
-  });
-});
-
-describe("monthOverMonth", () => {
-  it("compares only when last month had cost", () => {
-    expect(monthOverMonth(5, 0)).toBeNull();
-    expect(monthOverMonth(8, 10)).toEqual({ label: "-20% vs last month", color: "success.main" });
-    expect(monthOverMonth(10, 10)?.label).toBe("0% vs last month");
   });
 });
