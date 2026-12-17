@@ -50,7 +50,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useAuthHooks: () => mocks.auth,
-  get hasIdentityProvider() {
+  get hasIdentityAdmin() {
     return mocks.idp;
   },
 }));

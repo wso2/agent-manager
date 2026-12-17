@@ -87,3 +87,19 @@ describe("auth mode selection", () => {
     expect(index.resolveAuthConfig).toBeTypeOf("function");
   });
 });
+
+describe("idp sign-in through another OpenID Connect provider", () => {
+  it.each([
+    ["idp without authProvider", { authMode: "idp" }, "thunder", true],
+    ["idp with authProvider thunderid", { authMode: "idp", authProvider: "thunderid" }, "thunder", true],
+    ["idp with authProvider oidc", { authMode: "idp", authProvider: "oidc" }, "oidc", false],
+    ["an explicit oidc", { authMode: "oidc" }, "oidc", false],
+    ["file", { authMode: "file" }, "file", false],
+  ] as const)("maps %s", async (_name, config, expected, admin) => {
+    const { index } = await load(config);
+
+    expect(index.authMode).toBe(expected);
+    expect(index.hasIdentityAdmin).toBe(admin);
+    expect(index.isFileAuthMode).toBe(expected === "file");
+  });
+});
