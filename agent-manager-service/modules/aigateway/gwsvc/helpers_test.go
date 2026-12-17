@@ -56,6 +56,16 @@ func tierGrantedCtx(t *testing.T) context.Context {
 }
 
 // tierGrantedOn grants both environment tiers on top of base.
+// proxyGrantedCtx also holds the A2A proxy's update and delete scopes, as a card-source write on a proxied agent needs.
+func proxyGrantedCtx(t *testing.T) context.Context {
+	t.Helper()
+	return jwtassertion.ContextWithTokenClaimsAndScope(auditableCtx(t), &jwtassertion.TokenClaims{
+		Scope: audit.ScopesOf([]rbac.Permission{
+			gwperm.DeployNonProduction, gwperm.DeployProduction, gwperm.A2AProxyUpdate, gwperm.A2AProxyDelete,
+		}),
+	})
+}
+
 func tierGrantedOn(base context.Context) context.Context {
 	return jwtassertion.ContextWithTokenClaimsAndScope(base, &jwtassertion.TokenClaims{
 		Scope: audit.ScopesOf([]rbac.Permission{gwperm.DeployNonProduction, gwperm.DeployProduction}),
