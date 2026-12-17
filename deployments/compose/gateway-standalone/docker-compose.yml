@@ -31,7 +31,7 @@ x-ca: &ca
 
 services:
   gateway-config:
-    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
     # Gives each file to the gateway's user.
     user: "0:0"
     entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
@@ -49,7 +49,7 @@ services:
       - gateway-config:/amp/gw
 
   gateway-controller:
-    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:latest}
     command: ["-config", "/amp/gw/config.toml"]
     environment:
       <<: *ca
@@ -70,7 +70,7 @@ services:
     restart: unless-stopped
 
   gateway-runtime:
-    image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
+    image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:latest}
     command: ["--pol.config", "/amp/gw/config.toml"]
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
