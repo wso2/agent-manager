@@ -38,8 +38,8 @@ func proxyRoutes() map[string]stubResp {
 		"GET /mcp-proxies/github-mcp": {200, map[string]any{
 			"apiVersion": v1, "kind": "McpProxy",
 			"metadata": map[string]any{"name": "github-mcp", "uid": "11111111-1111-1111-1111-111111111111", "creationTimestamp": "2026-01-02T03:04:05Z"},
-			"spec": map[string]any{"displayName": "GitHub MCP", "version": "v1", "mcpServer": "github-server",
-				"endpoints": []any{map[string]any{"id": "main", "gateways": []any{"blue"}}}},
+			"spec": map[string]any{"displayName": "GitHub MCP", "version": "v1", "gateways": []any{"blue"},
+				"upstream": map[string]any{"url": "https://mcp.github.example"}},
 			"status": map[string]any{"gateways": []any{map[string]any{"gatewayName": "blue", "status": "DEPLOYED"}}},
 		}},
 		"GET /mcp-proxies/github-mcp/scopes": {200, map[string]any{
@@ -75,12 +75,14 @@ func TestExportCmd_RoundTripsThroughApply(t *testing.T) {
 	planUnchanged(t, client, out, nil)
 }
 
-func TestExportCmd_ProjectProxyIsValidationError(t *testing.T) {
+func TestExportCmd_ServerProxyPointsAtTheServer(t *testing.T) {
 	routes := proxyRoutes()
 	p := routes["GET /mcp-proxies/github-mcp"].body.(map[string]any)
-	p["spec"].(map[string]any)["projectName"] = "support"
+	spec := p["spec"].(map[string]any)
+	delete(spec, "upstream")
+	spec["mcpServer"] = "github-server"
 	_, errOut, err := exportRun(t, serve(t, routes), "github-mcp")
-	if err == nil || !strings.Contains(errOut, "project MCP proxy") {
+	if err == nil || !strings.Contains(errOut, "amctl mcp-server export github-server") {
 		t.Errorf("err = %v, stderr = %q", err, errOut)
 	}
 }

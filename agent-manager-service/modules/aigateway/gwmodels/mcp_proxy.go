@@ -18,6 +18,7 @@ package gwmodels
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -41,7 +42,8 @@ type MCPProxy struct {
 	ProjectUUID *string `gorm:"column:project_id" json:"projectUuid,omitempty"`
 	// ProjectName is read from the project; it isn't stored on the proxy.
 	ProjectName *string `gorm:"-" json:"projectName,omitempty"`
-	// MCPServerID is the core MCP server an org proxy fronts; nil for a project proxy.
+	// MCPServerID is the core MCP server the proxy fronts; nil for a URL proxy, whose upstream is its
+	// endpoint's, and for a proxy published from a project's agent.
 	MCPServerID *string `gorm:"column:mcp_server_id" json:"mcpServerId,omitempty"`
 
 	Artifact  *Artifact          `gorm:"foreignKey:UUID;references:UUID" json:"artifact,omitempty"`
@@ -91,6 +93,18 @@ func (p *MCPProxy) AfterFind(tx *gorm.DB) error {
 	return nil
 }
 
+// PublishedFromAgent reports whether the proxy was published from a project's agent (its
+// Configuration.Source): such a proxy's upstream is the agent's in-cluster address, it is read only,
+// and it is never placed on a self-hosted gateway.
+func (p *MCPProxy) PublishedFromAgent() bool {
+	return p != nil && p.Configuration.Source != nil
+}
+
+// FrontsURL reports whether the proxy fronts a public URL of its own rather than an MCP server.
+func (p *MCPProxy) FrontsURL() bool {
+	return p != nil && p.MCPServerID == nil && p.Configuration.Source == nil
+}
+
 // MCPProxyMapping represents an agent-scoped MCP proxy mapping deployment.
 type MCPProxyMapping struct {
 	UUID               uuid.UUID      `gorm:"column:id;primaryKey" json:"uuid"`
@@ -132,6 +146,13 @@ type MCPProxyConfig struct {
 	Source *MCPProxySource `json:"source,omitempty"`
 	// SubscriptionPlans lists the handles of the subscription plans the proxy offers. Empty: it offers none.
 	SubscriptionPlans []string `json:"subscriptionPlans,omitempty"`
+	// SpecVersions, Tools, Prompts and Resources are a URL proxy's upstream's, as last fetched from it; empty
+	// for a proxy that fronts an MCP server, whose are the server's. A per-environment artifact carries
+	// SpecVersions only.
+	SpecVersions []string        `json:"specVersions,omitempty"`
+	Tools        json.RawMessage `json:"tools,omitempty"`
+	Prompts      json.RawMessage `json:"prompts,omitempty"`
+	Resources    json.RawMessage `json:"resources,omitempty"`
 }
 
 // MCPProxySource identifies the component endpoint an MCP proxy was published from.
@@ -256,34 +277,65 @@ type MCPPolicy struct {
 	Params             map[string]interface{} `json:"params,omitempty" yaml:"params,omitempty"`
 }
 
-// MCPProxyDTO is the request/response body for an MCP proxy.
+// MCPProxyDTO is the request/response body for an MCP proxy. Its gateway settings (Resilience,
+// Policies, Security, Gateways) are one internal endpoint's: the service keeps one endpoint per proxy,
+// in Endpoints, and the body never shows it.
 type MCPProxyDTO struct {
 	Context     *string    `json:"context,omitempty"`
 	CreatedAt   *time.Time `json:"createdAt,omitempty"`
 	CreatedBy   *string    `json:"createdBy,omitempty"`
 	Description *string    `json:"description,omitempty"`
-	Gateways    []string   `json:"gateways,omitempty"`
-	ID          string     `json:"id"`
-	InCatalog   bool       `json:"inCatalog"`
-	// McpServer is the handle of the core MCP server the proxy fronts; nil for a project proxy.
-	McpServer   *string               `json:"mcpServer,omitempty"`
-	Name        string                `json:"name"`
-	ProjectName *string               `json:"projectName,omitempty"`
-	Endpoints   []MCPProxyEndpointDTO `json:"endpoints,omitempty"`
-	UpdatedAt   *time.Time            `json:"updatedAt,omitempty"`
-	Version     string                `json:"version"`
-	Vhost       *string               `json:"vhost,omitempty"`
+	// Gateways are the gateways the proxy is placed on, by handle. On update, nil keeps the placement and an
+	// empty list undeploys the proxy everywhere.
+	Gateways  []string `json:"gateways,omitempty"`
+	ID        string   `json:"id"`
+	InCatalog bool     `json:"inCatalog"`
+	// McpServer is the handle of the core MCP server the proxy fronts; nil for a URL proxy.
+	McpServer *string `json:"mcpServer,omitempty"`
+	// Upstream is the public URL a URL proxy fronts, with how to authenticate to it; nil for a proxy that
+	// fronts an MCP server.
+	Upstream   *MCPProxyUpstream `json:"upstream,omitempty"`
+	Resilience *Resilience       `json:"resilience,omitempty"`
+	Policies   *[]MCPPolicy      `json:"policies,omitempty"`
+	Security   *SecurityConfig   `json:"security,omitempty"`
+	Name       string            `json:"name"`
+	UpdatedAt  *time.Time        `json:"updatedAt,omitempty"`
+	Version    string            `json:"version"`
+	Vhost      *string           `json:"vhost,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers. On update, leaving it out keeps
 	// the stored list and an empty list offers none.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
-	// Placement is where each endpoint is deployed, one entry per gateway; the document reports it
-	// in status.gateways. nil means not read.
+	// McpSpecVersions, Tools, Prompts and Resources are a URL proxy's upstream's, read only.
+	McpSpecVersions []string        `json:"mcpSpecVersions,omitempty"`
+	Tools           json.RawMessage `json:"tools,omitempty"`
+	Prompts         json.RawMessage `json:"prompts,omitempty"`
+	Resources       json.RawMessage `json:"resources,omitempty"`
+	// ProjectName is the project the proxy lives in, the document's project-id annotation; nil for an org
+	// proxy.
+	ProjectName *string `json:"-"`
+	// Endpoints is the proxy's one internal endpoint, built from the gateway settings above.
+	Endpoints []MCPProxyEndpointDTO `json:"-"`
+	// Placement is where the proxy is deployed, one entry per gateway; the document reports it in
+	// status.gateways. nil means not read.
 	Placement []MCPGatewayPlacement `json:"-"`
 }
 
-// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, with its state there.
+// MCPProxyUpstream is the URL a URL proxy fronts. On a write, Auth.Value carries a new credential; a read
+// never returns it.
+type MCPProxyUpstream struct {
+	URL  string                `json:"url"`
+	Auth *MCPProxyUpstreamAuth `json:"auth,omitempty"`
+}
+
+// MCPProxyUpstreamAuth is how a URL proxy authenticates to its upstream.
+type MCPProxyUpstreamAuth struct {
+	Type   string  `json:"type"`
+	Header *string `json:"header,omitempty"`
+	Value  *string `json:"value,omitempty"`
+}
+
+// MCPGatewayPlacement is one gateway an MCP proxy is placed on, with its state there.
 type MCPGatewayPlacement struct {
-	Endpoint string
 	DeploymentSummary
 }
 
@@ -334,7 +386,7 @@ type MCPProxyListItem struct {
 	ID          *string    `json:"id,omitempty"`
 	McpServer   *string    `json:"mcpServer,omitempty"`
 	Name        *string    `json:"name,omitempty"`
-	ProjectName *string    `json:"projectName,omitempty"`
+	ProjectName *string    `json:"-"`
 	Status      *string    `json:"status,omitempty"`
 	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
 	Version     *string    `json:"version,omitempty"`

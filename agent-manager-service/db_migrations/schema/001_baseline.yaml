@@ -174,6 +174,9 @@ tables:
       - {name: id, type: id}
       - {name: org_id, type: id}
       - {name: handle, type: text, size: 255}
+      # The project the server lives in; null for an organization-level server. Handles stay unique across the
+      # organization, so a proxy named after its server is too.
+      - {name: project_id, type: id, nullable: true}
       - {name: display_name, type: text, size: 255}
       - {name: description, type: text, size: 1024, nullable: true}
       - {name: url, type: text, size: 2048}
@@ -190,6 +193,9 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle]]
+    foreign_keys:
+      - {columns: [org_id, project_id], references: projects, ref_columns: [org_id, id]}
+    indexes: [[org_id, project_id]]
 
   # --- Subscription plans ------------------------------------------------------------------
 

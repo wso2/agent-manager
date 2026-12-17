@@ -25,14 +25,16 @@ import (
 
 // MCPServer is an organization's MCP server as stored.
 type MCPServer struct {
-	ID          uuid.UUID `gorm:"column:id;primaryKey"`
-	OrgID       uuid.UUID `gorm:"column:org_id"`
-	Handle      string    `gorm:"column:handle"`
-	DisplayName string    `gorm:"column:display_name"`
-	Description *string   `gorm:"column:description"`
-	URL         string    `gorm:"column:url"`
-	AuthType    *string   `gorm:"column:auth_type"`
-	AuthHeader  *string   `gorm:"column:auth_header"`
+	ID     uuid.UUID `gorm:"column:id;primaryKey"`
+	OrgID  uuid.UUID `gorm:"column:org_id"`
+	Handle string    `gorm:"column:handle"`
+	// ProjectID is the project the server lives in; nil for an organization-level server.
+	ProjectID   *uuid.UUID `gorm:"column:project_id"`
+	DisplayName string     `gorm:"column:display_name"`
+	Description *string    `gorm:"column:description"`
+	URL         string     `gorm:"column:url"`
+	AuthType    *string    `gorm:"column:auth_type"`
+	AuthHeader  *string    `gorm:"column:auth_header"`
 	// SecretID names the credential in the secrets store, or is nil when the server has none.
 	SecretID     *uuid.UUID      `gorm:"column:secret_id"`
 	SpecVersions json.RawMessage `gorm:"column:spec_versions;serializer:json"`
@@ -65,11 +67,14 @@ type MCPServerAuth struct {
 // MCPServerResponse is an MCP server as the API and modules see it. Tools, Prompts, Resources and ServerInfo are
 // as the server reported them, or nil.
 type MCPServerResponse struct {
-	UUID         string
-	OrgID        string
-	Handle       string
-	DisplayName  string
-	Description  string
+	UUID        string
+	OrgID       string
+	Handle      string
+	DisplayName string
+	Description string
+	// ProjectID and ProjectName are the project the server lives in; both empty for an organization-level server.
+	ProjectID    string
+	ProjectName  string
 	Upstream     MCPServerUpstream
 	SpecVersions []string
 	Tools        json.RawMessage

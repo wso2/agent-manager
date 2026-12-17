@@ -177,6 +177,7 @@ CREATE TABLE mcp_servers (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    project_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NULL,
     display_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     description NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
     url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -193,6 +194,7 @@ CREATE TABLE mcp_servers (
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
     CONSTRAINT ck_mcp_servers_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mcp_servers_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mcp_servers_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1024),
@@ -206,6 +208,7 @@ CREATE TABLE mcp_servers (
     CONSTRAINT ck_mcp_servers_11 CHECK (server_info IS NULL OR ISJSON(server_info, VALUE) = 1),
     CONSTRAINT ck_mcp_servers_12 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
+CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
 CREATE TABLE subscription_plans (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1683,7 +1686,7 @@ CREATE TABLE schema_migrations (
     applied_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'b5dbb21e1ed9688a754d357cef7e1fcc7b13137c74d896febf0ab7b35e5969a1', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'5c92b2a87302364b27fd51aa6537cd4dab214df4d93aaafd00ef59a46dbeca47', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'66d6b4dd3ab188e819cc6b96c11daa2d40fa8df98083f3c03cbe793abd581bb2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'385e85efe89de2cae10c01dfbbed81206e57404c7f02b78f351bd758841410f4', SYSUTCDATETIME());

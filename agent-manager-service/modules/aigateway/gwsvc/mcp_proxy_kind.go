@@ -57,7 +57,7 @@ func newMCPArtifact(
 		deployable:    buildMCPProxyEnvArtifact(proxy, endpoint, ee),
 		proxyHandle:   mcpSourceHandle(proxy),
 		scopes:        scopes,
-		projectScoped: proxy.ProjectUUID != nil,
+		projectScoped: proxy.PublishedFromAgent(),
 	}
 }
 

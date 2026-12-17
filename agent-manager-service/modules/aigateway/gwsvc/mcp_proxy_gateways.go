@@ -185,7 +185,6 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 		gateways = append(gateways, gateway.Name)
 		updatedAt := row.UpdatedAt
 		placement = append(placement, gwmodels.MCPGatewayPlacement{
-			Endpoint: endpointDTO.ID,
 			DeploymentSummary: gwmodels.DeploymentSummary{
 				GatewayID:   row.GatewayUUID,
 				GatewayName: gateway.Name,

@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
@@ -44,8 +45,16 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 		return apiv1.McpProxyDocument{}, err
 	}
 	spec.DisplayName = dto.Name
+	// A read never returns the upstream credential.
+	if spec.Upstream != nil && spec.Upstream.Auth != nil {
+		spec.Upstream.Auth.Value = nil
+	}
 
-	meta := apiv1.GatewayDocumentMetadata{Name: dto.ID}
+	project := ""
+	if dto.ProjectName != nil {
+		project = *dto.ProjectName
+	}
+	meta := apiv1.GatewayDocumentMetadata{Name: dto.ID, Annotations: modkit.ProjectAnnotations(project)}
 	meta.CreationTimestamp = dto.CreatedAt
 
 	return apiv1.McpProxyDocument{
@@ -58,7 +67,7 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 }
 
 // mcpProxyStatus reports who created a proxy, when it last changed and, when placement was read, one
-// entry per gateway with the endpoint it carries. Nothing is reported when none of it is known.
+// entry per gateway. Nothing is reported when none of it is known.
 func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.MCPGatewayPlacement) *apiv1.ResourceStatus {
 	if createdBy == nil && updated == nil && placement == nil {
 		return nil
@@ -78,21 +87,12 @@ func mcpProxyStatus(createdBy *string, updated *time.Time, placement []gwmodels.
 			summaries = append(summaries, p.DeploymentSummary)
 		}
 	}
-	status := resourceStatus(summaries, by, at)
-	if status == nil {
-		return nil
-	}
-	for i := range status.Gateways {
-		if endpoint := placement[i].Endpoint; endpoint != "" {
-			status.Gateways[i].Endpoint = &endpoint
-		}
-	}
-	return status
+	return resourceStatus(summaries, by, at)
 }
 
 // mcpProxySpecOf bridges the flat body into the document spec through JSON: both are generated
-// from the same schemas, so a hand-written mapping of the nested endpoint types would be chances
-// to drop a field silently. The renamed and relocated fields are set by the caller.
+// from the same schemas, so a hand-written mapping of the nested policy and security types would be
+// chances to drop a field silently. The renamed and relocated fields are set by the caller.
 func mcpProxySpecOf(v any) (apiv1.McpProxySpec, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -106,8 +106,8 @@ func mcpProxySpecOf(v any) (apiv1.McpProxySpec, error) {
 }
 
 // MCPProxyList renders a page of MCP proxies as the list envelope. Each row is a full document
-// rather than a summary type, sparse only in the blocks the list query does not read - endpoints
-// above all, which a list view never renders.
+// rather than a summary type, sparse only in the blocks the list query does not read - the gateway
+// settings above all, which a list view never renders.
 func MCPProxyList(resp *gwmodels.MCPProxyListResponse) (apiv1.MCPProxyListResponse, error) {
 	if resp == nil {
 		return apiv1.MCPProxyListResponse{}, errors.New("no MCP proxy page to render")
@@ -146,7 +146,11 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 		spec.DisplayName = *item.Name
 	}
 
-	meta := apiv1.GatewayDocumentMetadata{Name: *item.ID}
+	project := ""
+	if item.ProjectName != nil {
+		project = *item.ProjectName
+	}
+	meta := apiv1.GatewayDocumentMetadata{Name: *item.ID, Annotations: modkit.ProjectAnnotations(project)}
 	meta.CreationTimestamp = item.CreatedAt
 
 	return apiv1.McpProxyDocument{
@@ -162,9 +166,9 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 // document runs v1's create and update paths unchanged.
 //
 // It takes the raw body rather than a decoded document because the struct cannot answer whether a
-// key was sent: spec.endpoints is `omitempty`, so re-marshalling a decoded spec renders an
-// explicit [] identically to an absent key. Decoding the raw spec straight into the flat body
-// keeps the two apart.
+// key was sent: spec.gateways is `omitempty`, so re-marshalling a decoded spec renders an explicit
+// [] (undeploy) identically to an absent key (keep the placement). Decoding the raw spec straight
+// into the flat body keeps the two apart.
 func MCPProxyFromDocument(body []byte) (apiv1.McpProxyDocument, *gwmodels.MCPProxyDTO, error) {
 	var doc apiv1.McpProxyDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
@@ -183,11 +187,10 @@ func MCPProxyFromDocument(body []byte) (apiv1.McpProxyDocument, *gwmodels.MCPPro
 		return doc, nil, fmt.Errorf("%w: %w", ErrDocument, err)
 	}
 
-	// Endpoints name their gateways; the environment is the gateway's, never the caller's.
-	for _, endpoint := range req.Endpoints {
-		if endpoint.Environments != nil {
-			return doc, nil, fmt.Errorf("%w: spec.endpoints[].environments is not accepted; list the endpoint's gateways in spec.endpoints[].gateways", ErrDocument)
-		}
+	// The upstream's tools, prompts, resources and spec versions are fetched from it, never posted.
+	req.McpSpecVersions, req.Tools, req.Prompts, req.Resources = nil, nil, nil, nil
+	if project := modkit.ProjectOf(doc.Metadata.Annotations); project != "" {
+		req.ProjectName = &project
 	}
 
 	// The §5.2 rename in reverse: handle from metadata.name, label from spec.displayName.
@@ -211,6 +214,16 @@ func checkMCPProxyDocument(doc apiv1.McpProxyDocument) error {
 	}
 	if strings.TrimSpace(doc.Spec.DisplayName) == "" {
 		return fmt.Errorf("%w: spec.displayName is required", ErrDocument)
+	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return fmt.Errorf("%w: %w", ErrDocument, err)
+	}
+	hasServer := doc.Spec.McpServer != nil && strings.TrimSpace(*doc.Spec.McpServer) != ""
+	if hasServer == (doc.Spec.Upstream != nil) {
+		return fmt.Errorf("%w: give exactly one of spec.mcpServer (an MCP server's handle) and spec.upstream (a URL)", ErrDocument)
+	}
+	if doc.Spec.Upstream != nil && strings.TrimSpace(doc.Spec.Upstream.Url) == "" {
+		return fmt.Errorf("%w: spec.upstream.url is required", ErrDocument)
 	}
 	return nil
 }

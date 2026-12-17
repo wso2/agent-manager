@@ -371,3 +371,84 @@ func TestExpandA2AProxyErrors(t *testing.T) {
 		})
 	}
 }
+
+func serverDoc(project string, spec map[string]any) Doc {
+	meta := map[string]any{"name": "github"}
+	return Doc{Kind: KindMcpServer, Name: "github", Project: project, File: "/a/s.yaml",
+		Body: map[string]any{"apiVersion": APIVersion, "kind": KindMcpServer, "metadata": meta, "spec": spec}}
+}
+
+// spec.mcpProxy becomes the McpProxy that fronts the server: named after it, in
+// its project, with spec.mcpServer filled in and the server's display name by
+// default. The server's own document no longer carries the key.
+func TestExpandServerProxy(t *testing.T) {
+	in := serverDoc("shop", map[string]any{
+		"displayName": "GitHub",
+		"upstream":    map[string]any{"url": "https://mcp.example.com"},
+		"mcpProxy":    map[string]any{"spec": map[string]any{"version": "v1", "gateways": []any{"blue"}}},
+	})
+	out, err := Expand([]Doc{in})
+	if err != nil || len(out) != 2 {
+		t.Fatalf("out = %+v, err = %v", out, err)
+	}
+	server, proxy := out[0], out[1]
+	if _, ok := server.Body["spec"].(map[string]any)["mcpProxy"]; ok {
+		t.Error("the server's document still carries spec.mcpProxy")
+	}
+	if _, ok := in.Body["spec"].(map[string]any)["mcpProxy"]; !ok {
+		t.Error("Expand changed its input")
+	}
+	if proxy.Kind != KindMcpProxy || proxy.Name != "github" || proxy.Project != "shop" || proxy.Owner != "github" {
+		t.Fatalf("proxy = %+v", proxy)
+	}
+	want := map[string]any{"version": "v1", "gateways": []any{"blue"}, "mcpServer": "github", "displayName": "GitHub"}
+	if got := proxy.Body["spec"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("spec = %v", got)
+	}
+	meta := proxy.Body["metadata"].(map[string]any)
+	if !reflect.DeepEqual(meta["annotations"], map[string]any{AnnotationProject: "shop"}) {
+		t.Errorf("metadata = %v", meta)
+	}
+	if err := Validate(out); err != nil {
+		t.Errorf("validate: %v", err)
+	}
+
+	// A delete writes no proxy: deleting the server deletes it.
+	out, err = ExpandIdentity([]Doc{in})
+	if err != nil || len(out) != 1 || out[0].Kind != KindMcpServer {
+		t.Fatalf("delete: out = %+v, err = %v", out, err)
+	}
+	// No key, no proxy.
+	out, _ = Expand([]Doc{serverDoc("", map[string]any{"displayName": "GitHub"})})
+	if len(out) != 1 {
+		t.Fatalf("no mcpProxy: out = %+v", out)
+	}
+	// A bare key is a proxy with the defaults.
+	out, err = Expand([]Doc{serverDoc("", map[string]any{"displayName": "GitHub", "mcpProxy": nil})})
+	if err != nil || len(out) != 2 || out[1].Body["metadata"].(map[string]any)["annotations"] != nil {
+		t.Fatalf("bare key: out = %+v, err = %v", out, err)
+	}
+}
+
+func TestExpandServerProxyRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		proxy any
+		want  string
+	}{
+		"not a mapping":    {"yes", "spec.mcpProxy must be a mapping"},
+		"metadata given":   {map[string]any{"metadata": map[string]any{"name": "x"}}, "spec.mcpProxy.metadata is not allowed"},
+		"spec not a map":   {map[string]any{"spec": "x"}, "spec.mcpProxy.spec must be a mapping"},
+		"another server":   {map[string]any{"spec": map[string]any{"mcpServer": "other"}}, "must be the server's own name"},
+		"its own upstream": {map[string]any{"spec": map[string]any{"upstream": map[string]any{"url": "u"}}}, "spec.mcpProxy.spec.upstream is not allowed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := serverDoc("", map[string]any{"mcpProxy": tc.proxy})
+			if _, err := Expand([]Doc{doc}); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if _, err := ExpandIdentity([]Doc{doc}); err != nil {
+				t.Errorf("delete must not refuse the file: %v", err)
+			}
+		})
+	}
+}

@@ -118,7 +118,7 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	if err != nil {
 		return nil, err
 	}
-	if proxy.ProjectUUID != nil {
+	if proxy.PublishedFromAgent() {
 		return nil, gwerr.ErrMCPProxyProjectOwned
 	}
 	return proxy, nil

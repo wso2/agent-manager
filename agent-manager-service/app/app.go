@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
@@ -370,6 +371,7 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
 		Capabilities: map[string]any{
 			identityv1.ID.ID(): identityDirectory(deps),
+			mcpprobev1.ID.ID(): services.NewModuleMCPProber(services.NewMCPServerProbe()),
 			// The nil is the secret store: the notifier only lists destinations and never
 			// reads or writes their credentials.
 			notifyv1.ID.ID(): services.NewModuleNotifier(func(db *gorm.DB) repositories.EventRepository {

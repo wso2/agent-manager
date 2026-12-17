@@ -66,8 +66,15 @@ func TestValidateOwnerAnnotationDoesNotSplitDuplicate(t *testing.T) {
 	}, "duplicate")
 }
 
-func TestValidateProjectLevelMcpProxyRefused(t *testing.T) {
-	wantValidateErr(t, []Doc{{Kind: KindMcpProxy, Name: "m", Project: "p", File: "/a/m.yaml"}}, "project-level MCP proxies")
+func urlProxy(name, project string) Doc {
+	return Doc{Kind: KindMcpProxy, Name: name, Project: project, File: "/a/m.yaml",
+		Body: map[string]any{"spec": map[string]any{"upstream": map[string]any{"url": "https://mcp.example.com"}}}}
+}
+
+func TestValidateProjectLevelMcpProxyAllowed(t *testing.T) {
+	if err := Validate([]Doc{urlProxy("m", "p")}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestValidateAgentOwnedNeedsProject(t *testing.T) {
@@ -117,12 +124,23 @@ func TestSortOrder(t *testing.T) {
 	}
 }
 
-func TestValidateMcpProxyEmptyEndpoints(t *testing.T) {
-	wantValidateErr(t, []Doc{{Kind: KindMcpProxy, Name: "github-mcp", File: "/a/m.yaml",
-		Body: map[string]any{"spec": map[string]any{"endpoints": []any{}}}}}, "/a/m.yaml", "github-mcp", "at least one endpoint")
-	ok := []Doc{{Kind: KindMcpProxy, Name: "github-mcp", Body: map[string]any{"spec": map[string]any{}}}}
-	if err := Validate(ok); err != nil {
-		t.Fatalf("no endpoints key: %v", err)
+func TestValidateMcpProxySource(t *testing.T) {
+	proxy := func(spec map[string]any, owner string) Doc {
+		return Doc{Kind: KindMcpProxy, Name: "github-mcp", Owner: owner, File: "/a/m.yaml", Body: map[string]any{"spec": spec}}
+	}
+	url := map[string]any{"url": "https://mcp.example.com"}
+	wantValidateErr(t, []Doc{proxy(map[string]any{"upstream": url, "endpoints": []any{}}, "")},
+		"/a/m.yaml", "github-mcp", "spec.endpoints is gone")
+	wantValidateErr(t, []Doc{proxy(map[string]any{"mcpServer": "github"}, "")},
+		"github-mcp", "fronts the MCP server \"github\"", "spec.mcpProxy")
+	wantValidateErr(t, []Doc{proxy(map[string]any{}, "")}, "github-mcp", "needs spec.upstream.url")
+	// A server's spec.mcpProxy writes the proxy with the server as its owner.
+	if err := Validate([]Doc{proxy(map[string]any{"mcpServer": "github"}, "github")}); err != nil {
+		t.Fatalf("server's proxy: %v", err)
+	}
+	// Delete reads only identities, so a file the spec checks refuse still deletes.
+	if err := ValidateIdentity([]Doc{proxy(map[string]any{"mcpServer": "github"}, "")}); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
 }
 

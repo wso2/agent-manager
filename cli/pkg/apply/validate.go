@@ -109,12 +109,8 @@ func validateIdentity(docs []Doc, spec bool) error {
 			errs = append(errs, fmt.Errorf("%s: %s has no metadata.name", d.File, d.Kind))
 			continue
 		}
-		if d.Kind == KindMcpProxy && d.Project != "" {
-			errs = append(errs, fmt.Errorf("%s: McpProxy %q has a project annotation; project-level MCP proxies are not supported", d.File, d.Name))
-		}
-		if spec && d.Kind == KindMcpProxy && emptyEndpoints(d) {
-			// The server refuses a proxy with no endpoints on create and update.
-			errs = append(errs, fmt.Errorf("%s: McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.File, d.Name))
+		if spec && d.Kind == KindMcpProxy {
+			errs = append(errs, proxySource(d)...)
 		}
 		if d.Kind == KindAgent && d.Project == "" {
 			errs = append(errs, fmt.Errorf("%s: Agent %q has no project; add the project annotation or pass --project", d.File, d.Name))
@@ -143,10 +139,27 @@ func validateIdentity(docs []Doc, spec bool) error {
 	return errors.Join(errs...)
 }
 
-// emptyEndpoints reports whether the document sets spec.endpoints to an
-// empty list (as opposed to leaving it out).
-func emptyEndpoints(d Doc) bool {
+// proxySource checks an McpProxy's source: a URL (spec.upstream) for a proxy
+// written on its own, or the server for one an McpServer's spec.mcpProxy wrote
+// (its Owner). A server's proxy is written under its server, so a file cannot
+// front a server from a separate McpProxy. It also catches the endpoint list a
+// proxy no longer has.
+func proxySource(d Doc) []error {
+	var errs []error
 	spec, _ := d.Body["spec"].(map[string]any)
-	list, ok := spec["endpoints"].([]any)
-	return ok && len(list) == 0
+	if _, ok := spec["endpoints"]; ok {
+		errs = append(errs, fmt.Errorf("%s: McpProxy %q: spec.endpoints is gone; a proxy has one endpoint, so put its gateways, security, policies and resilience directly on spec",
+			d.File, d.Name))
+	}
+	server, _ := spec["mcpServer"].(string)
+	_, hasURL := spec["upstream"]
+	switch {
+	case d.Owner == "" && server != "":
+		errs = append(errs, fmt.Errorf("%s: McpProxy %q fronts the MCP server %q; write it under that McpServer's spec.mcpProxy instead",
+			d.File, d.Name, server))
+	case d.Owner == "" && !hasURL:
+		errs = append(errs, fmt.Errorf("%s: McpProxy %q needs spec.upstream.url, the MCP server it proxies; to front an McpServer, use its spec.mcpProxy",
+			d.File, d.Name))
+	}
+	return errs
 }

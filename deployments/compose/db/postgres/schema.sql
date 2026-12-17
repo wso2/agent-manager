@@ -142,6 +142,7 @@ CREATE TABLE mcp_servers (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     handle VARCHAR(255) NOT NULL,
+    project_id UUID,
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1024),
     url VARCHAR(2048) NOT NULL,
@@ -157,8 +158,10 @@ CREATE TABLE mcp_servers (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
-    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id)
 );
+CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
 CREATE TABLE subscription_plans (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1346,7 +1349,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '9ee022d1fa36f82462c1ce9d63609fc6cf6e6c211b699b3254bc6c36b42e6362', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'afe41e9fdb4881308697306f3537e3c8e21500ed96d037ee703010ce40eb02bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6556ddffaf3a39cbe9bc5559f8ba3e8d56ae85491341ca324d61c5fbfb5fbc19', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);

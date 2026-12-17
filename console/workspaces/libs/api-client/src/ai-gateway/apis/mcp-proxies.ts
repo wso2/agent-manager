@@ -16,27 +16,27 @@
  * under the License.
  */
 
-import type {
-  CreateMCPProxyPathParams,
-  DeleteMCPProxyPathParams,
-  GetMCPProxyPathParams,
-  GetProjectMCPProxyPathParams,
-  ListAvailableMCPPoliciesPathParams,
-  ListMCPProxiesPathParams,
-  ListMCPProxiesQuery,
-  MCPPolicyAvailabilityResponse,
-  MCPProxy,
-  MCPProxyDocument,
-  MCPProxyDocumentList,
-  MCPProxyEndpoint,
-  MCPProxyEndpointSpec,
-  MCPGatewayPlacement,
-  MCPProxyListResponse,
-  MCPProxySpec,
-  MCPProxyUpdateSpec,
-  MCPServer,
-  ProjectMCPProxy,
-  UpdateMCPProxyPathParams,
+import {
+  projectAnnotations,
+  projectOf,
+  type CreateMCPProxyPathParams,
+  type DeleteMCPProxyPathParams,
+  type GetMCPProxyPathParams,
+  type GetProjectMCPProxyPathParams,
+  type ListAvailableMCPPoliciesPathParams,
+  type ListMCPProxiesPathParams,
+  type ListMCPProxiesQuery,
+  type MCPPolicyAvailabilityResponse,
+  type MCPProxy,
+  type MCPProxyDocument,
+  type MCPProxyDocumentList,
+  type MCPProxyEndpoint,
+  type MCPProxyListResponse,
+  type MCPProxySpec,
+  type MCPProxyUpdateSpec,
+  type MCPServer,
+  type ProjectMCPProxy,
+  type UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
@@ -153,19 +153,46 @@ export async function deleteMCPProxy(
   if (!res.ok) throw await res.json();
 }
 
-// The UI works on a flat proxy; these convert it to and from the document the API serves.
+// The UI works on a flat proxy with a list of endpoints; these convert it to and from the
+// document the API serves. A proxy now has exactly one endpoint, whose gateway settings sit on
+// the document's spec: the UI sees them as its one endpoint, so its pages work unchanged.
 
-/** The UI's endpoint: the document's endpoint with where it is placed, from status.gateways. */
-function endpointFromDocument(
-  endpoint: MCPProxyEndpointSpec,
-  placed: MCPGatewayPlacement[],
-): MCPProxyEndpoint {
-  return { ...endpoint, placements: placed.filter((p) => p.endpoint === endpoint.id) };
+/** The id the UI gives the proxy's one endpoint; the API never sees it. */
+export const MCP_PROXY_ENDPOINT_ID = "default";
+
+/**
+ * The proxy's one endpoint, built from the spec, placed on every gateway status reports. A URL
+ * proxy's endpoint also carries what the URL serves (a server's proxy gets it from its server,
+ * see hydrateProxyFromServer). A proxy with neither source (one an agent published before
+ * the redesign) has no endpoint, as before.
+ */
+function endpointFromDocument(doc: MCPProxyDocument): MCPProxyEndpoint | undefined {
+  const { spec } = doc;
+  if (!spec.mcpServer && !spec.upstream) return undefined;
+  const endpoint: MCPProxyEndpoint = {
+    id: MCP_PROXY_ENDPOINT_ID,
+    gateways: spec.gateways ?? [],
+    placements: doc.status?.gateways ?? [],
+  };
+  if (spec.resilience !== undefined) endpoint.resilience = spec.resilience;
+  if (spec.policies !== undefined) endpoint.policies = spec.policies;
+  if (spec.security !== undefined) endpoint.security = spec.security;
+  if (spec.upstream) {
+    endpoint.upstream = { main: { url: spec.upstream.url, auth: spec.upstream.auth } } as MCPProxyEndpoint["upstream"];
+    endpoint.capabilities = {
+      tools: spec.tools ?? [],
+      resources: spec.resources ?? [],
+      prompts: spec.prompts ?? [],
+    };
+    endpoint.mcpSpecVersions = spec.mcpSpecVersions;
+  }
+  return endpoint;
 }
 
 export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
   const { metadata, spec } = doc;
-  const placed = doc.status?.gateways ?? [];
+  const endpoint = endpointFromDocument(doc);
+  const project = projectOf(metadata);
   return {
     id: metadata.name,
     name: spec.displayName,
@@ -175,9 +202,9 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     vhost: spec.vhost,
     mcpServer: spec.mcpServer,
     inCatalog: spec.inCatalog,
-    endpoints: spec.endpoints?.map((endpoint) => endpointFromDocument(endpoint, placed)),
+    endpoints: endpoint ? [endpoint] : undefined,
     subscriptionPlans: spec.subscriptionPlans,
-    projectName: spec.projectName,
+    projectName: project || undefined,
     createdBy: doc.status?.createdBy,
     managed: doc.status?.managed,
     createdAt: metadata.creationTimestamp,
@@ -215,19 +242,6 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
   };
 }
 
-/** The endpoint as the document carries it: its read-only environments and placements dropped. */
-// The server's upstream, capabilities and versions ride on an endpoint read only: the proxy
-// takes them from its MCP server.
-function endpointSpec(endpoint: MCPProxyEndpoint): MCPProxyEndpointSpec {
-  const spec: MCPProxyEndpoint = { ...endpoint };
-  delete spec.environments;
-  delete spec.placements;
-  delete spec.upstream;
-  delete spec.capabilities;
-  delete spec.mcpSpecVersions;
-  return spec;
-}
-
 export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   // Spelled out rather than spread: the record fields move to metadata, and a key that never
   // reaches the spec must be a decision here, not a leftover. The round-trip test holds it.
@@ -239,17 +253,44 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
     vhost: body.vhost,
     mcpServer: body.mcpServer,
     inCatalog: body.inCatalog,
-    projectName: body.projectName,
   };
-  // An absent endpoints key leaves the stored endpoints alone; an empty one clears them. The
-  // offered plans work the same way: absent keeps them, [] offers none.
-  // The environments and placements on an endpoint are read only: the document names gateways
-  // (by handle).
+  // The first endpoint is the proxy's one endpoint: its gateways, resilience, policies and
+  // security become the spec's. The server's upstream, capabilities and versions ride on it read
+  // only, and its environments and placements are derived: none of them is sent.
+  // An absent endpoints key leaves the stored placement and settings alone; an empty one
+  // undeploys the proxy. The offered plans work the same way: absent keeps them, [] offers none.
   if (body.endpoints !== undefined) {
-    spec.endpoints = body.endpoints.map(endpointSpec);
+    const [endpoint] = body.endpoints;
+    spec.gateways = endpoint?.gateways ?? [];
+    if (endpoint?.resilience !== undefined) spec.resilience = endpoint.resilience;
+    if (endpoint?.policies !== undefined) spec.policies = endpoint.policies;
+    if (endpoint?.security !== undefined) spec.security = endpoint.security;
+    // A URL proxy's source is its endpoint's upstream: the API needs it on every write, as
+    // mcpServer is for a server's proxy. The stored credential is never read back, so an auth
+    // without a value keeps it, and one with a value replaces it.
+    const upstream = body.mcpServer ? undefined : upstreamOf(endpoint);
+    if (upstream) spec.upstream = upstream;
   }
   if (body.subscriptionPlans !== undefined) spec.subscriptionPlans = body.subscriptionPlans;
-  return { apiVersion: API_VERSION, kind: KIND, metadata: { name: body.id }, spec };
+  // A server's proxy is named after its server: the API refuses any other name.
+  const name = body.mcpServer || body.id;
+  const metadata: MCPProxyDocument["metadata"] = { name };
+  if (body.projectName) metadata.annotations = projectAnnotations(body.projectName);
+  return { apiVersion: API_VERSION, kind: KIND, metadata, spec };
+}
+
+/** A URL proxy's upstream as the document carries it, from the UI's one endpoint. */
+function upstreamOf(endpoint: MCPProxyEndpoint | undefined): MCPProxySpec["upstream"] {
+  const main = endpoint?.upstream?.main;
+  if (!main?.url) return undefined;
+  const upstream: NonNullable<MCPProxySpec["upstream"]> = { url: main.url };
+  if (main.auth) {
+    const { type, header, value } = main.auth;
+    upstream.auth = { type };
+    if (header) upstream.auth.header = header;
+    if (value) upstream.auth.value = value;
+  }
+  return upstream;
 }
 
 /**
@@ -260,7 +301,8 @@ export function updateDocumentFromProxy(
   handle: string,
   body: MCPProxy,
 ): MCPProxyDocument<MCPProxyUpdateSpec> {
-  return { ...documentFromProxy(body), metadata: { name: handle } };
+  const document = documentFromProxy(body);
+  return { ...document, metadata: { ...document.metadata, name: handle } };
 }
 
 /**

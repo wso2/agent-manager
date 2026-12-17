@@ -73,15 +73,31 @@ func mcpServerServerDoc(token string) map[string]any {
 	}
 }
 
+// mcpProxyServerDoc is a proxy that calls a URL, as the server serves it: with
+// the tools and versions it fetched from the URL, and the credential redacted.
 func mcpProxyServerDoc() map[string]any {
 	return map[string]any{
 		"apiVersion": v1, "kind": "McpProxy",
 		"metadata": map[string]any{"name": "github-mcp", "uid": uid1, "creationTimestamp": ts},
 		"spec": map[string]any{
-			"displayName": "GitHub MCP", "version": "v1", "mcpServer": "github-server",
-			"endpoints": []any{map[string]any{"id": "main", "gateways": []any{"blue"}}},
+			"displayName": "GitHub MCP", "version": "v1", "gateways": []any{"blue"},
+			"upstream": map[string]any{"url": "https://mcp.github.example",
+				"auth": map[string]any{"type": "bearer", "header": "Authorization", "value": redacted}},
+			"tools": []any{map[string]any{"name": "search"}}, "mcpSpecVersions": []any{"2025-06-18"},
 		},
 		"status": map[string]any{"gateways": []any{map[string]any{"gatewayName": "blue", "status": "DEPLOYED"}}},
+	}
+}
+
+// serverProxyServerDoc is the proxy that fronts github-server, named after it.
+func serverProxyServerDoc() map[string]any {
+	return map[string]any{
+		"apiVersion": v1, "kind": "McpProxy",
+		"metadata": map[string]any{"name": "github-server", "uid": uid2, "creationTimestamp": ts},
+		"spec": map[string]any{
+			"displayName": "GitHub", "version": "v1", "mcpServer": "github-server", "gateways": []any{"blue"},
+			"policies": []any{map[string]any{"name": "guard", "version": "v1", "params": map[string]any{"apiKey": "mcp-s3cret"}}},
+		},
 	}
 }
 
@@ -233,10 +249,15 @@ func TestLlmProviderErrors(t *testing.T) {
 
 // ---- McpServer ----
 
-const mcpServerKey = "GET /mcp-servers/github-server"
+const (
+	mcpServerKey      = "GET /mcp-servers/github-server"
+	serverProxyKey    = "GET /mcp-proxies/github-server"
+	serverProxyScopes = "GET /mcp-proxies/github-server/scopes"
+)
 
 func TestMcpServerExport(t *testing.T) {
-	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)}})
+	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)},
+		serverProxyKey: {status: 404, body: nf()}})
 	res, err := McpServer(context.Background(), c, "github-server")
 	docs := res.Docs
 	if err != nil {
@@ -258,13 +279,76 @@ func TestMcpServerExport(t *testing.T) {
 }
 
 func TestMcpServerRoundTrip(t *testing.T) {
-	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)}})
+	c, _ := newFake(t, map[string]route{mcpServerKey: {status: 200, body: mcpServerServerDoc(redacted)},
+		serverProxyKey: {status: 404, body: nf()}})
 	res, err := McpServer(context.Background(), c, "github-server")
 	docs := res.Docs
 	if err != nil {
 		t.Fatal(err)
 	}
 	planAll(t, c, docs)
+}
+
+// The proxy that fronts the server is exported under its spec.mcpProxy,
+// without what the server gives it (its name, project, server and, when the
+// same, display name), and its scopes follow; applied back, nothing changes.
+func TestMcpServerExportNestsItsProxy(t *testing.T) {
+	server := mcpServerServerDoc(redacted)
+	server["metadata"].(map[string]any)["annotations"] = map[string]any{apply.AnnotationProject: "shop"}
+	c, _ := newFake(t, map[string]route{
+		mcpServerKey:      {status: 200, body: server},
+		serverProxyKey:    {status: 200, body: serverProxyServerDoc()},
+		serverProxyScopes: {status: 200, body: scopeList(scopeServerDoc("read", "search"))},
+	})
+	res, err := McpServer(context.Background(), c, "github-server")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Docs) != 2 || res.Docs[1]["kind"] != "McpProxyScope" {
+		t.Fatalf("docs =\n%s", asJSON(t, res.Docs))
+	}
+	meta := res.Docs[0]["metadata"].(map[string]any)
+	if !reflect.DeepEqual(meta["annotations"], map[string]any{apply.AnnotationProject: "shop"}) {
+		t.Errorf("metadata = %v", meta)
+	}
+	proxy := sub(t, res.Docs[0], "spec", "mcpProxy", "spec")
+	if _, ok := proxy["mcpServer"]; ok {
+		t.Error("spec.mcpProxy.spec.mcpServer is the server's own name; it should be left out")
+	}
+	if _, ok := proxy["displayName"]; ok {
+		t.Error("the proxy's display name is the server's; it should be left out")
+	}
+	if proxy["version"] != "v1" || !reflect.DeepEqual(proxy["gateways"], []any{"blue"}) {
+		t.Errorf("proxy spec = %v", proxy)
+	}
+	if out := toYAML(t, res.Docs); strings.Contains(out, "mcp-s3cret") {
+		t.Errorf("policy secret leaked:\n%s", out)
+	}
+	want := []string{"CHOREO_AM_GITHUB_SERVER_GUARD_APIKEY", "CHOREO_AM_GITHUB_SERVER_TOKEN"}
+	if !reflect.DeepEqual(res.Placeholders, want) {
+		t.Errorf("placeholders = %v", res.Placeholders)
+	}
+	got := planAllEnv(t, c, res.Docs, func(n string) (string, bool) { return "mcp-s3cret", true })
+	if len(got) != 3 {
+		t.Fatalf("planned %d documents, want server + proxy + scope", len(got))
+	}
+	for _, ch := range got {
+		if ch.Action != apply.Unchanged {
+			t.Errorf("change = %+v", ch)
+		}
+	}
+}
+
+// With the AI Gateway off the server is still exported, alone, with a warning.
+func TestMcpServerExportGatewayOff(t *testing.T) {
+	c, _ := newFake(t, map[string]route{
+		mcpServerKey:   {status: 200, body: mcpServerServerDoc(redacted)},
+		serverProxyKey: {status: 501, body: map[string]any{"code": "module_disabled", "message": "off"}},
+	})
+	res, err := McpServer(context.Background(), c, "github-server")
+	if err != nil || len(res.Docs) != 1 || len(res.Warnings) != 1 {
+		t.Fatalf("res = %+v, err = %v", res, err)
+	}
 }
 
 // ---- McpProxy ----
@@ -289,8 +373,9 @@ func TestMcpProxyExportWithScopes(t *testing.T) {
 			"apiVersion": v1, "kind": "McpProxy",
 			"metadata": map[string]any{"name": "github-mcp"},
 			"spec": map[string]any{
-				"displayName": "GitHub MCP", "version": "v1", "mcpServer": "github-server",
-				"endpoints": []any{map[string]any{"id": "main", "gateways": []any{"blue"}}},
+				"displayName": "GitHub MCP", "version": "v1", "gateways": []any{"blue"},
+				"upstream": map[string]any{"url": "https://mcp.github.example",
+					"auth": map[string]any{"type": "bearer", "header": "Authorization", "value": "${env:CHOREO_AM_GITHUB_MCP_TOKEN}"}},
 			},
 		},
 		{
@@ -306,6 +391,9 @@ func TestMcpProxyExportWithScopes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(docs, want) {
 		t.Fatalf("docs =\n%s\nwant\n%s", asJSON(t, docs), asJSON(t, want))
+	}
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_GITHUB_MCP_TOKEN"}) {
+		t.Errorf("placeholders = %v", res.Placeholders)
 	}
 }
 
@@ -357,9 +445,10 @@ func TestMcpProxyErrors(t *testing.T) {
 func TestExportNeverPrintsSecrets(t *testing.T) {
 	for _, value := range []string{redacted, "sk-live-very-secret"} {
 		c, _ := newFake(t, map[string]route{
-			providerKey:  {status: 200, body: providerServerDoc(value)},
-			gwcfgKey:     {status: 404, body: nf()},
-			mcpServerKey: {status: 200, body: mcpServerServerDoc(value)},
+			providerKey:    {status: 200, body: providerServerDoc(value)},
+			gwcfgKey:       {status: 404, body: nf()},
+			mcpServerKey:   {status: 200, body: mcpServerServerDoc(value)},
+			serverProxyKey: {status: 404, body: nf()},
 		})
 		p, err := LlmProvider(context.Background(), c, "openai-main")
 		if err != nil {
@@ -624,14 +713,37 @@ func TestAuthTypeWithoutValueGetsPlaceholder(t *testing.T) {
 	}
 }
 
-func TestProjectMcpProxyRefused(t *testing.T) {
+// A project proxy keeps its project; the proxy of an MCP server is exported
+// with its server, and one an agent published has no source to apply.
+func TestMcpProxyExportProjectAndRefusals(t *testing.T) {
 	d := mcpProxyServerDoc()
-	d["spec"].(map[string]any)["projectName"] = "triage"
-	c, _ := newFake(t, map[string]route{mcpProxyKey: {status: 200, body: d}})
-	_, err := McpProxy(context.Background(), c, "github-mcp")
-	var ce clierr.CLIError
-	if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, "github-mcp is a project MCP proxy owned by the platform") {
-		t.Fatalf("err = %v", err)
+	d["metadata"].(map[string]any)["annotations"] = map[string]any{apply.AnnotationProject: "triage"}
+	c, _ := newFake(t, map[string]route{mcpProxyKey: {status: 200, body: d}, scopesKey: {status: 200, body: scopeList()}})
+	res, err := McpProxy(context.Background(), c, "github-mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ann := res.Docs[0]["metadata"].(map[string]any)["annotations"]; !reflect.DeepEqual(ann, map[string]any{apply.AnnotationProject: "triage"}) {
+		t.Errorf("annotations = %v", ann)
+	}
+
+	for name, tc := range map[string]struct {
+		spec map[string]any
+		want string
+	}{
+		"server's proxy":     {map[string]any{"displayName": "x", "version": "v1", "mcpServer": "github-server"}, "amctl mcp-server export github-server"},
+		"published by agent": {map[string]any{"displayName": "x", "version": "v1"}, "published from an agent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := mcpProxyServerDoc()
+			d["spec"] = tc.spec
+			c, _ := newFake(t, map[string]route{mcpProxyKey: {status: 200, body: d}})
+			_, err := McpProxy(context.Background(), c, "github-mcp")
+			var ce clierr.CLIError
+			if !errors.As(err, &ce) || ce.Code != clierr.Validation || !strings.Contains(ce.Message, tc.want) {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }
 
@@ -690,8 +802,7 @@ func TestPolicySecretsByValueAndHeaderObject(t *testing.T) {
 
 func mcpProxyWithPolicy() map[string]any {
 	d := mcpProxyServerDoc()
-	d["spec"].(map[string]any)["endpoints"] = []any{map[string]any{"id": "main", "gateways": []any{"blue"},
-		"policies": []any{map[string]any{"name": "guard", "version": "v1", "params": map[string]any{"apiKey": "mcp-s3cret", "mode": "strict"}}}}}
+	d["spec"].(map[string]any)["policies"] = []any{map[string]any{"name": "guard", "version": "v1", "params": map[string]any{"apiKey": "mcp-s3cret", "mode": "strict"}}}
 	return d
 }
 
@@ -707,8 +818,8 @@ func TestMcpProxyPolicySecretsBecomePlaceholders(t *testing.T) {
 	if out := toYAML(t, res.Docs); strings.Contains(out, "mcp-s3cret") || !strings.Contains(out, "strict") {
 		t.Fatalf("output:\n%s", out)
 	}
-	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_GITHUB_MCP_GUARD_APIKEY"}) {
+	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_GITHUB_MCP_GUARD_APIKEY", "CHOREO_AM_GITHUB_MCP_TOKEN"}) {
 		t.Errorf("placeholders = %v", res.Placeholders)
 	}
-	planAllEnv(t, c, res.Docs, func(n string) (string, bool) { return "mcp-s3cret", n == "CHOREO_AM_GITHUB_MCP_GUARD_APIKEY" })
+	planAllEnv(t, c, res.Docs, func(n string) (string, bool) { return "mcp-s3cret", true })
 }

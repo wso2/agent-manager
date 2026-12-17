@@ -17,9 +17,9 @@ import (
 // checks if the McpProxySpec type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &McpProxySpec{}
 
-// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 type McpProxySpec struct {
-	// Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before the list can change otherwise. On update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module. A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call limits) are attached to the endpoint; once they are, calls without an active subscription get 403. Omitted from list rows.
+	// Handles of the subscription plans the MCP proxy offers. Each added plan must be an active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before the list can change otherwise. On update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module. A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call limits) are attached to the proxy; once they are, calls without an active subscription get 403. Omitted from list rows.
 	SubscriptionPlans []string `json:"subscriptionPlans,omitempty"`
 	// Human-readable name of the MCP proxy
 	DisplayName string `json:"displayName"`
@@ -27,18 +27,28 @@ type McpProxySpec struct {
 	Description *string `json:"description,omitempty"`
 	// Version of the MCP proxy
 	Version string `json:"version"`
-	// MCP proxy context path
+	// MCP proxy context path. A project proxy's context is relative to its project: the gateway serves it at /<project handle><context>. Two proxies served at the same path on one gateway are refused with 409 CONTEXT_IN_USE.
 	Context *string `json:"context,omitempty"`
 	// Virtual host assigned to the MCP proxy
 	Vhost *string `json:"vhost,omitempty"`
-	// Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
-	McpServer *string `json:"mcpServer,omitempty"`
+	// Handle (metadata.name) of the core MCP server the proxy fronts; a UUID is refused. An unknown server is refused with 400. A server has at most one proxy, named after it: metadata.name must equal this handle, and a second proxy of the server is refused with 409. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy, which can't be deleted on its own.
+	McpServer *string            `json:"mcpServer,omitempty"`
+	Upstream  *McpServerUpstream `json:"upstream,omitempty"`
 	// Whether the MCP proxy is available in the catalog
-	InCatalog *bool `json:"inCatalog,omitempty"`
-	// Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
-	Endpoints []MCPProxyEndpoint `json:"endpoints,omitempty"`
-	// Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
-	ProjectName *string `json:"projectName,omitempty"`
+	InCatalog  *bool           `json:"inCatalog,omitempty"`
+	Resilience *Resilience     `json:"resilience,omitempty"`
+	Policies   []MCPPolicy     `json:"policies,omitempty"`
+	Security   *SecurityConfig `json:"security,omitempty"`
+	// Handles (metadata.name) of the egress gateways the proxy is placed on; a read returns handles too, and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. An unknown gateway, one listed twice, an ingress-only gateway, or two gateways of one environment, is refused with 400 before anything is written. Placement in an environment is fixed once deployed: to move the proxy to another gateway of the same environment, PUT it without that environment's gateway, then with the new one. Where the proxy is placed, and its state there, is reported in status.gateways. Omitted from list rows.
+	Gateways []string `json:"gateways,omitempty"`
+	// MCP specification versions the upstream of a URL proxy reported, when the proxy last fetched them. Absent for a proxy that fronts an MCP server, whose versions are the server's.
+	McpSpecVersions []string `json:"mcpSpecVersions,omitempty"`
+	// The tools of a URL proxy's upstream, as its tools/list returned them. Absent for a proxy that fronts an MCP server, whose tools are the server's.
+	Tools []map[string]interface{} `json:"tools,omitempty"`
+	// The prompts of a URL proxy's upstream, as its prompts/list returned them.
+	Prompts []map[string]interface{} `json:"prompts,omitempty"`
+	// The resources of a URL proxy's upstream, as its resources/list returned them.
+	Resources []map[string]interface{} `json:"resources,omitempty"`
 }
 
 // NewMcpProxySpec instantiates a new McpProxySpec object
@@ -268,6 +278,38 @@ func (o *McpProxySpec) SetMcpServer(v string) {
 	o.McpServer = &v
 }
 
+// GetUpstream returns the Upstream field value if set, zero value otherwise.
+func (o *McpProxySpec) GetUpstream() McpServerUpstream {
+	if o == nil || IsNil(o.Upstream) {
+		var ret McpServerUpstream
+		return ret
+	}
+	return *o.Upstream
+}
+
+// GetUpstreamOk returns a tuple with the Upstream field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetUpstreamOk() (*McpServerUpstream, bool) {
+	if o == nil || IsNil(o.Upstream) {
+		return nil, false
+	}
+	return o.Upstream, true
+}
+
+// HasUpstream returns a boolean if a field has been set.
+func (o *McpProxySpec) HasUpstream() bool {
+	if o != nil && !IsNil(o.Upstream) {
+		return true
+	}
+
+	return false
+}
+
+// SetUpstream gets a reference to the given McpServerUpstream and assigns it to the Upstream field.
+func (o *McpProxySpec) SetUpstream(v McpServerUpstream) {
+	o.Upstream = &v
+}
+
 // GetInCatalog returns the InCatalog field value if set, zero value otherwise.
 func (o *McpProxySpec) GetInCatalog() bool {
 	if o == nil || IsNil(o.InCatalog) {
@@ -300,68 +342,260 @@ func (o *McpProxySpec) SetInCatalog(v bool) {
 	o.InCatalog = &v
 }
 
-// GetEndpoints returns the Endpoints field value if set, zero value otherwise.
-func (o *McpProxySpec) GetEndpoints() []MCPProxyEndpoint {
-	if o == nil || IsNil(o.Endpoints) {
-		var ret []MCPProxyEndpoint
+// GetResilience returns the Resilience field value if set, zero value otherwise.
+func (o *McpProxySpec) GetResilience() Resilience {
+	if o == nil || IsNil(o.Resilience) {
+		var ret Resilience
 		return ret
 	}
-	return o.Endpoints
+	return *o.Resilience
 }
 
-// GetEndpointsOk returns a tuple with the Endpoints field value if set, nil otherwise
+// GetResilienceOk returns a tuple with the Resilience field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *McpProxySpec) GetEndpointsOk() ([]MCPProxyEndpoint, bool) {
-	if o == nil || IsNil(o.Endpoints) {
+func (o *McpProxySpec) GetResilienceOk() (*Resilience, bool) {
+	if o == nil || IsNil(o.Resilience) {
 		return nil, false
 	}
-	return o.Endpoints, true
+	return o.Resilience, true
 }
 
-// HasEndpoints returns a boolean if a field has been set.
-func (o *McpProxySpec) HasEndpoints() bool {
-	if o != nil && !IsNil(o.Endpoints) {
+// HasResilience returns a boolean if a field has been set.
+func (o *McpProxySpec) HasResilience() bool {
+	if o != nil && !IsNil(o.Resilience) {
 		return true
 	}
 
 	return false
 }
 
-// SetEndpoints gets a reference to the given []MCPProxyEndpoint and assigns it to the Endpoints field.
-func (o *McpProxySpec) SetEndpoints(v []MCPProxyEndpoint) {
-	o.Endpoints = v
+// SetResilience gets a reference to the given Resilience and assigns it to the Resilience field.
+func (o *McpProxySpec) SetResilience(v Resilience) {
+	o.Resilience = &v
 }
 
-// GetProjectName returns the ProjectName field value if set, zero value otherwise.
-func (o *McpProxySpec) GetProjectName() string {
-	if o == nil || IsNil(o.ProjectName) {
-		var ret string
+// GetPolicies returns the Policies field value if set, zero value otherwise.
+func (o *McpProxySpec) GetPolicies() []MCPPolicy {
+	if o == nil || IsNil(o.Policies) {
+		var ret []MCPPolicy
 		return ret
 	}
-	return *o.ProjectName
+	return o.Policies
 }
 
-// GetProjectNameOk returns a tuple with the ProjectName field value if set, nil otherwise
+// GetPoliciesOk returns a tuple with the Policies field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *McpProxySpec) GetProjectNameOk() (*string, bool) {
-	if o == nil || IsNil(o.ProjectName) {
+func (o *McpProxySpec) GetPoliciesOk() ([]MCPPolicy, bool) {
+	if o == nil || IsNil(o.Policies) {
 		return nil, false
 	}
-	return o.ProjectName, true
+	return o.Policies, true
 }
 
-// HasProjectName returns a boolean if a field has been set.
-func (o *McpProxySpec) HasProjectName() bool {
-	if o != nil && !IsNil(o.ProjectName) {
+// HasPolicies returns a boolean if a field has been set.
+func (o *McpProxySpec) HasPolicies() bool {
+	if o != nil && !IsNil(o.Policies) {
 		return true
 	}
 
 	return false
 }
 
-// SetProjectName gets a reference to the given string and assigns it to the ProjectName field.
-func (o *McpProxySpec) SetProjectName(v string) {
-	o.ProjectName = &v
+// SetPolicies gets a reference to the given []MCPPolicy and assigns it to the Policies field.
+func (o *McpProxySpec) SetPolicies(v []MCPPolicy) {
+	o.Policies = v
+}
+
+// GetSecurity returns the Security field value if set, zero value otherwise.
+func (o *McpProxySpec) GetSecurity() SecurityConfig {
+	if o == nil || IsNil(o.Security) {
+		var ret SecurityConfig
+		return ret
+	}
+	return *o.Security
+}
+
+// GetSecurityOk returns a tuple with the Security field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetSecurityOk() (*SecurityConfig, bool) {
+	if o == nil || IsNil(o.Security) {
+		return nil, false
+	}
+	return o.Security, true
+}
+
+// HasSecurity returns a boolean if a field has been set.
+func (o *McpProxySpec) HasSecurity() bool {
+	if o != nil && !IsNil(o.Security) {
+		return true
+	}
+
+	return false
+}
+
+// SetSecurity gets a reference to the given SecurityConfig and assigns it to the Security field.
+func (o *McpProxySpec) SetSecurity(v SecurityConfig) {
+	o.Security = &v
+}
+
+// GetGateways returns the Gateways field value if set, zero value otherwise.
+func (o *McpProxySpec) GetGateways() []string {
+	if o == nil || IsNil(o.Gateways) {
+		var ret []string
+		return ret
+	}
+	return o.Gateways
+}
+
+// GetGatewaysOk returns a tuple with the Gateways field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetGatewaysOk() ([]string, bool) {
+	if o == nil || IsNil(o.Gateways) {
+		return nil, false
+	}
+	return o.Gateways, true
+}
+
+// HasGateways returns a boolean if a field has been set.
+func (o *McpProxySpec) HasGateways() bool {
+	if o != nil && !IsNil(o.Gateways) {
+		return true
+	}
+
+	return false
+}
+
+// SetGateways gets a reference to the given []string and assigns it to the Gateways field.
+func (o *McpProxySpec) SetGateways(v []string) {
+	o.Gateways = v
+}
+
+// GetMcpSpecVersions returns the McpSpecVersions field value if set, zero value otherwise.
+func (o *McpProxySpec) GetMcpSpecVersions() []string {
+	if o == nil || IsNil(o.McpSpecVersions) {
+		var ret []string
+		return ret
+	}
+	return o.McpSpecVersions
+}
+
+// GetMcpSpecVersionsOk returns a tuple with the McpSpecVersions field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetMcpSpecVersionsOk() ([]string, bool) {
+	if o == nil || IsNil(o.McpSpecVersions) {
+		return nil, false
+	}
+	return o.McpSpecVersions, true
+}
+
+// HasMcpSpecVersions returns a boolean if a field has been set.
+func (o *McpProxySpec) HasMcpSpecVersions() bool {
+	if o != nil && !IsNil(o.McpSpecVersions) {
+		return true
+	}
+
+	return false
+}
+
+// SetMcpSpecVersions gets a reference to the given []string and assigns it to the McpSpecVersions field.
+func (o *McpProxySpec) SetMcpSpecVersions(v []string) {
+	o.McpSpecVersions = v
+}
+
+// GetTools returns the Tools field value if set, zero value otherwise.
+func (o *McpProxySpec) GetTools() []map[string]interface{} {
+	if o == nil || IsNil(o.Tools) {
+		var ret []map[string]interface{}
+		return ret
+	}
+	return o.Tools
+}
+
+// GetToolsOk returns a tuple with the Tools field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetToolsOk() ([]map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Tools) {
+		return nil, false
+	}
+	return o.Tools, true
+}
+
+// HasTools returns a boolean if a field has been set.
+func (o *McpProxySpec) HasTools() bool {
+	if o != nil && !IsNil(o.Tools) {
+		return true
+	}
+
+	return false
+}
+
+// SetTools gets a reference to the given []map[string]interface{} and assigns it to the Tools field.
+func (o *McpProxySpec) SetTools(v []map[string]interface{}) {
+	o.Tools = v
+}
+
+// GetPrompts returns the Prompts field value if set, zero value otherwise.
+func (o *McpProxySpec) GetPrompts() []map[string]interface{} {
+	if o == nil || IsNil(o.Prompts) {
+		var ret []map[string]interface{}
+		return ret
+	}
+	return o.Prompts
+}
+
+// GetPromptsOk returns a tuple with the Prompts field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetPromptsOk() ([]map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Prompts) {
+		return nil, false
+	}
+	return o.Prompts, true
+}
+
+// HasPrompts returns a boolean if a field has been set.
+func (o *McpProxySpec) HasPrompts() bool {
+	if o != nil && !IsNil(o.Prompts) {
+		return true
+	}
+
+	return false
+}
+
+// SetPrompts gets a reference to the given []map[string]interface{} and assigns it to the Prompts field.
+func (o *McpProxySpec) SetPrompts(v []map[string]interface{}) {
+	o.Prompts = v
+}
+
+// GetResources returns the Resources field value if set, zero value otherwise.
+func (o *McpProxySpec) GetResources() []map[string]interface{} {
+	if o == nil || IsNil(o.Resources) {
+		var ret []map[string]interface{}
+		return ret
+	}
+	return o.Resources
+}
+
+// GetResourcesOk returns a tuple with the Resources field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *McpProxySpec) GetResourcesOk() ([]map[string]interface{}, bool) {
+	if o == nil || IsNil(o.Resources) {
+		return nil, false
+	}
+	return o.Resources, true
+}
+
+// HasResources returns a boolean if a field has been set.
+func (o *McpProxySpec) HasResources() bool {
+	if o != nil && !IsNil(o.Resources) {
+		return true
+	}
+
+	return false
+}
+
+// SetResources gets a reference to the given []map[string]interface{} and assigns it to the Resources field.
+func (o *McpProxySpec) SetResources(v []map[string]interface{}) {
+	o.Resources = v
 }
 
 func (o McpProxySpec) MarshalJSON() ([]byte, error) {
@@ -391,14 +625,35 @@ func (o McpProxySpec) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.McpServer) {
 		toSerialize["mcpServer"] = o.McpServer
 	}
+	if !IsNil(o.Upstream) {
+		toSerialize["upstream"] = o.Upstream
+	}
 	if !IsNil(o.InCatalog) {
 		toSerialize["inCatalog"] = o.InCatalog
 	}
-	if !IsNil(o.Endpoints) {
-		toSerialize["endpoints"] = o.Endpoints
+	if !IsNil(o.Resilience) {
+		toSerialize["resilience"] = o.Resilience
 	}
-	if !IsNil(o.ProjectName) {
-		toSerialize["projectName"] = o.ProjectName
+	if !IsNil(o.Policies) {
+		toSerialize["policies"] = o.Policies
+	}
+	if !IsNil(o.Security) {
+		toSerialize["security"] = o.Security
+	}
+	if !IsNil(o.Gateways) {
+		toSerialize["gateways"] = o.Gateways
+	}
+	if !IsNil(o.McpSpecVersions) {
+		toSerialize["mcpSpecVersions"] = o.McpSpecVersions
+	}
+	if !IsNil(o.Tools) {
+		toSerialize["tools"] = o.Tools
+	}
+	if !IsNil(o.Prompts) {
+		toSerialize["prompts"] = o.Prompts
+	}
+	if !IsNil(o.Resources) {
+		toSerialize["resources"] = o.Resources
 	}
 	return toSerialize, nil
 }

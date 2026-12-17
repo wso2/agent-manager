@@ -22,8 +22,8 @@ import (
 )
 
 // Expand turns each Agent document's spec.settings, spec.modelConfigs,
-// spec.mcpConfigs and spec.a2a, and each LlmProvider document's
-// spec.gatewayConfig, into the internal documents the per-kind handlers
+// spec.mcpConfigs and spec.a2a, each LlmProvider document's
+// spec.gatewayConfig, and each McpServer document's spec.mcpProxy, into the internal documents the per-kind handlers
 // serve, so an agent or provider stays one document for the user. Those keys
 // are removed from the body, which is all the server's resource API sees.
 // It runs after Resolve and before Validate, copies rather than mutates its
@@ -47,6 +47,8 @@ func expand(docs []Doc, identity bool) ([]Doc, error) {
 			expanded, err = expandAgent(d, identity)
 		case KindLlmProvider:
 			expanded, err = expandProvider(d, identity)
+		case KindMcpServer:
+			expanded, err = expandServer(d, identity)
 		default:
 			out = append(out, d)
 			continue
@@ -242,6 +244,85 @@ func expandProvider(d Doc, identity bool) ([]Doc, error) {
 			"metadata": map[string]any{"name": d.Name}, "spec": deepCopy(cfg),
 		}}
 	return []Doc{stripped, gc}, nil
+}
+
+// expandServer moves spec.mcpProxy out of an McpServer into the McpProxy
+// document that fronts it. The proxy is named after its server and lives where
+// the server does, so the file gives only its spec, and spec.mcpServer is
+// filled in. The display name defaults to the server's. Absent writes no proxy.
+// A delete writes none either: deleting the server deletes its proxy, which the
+// server refuses to delete on its own.
+func expandServer(d Doc, identity bool) ([]Doc, error) {
+	spec, _ := d.Body["spec"].(map[string]any)
+	raw, ok := spec["mcpProxy"]
+	if !ok {
+		return []Doc{d}, nil
+	}
+	strippedSpec := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if k != "mcpProxy" {
+			strippedSpec[k] = v
+		}
+	}
+	stripped := d
+	stripped.Body = make(map[string]any, len(d.Body))
+	for k, v := range d.Body {
+		stripped.Body[k] = v
+	}
+	stripped.Body["spec"] = strippedSpec
+	if identity {
+		return []Doc{stripped}, nil
+	}
+	ps, err := serverProxySpec(d, raw)
+	if err != nil {
+		return nil, err
+	}
+	ps["mcpServer"] = d.Name
+	if _, set := ps["displayName"]; !set {
+		if name, ok := spec["displayName"]; ok {
+			ps["displayName"] = name
+		}
+	}
+	meta := map[string]any{"name": d.Name}
+	if d.Project != "" {
+		meta["annotations"] = map[string]any{AnnotationProject: d.Project}
+	}
+	proxy := Doc{Kind: KindMcpProxy, Name: d.Name, Project: d.Project, Owner: d.Name, File: d.File, Index: d.Index,
+		Body: map[string]any{"apiVersion": APIVersion, "kind": KindMcpProxy, "metadata": meta, "spec": ps}}
+	return []Doc{stripped, proxy}, nil
+}
+
+// serverProxySpec is a copy of the spec of the file's spec.mcpProxy; empty for
+// a bare key or a bare spec.
+func serverProxySpec(d Doc, raw any) (map[string]any, error) {
+	if raw == nil {
+		return map[string]any{}, nil
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: McpServer %q: spec.mcpProxy must be a mapping", d.File, d.Name)
+	}
+	for k := range m {
+		if k != "spec" {
+			return nil, fmt.Errorf("%s: McpServer %q: spec.mcpProxy.%s is not allowed; the proxy takes its name and project from the server",
+				d.File, d.Name, k)
+		}
+	}
+	if m["spec"] == nil {
+		return map[string]any{}, nil
+	}
+	ps, ok := m["spec"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: McpServer %q: spec.mcpProxy.spec must be a mapping", d.File, d.Name)
+	}
+	if s, set := ps["mcpServer"]; set && s != d.Name {
+		return nil, fmt.Errorf("%s: McpServer %q: spec.mcpProxy.spec.mcpServer must be the server's own name", d.File, d.Name)
+	}
+	if _, set := ps["upstream"]; set {
+		return nil, fmt.Errorf("%s: McpServer %q: spec.mcpProxy.spec.upstream is not allowed; the proxy calls the server's upstream", d.File, d.Name)
+	}
+	out, _ := deepCopy(ps).(map[string]any)
+	return out, nil
 }
 
 // deepCopy copies nested maps and lists so expanded bodies never alias the

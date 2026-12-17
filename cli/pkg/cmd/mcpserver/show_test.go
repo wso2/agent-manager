@@ -63,7 +63,7 @@ func TestListTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"github", "GitHub MCP", "https://api.githubcopilot.com/mcp", "2026-12-15"} {
+	for _, want := range []string{"PROJECT", "github", "GitHub MCP", "https://api.githubcopilot.com/mcp", "2026-12-15"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %q", want, out)
 		}
@@ -78,11 +78,13 @@ func TestListEmpty(t *testing.T) {
 	}
 }
 
+// A server has at most one proxy, named after it, so show reads it by name.
 func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
+	server := serverDoc("github")
+	server["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "shop"}
 	routes := map[string]stubResp{
-		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies": {200, map[string]any{"list": []any{
-			proxyDoc("gh-b", "github"), proxyDoc("other", "slack"), proxyDoc("gh-a", "github")}}},
+		"GET /mcp-servers/github": {200, server},
+		"GET /mcp-proxies/github": {200, proxyDoc("github", "github")},
 	}
 	out, _, err := run(t, routes, false, runShow)
 	if err != nil {
@@ -93,7 +95,8 @@ func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
 		"auth:           api-key in Authorization",
 		"spec versions:  2025-06-18",
 		"tools:          search_repos, get_issue",
-		"used by:        gh-a, gh-b",
+		"project:        shop",
+		"proxy:          github",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
@@ -107,7 +110,7 @@ func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
 func TestShowJSON(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("gh-a", "github")}}},
+		"GET /mcp-proxies/github": {200, proxyDoc("github", "github")},
 	}
 	out, _, err := run(t, routes, true, runShow)
 	if err != nil {
@@ -118,15 +121,26 @@ func TestShowJSON(t *testing.T) {
 			UsedBy []string `json:"usedBy"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(out), &env); err != nil || len(env.Data.UsedBy) != 1 || env.Data.UsedBy[0] != "gh-a" {
+	if err := json.Unmarshal([]byte(out), &env); err != nil || len(env.Data.UsedBy) != 1 || env.Data.UsedBy[0] != "github" {
 		t.Fatalf("err=%v out=%s", err, out)
+	}
+}
+
+func TestShowWithoutProxy(t *testing.T) {
+	routes := map[string]stubResp{
+		"GET /mcp-servers/github": {200, serverDoc("github")},
+		"GET /mcp-proxies/github": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}},
+	}
+	out, _, err := run(t, routes, false, runShow)
+	if err != nil || !strings.Contains(out, "proxy:          none") {
+		t.Fatalf("err=%v out=%q", err, out)
 	}
 }
 
 func TestShowGatewayOffStillShowsServer(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies":        {501, map[string]any{"code": "module_disabled", "message": "off"}},
+		"GET /mcp-proxies/github": {501, map[string]any{"code": "module_disabled", "message": "off"}},
 	}
 	out, errOut, err := run(t, routes, false, runShow)
 	if err != nil || !strings.Contains(out, "GitHub MCP") || !strings.Contains(errOut, "AI Gateway is disabled") {

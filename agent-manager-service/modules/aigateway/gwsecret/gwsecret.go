@@ -37,6 +37,7 @@ import (
 // Paths of the upstream credential of each kind of row.
 func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
 func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
+func MCPProxy(id uuid.UUID) string { return "mcp-proxies/" + id.String() + "/upstream-auth" }
 
 var errNoStore = errors.New("ai-gateway: the secret store is not available before the module is activated")
 

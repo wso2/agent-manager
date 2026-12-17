@@ -100,7 +100,7 @@ func (s *mcpProxyIssuerService) resolveProxy(ctx context.Context, ouID, handle s
 		}
 		return nil, fmt.Errorf("failed to resolve MCP proxy: %w", err)
 	}
-	if forWrite && proxy.ProjectUUID != nil {
+	if forWrite && proxy.PublishedFromAgent() {
 		return nil, gwerr.ErrMCPProxyProjectOwned
 	}
 	return proxy, nil

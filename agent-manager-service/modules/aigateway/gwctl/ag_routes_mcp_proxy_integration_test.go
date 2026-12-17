@@ -19,6 +19,7 @@
 package gwctl_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -29,9 +30,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
@@ -51,28 +54,26 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	assert.Equal(t, "MCP weather", created.Spec.DisplayName)
 	require.NotNil(t, created.Spec.InCatalog)
 	assert.True(t, *created.Spec.InCatalog)
-	require.Len(t, created.Spec.Endpoints, 1)
 	require.NotNil(t, created.Spec.McpServer)
 	assert.Equal(t, "weather", *created.Spec.McpServer, "the proxy names the server it fronts")
-	require.NotNil(t, created.Spec.Endpoints[0].Security, "the default security is applied")
-	assert.True(t, *created.Spec.Endpoints[0].Security.ApiKey.Enabled)
+	require.NotNil(t, created.Spec.Security, "the default security is applied")
+	assert.True(t, *created.Spec.Security.ApiKey.Enabled)
+	assert.Nil(t, created.Spec.Upstream, "a server's proxy takes its upstream from the server")
 
-	assert.Equal(t, []string{gw.Name}, created.Spec.Endpoints[0].Gateways, "the create answers with the placement, by handle")
+	assert.Equal(t, []string{gw.Name}, created.Spec.Gateways, "the create answers with the placement, by handle")
 	require.NotNil(t, created.Status)
 	require.Len(t, created.Status.Gateways, 1)
 
 	got := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
-	assert.Equal(t, []string{gw.Name}, got.Spec.Endpoints[0].Gateways, "the endpoint is placed on the named gateway")
+	assert.Equal(t, []string{gw.Name}, got.Spec.Gateways, "the proxy is placed on the named gateway")
 	require.NotNil(t, got.Status)
 	require.Len(t, got.Status.Gateways, 1)
 	placed := got.Status.Gateways[0]
 	assert.Equal(t, gw.UUID.String(), placed.GatewayId)
 	assert.Equal(t, gw.Name, placed.GatewayName)
-	require.NotNil(t, placed.Endpoint)
-	assert.Equal(t, "primary", *placed.Endpoint)
 	raw := expect(t, a.do(http.MethodGet, "/mcp-proxies/weather", nil), http.StatusOK)
-	assert.NotContains(t, raw["spec"].(map[string]any)["endpoints"].([]any)[0], "environments",
-		"the document says nothing about environments")
+	assert.NotContains(t, raw["spec"], "endpoints", "a proxy has one endpoint, which is the proxy")
+	assert.NotContains(t, raw["spec"], "environments", "the document says nothing about environments")
 
 	list := expect(t, a.do(http.MethodGet, "/mcp-proxies?limit=500&offset=-1", nil), http.StatusOK)
 	assert.EqualValues(t, 1, list["count"])
@@ -82,7 +83,7 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	assert.Equal(t, "weather", row["metadata"].(map[string]any)["name"])
 	assert.Equal(t, "MCP weather", row["spec"].(map[string]any)["displayName"])
 	assert.Equal(t, "weather", row["spec"].(map[string]any)["mcpServer"])
-	assert.NotContains(t, row["spec"], "endpoints", "a list row leaves the heavy block out")
+	assert.NotContains(t, row["spec"], "gateways", "a list row leaves the heavy block out")
 
 	update := agMCPProxyBody("weather", gatewayID)
 	update["spec"].(map[string]any)["displayName"] = "Weather v2"
@@ -93,8 +94,10 @@ func TestAGRoutesMCPProxyLifecycle(t *testing.T) {
 	assert.Equal(t, "Weather v2", got.Spec.DisplayName)
 	assert.Equal(t, "renamed", *got.Spec.Description)
 
+	// A server's proxy goes with its server: deleting it alone is refused, deleting the server takes it.
 	rec := a.do(http.MethodDelete, "/mcp-proxies/weather", nil)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	agDeleteServerAndProxy(t, a, "weather")
 	rec = a.do(http.MethodGet, "/mcp-proxies/weather", nil)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	assert.Equal(t, "MCP proxy not found", errorMessage(t, rec))
@@ -115,21 +118,20 @@ func TestAGRoutesMCPProxyMovesAnEndpointBetweenGateways(t *testing.T) {
 
 	unplaced := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover")), http.StatusOK)
-	require.Len(t, unplaced.Spec.Endpoints, 1, "the endpoint is kept")
-	assert.Empty(t, unplaced.Spec.Endpoints[0].Gateways, "the endpoint is placed nowhere")
+	assert.Empty(t, unplaced.Spec.Gateways, "the proxy is kept, placed nowhere")
 	require.NotNil(t, unplaced.Status)
 	assert.Empty(t, unplaced.Status.Gateways)
 
 	moved := expectInto[apiv1.McpProxyDocument](t,
 		a.do(http.MethodPut, "/mcp-proxies/mover", agMCPProxyBody("mover", second)), http.StatusOK)
-	assert.Equal(t, []string{second}, moved.Spec.Endpoints[0].Gateways)
+	assert.Equal(t, []string{second}, moved.Spec.Gateways)
 	require.NotNil(t, moved.Status)
 	require.Len(t, moved.Status.Gateways, 1)
 	assert.Equal(t, secondGateway.UUID.String(), moved.Status.Gateways[0].GatewayId)
 
 	agCreateServer(t, a, "unplaced")
 	rec = a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("unplaced"))
-	require.Equal(t, http.StatusBadRequest, rec.Code, "a create places every endpoint: %s", rec.Body.String())
+	require.Equal(t, http.StatusCreated, rec.Code, "a proxy may be created on no gateway: %s", rec.Body.String())
 }
 
 // TestAGRoutesMCPProxyCreateRejectsBadRequests pins the 400s and 409s a create
@@ -145,11 +147,6 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 		return body
 	}
 
-	withEndpoint := func(mutate func(ep map[string]any)) map[string]any {
-		body := agMCPProxyBody("fresh", gatewayID)
-		mutate(body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any))
-		return body
-	}
 	tests := []struct {
 		name    string
 		body    any
@@ -159,23 +156,37 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 	}{
 		{"malformed json", "{", http.StatusBadRequest, "Invalid request body", ""},
 		{"handle not kebab-case", agMCPProxyBody("Not_Kebab", gatewayID), http.StatusBadRequest, "Bad request", "kebab-case"},
-		{"no endpoints", map[string]any{
-			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
-			"metadata": map[string]any{"name": "fresh"},
-			"spec":     map[string]any{"displayName": "n", "version": "v1"},
-		}, http.StatusBadRequest, "Bad request", "at least one endpoint"},
-		{"no MCP server", withSpec(func(spec map[string]any) { delete(spec, "mcpServer") }), http.StatusBadRequest, "Bad request", "spec.mcpServer is required"},
-		{"unknown MCP server", withSpec(func(spec map[string]any) { spec["mcpServer"] = "ghost" }), http.StatusBadRequest, "Bad request", `MCP server "ghost" not found`},
-		{"no gateways", withEndpoint(func(ep map[string]any) { delete(ep, "gateways") }), http.StatusBadRequest, "Bad request", "at least one gateway"},
 		{
-			"gateway named by UUID", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
+			"no source", withSpec(func(spec map[string]any) { delete(spec, "mcpServer") }), http.StatusBadRequest,
+			"invalid document: give exactly one of spec.mcpServer (an MCP server's handle) and spec.upstream (a URL)", "",
+		},
+		{
+			"server and URL", withSpec(func(spec map[string]any) {
+				spec["upstream"] = map[string]any{"url": agPublicURL}
+			}), http.StatusBadRequest,
+			"invalid document: give exactly one of spec.mcpServer (an MCP server's handle) and spec.upstream (a URL)", "",
+		},
+		{"unknown MCP server", agMCPProxyBody("ghost", gatewayID), http.StatusBadRequest, "Bad request", `MCP server "ghost" not found`},
+		{
+			"named apart from its server", withSpec(func(spec map[string]any) { spec["mcpServer"] = "taken" }), http.StatusBadRequest,
+			"Bad request", `metadata.name must be "taken"`,
+		},
+		{
+			"MCP server by id", withSpec(func(spec map[string]any) { spec["mcpServer"] = "6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99" }),
+			http.StatusBadRequest, "Bad request", "handle, not its id",
+		},
+		{
+			"gateway named by UUID", withSpec(func(spec map[string]any) { spec["gateways"] = []any{"6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c99"} }),
 			http.StatusBadRequest, "Bad request", "not its UUID",
 		},
 		{
-			"unknown gateway", withEndpoint(func(ep map[string]any) { ep["gateways"] = []any{"no-such-gateway"} }),
+			"unknown gateway", withSpec(func(spec map[string]any) { spec["gateways"] = []any{"no-such-gateway"} }),
 			http.StatusBadRequest, "Bad request", "not found",
 		},
-		{"already exists", agMCPProxyBody("taken", gatewayID), http.StatusConflict, `MCP proxy "taken" already exists`, ""},
+		{
+			"server already fronted", agMCPProxyBody("taken", gatewayID), http.StatusConflict,
+			`MCP proxy already exists: MCP server "taken" already has a proxy`, "",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -187,13 +198,6 @@ func TestAGRoutesMCPProxyCreateRejectsBadRequests(t *testing.T) {
 			}
 		})
 	}
-
-	// An environment is no longer a placement a caller can name.
-	rec := a.do(http.MethodPost, "/mcp-proxies", withEndpoint(func(ep map[string]any) {
-		ep["environments"] = []any{map[string]any{"environmentUuid": a.defaultEnv().String()}}
-	}))
-	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	assert.Contains(t, errorMessage(t, rec), "spec.endpoints[].gateways")
 
 	list := expect(t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
 	assert.EqualValues(t, 1, list["count"], "no rejected create left a proxy")
@@ -241,9 +245,7 @@ func TestAGRoutesMCPProxyProjectFilterAndOwnership(t *testing.T) {
 	agCreateMCPProxy(t, a, "proj-proxy")
 	var projectID string
 	require.NoError(t, a.db.Raw(`SELECT id FROM projects WHERE org_id = ? AND name = ?`, a.org, agProject).Scan(&projectID).Error)
-	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET project_id = ?
-		WHERE id = (SELECT id FROM mod_ai_gateway_artifacts WHERE handle = ? AND org_id = ?)`,
-		projectID, "proj-proxy", a.org).Error)
+	agMoveProxyToProject(t, a, "proj-proxy", projectID)
 
 	orgOnly := expect(t, a.do(http.MethodGet, "/mcp-proxies", nil), http.StatusOK)
 	assert.EqualValues(t, 1, orgOnly["count"], "the org listing leaves out project proxies")
@@ -266,6 +268,8 @@ func agMoveProxyToProject(t *testing.T, a *routeAPI, handle, projectID string) s
 		handle, a.org).Scan(&proxyID).Error)
 	require.NotEmpty(t, proxyID)
 	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET project_id = ? WHERE id = ?`, projectID, proxyID).Error)
+	// A project proxy main left behind was published from an agent; this one's agent is gone unless a test sets it.
+	agSetProxySource(t, a, proxyID, "gone-agent")
 	return proxyID
 }
 
@@ -406,13 +410,15 @@ func TestAGRoutesMCPProxyDeleteRefusedWhileBound(t *testing.T) {
 	cfg := expect(t, a.do(http.MethodPost, agAgentPath("/mcp-configs"), agMCPConfigBody("tools", "bound")), http.StatusCreated)
 
 	rec := a.do(http.MethodDelete, "/mcp-proxies/bound", nil)
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	assert.Contains(t, errorMessage(t, rec), "associated MCP proxy mappings")
+	require.Equal(t, http.StatusConflict, rec.Code, "a server's proxy is not deleted alone: %s", rec.Body.String())
+	rec = a.do(http.MethodDelete, "/mcp-servers/bound", nil)
+	require.Equal(t, http.StatusConflict, rec.Code, "the server is kept while an agent uses its proxy: %s", rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "agent MCP connection(s) use")
 	expect(t, a.do(http.MethodGet, "/mcp-proxies/bound", nil), http.StatusOK)
 
 	rec = a.do(http.MethodDelete, agAgentPath("/mcp-configs/"+agUID(t, cfg)), nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodDelete, "/mcp-proxies/bound", nil)
+	rec = a.do(http.MethodDelete, "/mcp-servers/bound", nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 }
 
@@ -422,4 +428,29 @@ func TestAGRoutesMCPProxyPolicies(t *testing.T) {
 
 	policies := expect(t, a.do(http.MethodGet, "/mcp-proxies/policies", nil), http.StatusOK)
 	assert.EqualValues(t, 0, policies["count"])
+}
+
+// A server made before servers had one proxy may have several. Deleting it deletes them all, a batch at a time: a
+// batch that leaves some behind fails, so the event is retried and the next one takes the rest.
+func TestAGRoutesDeletedServerTakesEveryProxy(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateMCPProxy(t, a, "alpha")
+	agCreateMCPProxy(t, a, "beta")
+	server := expect(t, a.do(http.MethodGet, "/mcp-servers/alpha", nil), http.StatusOK)
+	serverID := server["metadata"].(map[string]any)["uid"].(string)
+	// beta's proxy fronting alpha too, as a proxy made before the redesign could.
+	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ?
+		WHERE id = (SELECT id FROM mod_ai_gateway_artifacts WHERE org_id = ? AND handle = 'beta')`, serverID, a.org).Error)
+
+	defer gwsvc.SetMaxServerProxies(1)()
+	rec := a.do(http.MethodDelete, "/mcp-servers/alpha", nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	svc := aigateway.Current().MCPProxyService
+	err := svc.DeleteServerProxies(context.Background(), a.org, serverID)
+	require.ErrorContains(t, err, "1 more MCP proxies to delete", "a batch that leaves one fails, to be retried")
+	require.NoError(t, svc.DeleteServerProxies(context.Background(), a.org, serverID))
+	for _, handle := range []string{"alpha", "beta"} {
+		rec := a.do(http.MethodGet, "/mcp-proxies/"+handle, nil)
+		assert.Equal(t, http.StatusNotFound, rec.Code, "%s: %s", handle, rec.Body.String())
+	}
 }

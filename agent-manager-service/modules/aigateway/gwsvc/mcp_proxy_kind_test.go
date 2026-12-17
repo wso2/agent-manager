@@ -346,12 +346,13 @@ func (f *mcpFixture) bindingRows(t *testing.T) (environments, endpoints int64) {
 	return environments, endpoints
 }
 
-// When an environment goes and its gateway artifact can't be deleted yet, a project proxy keeps the binding and its
-// endpoint, so the retry still finds the artifact; once the artifact is gone, both go.
+// When an environment goes and its gateway artifact can't be deleted yet, a project proxy an agent published keeps
+// the binding and its endpoint, so the retry still finds the artifact; once the artifact is gone, both go.
 func TestRemoveEnvironmentFromEndpoints_ProjectProxyKeepsBindingUntilArtifactGone(t *testing.T) {
 	f := newMCPFixture(t)
 	project := uuid.NewString()
 	f.proxy.ProjectUUID = &project
+	f.proxy.Configuration.Source = &gwmodels.MCPProxySource{ComponentName: "agent", EndpointName: "mcp"}
 	tx := f.svc.tx
 	f.svc.tx = func(context.Context, func(*gorm.DB) error) error { return errors.New("gateway unreachable") }
 
