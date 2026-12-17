@@ -240,14 +240,17 @@ type Target struct {
 
 // ConnectionTarget makes what the organization's gateway's connection is
 // sent: the collector's address and a new key, listed as sent. With the
-// observability module off or no address for gateways it is the empty
-// target, and no key is asked for.
+// observability module off, no plane serving the organization or no address
+// for gateways it is the empty target, and no key is asked for.
 func (s *Service) ConnectionTarget(ctx context.Context, orgID, gatewayID string) (Target, error) {
 	issuer, ok := s.issuerOf()
 	if !ok {
 		return Target{}, nil
 	}
 	endpoint, err := issuer.GatewayEndpoint(ctx, orgID)
+	if errors.Is(err, spankeyv1.ErrNoPlane) {
+		return Target{}, nil
+	}
 	if err != nil {
 		return Target{}, fmt.Errorf("look up the gateways' collector address: %w", err)
 	}
@@ -311,6 +314,36 @@ func (s *Service) cancelListed(ctx context.Context, issuer spankeyv1.GatewayIssu
 	})
 }
 
+// PlaneChanged drops the organization's gateway keys from the list after it
+// moved to another observability plane, each gateway's in one transaction with
+// a cancel of all its keys on the plane that serves it now, which signed any
+// made since the move; the plane it left was asked to cancel them all when it
+// left. While the observability module is off it does nothing.
+func (s *Service) PlaneChanged(ctx context.Context, orgID string) error {
+	issuer, ok := s.issuerOf()
+	if !ok {
+		return nil
+	}
+	db := s.db.WithContext(ctx)
+	var gateways []string
+	if err := db.Model(&Key{}).Where("org_id = ?", orgID).Distinct().Pluck("gateway_id", &gateways).Error; err != nil {
+		return fmt.Errorf("find the organization's gateway keys: %w", err)
+	}
+	var errs []error
+	for _, gatewayID := range gateways {
+		err := db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Where("org_id = ? AND gateway_id = ?", orgID, gatewayID).Delete(&Key{}).Error; err != nil {
+				return err
+			}
+			return issuer.CancelGatewayKeys(ctx, tx, spankeyv1.GatewayKeyCancel{OrgID: orgID, GatewayID: gatewayID})
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("drop gateway %s's keys: %w", gatewayID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // CancelDeleted cancels all the keys of each gateway that is gone, deleted
 // on its own or with its organization, and drops them from the list. While
 // the observability module is off it does nothing.
@@ -363,7 +396,7 @@ func (s *Service) gatewayOf(ctx context.Context, orgID, ref string) (gwmodels.Ga
 
 // EnsureBundled gives the registered gateway a gateway key in its key file,
 // unless the file already holds one of its listed keys, the gateway is not
-// stored or the observability module is off.
+// stored, the observability module is off or no plane serves its organization.
 func (s *Service) EnsureBundled(ctx context.Context) error {
 	file := s.bundled.SpanKeyFile
 	if s.bundled.Name == "" || file == "" {
@@ -399,6 +432,10 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 		}
 	}
 	made, err := s.make(ctx, issuer, gw, false)
+	if errors.Is(err, spankeyv1.ErrNoPlane) {
+		// No plane serves the organization, so there is nowhere to send spans and no key to write.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -19,11 +19,13 @@ var _ MappedNullable = &AgentSetup{}
 
 // AgentSetup struct for AgentSetup
 type AgentSetup struct {
-	// The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
-	OtlpEndpoint string `json:"otlpEndpoint"`
-	// observability-query's URL, where traces are read with the sign-in token.
-	QueryUrl string `json:"queryUrl"`
-	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent when the module's `gateway-otlp-endpoint` setting is unset.
+	// The plane that serves the organization: `own` for one it connected or joined, `shared` for the install's, `none` for neither. With `none` the addresses are absent and traces can't be sent or read.
+	Plane string `json:"plane"`
+	// The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
+	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
+	// observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	QueryUrl *string `json:"queryUrl,omitempty"`
+	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent with no plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 }
 
@@ -31,10 +33,9 @@ type AgentSetup struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentSetup(otlpEndpoint string, queryUrl string) *AgentSetup {
+func NewAgentSetup(plane string) *AgentSetup {
 	this := AgentSetup{}
-	this.OtlpEndpoint = otlpEndpoint
-	this.QueryUrl = queryUrl
+	this.Plane = plane
 	return &this
 }
 
@@ -46,52 +47,92 @@ func NewAgentSetupWithDefaults() *AgentSetup {
 	return &this
 }
 
-// GetOtlpEndpoint returns the OtlpEndpoint field value
-func (o *AgentSetup) GetOtlpEndpoint() string {
+// GetPlane returns the Plane field value
+func (o *AgentSetup) GetPlane() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.OtlpEndpoint
+	return o.Plane
 }
 
-// GetOtlpEndpointOk returns a tuple with the OtlpEndpoint field value
+// GetPlaneOk returns a tuple with the Plane field value
+// and a boolean to check if the value has been set.
+func (o *AgentSetup) GetPlaneOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Plane, true
+}
+
+// SetPlane sets field value
+func (o *AgentSetup) SetPlane(v string) {
+	o.Plane = v
+}
+
+// GetOtlpEndpoint returns the OtlpEndpoint field value if set, zero value otherwise.
+func (o *AgentSetup) GetOtlpEndpoint() string {
+	if o == nil || IsNil(o.OtlpEndpoint) {
+		var ret string
+		return ret
+	}
+	return *o.OtlpEndpoint
+}
+
+// GetOtlpEndpointOk returns a tuple with the OtlpEndpoint field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *AgentSetup) GetOtlpEndpointOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.OtlpEndpoint) {
 		return nil, false
 	}
-	return &o.OtlpEndpoint, true
+	return o.OtlpEndpoint, true
 }
 
-// SetOtlpEndpoint sets field value
+// HasOtlpEndpoint returns a boolean if a field has been set.
+func (o *AgentSetup) HasOtlpEndpoint() bool {
+	if o != nil && !IsNil(o.OtlpEndpoint) {
+		return true
+	}
+
+	return false
+}
+
+// SetOtlpEndpoint gets a reference to the given string and assigns it to the OtlpEndpoint field.
 func (o *AgentSetup) SetOtlpEndpoint(v string) {
-	o.OtlpEndpoint = v
+	o.OtlpEndpoint = &v
 }
 
-// GetQueryUrl returns the QueryUrl field value
+// GetQueryUrl returns the QueryUrl field value if set, zero value otherwise.
 func (o *AgentSetup) GetQueryUrl() string {
-	if o == nil {
+	if o == nil || IsNil(o.QueryUrl) {
 		var ret string
 		return ret
 	}
-
-	return o.QueryUrl
+	return *o.QueryUrl
 }
 
-// GetQueryUrlOk returns a tuple with the QueryUrl field value
+// GetQueryUrlOk returns a tuple with the QueryUrl field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *AgentSetup) GetQueryUrlOk() (*string, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.QueryUrl) {
 		return nil, false
 	}
-	return &o.QueryUrl, true
+	return o.QueryUrl, true
 }
 
-// SetQueryUrl sets field value
+// HasQueryUrl returns a boolean if a field has been set.
+func (o *AgentSetup) HasQueryUrl() bool {
+	if o != nil && !IsNil(o.QueryUrl) {
+		return true
+	}
+
+	return false
+}
+
+// SetQueryUrl gets a reference to the given string and assigns it to the QueryUrl field.
 func (o *AgentSetup) SetQueryUrl(v string) {
-	o.QueryUrl = v
+	o.QueryUrl = &v
 }
 
 // GetGatewayOtlpEndpoint returns the GatewayOtlpEndpoint field value if set, zero value otherwise.
@@ -136,8 +177,13 @@ func (o AgentSetup) MarshalJSON() ([]byte, error) {
 
 func (o AgentSetup) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
-	toSerialize["otlpEndpoint"] = o.OtlpEndpoint
-	toSerialize["queryUrl"] = o.QueryUrl
+	toSerialize["plane"] = o.Plane
+	if !IsNil(o.OtlpEndpoint) {
+		toSerialize["otlpEndpoint"] = o.OtlpEndpoint
+	}
+	if !IsNil(o.QueryUrl) {
+		toSerialize["queryUrl"] = o.QueryUrl
+	}
 	if !IsNil(o.GatewayOtlpEndpoint) {
 		toSerialize["gatewayOtlpEndpoint"] = o.GatewayOtlpEndpoint
 	}

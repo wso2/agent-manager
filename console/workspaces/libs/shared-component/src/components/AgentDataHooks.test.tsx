@@ -189,6 +189,18 @@ describe("EnvironmentCard", () => {
     render(<EnvironmentCard {...base} hideEnvTitle environment={{ name: "dev" } as never} />);
     expect(screen.queryByText("dev")).not.toBeInTheDocument();
   });
+
+  it("draws no card around the sections", () => {
+    api.useGetAgent.mockReturnValue({ isLoading: false });
+    const { container } = render(
+      <EnvironmentCard {...base} hideEnvTitle bottomContent={<span>sections</span>} />,
+    );
+    expect(container.querySelector(".MuiCard-root")).not.toBeInTheDocument();
+    // No title and no actions: the sections come first.
+    expect(screen.getByTestId("environment-sections").firstElementChild).toHaveTextContent(
+      "sections",
+    );
+  });
 });
 
 describe("EnvironmentSelector", () => {

@@ -204,8 +204,14 @@ func TestCancelledGatewayKeysLeaveTheKeysURL(t *testing.T) {
 		if _, err := s.CancelGatewayKeys(ctx, "", gwOne, ""); err == nil {
 			t.Error("a cancel with no organization was carried out")
 		}
-		if _, err := s.CancelGatewayKeys(ctx, gwOrg, "", ""); err == nil {
-			t.Error("a cancel with no gateway was carried out")
+		if _, err := s.CancelGatewayKeys(ctx, gwOrg, "", otherGateway.ID); err == nil {
+			t.Error("a cancel of a key with no gateway was carried out")
+		}
+		if n, err := s.CancelGatewayKeys(ctx, gwOrg, "", ""); err != nil || n != 1 {
+			t.Fatalf("cancel the organization's = %d, %v", n, err)
+		}
+		if verifies(otherGateway.ID) || !verifies(otherOrg.ID) {
+			t.Error("cancelling an organization's keys didn't remove exactly its keys")
 		}
 	})
 }

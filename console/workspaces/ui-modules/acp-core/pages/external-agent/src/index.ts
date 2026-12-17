@@ -19,3 +19,5 @@
 export { ExternalAgentPage } from "./ExternalAgentPage";
 
 export { ExternalIdentityPage, ExternalIdentityEditPage } from "./ExternalIdentityPage";
+
+export { AgentIdOverviewPanel } from "./AgentIdOverviewPanel";

@@ -563,9 +563,13 @@ describe("TracesComponent filters", () => {
 
   it("keeps the trace drawer open when its trace is still in the filtered list", () => {
     renderPage("?selectedTrace=t-err");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Filter by conversation conv-1", hidden: true }),
-    );
+    // The drawer's summary links the trace's conversation too; both filter alike.
+    const links = screen.getAllByRole("button", {
+      name: "Filter by conversation conv-1",
+      hidden: true,
+    });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[1]);
     expect(currentParams().get("conversationId")).toBe("conv-1");
     expect(currentParams().get("selectedTrace")).toBe("t-err");
   });

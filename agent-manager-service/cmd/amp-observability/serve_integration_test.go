@@ -85,6 +85,7 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(t.TempDir(), "encryption-key"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(t.TempDir(), "observability.db"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_ORGS_FILE", filepath.Join(t.TempDir(), "plane-orgs.json"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
@@ -116,7 +117,9 @@ func startCore(t *testing.T) *coreFake {
 			return
 		}
 		defer ws.Close()
-		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{obsproto.CopySettings: json.RawMessage("{}")}})
+		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{
+			obsproto.PartOrgs: json.RawMessage(`{"all":true}`), obsproto.CopySettings: json.RawMessage("{}"),
+		}})
 		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		for {
 			var msg obsproto.Message
@@ -191,22 +194,21 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	// The keys download after serve answers; until then a user token gets 503.
-	deadline = time.Now().Add(10 * time.Second)
-	for {
+	// Reads wait until the keys download after serve answers, and until the channel's full copy says which
+	// organizations the plane serves; until then a user token gets 503.
+	status := http.StatusServiceUnavailable
+	for deadline = time.Now().Add(10 * time.Second); status == http.StatusServiceUnavailable && time.Now().Before(deadline); {
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline) {
+		if status = resp.StatusCode; status == http.StatusServiceUnavailable {
 			time.Sleep(50 * time.Millisecond)
-			continue
 		}
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("a user token: %d, want 200", resp.StatusCode)
-		}
-		break
+	}
+	if status != http.StatusOK {
+		t.Errorf("a user token: %d, want 200", status)
 	}
 	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)

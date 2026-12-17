@@ -18,6 +18,7 @@
 
 export * from "./TracesTable";
 export * from "./TraceDetails";
+export { TraceTitleMeta } from "./TraceSummary";
 export * from "./TracesView";
 export * from "./TraceFilterBar";
 export * from "./TraceFilterControls";

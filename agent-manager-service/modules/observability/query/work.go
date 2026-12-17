@@ -49,6 +49,7 @@ const (
 // Deleter deletes the scores and spans of the deleted agents amp-api names on the channel, as the cleaner login.
 type Deleter struct {
 	cleaner store.Cleaner
+	orgs    *Orgs
 	log     *slog.Logger
 }
 
@@ -71,12 +72,23 @@ func AgentDeletes(settings *Settings, deleter *Deleter) Handler {
 	}
 }
 
+// ServeOnly has d delete scores and spans only of the organizations the plane serves.
+func (d *Deleter) ServeOnly(orgs *Orgs) *Deleter {
+	d.orgs = orgs
+	return d
+}
+
 // AgentDeleted handles an agent.deleted message: it deletes the agent's scores, then its spans, and fails so the
 // delete is tried again; a second delete finds nothing and succeeds.
 func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error {
 	var agent obsproto.AgentDeleted
 	if err := json.Unmarshal(msg.Body, &agent); err != nil || agent.OrgID == "" || agent.AgentID == "" {
 		d.log.Warn("observability-query: dropped an agent.deleted message that names no organization and agent", "message", msg.ID)
+		return nil
+	}
+	if d.orgs != nil && !d.orgs.Serves(agent.OrgID) {
+		d.log.Warn("observability-query: dropped an agent.deleted message for an organization this plane doesn't serve",
+			"message", msg.ID, "org", agent.OrgID)
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)

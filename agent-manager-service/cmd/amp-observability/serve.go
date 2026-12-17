@@ -46,6 +46,9 @@ const defaultListen = ":8080"
 // defaultRunnerListen is the runner port's address unless configured.
 const defaultRunnerListen = ":8081"
 
+// defaultOrgsFile keeps the organizations the plane serves unless configured, in a folder the image gives its user.
+const defaultOrgsFile = "/amp/state/plane-orgs.json"
+
 // fileLoginIssuer and fileLoginAudience are in the tokens amp-api gives users
 // who sign in with file login.
 const (
@@ -171,6 +174,13 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
 	}
 	signer.RefuseWhileOff(channel)
+	// The organizations the plane serves, kept so a restart knows them before amp-api answers.
+	orgs, err := query.LoadOrgs(cmp.Or(config("query.orgs-file"), defaultOrgsFile), log)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	channel.HandleCopy(obsproto.PartOrgs, orgs)
+	channel.HandleNow(obsproto.KindPlaneOrgs, orgs.Changed)
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -180,7 +190,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
 		Addr: cmp.Or(config("query.listen"), defaultListen),
-		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db, scores).
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeOnly(orgs).ServeKeys(signer).ServeRuns(db, scores).
 			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -228,12 +238,12 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	// amp-api shows an open channel as connected, so it opens once reads get in.
 	var deleter *query.Deleter
 	if cleaner != nil {
-		deleter = query.NewDeleter(cleaner, log)
+		deleter = query.NewDeleter(cleaner, log).ServeOnly(orgs)
 	} else {
 		log.Warn("observability-query: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in amp-api until one is set")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.AgentDeletes(settings, deleter))
-	query.NewKeySigner(channel, signer, log).Register()
+	query.NewKeySigner(channel, signer, log).ServeOnly(orgs).Register()
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)

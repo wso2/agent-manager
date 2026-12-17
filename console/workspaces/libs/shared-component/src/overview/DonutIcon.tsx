@@ -18,15 +18,17 @@
 
 import React from "react";
 import { useTheme } from "@wso2/oxygen-ui";
+import { scoreBand } from "@agent-management-platform/views";
 
 export type DonutColor = "success" | "warning" | "error" | "primary";
 
-/** Maps a 0-100 score/percent to its donut color band, `null` scores rendering as neutral. */
+/**
+ * Maps a 0-100 score/percent to its color band, `null` scores rendering as neutral.
+ * The bands are the ones every evaluation score uses (scoreBand in views).
+ */
 export const getDonutColorForPercent = (percent: number | null): DonutColor => {
     if (percent === null) return "primary";
-    if (percent >= 70) return "success";
-    if (percent >= 40) return "warning";
-    return "error";
+    return scoreBand(percent / 100);
 };
 
 interface DonutIconProps {
