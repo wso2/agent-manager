@@ -867,6 +867,39 @@ func TestAPlaneHasAtMostConnsPerPlaneConnectionsToACopy(t *testing.T) {
 	require.Eventually(t, givenBack, 5*time.Second, 10*time.Millisecond, "every place reserved was given back")
 }
 
+// TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations: a list one copy of the plane confirmed still reaches a
+// copy that connects afterwards, through another amp-api copy.
+func TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations(t *testing.T) {
+	db := queueDB(t)
+	core := &fakeCore{}
+	a := planesOn(t, db, core, true)
+	_, credential := a.connectPlane(t, orgA)
+	first := a.open(t, credential, "q-0")
+	drain(first)
+
+	code := a.joinCode(t, orgA)
+	got := a.call(a.p.join, orgB, `{"code":"`+code+`"}`, "")
+	require.Equal(t, http.StatusOK, got.code, got.body)
+	confirmed := 0
+	for _, msg := range drain(first) {
+		if msg.Kind == obsproto.KindPlaneOrgs {
+			first.confirm(msg.ID)
+			confirmed++
+		}
+	}
+	require.Equal(t, 1, confirmed)
+	drain(first)
+
+	second := planesOn(t, db, core, true).open(t, credential, "q-1")
+	var lists []obsproto.PlaneOrgs
+	for _, msg := range drain(second) {
+		if msg.Kind == obsproto.KindPlaneOrgs {
+			lists = append(lists, orgsIn(t, msg.Body))
+		}
+	}
+	assert.Equal(t, []obsproto.PlaneOrgs{{Orgs: []string{orgA, orgB}}}, lists)
+}
+
 // TestEveryConnectionOfAPlaneGetsItsOrganizations: each copy of a plane keeps its own list, so a join reaches every
 // connection of the plane, while other messages go to its newest only.
 func TestEveryConnectionOfAPlaneGetsItsOrganizations(t *testing.T) {

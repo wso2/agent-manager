@@ -168,10 +168,14 @@ func (h *hub) orgsCopy(ctx context.Context, planeID string, send func(piece any)
 }
 
 // tellOrgs queues a connected plane its list of organizations in tx, read under the plane's row lock so the newest
-// message holds the newest committed list.
+// message holds the newest committed list. It replaces the list queued before, which stays after it is confirmed, so
+// every copy of the plane gets the newest list whenever it connects.
 func (h *hub) tellOrgs(ctx context.Context, tx *gorm.DB, planeID string) error {
 	if err := lockPlane(ctx, tx, planeID); err != nil {
 		return fmt.Errorf("locking the plane to tell it its organizations: %w", err)
+	}
+	if err := tx.WithContext(ctx).Where("plane_id = ? AND kind = ?", planeID, obsproto.KindPlaneOrgs).Delete(&planeMessage{}).Error; err != nil {
+		return fmt.Errorf("replacing the plane's list of organizations: %w", err)
 	}
 	orgs, err := orgsOn(ctx, tx, planeID)
 	if err != nil {

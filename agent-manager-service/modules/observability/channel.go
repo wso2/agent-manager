@@ -207,13 +207,14 @@ func (h *hub) drop(ctx context.Context, id string) error {
 }
 
 // confirmed removes a message its plane confirmed, in up to confirmTries tries; one left behind is sent again when the plane next connects.
+// A list of organizations stays until the next replaces it, since each copy of the plane keeps its own.
 func (h *hub) confirmed(ctx context.Context, plane, id string) {
 	if !isUUID(id) {
 		return
 	}
 	var err error
 	for try := 1; ; try++ {
-		if err = h.db().WithContext(ctx).Where("id = ? AND plane_id = ?", id, plane).Delete(&planeMessage{}).Error; err == nil {
+		if err = h.db().WithContext(ctx).Where("id = ? AND plane_id = ? AND kind <> ?", id, plane, obsproto.KindPlaneOrgs).Delete(&planeMessage{}).Error; err == nil {
 			return
 		}
 		if try == confirmTries {
