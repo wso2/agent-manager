@@ -632,10 +632,11 @@ func (r *DeploymentRepo) ApplyModelServing(ctx context.Context, gatewayID string
 	if err != nil {
 		return false, fmt.Errorf("invalid gateway id %q: %w", gatewayID, err)
 	}
-	modelUUID, err := uuid.Parse(serving.ArtifactID)
-	if err != nil {
+	// A report about an id that isn't a UUID can't name a Model here: nothing to record.
+	if uuid.Validate(serving.ArtifactID) != nil {
 		return false, nil
 	}
+	modelUUID := uuid.MustParse(serving.ArtifactID)
 	reason := ModelServingReason(serving.NotServed)
 	res := r.db.WithContext(ctx).Model(&gwmodels.DeploymentStatusRecord{}).
 		Where("artifact_id = ? AND gateway_id = ? AND status = ? AND status_desired = ?",
