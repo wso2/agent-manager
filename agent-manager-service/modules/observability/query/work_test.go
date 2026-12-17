@@ -323,7 +323,7 @@ func TestReporterReportsTheRunnerAndTheWaitingRuns(t *testing.T) {
 	runners.now = func() time.Time { return now.Add(-40 * time.Second) }
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	runners.take(ctx, "runner-1")
+	runners.take(ctx, "runner-1", true)
 	rep := r.report(context.Background())
 	if rep.RunnerAskedAgeSeconds == nil || *rep.RunnerAskedAgeSeconds != 40 || rep.RunsWaiting == nil || *rep.RunsWaiting != 2 {
 		t.Errorf("a runner asked 40 s ago and 2 runs wait: report = %+v", rep)

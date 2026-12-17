@@ -836,7 +836,7 @@ func TestRunCutOffByItsDeadlineFails(t *testing.T) {
 		s.addTrace(m, n, testNow.Add(time.Duration(n)*time.Minute))
 	}
 	// Back to waiting after a lost lease, and first started so long ago that its scoring stops in 3 seconds.
-	first := dbx.Now().Add(reportMargin - runDeadline + 3*time.Second)
+	first := dbx.Now().Add(reportMargin - runTime + 3*time.Second)
 	run := runRow{
 		ID: uuid.NewString(), OrgID: m.OrgID, MonitorID: m.ID, TraceStart: testNow.Add(-time.Hour), TraceEnd: testNow.Add(time.Hour),
 		Evaluators: m.Evaluators, State: runPending, Attempts: 1, StartedAt: &first, CreatedAt: first.Add(-20 * time.Minute),
@@ -869,11 +869,11 @@ func TestRunsAreTakenFairlyAcrossOrganizations(t *testing.T) {
 			busyRuns = append(busyRuns, addRun(t, db, m, now.Add(time.Duration(i-10)*time.Minute)))
 		}
 		late := addRun(t, db, addMonitor(t, db, quiet, monitorFuture, at(now), now), now.Add(-time.Minute))
-		first, err := q.claim(context.Background())
+		first, err := q.claim(context.Background(), true)
 		require.NoError(t, err)
 		require.NotNil(t, first)
 		assert.Equal(t, busyRuns[0], first.ID, "with nothing running the oldest run goes first")
-		second, err := q.claim(context.Background())
+		second, err := q.claim(context.Background(), true)
 		require.NoError(t, err)
 		require.NotNil(t, second)
 		assert.Equal(t, late, second.ID, "the organization with a run running went before the one with none")
@@ -892,4 +892,33 @@ func TestSamplingPicksTheSameTracesEveryTime(t *testing.T) {
 		assert.True(t, sampled(id, 1))
 	}
 	assert.InDelta(t, 2500, picked, 200)
+}
+
+// TestAtMostTwoPastRunsScoreAtOnce: while 2 past monitors' runs score, the worker takes a future monitor's run and not
+// a third past one, so future monitors keep slots.
+func TestAtMostTwoPastRunsScoreAtOnce(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		s := newScoring(t, db)
+		now := dbx.Now()
+		var past []string
+		for i := range 3 {
+			m := addMonitor(t, db, uuid.NewString(), monitorPast, nil, now)
+			s.addTrace(m, i, now.Add(-2*time.Hour))
+			past = append(past, addRunOver(t, db, m, now.Add(-3*time.Hour), now.Add(-time.Hour)))
+		}
+		f := addMonitor(t, db, uuid.NewString(), monitorFuture, at(now.Add(time.Hour)), now)
+		s.addTrace(f, 3, now.Add(-2*time.Hour))
+		future := addRunOver(t, db, f, now.Add(-3*time.Hour), now.Add(-time.Hour))
+
+		for i := range 3 {
+			require.NotNil(t, s.ask(t, "runner-1", 10*time.Second), "a batch of run %d", i)
+		}
+		assert.Nil(t, s.ask(t, "runner-1", time.Second), "no third past monitor's run is taken")
+		var states []string
+		for _, id := range past {
+			states = append(states, runNow(t, db, id).State)
+		}
+		assert.Equal(t, []string{runRunning, runRunning, runPending}, states)
+		assert.Equal(t, runRunning, runNow(t, db, future).State, "the future monitor's run is taken")
+	})
 }

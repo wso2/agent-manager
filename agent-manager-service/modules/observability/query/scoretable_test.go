@@ -127,8 +127,8 @@ func expiredScores(t *testing.T, db *gorm.DB) {
 
 	require.NoError(t, newTestScheduler(db, "q-0", clock).Tick(ctx), "no retention")
 	assert.Len(t, traces(), 3)
-	s := newTestScheduler(db, "q-0", clock).ExpireScores(30 * day)
-	require.NoError(t, newTestScheduler(db, "q-1", clock).ExpireScores(30*day).Tick(ctx))
+	s := newTestScheduler(db, "q-0", clock).ExpireOld(30 * day)
+	require.NoError(t, newTestScheduler(db, "q-1", clock).ExpireOld(30*day).Tick(ctx))
 	assert.Len(t, traces(), 3, "a scheduler without the lock deleted scores")
 	require.NoError(t, s.Tick(ctx))
 	assert.Equal(t, []string{traceID(1), traceID(2)}, traces())
