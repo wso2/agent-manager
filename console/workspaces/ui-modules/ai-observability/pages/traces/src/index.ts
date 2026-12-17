@@ -38,4 +38,5 @@ export {
 export default TracesComponent;
 export { EnvObservabilitySection } from './overview/EnvObservabilitySection';
 export { SetupAgentStepsPanel } from './setupAgent/SetupAgentStepsPanel';
+export { ObservabilityPlane } from './ObservabilityPlane/ObservabilityPlane';
 export { ConfigureInstrumentationButton } from './overview/ConfigureInstrumentationButton';

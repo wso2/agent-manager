@@ -65,9 +65,20 @@ const (
 	KindNamesFound = "names.found"
 	// KindKeyCancel, from amp-api, cancels gateway keys; its body is a KeyCancel.
 	KindKeyCancel = "key.cancel"
+	// KindPlaneOrgs, from amp-api, is the new list of the organizations a connected plane serves; its body is a PlaneOrgs.
+	KindPlaneOrgs = "plane.orgs"
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )
+
+// PartOrgs is the full copy's part that says which organizations the plane serves; its value is a PlaneOrgs.
+const PartOrgs = "orgs"
+
+// PlaneOrgs are the organizations a plane serves: every one without a connected plane, for the shared plane.
+type PlaneOrgs struct {
+	All  bool     `json:"all,omitempty"`
+	Orgs []string `json:"orgs,omitempty"`
+}
 
 // Copy is one message of the full copy of what a plane must hold, which replaces what it holds of each part. The full
 // copy is as many messages as it takes to keep each small; the last has More unset.

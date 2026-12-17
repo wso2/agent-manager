@@ -35,7 +35,9 @@ type deletes struct {
 	log  *slog.Logger
 }
 
-// agentDeleted handles agent.deleted in one transaction: it deletes any monitor the delete hook left, queues each one's change and one agent.deleted message for the plane; an event it can never queue is dropped.
+// agentDeleted handles agent.deleted in one transaction: it deletes any monitor the delete hook left, and queues each
+// one's change and one agent.deleted message for the plane that serves the organization; with no plane nothing is
+// queued, and an event it can never queue is dropped.
 func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	var agent struct {
 		ID    string `json:"id"`
@@ -68,7 +70,15 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 				return err
 			}
 		}
-		return d.copy.hub.queueTx(ctx, tx, planeFor(org), outbound{
+		plane, err := d.copy.hub.planeFor(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		if plane == "" {
+			d.log.InfoContext(ctx, "observability: no plane serves a deleted agent's organization; no span delete is queued", "org", org, "agent", agent.ID)
+			return nil
+		}
+		return d.copy.hub.queueTx(ctx, tx, plane, outbound{
 			ID: agentDeletedID(org, agent.ID), Kind: obsproto.KindAgentDeleted,
 			Body: obsproto.AgentDeleted{OrgID: org, AgentID: agent.ID},
 		})

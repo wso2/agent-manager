@@ -56,6 +56,7 @@ type Server struct {
 	runs    *gorm.DB
 	scores  store.ScoreStore
 	mcp     *mcpSetup
+	orgs    *Orgs
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -66,6 +67,12 @@ func NewServer(traces store.TraceStore, users UserTokens, origins []string, log 
 // RefuseWhileOff makes the server refuse every read while module is off.
 func (s *Server) RefuseWhileOff(module moduleState) *Server {
 	s.module = module
+	return s
+}
+
+// ServeOnly makes the server read traces only of the organizations the plane serves, and none until it knows them.
+func (s *Server) ServeOnly(orgs *Orgs) *Server {
+	s.orgs = orgs
 	return s
 }
 
@@ -217,8 +224,21 @@ func (s *Server) signIn(r *http.Request, needs []permission) (g tokenGrant, miss
 	if i := slices.IndexFunc(needs, func(p permission) bool { return !g.has(p.scope) }); i >= 0 {
 		return tokenGrant{}, needs[i], errPermission
 	}
+	switch {
+	case s.orgs != nil && !s.orgs.Known():
+		return tokenGrant{}, needs[0], errOrgsUnknown
+	case s.orgs != nil && !s.orgs.Serves(g.OrgID):
+		return tokenGrant{}, needs[0], errNotServed
+	}
 	return g, permission{}, nil
 }
+
+// errOrgsUnknown and errNotServed refuse a token while the plane doesn't know which organizations it serves, and one
+// of an organization it doesn't serve.
+var (
+	errOrgsUnknown = errors.New("the plane doesn't know its organizations yet")
+	errNotServed   = errors.New("the plane doesn't serve the organization")
+)
 
 // refuse answers a request signIn refused with err: 503 while the module is
 // off or there are no keys to check a token with, 401 without a valid token,
@@ -233,6 +253,10 @@ func refuse(w http.ResponseWriter, err error, needs permission, challenge string
 		writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
 	case errors.Is(err, errNoKeys):
 		writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
+	case errors.Is(err, errOrgsUnknown):
+		writeError(w, http.StatusServiceUnavailable, "this plane doesn't know yet which organizations it serves: it learns that when it connects to amp-api")
+	case errors.Is(err, errNotServed):
+		writeError(w, http.StatusForbidden, "this observability plane doesn't serve your organization")
 	default:
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`+challenge)
 		writeError(w, http.StatusUnauthorized, "a valid user token is required")

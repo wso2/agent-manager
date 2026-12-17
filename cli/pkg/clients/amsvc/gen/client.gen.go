@@ -1011,6 +1011,31 @@ type ClientInterface interface {
 
 	SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DisconnectObservabilityPlane request
+	DisconnectObservabilityPlane(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetObservabilityPlane request
+	GetObservabilityPlane(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ConnectObservabilityPlaneWithBody request with any body
+	ConnectObservabilityPlaneWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ConnectObservabilityPlane(ctx context.Context, body ConnectObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateObservabilityPlaneCredential request
+	CreateObservabilityPlaneCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// JoinObservabilityPlaneWithBody request with any body
+	JoinObservabilityPlaneWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	JoinObservabilityPlane(ctx context.Context, body JoinObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateObservabilityPlaneJoinCode request
+	CreateObservabilityPlaneJoinCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveObservabilityPlaneOrganization request
+	RemoveObservabilityPlaneOrganization(ctx context.Context, orgId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetAgentSetup request
 	GetAgentSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -5151,6 +5176,114 @@ func (c *Client) SetJudgeConnectionWithBody(ctx context.Context, contentType str
 
 func (c *Client) SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSetJudgeConnectionRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DisconnectObservabilityPlane(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDisconnectObservabilityPlaneRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetObservabilityPlane(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetObservabilityPlaneRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ConnectObservabilityPlaneWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConnectObservabilityPlaneRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ConnectObservabilityPlane(ctx context.Context, body ConnectObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewConnectObservabilityPlaneRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateObservabilityPlaneCredential(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateObservabilityPlaneCredentialRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) JoinObservabilityPlaneWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewJoinObservabilityPlaneRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) JoinObservabilityPlane(ctx context.Context, body JoinObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewJoinObservabilityPlaneRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateObservabilityPlaneJoinCode(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateObservabilityPlaneJoinCodeRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RemoveObservabilityPlaneOrganization(ctx context.Context, orgId openapi_types.UUID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveObservabilityPlaneOrganizationRequest(c.Server, orgId)
 	if err != nil {
 		return nil, err
 	}
@@ -18929,6 +19062,228 @@ func NewSetJudgeConnectionRequestWithBody(server string, contentType string, bod
 	return req, nil
 }
 
+// NewDisconnectObservabilityPlaneRequest generates requests for DisconnectObservabilityPlane
+func NewDisconnectObservabilityPlaneRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetObservabilityPlaneRequest generates requests for GetObservabilityPlane
+func NewGetObservabilityPlaneRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewConnectObservabilityPlaneRequest calls the generic ConnectObservabilityPlane builder with application/json body
+func NewConnectObservabilityPlaneRequest(server string, body ConnectObservabilityPlaneJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewConnectObservabilityPlaneRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewConnectObservabilityPlaneRequestWithBody generates requests for ConnectObservabilityPlane with any type of body
+func NewConnectObservabilityPlaneRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCreateObservabilityPlaneCredentialRequest generates requests for CreateObservabilityPlaneCredential
+func NewCreateObservabilityPlaneCredentialRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane/credential")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewJoinObservabilityPlaneRequest calls the generic JoinObservabilityPlane builder with application/json body
+func NewJoinObservabilityPlaneRequest(server string, body JoinObservabilityPlaneJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewJoinObservabilityPlaneRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewJoinObservabilityPlaneRequestWithBody generates requests for JoinObservabilityPlane with any type of body
+func NewJoinObservabilityPlaneRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane/join")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCreateObservabilityPlaneJoinCodeRequest generates requests for CreateObservabilityPlaneJoinCode
+func NewCreateObservabilityPlaneJoinCodeRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane/join-codes")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveObservabilityPlaneOrganizationRequest generates requests for RemoveObservabilityPlaneOrganization
+func NewRemoveObservabilityPlaneOrganizationRequest(server string, orgId openapi_types.UUID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "orgId", orgId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/plane/organizations/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetAgentSetupRequest generates requests for GetAgentSetup
 func NewGetAgentSetupRequest(server string) (*http.Request, error) {
 	var err error
@@ -21791,6 +22146,31 @@ type ClientWithResponsesInterface interface {
 	SetJudgeConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
 
 	SetJudgeConnectionWithResponse(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
+
+	// DisconnectObservabilityPlaneWithResponse request
+	DisconnectObservabilityPlaneWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*DisconnectObservabilityPlaneResp, error)
+
+	// GetObservabilityPlaneWithResponse request
+	GetObservabilityPlaneWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetObservabilityPlaneResp, error)
+
+	// ConnectObservabilityPlaneWithBodyWithResponse request with any body
+	ConnectObservabilityPlaneWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConnectObservabilityPlaneResp, error)
+
+	ConnectObservabilityPlaneWithResponse(ctx context.Context, body ConnectObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*ConnectObservabilityPlaneResp, error)
+
+	// CreateObservabilityPlaneCredentialWithResponse request
+	CreateObservabilityPlaneCredentialWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateObservabilityPlaneCredentialResp, error)
+
+	// JoinObservabilityPlaneWithBodyWithResponse request with any body
+	JoinObservabilityPlaneWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*JoinObservabilityPlaneResp, error)
+
+	JoinObservabilityPlaneWithResponse(ctx context.Context, body JoinObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*JoinObservabilityPlaneResp, error)
+
+	// CreateObservabilityPlaneJoinCodeWithResponse request
+	CreateObservabilityPlaneJoinCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateObservabilityPlaneJoinCodeResp, error)
+
+	// RemoveObservabilityPlaneOrganizationWithResponse request
+	RemoveObservabilityPlaneOrganizationWithResponse(ctx context.Context, orgId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveObservabilityPlaneOrganizationResp, error)
 
 	// GetAgentSetupWithResponse request
 	GetAgentSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentSetupResp, error)
@@ -25617,6 +25997,7 @@ type MakeGatewaySpanKeyResp struct {
 	JSON401      *ErrorResponse
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
@@ -28205,6 +28586,7 @@ type RerunMonitorRunResp struct {
 	JSON401      *ObservabilityUnauthorized
 	JSON403      *ObservabilityForbidden
 	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
 	JSON501      *ModuleDisabled
 }
 
@@ -28287,6 +28669,7 @@ type CreateSpanKeyResp struct {
 	JSON400      *ObservabilityErrorResponse
 	JSON401      *ObservabilityUnauthorized
 	JSON404      *ObservabilityErrorResponse
+	JSON409      *ObservabilityErrorResponse
 	JSON429      *ObservabilityErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *ObservabilityErrorResponse
@@ -28490,6 +28873,192 @@ func (r SetJudgeConnectionResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r SetJudgeConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DisconnectObservabilityPlaneResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityErrorResponse
+	JSON409      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DisconnectObservabilityPlaneResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DisconnectObservabilityPlaneResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetObservabilityPlaneResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ObservabilityPlane
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetObservabilityPlaneResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetObservabilityPlaneResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ConnectObservabilityPlaneResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ObservabilityPlaneCredential
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON409      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ConnectObservabilityPlaneResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ConnectObservabilityPlaneResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateObservabilityPlaneCredentialResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ObservabilityPlaneCredential
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityErrorResponse
+	JSON404      *ObservabilityErrorResponse
+	JSON409      *ObservabilityConflict
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateObservabilityPlaneCredentialResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateObservabilityPlaneCredentialResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type JoinObservabilityPlaneResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ObservabilityPlane
+	JSON400      *ObservabilityErrorResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON409      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r JoinObservabilityPlaneResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r JoinObservabilityPlaneResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateObservabilityPlaneJoinCodeResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ObservabilityPlaneJoinCode
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityErrorResponse
+	JSON404      *ObservabilityErrorResponse
+	JSON409      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateObservabilityPlaneJoinCodeResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateObservabilityPlaneJoinCodeResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RemoveObservabilityPlaneOrganizationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityErrorResponse
+	JSON404      *ObservabilityErrorResponse
+	JSON409      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveObservabilityPlaneOrganizationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveObservabilityPlaneOrganizationResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -32346,6 +32915,85 @@ func (c *ClientWithResponses) SetJudgeConnectionWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseSetJudgeConnectionResp(rsp)
+}
+
+// DisconnectObservabilityPlaneWithResponse request returning *DisconnectObservabilityPlaneResp
+func (c *ClientWithResponses) DisconnectObservabilityPlaneWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*DisconnectObservabilityPlaneResp, error) {
+	rsp, err := c.DisconnectObservabilityPlane(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDisconnectObservabilityPlaneResp(rsp)
+}
+
+// GetObservabilityPlaneWithResponse request returning *GetObservabilityPlaneResp
+func (c *ClientWithResponses) GetObservabilityPlaneWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetObservabilityPlaneResp, error) {
+	rsp, err := c.GetObservabilityPlane(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetObservabilityPlaneResp(rsp)
+}
+
+// ConnectObservabilityPlaneWithBodyWithResponse request with arbitrary body returning *ConnectObservabilityPlaneResp
+func (c *ClientWithResponses) ConnectObservabilityPlaneWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ConnectObservabilityPlaneResp, error) {
+	rsp, err := c.ConnectObservabilityPlaneWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConnectObservabilityPlaneResp(rsp)
+}
+
+func (c *ClientWithResponses) ConnectObservabilityPlaneWithResponse(ctx context.Context, body ConnectObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*ConnectObservabilityPlaneResp, error) {
+	rsp, err := c.ConnectObservabilityPlane(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseConnectObservabilityPlaneResp(rsp)
+}
+
+// CreateObservabilityPlaneCredentialWithResponse request returning *CreateObservabilityPlaneCredentialResp
+func (c *ClientWithResponses) CreateObservabilityPlaneCredentialWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateObservabilityPlaneCredentialResp, error) {
+	rsp, err := c.CreateObservabilityPlaneCredential(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateObservabilityPlaneCredentialResp(rsp)
+}
+
+// JoinObservabilityPlaneWithBodyWithResponse request with arbitrary body returning *JoinObservabilityPlaneResp
+func (c *ClientWithResponses) JoinObservabilityPlaneWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*JoinObservabilityPlaneResp, error) {
+	rsp, err := c.JoinObservabilityPlaneWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseJoinObservabilityPlaneResp(rsp)
+}
+
+func (c *ClientWithResponses) JoinObservabilityPlaneWithResponse(ctx context.Context, body JoinObservabilityPlaneJSONRequestBody, reqEditors ...RequestEditorFn) (*JoinObservabilityPlaneResp, error) {
+	rsp, err := c.JoinObservabilityPlane(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseJoinObservabilityPlaneResp(rsp)
+}
+
+// CreateObservabilityPlaneJoinCodeWithResponse request returning *CreateObservabilityPlaneJoinCodeResp
+func (c *ClientWithResponses) CreateObservabilityPlaneJoinCodeWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*CreateObservabilityPlaneJoinCodeResp, error) {
+	rsp, err := c.CreateObservabilityPlaneJoinCode(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateObservabilityPlaneJoinCodeResp(rsp)
+}
+
+// RemoveObservabilityPlaneOrganizationWithResponse request returning *RemoveObservabilityPlaneOrganizationResp
+func (c *ClientWithResponses) RemoveObservabilityPlaneOrganizationWithResponse(ctx context.Context, orgId openapi_types.UUID, reqEditors ...RequestEditorFn) (*RemoveObservabilityPlaneOrganizationResp, error) {
+	rsp, err := c.RemoveObservabilityPlaneOrganization(ctx, orgId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveObservabilityPlaneOrganizationResp(rsp)
 }
 
 // GetAgentSetupWithResponse request returning *GetAgentSetupResp
@@ -40381,6 +41029,13 @@ func ParseMakeGatewaySpanKeyResp(rsp *http.Response) (*MakeGatewaySpanKeyResp, e
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -45941,6 +46596,13 @@ func ParseRerunMonitorRunResp(rsp *http.Response) (*RerunMonitorRunResp, error) 
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -46130,6 +46792,13 @@ func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest ObservabilityErrorResponse
@@ -46564,6 +47233,412 @@ func ParseSetJudgeConnectionResp(rsp *http.Response) (*SetJudgeConnectionResp, e
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDisconnectObservabilityPlaneResp parses an HTTP response from a DisconnectObservabilityPlaneWithResponse call
+func ParseDisconnectObservabilityPlaneResp(rsp *http.Response) (*DisconnectObservabilityPlaneResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DisconnectObservabilityPlaneResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetObservabilityPlaneResp parses an HTTP response from a GetObservabilityPlaneWithResponse call
+func ParseGetObservabilityPlaneResp(rsp *http.Response) (*GetObservabilityPlaneResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetObservabilityPlaneResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ObservabilityPlane
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseConnectObservabilityPlaneResp parses an HTTP response from a ConnectObservabilityPlaneWithResponse call
+func ParseConnectObservabilityPlaneResp(rsp *http.Response) (*ConnectObservabilityPlaneResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ConnectObservabilityPlaneResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ObservabilityPlaneCredential
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateObservabilityPlaneCredentialResp parses an HTTP response from a CreateObservabilityPlaneCredentialWithResponse call
+func ParseCreateObservabilityPlaneCredentialResp(rsp *http.Response) (*CreateObservabilityPlaneCredentialResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateObservabilityPlaneCredentialResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ObservabilityPlaneCredential
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseJoinObservabilityPlaneResp parses an HTTP response from a JoinObservabilityPlaneWithResponse call
+func ParseJoinObservabilityPlaneResp(rsp *http.Response) (*JoinObservabilityPlaneResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &JoinObservabilityPlaneResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ObservabilityPlane
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateObservabilityPlaneJoinCodeResp parses an HTTP response from a CreateObservabilityPlaneJoinCodeWithResponse call
+func ParseCreateObservabilityPlaneJoinCodeResp(rsp *http.Response) (*CreateObservabilityPlaneJoinCodeResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateObservabilityPlaneJoinCodeResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ObservabilityPlaneJoinCode
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRemoveObservabilityPlaneOrganizationResp parses an HTTP response from a RemoveObservabilityPlaneOrganizationWithResponse call
+func ParseRemoveObservabilityPlaneOrganizationResp(rsp *http.Response) (*RemoveObservabilityPlaneOrganizationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveObservabilityPlaneOrganizationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled

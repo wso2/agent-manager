@@ -82,7 +82,7 @@ func (module) Manifest() modkit.Manifest {
 			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
 			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventSubscriptionPlanDeleted,
-			subplanv1.SubscriptionChanged.Name(),
+			subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Manages: []string{
@@ -167,6 +167,17 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	if gw.MCPProbe != nil {
 		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
 	}
+	// An organization that moved to another observability plane has its old gateway keys dropped and its gateways
+	// sent the new plane's address, with a key that plane signed.
+	var planeKeys gwsvc.PlaneKeys
+	var tracingChanged func(ctx context.Context, tx *gorm.DB, gatewayID string) error
+	if gw.SpanKeys != nil {
+		planeKeys = gw.SpanKeys
+	}
+	if gw.EventHub != nil {
+		tracingChanged = gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged
+	}
+	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangeHandler(planeKeys, gwrepo.NewGatewayRepo(rt.DB()), tracingChanged))
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// The same count in the caller's transaction, for a plan being deleted under its lock.

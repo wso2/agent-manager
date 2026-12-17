@@ -138,18 +138,23 @@ func (s *Signer) gatewayKeys(ctx context.Context) ([]publicJWK, error) {
 }
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
-// keyID's when it is set, so they no longer verify; it returns how many.
+// keyID's when it is set, or every gateway key of the organization when
+// neither the gateway nor a key is named, so they no longer verify; it
+// returns how many.
 func (s *Signer) CancelGatewayKeys(ctx context.Context, orgID, gatewayID, keyID string) (int, error) {
-	if orgID == "" || gatewayID == "" {
-		return 0, errors.New("a gateway key cancel needs the organization and gateway")
+	if orgID == "" || (gatewayID == "" && keyID != "") {
+		return 0, errors.New("a gateway key cancel needs the organization, and the gateway of a key it names")
 	}
 	org, orgOK := canonicalUUID(orgID)
 	gateway, gatewayOK := canonicalUUID(gatewayID)
 	// Only UUIDs are stored, so anything else names no key.
-	if !orgOK || !gatewayOK || (keyID != "" && !isCanonicalUUID(keyID)) {
+	if !orgOK || (gatewayID != "" && !gatewayOK) || (keyID != "" && !isCanonicalUUID(keyID)) {
 		return 0, nil
 	}
-	q := s.db.WithContext(ctx).Where("org_id = ? AND gateway_id = ?", org, gateway)
+	q := s.db.WithContext(ctx).Where("org_id = ?", org)
+	if gatewayID != "" {
+		q = q.Where("gateway_id = ?", gateway)
+	}
 	if keyID != "" {
 		q = q.Where("id = ?", keyID)
 	}

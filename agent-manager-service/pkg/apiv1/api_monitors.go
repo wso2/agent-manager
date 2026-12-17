@@ -750,8 +750,8 @@ RerunMonitorRun Run a monitor again over one of its runs' window
 Asks the observability plane for a new run over the named run's time window, with
 that run's evaluators and their settings. The request is passed to the plane as a
 message, which waits while the plane is away; the plane skips it when it has no such
-run, or when the monitor already has 5 runs waiting to start. Recorded in the audit
-log as `monitor:rerun`.
+run, or when the monitor already has 5 runs waiting to start. 409 when no observability
+plane serves the organization. Recorded in the audit log as `monitor:rerun`.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param agentName The agent's name.
@@ -868,6 +868,17 @@ func (a *MonitorsAPIService) RerunMonitorRunExecute(r ApiRerunMonitorRunRequest)
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ObservabilityErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ObservabilityErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

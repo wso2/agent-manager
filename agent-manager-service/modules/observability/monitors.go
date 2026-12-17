@@ -555,7 +555,16 @@ func (e evaluation) rerunRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "runId must be a run's ID")
 		return
 	}
-	err := e.copy.hub.queue(r.Context(), planeFor(row.OrgID), outbound{
+	plane, err := e.copy.hub.planeFor(r.Context(), e.copy.db(), row.OrgID)
+	if err != nil {
+		e.fail(w, r, "asking for the rerun", err)
+		return
+	}
+	if plane == "" {
+		writeError(w, http.StatusConflict, errNoPlaneMessage)
+		return
+	}
+	err = e.copy.hub.queue(r.Context(), plane, outbound{
 		ID: uuid.NewString(), Kind: obsproto.KindRunRerun,
 		Body: obsproto.RunRerun{OrgID: row.OrgID, MonitorID: row.ID, RunID: runID},
 	})

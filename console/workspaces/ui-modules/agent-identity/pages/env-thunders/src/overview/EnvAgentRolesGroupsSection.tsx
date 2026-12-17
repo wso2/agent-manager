@@ -17,8 +17,8 @@
  */
 
 import { useMemo, useState } from "react";
-import { Alert, Avatar, Box, Button, CircularProgress, IconButton, Skeleton, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { AlertTriangle, Copy, Fingerprint, Info, RefreshCw } from "@wso2/oxygen-ui-icons-react";
+import { Alert, Box, Button, CircularProgress, IconButton, Skeleton, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { AlertTriangle, Copy, Fingerprint, IdCard, Info, RefreshCw } from "@wso2/oxygen-ui-icons-react";
 import {
   useAgentIdentityBinding,
   useListAgentIdentityAgents,
@@ -27,7 +27,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { useFeatureFlag, useResourceAccess } from "@agent-management-platform/feature-management";
 import {
-  OverviewSectionCard,
+  OverviewCardHeader,
   useAgentRolesAndGroups,
 } from "@agent-management-platform/shared-component";
 import { buildAgentIdHref } from "./agentIdLink";
@@ -40,22 +40,23 @@ interface EnvAgentRolesGroupsSectionProps {
 }
 
 /**
- * Per-environment "Agent ID" card, laid out like an identity badge: an
- * identity avatar, the Thunder Agent ID as an inline copyable value, and the
- * identity's roles/groups as `Role:`/`Group:` tags on one line. Rendered
- * inside an EnvironmentCard for both internal and external agents — the client
+ * Per-environment "Agent ID" section of the agent overview, in the side column's
+ * card (so it draws no card of its own): the Thunder Agent ID as an inline
+ * copyable value and the identity's roles and groups. Active only while this
+ * module owns the agent's identity; an identity from a trusted identity provider
+ * is the core's card. Rendered for both internal and external agents — the client
  * ID/secret/regenerate flow lives on the agent-level "Agent ID" page instead,
- * linked to via the "View all" button. The Thunder Agent ID mirrors the one
+ * linked to via the header's "View" link. The Thunder Agent ID mirrors the one
  * shown on that page, resolved from the same useListAgentIdentityAgents
  * response.
  */
 export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProps> = ({
   orgId, projectId, agentId, envId,
 }) => {
-  // useAgentIdentityBinding has no `enabled` option, so the ids are withheld
-  // when Agent ID is disabled to keep the identity request from firing.
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const { canWrite } = useResourceAccess("agent_identity");
+  // useAgentIdentityBinding has no `enabled` option, so the ids are withheld
+  // when Agent ID is disabled to keep the identity request from firing.
   const {
     binding, provisioned, isLoading: isLoadingIdentity, isError: isIdentityError,
   } = useAgentIdentityBinding(
@@ -126,25 +127,21 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
 
   if (!agentIdEnabled) return null;
 
-  return (
-    <OverviewSectionCard
+  const header = (
+    <OverviewCardHeader
       title="Agent ID"
+      icon={IdCard}
       actionHref={buildAgentIdHref(orgId, projectId, agentId, envId)}
-      sx={{ height: "100%" }}
-    >
-      <Box display="flex" gap={2} alignItems="center">
-        <Avatar
-          variant="rounded"
-          sx={{
-            width: 48,
-            height: 48,
-            flexShrink: 0,
-            bgcolor: "primary.main",
-            color: "primary.contrastText",
-          }}
-        >
-          <Fingerprint size={24} />
-        </Avatar>
+    />
+  );
+
+  return (
+    <Box>
+      {header}
+      <Typography variant="body2" color="text.secondary" mt={0.5}>
+        ID
+      </Typography>
+      <Box display="flex" gap={2} alignItems="center" mt={0.25}>
         {isLoadingIdentity ? (
           <Skeleton variant="text" width={160} height={20} />
         ) : isIdentityError ? (
@@ -159,12 +156,9 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
         <Box sx={{ flex: 1, minWidth: 0 }}>
           {thunderAgentId ? (
             <Box display="flex" alignItems="center" gap={0.5} minWidth={0}>
-              <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-                Agent ID:
-              </Typography>
               <Typography
-                variant="body2"
-                color="text.secondary"
+                variant="body1"
+                fontWeight={500}
                 noWrap
                 sx={{ fontFamily: "monospace" }}
               >
@@ -283,6 +277,6 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
             : "This agent has no Agent ID for this environment yet."}
         </Alert>
       )}
-    </OverviewSectionCard>
+    </Box>
   );
 };

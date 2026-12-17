@@ -18,7 +18,7 @@
 
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Box, Button, Divider, Stack, Typography } from "@wso2/oxygen-ui";
+import { Box, Button, Card, Divider, Stack, Typography } from "@wso2/oxygen-ui";
 import { Cpu, Network, Wrench } from "@wso2/oxygen-ui-icons-react";
 import {
   buildConfigureTabHref,
@@ -26,6 +26,7 @@ import {
   SecondaryText,
 } from "@agent-management-platform/views";
 import {
+  NESTED_CARD_SX,
   useAgentOverviewActions,
   useAgentSetupState,
 } from "@agent-management-platform/shared-component";
@@ -114,7 +115,8 @@ export function AgentSetupChecklist({
   }
 
   return (
-    <Box>
+    // A card of its own, like the cards around it on the overview.
+    <Card variant="outlined" sx={{ ...NESTED_CARD_SX, px: 2.5, py: 2 }}>
       <Stack
         direction="row"
         alignItems="flex-start"
@@ -164,6 +166,6 @@ export function AgentSetupChecklist({
           />
         </>
       )}
-    </Box>
+    </Card>
   );
 }
