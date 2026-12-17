@@ -91,6 +91,22 @@ describe("AgentMap", () => {
     expect(screen.getByText("MCP servers · 1")).toBeInTheDocument();
   });
 
+  it("draws a resource's several logos, each named", () => {
+    renderMap({
+      models: [
+        {
+          id: "m1",
+          name: "chat",
+          subtitle: "Main, Backup",
+          avatars: [{ name: "Main" }, { name: "Backup" }],
+        },
+      ],
+    });
+    expect(screen.getByLabelText("Main")).toHaveTextContent("M");
+    expect(screen.getByLabelText("Backup")).toHaveTextContent("B");
+    expect(screen.getByTitle("Main, Backup")).toBeInTheDocument();
+  });
+
   it("opens a resource and adds one from the map", () => {
     const onOpen = vi.fn();
     const onAddModel = vi.fn();

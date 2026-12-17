@@ -25,6 +25,7 @@ export type {
   AgentMapData,
   AgentMapInterface,
   AgentMapListKind,
+  AgentMapAvatar,
   AgentMapResource,
   AgentMapSkill,
 } from "./types";

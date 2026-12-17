@@ -207,7 +207,7 @@ An organization can send its spans to a data plane it runs itself, on its own ma
 
 **Connect a plane.** An admin of the organization does it; the routes need `observability:plane:manage`, which only Agent Manager Admin has:
 
-1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane.
+1. Connect the plane: `POST /api/v1/observability/plane` with its name and its addresses as agents, AI gateways and browsers reach them, `otlpEndpoint`, `queryUrl` and, optionally, `gatewayOtlpEndpoint`, under the same rules as the module's three settings. The answer holds the plane's credential, shown once; `amp-api` keeps only its hash. An organization connects one plane, and one on another organization's plane leaves it first.
 2. On the plane's machine, set up the `observability` folder as in hybrid mode's steps 5 to 9, with that credential as `OBSERVABILITY_QUERY_CREDENTIAL` in `.env`.
 3. Start it. When its observability-query first opens its channel, the organization moves onto the plane. Until then the organization stays where it was.
 
@@ -218,10 +218,11 @@ An organization can send its spans to a data plane it runs itself, on its own ma
 **What a move changes.** Only where new spans go and where reads go:
 
 - Traces stay on the plane that stored them. The console reads only the plane that serves the organization now.
+- Deleting an agent deletes its spans and scores only on the plane that serves the organization then. What the plane it left holds stays there until that plane's TTL removes it. A delete that was waiting for the old plane when the organization left still runs there.
 - Agents need the new plane's endpoint and a span key it signs: get both from the agent's **Configure instrumentation** panel again. A span key the old plane signed keeps working there until it expires.
 - The old plane is told to cancel all of the organization's gateway keys. `amp-api` drops them and asks the new plane for new ones, and tells each gateway whose controller accepts it the new address, or that tracing is off when no plane serves the organization. Restart the bundled `gateway-runtime` to pick up its new key.
 
-**On the plane.** A connected plane serves only its organizations. The full copy on its channel lists them, a `plane.orgs` message tells it of each change, and observability-query keeps the list in `query.orgs-file` (`/amp/state/plane-orgs.json`, in the `observability-state` volume), so a restart keeps it. When that file can't be written, it holds the list in memory and logs a warning; after a restart, reads then wait until `amp-api` answers. Each copy of a plane keeps its own list, so `amp-api` sends `plane.orgs` to every connection of the plane. It refuses a user token, a span key request and an agent delete for any other organization: a read answers 403, and every read answers 503 until it has the list. It still takes a gateway key cancel for an organization that left. The shared plane serves every organization.
+**On the plane.** A connected plane serves only its organizations. The full copy on its channel lists them, a `plane.orgs` message tells it of each change, and observability-query keeps the list in `query.orgs-file` (`/amp/state/plane-orgs.json`, in the `observability-state` volume), so a restart keeps it. When that file can't be written, it holds the list in memory and logs a warning; after a restart, reads then wait until `amp-api` answers. Each copy of a plane keeps its own list, so `amp-api` sends `plane.orgs` to every connection of the plane. It refuses a user token and a span key request for any other organization: a read answers 403, and every read answers 503 until it has the list. It still takes a gateway key cancel and an agent delete for an organization that left. The shared plane serves every organization.
 
 The keys of a connected plane:
 
@@ -390,7 +391,7 @@ observability-query answers browsers only from the origins in `query.allowed-ori
 
 ### From an MCP client
 
-observability-query serves the trace tools `list_traces`, `get_traces`, `get_trace_details` and `get_span_details` at `/mcp` on its port, for an MCP client such as an AI coding assistant. Each tool takes `project_name` and `agent_name`, as Agent Manager's own MCP tools do, and runs the trace route it is named after: the same token check, the same permission (`observability:trace:read`) and the same limits. Finding the agent by name also needs `project:read` and `agent:read`, as reading them in Agent Manager does. The organization is always the token's. The access log has a line for each `/mcp` request and one for each read a tool makes, as for any read.
+observability-query serves the trace tools `list_traces`, `get_traces`, `get_trace_details` and `get_span_details` at `/mcp` on its port, for an MCP client such as an AI coding assistant. Each tool takes `project_name` and `agent_name`, as Agent Manager's own MCP tools do, and runs the trace route it is named after: the same token check, the same permission (`observability:trace:read`) and the same limits. Finding the agent by name also needs `project:read` and `agent:read`, as reading them in Agent Manager does. The organization is always the token's. The tools read the last 24 hours unless `start_time` and `end_time` say otherwise, so ask `get_trace_details` for an older trace with the window it was listed in. The access log has a line for each `/mcp` request and one for each read a tool makes, as for any read.
 
 1. The client sends its user token in the `Authorization` header. A request without one that may read traces is refused as a read is, and also while the module is off.
 2. observability-query asks `amp-api` over [the channel](#the-channel-to-amp-api) for the IDs of the project and the agent in the token's organization. Only the organization and the two names go to `amp-api`, never trace data or the token. It keeps the answer for a minute, and a not found for 10 seconds. `amp-api` runs at most 8 lookups at once and answers any more with an error to try again.
@@ -473,7 +474,7 @@ The message kinds:
 | `run.report` | observability-query | A monitor's run ended: its state, time window, error and totals for each evaluator. Sent again until confirmed |
 | `run.rerun` | `amp-api` | A user asked for a run of a monitor again: make a new run over its window, with its evaluators |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
-| `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? It asks for no confirmation |
+| `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? Tool calls for the same names while one waits share it. It asks for no confirmation |
 | `names.found` | `amp-api` | The project's and the agent's IDs, `not_found`, or `unavailable` when amp-api can't look them up just now, on the connection the lookup came on |
 | `confirm` | either | The message with this ID was handled |
 
@@ -699,7 +700,7 @@ The collector's two ports and observability-query listen on `127.0.0.1` only. Be
 - When the secret store can't give a judge key as `amp-api` sends a judge connection, observability-query keeps the judge connection it has until that connection is saved again or observability-query connects again; `amp-api` logs it once each time.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
 - On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
-- After an organization moves to another plane, the plane it left keeps its traces and accepts the span keys it signed until they expire. A connected plane stops serving the organization's reads when it hears of the move; the shared plane serves every organization, so it still serves the traces left there to a user of that organization who knows its address. Deleting an agent deletes its spans only on the plane that serves its organization now: a delete queued for the old plane just before the move may be dropped there, and spans on a plane the organization left stay until that plane's TTL removes them.
+- After an organization moves to another plane, the plane it left keeps its traces and accepts the span keys it signed until they expire. A connected plane stops serving the organization's reads when it hears of the move; the shared plane serves every organization, so it still serves the traces left there to a user of that organization who knows its address. Deleting an agent deletes its spans only on the plane that serves its organization now: spans on a plane the organization left stay until that plane's TTL removes them.
 - After the module is turned off, a running data plane serves reads until `amp-api` has refused observability-query's channel twice in a row, a few seconds after it starts with the module off, and the collector accepts span keys for up to 5 minutes more; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
 
 ## The trace store

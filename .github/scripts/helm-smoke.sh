@@ -45,6 +45,8 @@ RELEASE="${RELEASE:-amp}"
 API_PORT="${API_PORT:-9000}"
 INTERNAL_PORT="${INTERNAL_PORT:-9243}"
 VALUES="deployments/helm/amp/ci/default-values.yaml"
+# Helm's wait for the release, in seconds: the chart's amp-init Job has the same deadline.
+HELM_TIMEOUT=600
 # The bundled gateway's base name, read from its controller Deployment once
 # installed (a long release name or gateway.fullnameOverride changes it).
 GATEWAY=""
@@ -89,7 +91,7 @@ fi
 # console's settings against; ci/default-values.yaml has the defaults.
 helm_args=(upgrade --install "$RELEASE" "$CHART" -n "$NAMESPACE" --create-namespace
     -f "$VALUES" --set "publicUrl=http://localhost:$API_PORT" --set "internalUrl=https://localhost:$INTERNAL_PORT"
-    --wait --timeout 10m)
+    --wait --timeout "${HELM_TIMEOUT}s")
 [ -n "$VERSION" ] && helm_args+=(--version "$VERSION")
 if [ "$REMOTE_GATEWAY" = 1 ]; then
     # Agent Manager serves the test CA's certificate; the bundled gateway
@@ -100,14 +102,45 @@ helm_args+=(${EXTRA[@]+"${EXTRA[@]}"})
 
 dump() {
     local ns pod
+    if [ -s "$certs/jobs-before-timeout" ]; then
+        echo "== jobs a minute before helm gave up" >&2
+        cat "$certs/jobs-before-timeout" >&2
+    fi
     for ns in "$NAMESPACE" "$GATEWAY_NAMESPACE"; do
-        echo "== pods in $ns" >&2
-        kubectl -n "$ns" get pods -o wide >&2 || true
+        echo "== pods and jobs in $ns" >&2
+        kubectl -n "$ns" get pods,jobs -o wide >&2 || true
+        kubectl -n "$ns" describe jobs >&2 || true
         for pod in $(kubectl -n "$ns" get pods -o name 2>/dev/null); do
             echo "== $ns/$pod" >&2
             kubectl -n "$ns" logs "$pod" --all-containers --tail 80 >&2 || true
         done
+        echo "== events in $ns" >&2
+        kubectl -n "$ns" get events --sort-by=.lastTimestamp >&2 || true
     done
+}
+# jobs_state: each namespace's Jobs and their pods, described, with the pods' logs.
+jobs_state() {
+    local ns
+    for ns in "$NAMESPACE" "$GATEWAY_NAMESPACE"; do
+        echo "== jobs in $ns"
+        kubectl -n "$ns" get jobs,pods -o wide || true
+        kubectl -n "$ns" describe jobs || true
+        kubectl -n "$ns" describe pods -l job-name || true
+        kubectl -n "$ns" logs -l job-name --all-containers --prefix --tail 80 || true
+    done
+}
+# helm_release: helm with helm_args. A minute before its timeout it keeps
+# jobs_state for dump, because a hook Job's deadline removes its pod first.
+helm_release() {
+    local watcher rc=0
+    rm -f "$certs/jobs-before-timeout"
+    (sleep "$((HELM_TIMEOUT - 60))" && jobs_state >"$certs/jobs-before-timeout" 2>&1) 2>/dev/null &
+    watcher=$!
+    helm "${helm_args[@]}" || rc=$?
+    pkill -P "$watcher" 2>/dev/null || true
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$rc"
 }
 
 # internal_tls: a test CA, and a certificate it signs for the internal
@@ -260,7 +293,7 @@ secrets_state() {
 
 echo "== helm install"
 if [ "$REMOTE_GATEWAY" = 1 ]; then internal_tls; fi
-helm "${helm_args[@]}" || { dump; exit 1; }
+helm_release || { dump; exit 1; }
 port_forward || { dump; exit 1; }
 smoke || { dump; exit 1; }
 if [ "$REMOTE_GATEWAY" = 1 ]; then
@@ -271,7 +304,7 @@ fi
 before="$(secrets_state)"
 
 echo "== helm upgrade"
-helm "${helm_args[@]}" || { dump; exit 1; }
+helm_release || { dump; exit 1; }
 kubectl -n "$NAMESPACE" rollout status "deployment/$RELEASE" --timeout 5m
 port_forward || { dump; exit 1; }
 smoke || { dump; exit 1; }

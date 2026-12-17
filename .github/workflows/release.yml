@@ -505,17 +505,22 @@ jobs:
           path: ${{ runner.temp }}/release-smoke/
           retention-days: 7
 
-  # Gates the draft release too: the product's chart, packaged at the release
-  # version, must install on k3d with the released image, pass the smoke
-  # test, and pass it again after an upgrade that keeps its Secrets.
+  # Gates the draft release too: each chart, packaged at the release version,
+  # must install on k3d with the released images, pass the smoke test, and
+  # pass it again after an upgrade that keeps its Secrets. observability puts
+  # the data plane's chart beside the product's.
   helm-smoke:
-    name: Helm smoke
+    name: Helm smoke (${{ matrix.chart }})
     needs: [build-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     permissions:
       contents: read
       packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: [amp, observability]
     steps:
       - name: Checkout the release
         uses: actions/checkout@v6
@@ -532,23 +537,33 @@ jobs:
           username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
           password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
 
-      # The chart as create-release pushes it.
-      - name: Package the chart
+      # The charts as create-release pushes them.
+      - name: Package the charts
         run: bash .github/scripts/package-charts.sh "$VERSION" "$RUNNER_TEMP/chart"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash
 
-      # The released image is pulled here, where the registry login is, and
+      # The released images are pulled here, where the registry login is, and
       # imported into the cluster: a fork's packages start private.
       - name: Install, smoke, upgrade, smoke
         run: |
-          image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
-          docker pull -q "$image"
+          images="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name 'amp-observability-*')"
-          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
+          if [ "$CHART" = observability ]; then
+            images="$images ${REGISTRY}/${REGISTRY_ORG}/amp-observability:v${VERSION}"
+            plane="$(find "$RUNNER_TEMP/chart" -name 'amp-observability-*.tgz')"
+            [ -n "$plane" ] || { echo "no packaged amp-observability chart" >&2; exit 1; }
+          fi
+          for image in $images; do docker pull -q "$image"; done
+          if [ "$CHART" = observability ]; then
+            IMPORT_IMAGES="$images" bash .github/scripts/helm-smoke-observability.sh "$product" "$plane"
+          else
+            IMPORT_IMAGES="$images" bash .github/scripts/helm-smoke.sh "$product"
+          fi
         env:
           VERSION: ${{ inputs.target_version }}
+          CHART: ${{ matrix.chart }}
         shell: bash
 
   create-release:

@@ -123,8 +123,10 @@ func (t tools) register(server *mcp.Server) {
 		Annotations: readOnly,
 	}, t.getTraces)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "get_trace_details",
-		Description: "Returns the span list of one trace of an agent, in start order: each span's name, kind, timing, status and token usage.",
+		Name: "get_trace_details",
+		Description: "Returns the span list of one trace of an agent, in start order: each span's name, kind, timing, status and token usage. " +
+			"It reads only from start_time to end_time, the last 24 hours by default: pass the window the trace was listed in, " +
+			"or an older trace comes back with no spans.",
 		Annotations: readOnly,
 	}, t.getTraceDetails)
 	mcp.AddTool(server, &mcp.Tool{

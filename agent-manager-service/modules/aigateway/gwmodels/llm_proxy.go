@@ -63,6 +63,10 @@ type LLMProxyConfig struct {
 	// Annotations are set on the proxy's gateway deployment. An agent's hidden proxy carries
 	// its project and agent, which the gateway's budget policy matches budgets by.
 	Annotations map[string]string `json:"annotations,omitempty"`
+	// AdditionalProviders are the providers besides Provider that Routing sends requests to.
+	AdditionalProviders []LLMProxyAdditionalProvider `json:"additionalProviders,omitempty"`
+	// Routing spreads requests across models of Provider and AdditionalProviders.
+	Routing *LLMProxyRouting `json:"routing,omitempty"`
 
 	// AuthRolloutPendingGateways names gateways for which no deployment of the config
 	// above was recorded. A gateway that is merely unreachable is not one of them:
@@ -72,4 +76,58 @@ type LLMProxyConfig struct {
 	// otherwise keep serving the previous auth config with nothing to correct it.
 	// Empty means every deployed gateway has a deployment of the config above.
 	AuthRolloutPendingGateways []string `json:"authRolloutPendingGateways,omitempty"`
+}
+
+// LLMProxyAdditionalProvider is a provider a multi-provider proxy routes to besides its primary one.
+type LLMProxyAdditionalProvider struct {
+	// ProviderUUID is the core provider's id.
+	ProviderUUID string `json:"providerUuid"`
+	// Handle is the provider's handle: the gateway's LlmProvider id, which routing targets name.
+	Handle string `json:"handle"`
+	// Auth is the proxy's key for the provider's own route, stored as a secretRef.
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+	// KeyName names the key Auth holds on the provider. Each key minted gets a name of its own, so revoking a
+	// replaced key never removes one a later update minted. Empty on keys named after the proxy handle.
+	KeyName string `json:"keyName,omitempty"`
+	// Transformer converts the OpenAI request the agent sends into the provider's own API, when it differs.
+	Transformer *LLMProxyTransformer `json:"transformer,omitempty"`
+}
+
+// LLMProxyTransformer is the gateway transformer an additional provider is called through.
+type LLMProxyTransformer struct {
+	Type    string         `json:"type" yaml:"type"`
+	Version string         `json:"version" yaml:"version"`
+	Params  map[string]any `json:"params,omitempty" yaml:"params,omitempty"`
+}
+
+// LLMProxyRouting is a proxy's routing across providers, with providers named by id.
+type LLMProxyRouting struct {
+	Strategy        string                  `json:"strategy"`
+	SuspendDuration *int                    `json:"suspendDuration,omitempty"`
+	Targets         []LLMProxyRoutingTarget `json:"targets"`
+}
+
+// LLMProxyRoutingTarget is one routed model. ProviderUUID is the primary provider's or an additional provider's.
+type LLMProxyRoutingTarget struct {
+	ProviderUUID string `json:"providerUuid"`
+	Model        string `json:"model"`
+	Weight       int    `json:"weight,omitempty"`
+}
+
+// LLMProxyProvider records an additional provider of a proxy, so the provider's delete hook sees it in use.
+type LLMProxyProvider struct {
+	OrgID        string    `gorm:"column:org_id"`
+	ProxyUUID    uuid.UUID `gorm:"column:proxy_id;primaryKey"`
+	ProviderUUID uuid.UUID `gorm:"column:provider_id;primaryKey"`
+	// KeyName names the proxy's key on the provider, so the key can be revoked once the configuration no longer
+	// names the provider. Empty for a provider that is not secured, or whose key is named after the proxy handle.
+	KeyName string `gorm:"column:key_name"`
+	// Releasing marks a provider the proxy no longer routes to, whose key is being revoked. The record stays until
+	// the key is gone, so a failed revocation is retried.
+	Releasing bool `gorm:"column:releasing"`
+}
+
+// TableName returns the table name for LLMProxyProvider.
+func (LLMProxyProvider) TableName() string {
+	return "mod_ai_gateway_llm_proxy_providers"
 }

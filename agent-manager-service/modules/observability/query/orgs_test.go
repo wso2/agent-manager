@@ -153,7 +153,7 @@ func TestChannelHandlesTheOrgListBeforeTheNextMessage(t *testing.T) {
 }
 
 // TestAPlaneServesOnlyItsOrganizations: reads wait until the plane knows its organizations and then serve only theirs;
-// key requests and deletes for another organization are dropped, and its gateway keys can still be cancelled.
+// key requests for another organization are dropped, and its deletes and gateway key cancels still run.
 func TestAPlaneServesOnlyItsOrganizations(t *testing.T) {
 	ctx := context.Background()
 	orgs, err := LoadOrgs(filepath.Join(t.TempDir(), "plane-orgs.json"), slog.New(slog.DiscardHandler))
@@ -179,12 +179,9 @@ func TestAPlaneServesOnlyItsOrganizations(t *testing.T) {
 	cleaner := &failingCleaner{Store: memory.New()}
 	cleaner.Add(store.Scope{OrgID: "other-id", AgentID: "x"}, store.Trace{TraceID: "t"}, store.SpanDetails{SpanID: "s"})
 	log, logs := jsonLog()
-	d := NewDeleter(cleaner, log).ServeOnly(orgs)
-	if err := d.AgentDeleted(ctx, agentDeleted("m1", "other-id", "x")); err != nil || len(cleaner.calls) != 0 {
-		t.Errorf("another organization's delete: %v, deleted %v; want it dropped", err, cleaner.calls)
-	}
-	if err := d.AgentDeleted(ctx, agentDeleted("m2", "ACME-ID", "x")); err != nil || !slices.Equal(cleaner.calls, []string{"ACME-ID/x"}) {
-		t.Errorf("its organization's delete: %v, deleted %v", err, cleaner.calls)
+	d := NewDeleter(cleaner, log)
+	if err := d.AgentDeleted(ctx, agentDeleted("m1", "other-id", "x")); err != nil || !slices.Equal(cleaner.calls, []string{"other-id/x"}) {
+		t.Errorf("a delete for an organization that left: %v, deleted %v; want it run", err, cleaner.calls)
 	}
 
 	_, c, _ := newFakeAmp(t)
