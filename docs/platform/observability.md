@@ -86,7 +86,7 @@ Each password is generated once and kept in its reader's volume, so the SQL stay
 
 Each login logs in only from loopback or a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). A ClickHouse on another network may see the stack's public address instead (behind NAT, for example) and refuse every login. Then change the `HOST` list of each `CREATE USER` in your copy of the SQL to the address it sees, such as `HOST IP '203.0.113.7'`, before applying it. The printed SQL uses `OR REPLACE`, so applying it again resets the hosts: keep your edited copy and apply that instead.
 
-The collector, `observability-migrate` and `observability-query` reach your ClickHouse through networks of their own with a route out. The collector shares no network with `amp-api`; observability-query shares one internal network with `amp-api` alone, and none with ThunderID.
+The collector, `observability-migrate` and `observability-query` reach your ClickHouse through networks of their own with a route out. The collector shares no network with `amp-api`; observability-query shares one internal network with `amp-api` alone, and none with ThunderID when its overlay runs.
 
 ### Hybrid mode
 
@@ -96,7 +96,7 @@ On Agent Manager's machine, from the bundle's folder:
 
 1. Serve Agent Manager over HTTPS at the host name the data plane reaches it at (`query.core-host` in step 5), on both of `amp-api`'s ports:
 
-   - Its public port: put HTTPS on port 443 in front of `AMP_API_PORT` (9000), and set `server.public_url` in `amp.yaml` and `THUNDER_CORS_ORIGINS` in `.env` to `https://<host>`, as behind any reverse proxy ([Modules and bundled workloads](../../deployments/compose/README.md#modules-and-bundled-workloads)). The data plane downloads Agent Manager's public keys from there, and the console there reads traces.
+   - Its public port: put HTTPS on port 443 in front of `AMP_API_PORT` (9000), and set `server.public_url` in `amp.yaml` and `CONSOLE_ORIGINS` in `.env` to `https://<host>`, as behind any reverse proxy ([Modules and bundled workloads](../../deployments/compose/README.md#modules-and-bundled-workloads)). The data plane downloads Agent Manager's public keys from there, and the console there reads traces.
    - Its internal port, 9243: a CA-signed certificate that names the host, `cert.pem`, with any intermediates, and its key in `key.pem`, in `amp-api`'s `INTERNAL_SERVER_CERT_DIR`. In the Compose stack that folder is `/var/lib/agent-manager/certs`, in the `amp-data` volume. `amp-api` reads the two files when it starts, and makes its own certificate, self-signed for `localhost`, only when it can't load them ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 
 2. Turn the module on without its containers: leave `observability` out of `COMPOSE_PROFILES` in `.env`, and add
@@ -320,7 +320,7 @@ Open the agent in the console and choose **Traces**, or run `amctl agent traces 
 
 observability-query checks the token itself: its signature, issuer, audience and expiry, and the permission to read traces. A span key and a workload's credential are refused. It never calls `amp-api` to read.
 
-observability-query answers browsers only from the origins in `query.allowed-origins` (on one machine, `THUNDER_CORS_ORIGINS` in `.env`: the console's, as `make up` and `make console` serve it; in hybrid mode, the one `query.core-host` stands for). It takes a token from the `Authorization` header only, never from a cookie, and the console sends it none.
+observability-query answers browsers only from the origins in `query.allowed-origins` (on one machine, `CONSOLE_ORIGINS` in `.env`: the console's, as `make up` and `make console` serve it; in hybrid mode, the one `query.core-host` stands for). It takes a token from the `Authorization` header only, never from a cookie, and the console sends it none.
 
 ### From an MCP client
 
@@ -334,7 +334,7 @@ Find the names with Agent Manager's MCP tools (`list_project_agent_pairs`) or in
 
 ### With an identity provider
 
-With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle). For the bundled ThunderID:
+With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle). For the development ThunderID:
 
 ```yaml
 query.key-manager-jwks-url: http://host.docker.internal:8080/oauth2/jwks
@@ -342,7 +342,7 @@ query.key-manager-issuer: http://thunder.amp.localhost:8080
 query.key-manager-audience: urn:wso2:amp,localhost,amp-api-client,amp-console-client,amctl,am-mcp
 ```
 
-observability-query shares no network with ThunderID, so it reaches ThunderID's published port through this machine, which it knows as `host.docker.internal` on any Docker; with `THUNDER_PORT` set, use that port. With the data plane on another host, set `query.key-manager-jwks-url` to an address of ThunderID's keys that host can reach, over https. These are the audiences `amp-api` accepts from the bundled ThunderID; if you set `IDP_CLIENT_ID` or `AMP_CONSOLE_CLIENT_ID`, put those in place of `amp-api-client` and `amp-console-client`. For another provider, set its issuer and audiences: observability-query finds its public keys as `amp-api` does, from the `jwks_uri` of the issuer's discovery document (`<issuer>/.well-known/openid-configuration`), which must name the same issuer, and reads it again after a download from that address fails. `query.key-manager-jwks-url` is only for a provider whose keys observability-query reaches at another address than the document names, such as the bundled ThunderID, whose issuer name only this machine's browsers resolve; set, the document isn't read. Either way, if `amp.yaml` sets `key.manager_audience` or `idp.audience`, set `query.key-manager-audience` to the audiences `amp-api` then accepts: `key.manager_audience`, or `idp.audience` when that is unset. Use https beyond one machine.
+The example is the development ThunderID (`docker-compose.thunder.yml`). observability-query shares no network with it, so it reaches ThunderID's published port through this machine, which it knows as `host.docker.internal` on any Docker; with `THUNDER_PORT` set, use that port. With the data plane on another host, set `query.key-manager-jwks-url` to an address of ThunderID's keys that host can reach, over https. These are the audiences `amp-api` accepts from a ThunderID `amp init` set up; if you set `IDP_CLIENT_ID` or `AMP_CONSOLE_CLIENT_ID`, put those in place of `amp-api-client` and `amp-console-client`. For another provider, set its issuer and audiences: observability-query finds its public keys as `amp-api` does, from the `jwks_uri` of the issuer's discovery document (`<issuer>/.well-known/openid-configuration`), which must name the same issuer, and reads it again after a download from that address fails. `query.key-manager-jwks-url` is only for a provider whose keys observability-query reaches at another address than the document names, such as the bundled ThunderID, whose issuer name only this machine's browsers resolve; set, the document isn't read. Either way, if `amp.yaml` sets `key.manager_audience` or `idp.audience`, set `query.key-manager-audience` to the audiences `amp-api` then accepts: `key.manager_audience`, or `idp.audience` when that is unset. Use https beyond one machine.
 
 ## How the key is checked
 
@@ -490,7 +490,7 @@ In [hybrid mode](#hybrid-mode), where the channel leaves the machine, the check 
 
 ## Before exposing the data plane beyond localhost
 
-The collector and observability-query listen on `127.0.0.1` only. Before agents or browsers on other machines reach them, put TLS in front of both, since every request carries a span key or a user token as a bearer token, and rate limit them: the collector caps request size but not request rate, and observability-query has no rate limit. Add the console's origin to `THUNDER_CORS_ORIGINS` in `.env`, which observability-query's allowed origins follow on one machine.
+The collector and observability-query listen on `127.0.0.1` only. Before agents or browsers on other machines reach them, put TLS in front of both, since every request carries a span key or a user token as a bearer token, and rate limit them: the collector caps request size but not request rate, and observability-query has no rate limit. Add the console's origin to `CONSOLE_ORIGINS` in `.env`, which observability-query's allowed origins follow on one machine.
 
 ## Accepted gaps
 

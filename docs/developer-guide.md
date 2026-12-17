@@ -6,7 +6,7 @@ How to run AMP 2.x from source, change it and test it. To install and use a rele
 
 | Folder | What it holds |
 |---|---|
-| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the secrets, Agent Manager's ThunderID bootstrap resources and the gateway's registration token (ThunderID and the gateway render their own configuration in Compose) |
+| [agent-manager-service](../agent-manager-service) | Agent Manager API, MCP server, module host and embedded console (Go). Builds `amp` (core and modules) and `amp-core` (core only); `amp init` generates the secrets, the gateway's registration token and, for the ThunderID overlay, Agent Manager's ThunderID bootstrap resources (ThunderID and the gateway render their own configuration in Compose) |
 | [console](../console) | Web console (React, TypeScript, pnpm workspace) |
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
@@ -36,7 +36,7 @@ make dev-up    # every day after that
 
 - The API runs from your checkout under air and reloads when you save a Go file. It migrates the database on every start.
 - The console runs as a Vite dev server on http://localhost:3000.
-- Everything else (ThunderID, gateway) runs from images.
+- Everything else (the gateway, and ThunderID with `THUNDER=1`) runs from images.
 
 Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/compose/amp.yaml` before the first start to change it). Settings are in `deployments/compose/amp.yaml`; `.env` there is optional.
 
@@ -51,7 +51,7 @@ Other ways to run it:
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
 | `make dev-rebuild` | Rebuilds the images and restarts |
-| `make thunder-reset` | Wipes ThunderID's data and sets it up again |
+| `make thunder-reset` | Wipes ThunderID's data and sets it up again (a stack started with `THUNDER=1`) |
 | `make help` | Lists everything else |
 
 ## Day-to-day commands
@@ -63,7 +63,7 @@ Other ways to run it:
 | Shell in the API container | `make service-shell` |
 | Open the database | `make db-connect` (SQLite) |
 | Restart the console | `make console` (`BACKGROUND=true` to detach) |
-| Get an API token | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<IDP_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
+| Get an API token (ThunderID sign-in, `THUNDER=1`) | `curl -X POST http://thunder.amp.localhost:8080/oauth2/token -u amp-api-client:<IDP_CLIENT_SECRET> -d grant_type=client_credentials -d "scope=<the amp:* scopes you need>"`. ThunderID only puts requested scopes in the token |
 
 If the API looks up but serves old code, check `make service-logs`: air keeps the container running even when the build or the process fails.
 

@@ -24,7 +24,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 ## Key Features
 
 - **External Agents** - Register agents hosted anywhere and manage their configuration from one control plane
-- **Agent Identity** - Give every agent its own identity and OAuth client in ThunderID
+- **Agent Identity** - Give every agent its own identity, taken from the identity provider your organization registers for agents
 - **AI Gateway** - Route agent traffic and LLM, MCP and A2A calls through a gateway with API keys, OAuth, guardrails and rate limits (the `ai-gateway` module, on by default in `amp`)
 - **Governance** - Enforce policies and access controls with role-based permissions and an audit log
 - **Auto-Instrumentation** - OpenTelemetry-based instrumentation for AI frameworks with zero code changes (traces are stored with the observability module's data plane)
@@ -41,7 +41,7 @@ The API is one binary with a module host. It comes in two distributions built fr
 
 ## Deployment
 
-AMP 2.x runs on Docker Compose, on Linux, macOS and Windows, and on Kubernetes with Helm. [deployments/compose](deployments/compose) holds the Compose stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The optional modules are switched on in `.env`: `COMPOSE_PROFILES=observability` adds the observability module's data plane, an OTel collector and a trace query service in front of a bundled ClickHouse (or your own), and `ai-hub` adds the AI Hub. [deployments/helm/amp](deployments/helm/amp/README.md) is the Helm chart: Agent Manager (one replica, on SQLite) and the bundled AI Gateway, without ThunderID.
+AMP 2.x runs on Docker Compose, on Linux, macOS and Windows, and on Kubernetes with Helm. [deployments/compose](deployments/compose) holds the Compose stack: the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The optional modules are switched on in `.env`: `COMPOSE_PROFILES=observability` adds the observability module's data plane, an OTel collector and a trace query service in front of a bundled ClickHouse (or your own), and `ai-hub` adds the AI Hub. [deployments/helm/amp](deployments/helm/amp/README.md) is the Helm chart: Agent Manager (one replica, on SQLite) and the bundled AI Gateway.
 
 Each release is a product, the platform with a set of modules on by default ([Products](docs/platform/modules.md#products)); the first is Choreo AI Gateway. A release attaches the Compose bundle as `choreo-ai-gateway-<version>.tar.gz` and `.zip`, pinned to that release's images, publishes the chart as `oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway`, and attaches `amp` archives for Linux, macOS and Windows; [deployments/compose/image](deployments/compose/image) builds the `amp` image from those on a base image of your choice. Versions are `X.Y.Z`, with pre-releases `X.Y.Z-m1`, `-alpha`, `-beta` and `-rc`.
 
