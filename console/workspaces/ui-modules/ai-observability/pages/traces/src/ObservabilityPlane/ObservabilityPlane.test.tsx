@@ -220,6 +220,8 @@ describe("ObservabilityPlane", () => {
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).toContain(JOIN_NOTE);
+    expect(dialog.textContent).toContain("judge connection's key");
+    expect(dialog.textContent).toContain("in Agent Manager as those users");
     expect(state.calls).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Join" }));
     expect(state.calls).toEqual([["join", code]]);

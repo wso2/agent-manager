@@ -81,9 +81,10 @@ export const MOVE_NOTE =
 
 /** What joining another organization's plane means. */
 export const JOIN_NOTE =
-  "The people who run that plane can read your organization's traces, and they receive your " +
-  "users' sign-in tokens when they read traces. Join only a plane of an organization you trust, " +
-  "such as another of your company's.";
+  "The people who run that plane can read your organization's traces and get your judge " +
+  "connection's key. They also receive your users' sign-in tokens when they read traces, and " +
+  "can use them in Agent Manager as those users until they expire. Join only a plane of an " +
+  "organization you trust, such as another of your company's.";
 
 const address = (required: boolean) => {
   const field = z
