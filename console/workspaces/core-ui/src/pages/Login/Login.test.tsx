@@ -111,6 +111,17 @@ describe("Login", () => {
     expect(login).not.toHaveBeenCalled();
   });
 
+  it("saves where the user was going when it starts sign-in", () => {
+    renderLogin("/org/default/projects");
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
+  });
+
+  it("returns to the page saved in the sign-in state", () => {
+    mocks.auth = { ...mocks.auth, isAuthenticated: true, returnPath: "/org/default/projects" };
+    renderLogin();
+    expect(assign).toHaveBeenCalledWith("/org/default/projects");
+  });
+
   it("sends an already signed-in user back to where they were going", () => {
     mocks.auth = { ...mocks.auth, isAuthenticated: true };
     renderLogin("/org/acme/project/p1?tab=x");

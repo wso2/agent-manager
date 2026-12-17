@@ -33,6 +33,7 @@ export function Login() {
     userInfo,
     isLoadingUserInfo,
     isLoadingIsAuthenticated,
+    returnPath,
   } = useAuthHooks();
 
   const { state } = useLocation();
@@ -69,7 +70,9 @@ export function Login() {
 
     if (isAuthenticated || userInfo?.sub) {
       // `from` is router-relative; a hard navigation bypasses the basename.
-      window.location.assign(withBasePath(safeRedirectPath));
+      // After a redirect sign-in the router state is gone; a client that kept
+      // the page to come back to says so.
+      window.location.assign(withBasePath(returnPath ?? safeRedirectPath));
       return;
     }
 
@@ -77,7 +80,7 @@ export function Login() {
     // sign-in surface, so calling login() would only reload the page under
     // their typing.
     if (!isOAuthCallback && !isFileAuthMode) {
-      login();
+      login(safeRedirectPath);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -85,6 +88,7 @@ export function Login() {
     isLoadingIsAuthenticated,
     isLoadingUserInfo,
     isOAuthCallback,
+    returnPath,
     safeRedirectPath,
     userInfo,
     // login, comment out to avoid infinite re-render
