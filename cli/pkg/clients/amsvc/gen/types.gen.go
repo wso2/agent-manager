@@ -6384,10 +6384,13 @@ type MonitorResponse struct {
 
 	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
 	// absent until a run has ended. The monitor's other runs are read from observability-query.
-	LatestRun    *MonitorLatestRun `json:"latestRun,omitempty"`
-	Name         string            `json:"name"`
-	ProjectName  string            `json:"projectName"`
-	SamplingRate float64           `json:"samplingRate"`
+	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
+	Name      string            `json:"name"`
+
+	// NextRunTime When a future monitor next runs; left out while it is stopped.
+	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
+	ProjectName  string     `json:"projectName"`
+	SamplingRate float64    `json:"samplingRate"`
 
 	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
 	// is Failed once the run over its window failed, and Active otherwise.

@@ -49,6 +49,8 @@ type lastRunRow struct {
 	Error       *string             `gorm:"column:error"`
 	Totals      []obsproto.RunTotal `gorm:"column:totals;serializer:json"`
 	ReceivedAt  time.Time           `gorm:"column:received_at"`
+	// NextRunAt is when the monitor runs next, as the report said; cleared when the monitor is started or stopped.
+	NextRunAt *time.Time `gorm:"column:next_run_at"`
 }
 
 func (lastRunRow) TableName() string { return lastRunsTable }
@@ -156,6 +158,11 @@ func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Mess
 	return nil
 }
 
+// clearNextRun forgets, in tx, when the monitor runs next: the next report says it again.
+func clearNextRun(tx *gorm.DB, orgID, monitorID string) error {
+	return tx.Model(&lastRunRow{}).Where("org_id = ? AND monitor_id = ?", orgID, monitorID).Update("next_run_at", nil).Error
+}
+
 // readRunReport is the report a run.report message holds, as its row; false when the message holds no good report.
 func readRunReport(msg obsproto.Message) (lastRunRow, bool) {
 	var rep obsproto.RunReport
@@ -187,6 +194,10 @@ func readRunReport(msg obsproto.Message) (lastRunRow, bool) {
 	if rep.StartedAt != nil {
 		at := rep.StartedAt.UTC().Truncate(time.Microsecond)
 		row.StartedAt = &at
+	}
+	if rep.NextRunAt != nil {
+		at := rep.NextRunAt.UTC().Truncate(time.Microsecond)
+		row.NextRunAt = &at
 	}
 	if rep.Error != "" {
 		message := []rune(rep.Error)

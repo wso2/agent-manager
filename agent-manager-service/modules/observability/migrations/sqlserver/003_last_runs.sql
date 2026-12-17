@@ -12,6 +12,7 @@ CREATE TABLE mod_observability_last_runs (
     error NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
     totals NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     received_at DATETIMEOFFSET(6) NOT NULL,
+    next_run_at DATETIMEOFFSET(6) NULL,
     CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
     CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (LEN(CONCAT(CAST(state AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),

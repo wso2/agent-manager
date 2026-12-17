@@ -12,6 +12,7 @@ CREATE TABLE mod_observability_last_runs (
     error VARCHAR(1024),
     totals JSONB NOT NULL,
     received_at TIMESTAMPTZ NOT NULL,
+    next_run_at TIMESTAMPTZ,
     CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
     CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (state IN ('success', 'failed'))

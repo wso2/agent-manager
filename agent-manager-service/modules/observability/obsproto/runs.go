@@ -39,6 +39,8 @@ type RunReport struct {
 	// Error says what failed, for a failed run or a run that scored only some traces.
 	Error  string     `json:"error,omitempty"`
 	Totals []RunTotal `json:"totals"`
+	// NextRunAt is when the monitor runs next, as the plane has it when the report is sent; only for a started future monitor.
+	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 }
 
 // RunTotal is a run's totals for one of its evaluators.

@@ -110,7 +110,9 @@ type MonitorResponse struct {
 	Status          string             `json:"status"`
 	// LatestRun is the last run observability-query reported, if any.
 	LatestRun *LatestRun `json:"latestRun,omitempty"`
-	CreatedAt time.Time  `json:"createdAt"`
+	// NextRunTime is when a started future monitor runs next, as its last run report said.
+	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // MonitorListResponse is an agent's monitors.
@@ -430,7 +432,7 @@ func (e evaluation) stopMonitor(w http.ResponseWriter, r *http.Request) {
 	e.setStarted(w, r, false)
 }
 
-// setStarted starts or stops a future monitor; 409 when it already is.
+// setStarted starts or stops a future monitor, forgetting when it runs next; 409 when it already is.
 func (e evaluation) setStarted(w http.ResponseWriter, r *http.Request, on bool) {
 	t, row, ok := e.monitor(w, r)
 	if !ok {
@@ -447,6 +449,9 @@ func (e evaluation) setStarted(w http.ResponseWriter, r *http.Request, on bool) 
 			Updates(map[string]any{"started": on, "updated_at": now})
 		if changed = res.RowsAffected > 0; res.Error != nil || !changed {
 			return res.Error
+		}
+		if err := clearNextRun(tx, row.OrgID, row.ID); err != nil {
+			return err
 		}
 		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingMonitor, row.ID)
 	})
@@ -654,6 +659,9 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 		}
 		if run, ok := latest[row.ID]; ok {
 			m.LatestRun = run.response()
+			if row.Kind == monitorFuture && row.Started {
+				m.NextRunTime = run.NextRunAt
+			}
 		}
 		m.Status = monitorStatus(row, m.LatestRun)
 		out = append(out, m)
