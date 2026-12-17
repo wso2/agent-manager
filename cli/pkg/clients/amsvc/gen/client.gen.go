@@ -871,15 +871,15 @@ type ClientInterface interface {
 	CreateMCPProxyIssuer(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteMCPProxyIssuer request
-	DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, params *DeleteMCPProxyIssuerParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyIssuer request
 	GetMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UpdateMCPProxyIssuerWithBody request with any body
-	UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMCPProxyPublications request
 	ListMCPProxyPublications(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4562,8 +4562,8 @@ func (c *Client) CreateMCPProxyIssuer(ctx context.Context, proxyId string, body 
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteMCPProxyIssuerRequest(c.Server, proxyId, issuerId)
+func (c *Client) DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, params *DeleteMCPProxyIssuerParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyIssuerRequest(c.Server, proxyId, issuerId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4586,8 +4586,8 @@ func (c *Client) GetMCPProxyIssuer(ctx context.Context, proxyId string, issuerId
 	return c.Client.Do(req)
 }
 
-func (c *Client) UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateMCPProxyIssuerRequestWithBody(c.Server, proxyId, issuerId, contentType, body)
+func (c *Client) UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMCPProxyIssuerRequestWithBody(c.Server, proxyId, issuerId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4598,8 +4598,8 @@ func (c *Client) UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId strin
 	return c.Client.Do(req)
 }
 
-func (c *Client) UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUpdateMCPProxyIssuerRequest(c.Server, proxyId, issuerId, body)
+func (c *Client) UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMCPProxyIssuerRequest(c.Server, proxyId, issuerId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -17227,7 +17227,7 @@ func NewCreateMCPProxyIssuerRequestWithBody(server string, proxyId string, conte
 }
 
 // NewDeleteMCPProxyIssuerRequest generates requests for DeleteMCPProxyIssuer
-func NewDeleteMCPProxyIssuerRequest(server string, proxyId string, issuerId string) (*http.Request, error) {
+func NewDeleteMCPProxyIssuerRequest(server string, proxyId string, issuerId string, params *DeleteMCPProxyIssuerParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -17262,6 +17262,21 @@ func NewDeleteMCPProxyIssuerRequest(server string, proxyId string, issuerId stri
 	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -17309,18 +17324,18 @@ func NewGetMCPProxyIssuerRequest(server string, proxyId string, issuerId string)
 }
 
 // NewUpdateMCPProxyIssuerRequest calls the generic UpdateMCPProxyIssuer builder with application/json body
-func NewUpdateMCPProxyIssuerRequest(server string, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody) (*http.Request, error) {
+func NewUpdateMCPProxyIssuerRequest(server string, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, body UpdateMCPProxyIssuerJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewUpdateMCPProxyIssuerRequestWithBody(server, proxyId, issuerId, "application/json", bodyReader)
+	return NewUpdateMCPProxyIssuerRequestWithBody(server, proxyId, issuerId, params, "application/json", bodyReader)
 }
 
 // NewUpdateMCPProxyIssuerRequestWithBody generates requests for UpdateMCPProxyIssuer with any type of body
-func NewUpdateMCPProxyIssuerRequestWithBody(server string, proxyId string, issuerId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewUpdateMCPProxyIssuerRequestWithBody(server string, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -17358,6 +17373,21 @@ func NewUpdateMCPProxyIssuerRequestWithBody(server string, proxyId string, issue
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -22055,15 +22085,15 @@ type ClientWithResponsesInterface interface {
 	CreateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMCPProxyIssuerResp, error)
 
 	// DeleteMCPProxyIssuerWithResponse request
-	DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error)
+	DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, params *DeleteMCPProxyIssuerParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error)
 
 	// GetMCPProxyIssuerWithResponse request
 	GetMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*GetMCPProxyIssuerResp, error)
 
 	// UpdateMCPProxyIssuerWithBodyWithResponse request with any body
-	UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
+	UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
 
-	UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
+	UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
 
 	// ListMCPProxyPublicationsWithResponse request
 	ListMCPProxyPublicationsWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyPublicationsResp, error)
@@ -32518,8 +32548,8 @@ func (c *ClientWithResponses) CreateMCPProxyIssuerWithResponse(ctx context.Conte
 }
 
 // DeleteMCPProxyIssuerWithResponse request returning *DeleteMCPProxyIssuerResp
-func (c *ClientWithResponses) DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error) {
-	rsp, err := c.DeleteMCPProxyIssuer(ctx, proxyId, issuerId, reqEditors...)
+func (c *ClientWithResponses) DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, params *DeleteMCPProxyIssuerParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error) {
+	rsp, err := c.DeleteMCPProxyIssuer(ctx, proxyId, issuerId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -32536,16 +32566,16 @@ func (c *ClientWithResponses) GetMCPProxyIssuerWithResponse(ctx context.Context,
 }
 
 // UpdateMCPProxyIssuerWithBodyWithResponse request with arbitrary body returning *UpdateMCPProxyIssuerResp
-func (c *ClientWithResponses) UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
-	rsp, err := c.UpdateMCPProxyIssuerWithBody(ctx, proxyId, issuerId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
+	rsp, err := c.UpdateMCPProxyIssuerWithBody(ctx, proxyId, issuerId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseUpdateMCPProxyIssuerResp(rsp)
 }
 
-func (c *ClientWithResponses) UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
-	rsp, err := c.UpdateMCPProxyIssuer(ctx, proxyId, issuerId, body, reqEditors...)
+func (c *ClientWithResponses) UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, params *UpdateMCPProxyIssuerParams, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
+	rsp, err := c.UpdateMCPProxyIssuer(ctx, proxyId, issuerId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
