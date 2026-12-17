@@ -346,6 +346,9 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	// Rules saved within the prune's skew margin are left for the next prune, so these are made older.
 	require.NoError(t, a.db.Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ?",
 		time.Now().UTC().Add(-time.Minute), a.org).Error)
+	// The gateway reports the policies issuer authorization needs, so the redeploy below renders a deployment.
+	require.NoError(t, a.db.Exec("UPDATE mod_ai_gateway_gateways SET manifest = ? WHERE org_id = ?",
+		`{"policies":[{"name":"mcp-auth","version":"v1.4.0"},{"name":"mcp-authz","version":"v1.3.0"}]}`, a.org).Error)
 	deployments := countRows(t, a, "mod_ai_gateway_artifact_deployments")
 
 	expect(t, a.do(http.MethodPut, "/mcp-servers/ledger", map[string]any{

@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
+	"gorm.io/gorm"
 )
 
 // A redeploy renders every artifact before queueing any: one that fails leaves the others' gateways untouched.
@@ -46,13 +47,53 @@ func TestRedeployMCPProxyQueuesNothingWhenAnArtifactFailsToRender(t *testing.T) 
 	// QueueRenderFunc is nil: queueing a redeploy panics.
 	core := reconcile.NewCore(nil, &gwrepomocks.DeploymentRepositoryMock{}, nil, reconcile.Kinds{kind}, reconcile.Config{},
 		slog.New(slog.DiscardHandler))
-	svc := NewMCPProxyService(nil, nil, nil, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), gwtest.NewSecrets(),
-		nil, nil, core, kind, nil, nil)
 	proxy := &gwmodels.MCPProxy{Endpoints: []gwmodels.MCPProxyEndpoint{{
 		Environments: []gwmodels.MCPProxyEndpointEnvironment{{ArtifactUUID: healthy}, {ArtifactUUID: broken}},
 	}}}
+	repo := &gwrepomocks.MCPProxyRepositoryMock{
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+	}
+	svc := NewMCPProxyService(nil, repo, nil, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), gwtest.NewSecrets(),
+		nil, nil, core, kind, nil, nil)
 
 	err := svc.RedeployMCPProxy(context.Background(), proxy, "ou-1")
 
 	assert.ErrorIs(t, err, loadErr)
+}
+
+// A redeploy works from the proxy as stored now, not the caller's copy: an environment a save added after the caller
+// read the proxy is redeployed too, and a proxy deleted since needs nothing.
+func TestRedeployMCPProxyRereadsTheProxy(t *testing.T) {
+	known, added := uuid.New(), uuid.New()
+	addedLoaded := errors.New("added environment loaded")
+	kind := &MCPProxyKind{load: func(_ context.Context, artifact gwmodels.ArtifactRef) (*mcpArtifact, error) {
+		if artifact.ArtifactUUID == added {
+			return nil, addedLoaded
+		}
+		return nil, gorm.ErrRecordNotFound
+	}}
+	core := reconcile.NewCore(nil, &gwrepomocks.DeploymentRepositoryMock{}, nil, reconcile.Kinds{kind}, reconcile.Config{},
+		slog.New(slog.DiscardHandler))
+	read := &gwmodels.MCPProxy{UUID: uuid.New(), Endpoints: []gwmodels.MCPProxyEndpoint{{
+		Environments: []gwmodels.MCPProxyEndpointEnvironment{{ArtifactUUID: known}},
+	}}}
+	stored := &gwmodels.MCPProxy{UUID: read.UUID, Endpoints: []gwmodels.MCPProxyEndpoint{{
+		Environments: []gwmodels.MCPProxyEndpointEnvironment{{ArtifactUUID: known}, {ArtifactUUID: added}},
+	}}}
+	var current *gwmodels.MCPProxy
+	repo := &gwrepomocks.MCPProxyRepositoryMock{
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) {
+			if current == nil {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return current, nil
+		},
+	}
+	svc := NewMCPProxyService(nil, repo, nil, nil, nil, nil, nil, nil, nil, slog.New(slog.DiscardHandler), gwtest.NewSecrets(),
+		nil, nil, core, kind, nil, nil)
+
+	current = stored
+	assert.ErrorIs(t, svc.RedeployMCPProxy(context.Background(), read, "ou-1"), addedLoaded)
+	current = nil
+	assert.NoError(t, svc.RedeployMCPProxy(context.Background(), read, "ou-1"))
 }
