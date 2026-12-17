@@ -129,16 +129,41 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const models = useMemo(
     () =>
       bound(modelList?.configs ?? []).map((config): AgentMapResource => {
-        const providerName = bindingOf(config)?.configuration?.providerName;
+        const binding = bindingOf(config)?.configuration;
+        const providerName = binding?.providerName;
         const entry = providerCatalog?.entries.find((e) => e.handle === providerName);
         const template = templatesData?.templates.find((t) => t.id === entry?.template);
         const href = buildLLMProviderViewHref(orgId, projectId, agentId, config.uuid);
+        // A routed config spreads requests across several providers: the main one and every
+        // provider its targets name.
+        const routed = binding?.routing
+          ? Array.from(
+            new Set([
+              ...(providerName ? [providerName] : []),
+              ...binding.routing.targets.map((t) => t.providerName),
+            ]),
+          )
+          : [];
+        const avatarOf = (handle: string) => {
+          const e = providerCatalog?.entries.find((p) => p.handle === handle);
+          const t = templatesData?.templates.find((tpl) => tpl.id === e?.template);
+          return {
+            name: e?.name ?? handle,
+            avatarSrc: t?.metadata?.logoUrl,
+            avatarColor: getProviderAvatarColor(handle),
+          };
+        };
+        const routedAvatars = routed.length > 1 ? routed.map(avatarOf) : [];
         return {
           id: config.uuid,
           name: config.name,
-          subtitle: template?.name ?? providerName,
+          // A routed config names the providers it routes to; others, their type.
+          subtitle: routedAvatars.length
+            ? routedAvatars.map((a) => a.name).join(", ")
+            : template?.name ?? providerName,
           avatarSrc: template?.metadata?.logoUrl,
           avatarColor: getProviderAvatarColor(providerName ?? config.name),
+          ...(routedAvatars.length ? { avatars: routedAvatars } : {}),
           onClick: () => navigate(href),
         };
       }),

@@ -32,6 +32,13 @@ export interface AgentMapSkill {
   name: string;
 }
 
+/** A logo, or a name's initial on a colour when there is none. */
+export interface AgentMapAvatar {
+  name: string;
+  avatarSrc?: string;
+  avatarColor?: string;
+}
+
 /** An LLM provider or MCP server the agent uses. */
 export interface AgentMapResource {
   /** Unique within its group. */
@@ -43,6 +50,11 @@ export interface AgentMapResource {
   avatarSrc?: string;
   /** Background for the initial when there is no logo (theme token or CSS color). */
   avatarColor?: string;
+  /**
+   * Logos drawn overlapping in place of the resource's own when it stands for several, e.g.
+   * every provider an LLM routes to. Each is named when it is hovered.
+   */
+  avatars?: AgentMapAvatar[];
   /** Opens the resource; the node is clickable when set. */
   onClick?: () => void;
 }

@@ -25,7 +25,7 @@ type Item = {
   uuid: string;
   name: string;
   type: string;
-  envMappings?: Record<string, { configuration: Record<string, string> }>;
+  envMappings?: Record<string, { configuration: Record<string, unknown> }>;
 };
 
 const state = vi.hoisted(() => ({
@@ -134,7 +134,13 @@ const renderPanel = (external = true) =>
   );
 
 const map = () => state.mapProps as Record<string, never> & {
-  models: { name: string; subtitle?: string; avatarSrc?: string; onClick?: () => void }[];
+  models: {
+    name: string;
+    subtitle?: string;
+    avatarSrc?: string;
+    avatars?: { name: string; avatarSrc?: string }[];
+    onClick?: () => void;
+  }[];
   mcpServers: { name: string; subtitle?: string; onClick?: () => void }[];
 };
 
@@ -188,6 +194,35 @@ describe("EnvAgentMap", () => {
     expect(map().models.map((m) => [m.name, m.subtitle, m.avatarSrc])).toEqual([
       ["chat", "OpenAI", "/openai.svg"],
     ]);
+  });
+
+  it("shows a routed LLM config with every provider it routes to", () => {
+    state.llmList = list([
+      {
+        uuid: "l1",
+        name: "chat",
+        type: "llm",
+        envMappings: {
+          default: {
+            configuration: {
+              providerName: "openai-prov",
+              routing: {
+                strategy: "roundRobin",
+                targets: [
+                  { providerName: "openai-prov", model: "gpt-4o-mini" },
+                  { providerName: "backup-prov", model: "gpt-4o-mini" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    ]);
+    renderPanel();
+    expect(map().models.map((m) => [m.subtitle, m.avatars?.map((a) => a.name)])).toEqual([
+      ["openai-prov, backup-prov", ["openai-prov", "backup-prov"]],
+    ]);
+    expect(map().models[0].avatars?.[0].avatarSrc).toBe("/openai.svg");
   });
 
   it("opens an LLM provider from the map", () => {
