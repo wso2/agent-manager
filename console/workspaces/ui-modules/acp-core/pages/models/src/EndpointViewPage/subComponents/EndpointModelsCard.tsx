@@ -16,7 +16,14 @@
  * under the License.
  */
 
-import { Alert, Link, ListingTable, Skeleton, Typography } from "@wso2/oxygen-ui";
+import {
+  Alert,
+  Box,
+  CircularProgress,
+  Link,
+  ListingTable,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { Link as RouterLink } from "react-router-dom";
 import type { ModelDocument } from "@agent-management-platform/types";
 import { modelPath, routingLabel, SectionCard } from "@agent-management-platform/shared-component";
@@ -33,7 +40,11 @@ export function EndpointModelsCard({ orgId, models, isLoading, isError }: Endpoi
   return (
     <SectionCard title="Models on this endpoint">
       {isLoading ? (
-        <Skeleton variant="rounded" height={80} />
+        <Box
+          sx={{ minHeight: 80, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <CircularProgress size={28} aria-label="Loading models on this endpoint" />
+        </Box>
       ) : isError ? (
         <Alert severity="error">The models on this endpoint could not be loaded.</Alert>
       ) : models.length === 0 ? (

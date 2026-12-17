@@ -23,6 +23,7 @@ const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteProvider: vi.fn(),
   models: undefined as unknown,
+  modelsLoading: false,
   modelsOnly: new Set<string>(),
   modelsOnlyCalls: [] as { enabled?: boolean }[],
 }));
@@ -33,7 +34,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
   // The Models a refused delete names.
-  useListAllModels: () => ({ data: hoisted.models, isLoading: false }),
+  useListAllModels: () => ({ data: hoisted.models, isLoading: hoisted.modelsLoading }),
   useLLMProvidersModelsOnly: (_params: unknown, options: { enabled?: boolean }) => {
     hoisted.modelsOnlyCalls.push(options);
     return { modelsOnly: hoisted.modelsOnly, isLoading: false };
@@ -88,6 +89,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.deleteProvider.mockReset();
   hoisted.models = undefined;
+  hoisted.modelsLoading = false;
   hoisted.modelsOnly = new Set();
   hoisted.modelsOnlyCalls.length = 0;
   hoisted.list = {
@@ -158,6 +160,24 @@ describe("LLMProvidersOrganization", () => {
   it("asks nothing of the gateway for users who can't read its provider settings", () => {
     renderPage("/org/acme/llm-providers", { llm_provider_gateway_read: false });
     expect(hoisted.modelsOnlyCalls[hoisted.modelsOnlyCalls.length - 1]).toEqual({ enabled: false });
+  });
+
+  it("shows a spinner while it lists the Models that keep a provider", async () => {
+    hoisted.modelsLoading = true;
+    hoisted.deleteProvider.mockImplementation(
+      (_params: unknown, opts: { onError: (err: unknown) => void }) =>
+        opts.onError({ code: "LLM_PROVIDER_USED_BY_MODELS", message: "in use" }),
+    );
+    renderPage();
+    fireEvent.mouseEnter(row("Provider 1"));
+    fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+    expect(
+      await screen.findByRole("progressbar", { name: "Loading models that use this provider" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("in use")).not.toBeInTheDocument();
   });
 
   it("names the Models that keep a provider from being deleted", async () => {

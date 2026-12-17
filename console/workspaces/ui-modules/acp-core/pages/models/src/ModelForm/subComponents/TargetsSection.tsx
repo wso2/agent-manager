@@ -24,6 +24,7 @@ import {
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Divider,
   Form,
   Grid,
@@ -58,8 +59,11 @@ export interface TargetsSectionProps {
   onRemove: (index: number) => void;
 }
 
-/** The provider picker's last option: create one in a drawer instead of picking. */
-const CREATE_PROVIDER = "__create-provider__";
+/**
+ * The provider picker's last option: create one in a drawer instead of picking. The colon keeps
+ * it apart from every provider handle, which are letters, digits, "-" and "_".
+ */
+const CREATE_PROVIDER = "action:create-provider";
 
 function modelFieldCopy(template: string | undefined) {
   switch (template) {
@@ -110,7 +114,13 @@ export function TargetsSection({
       <Typography variant="body2" color="text.secondary">
         The provider models that serve this model.
       </Typography>
-      {!providersLoading && providers.length === 0 ? (
+      {providersLoading ? (
+        <Box
+          sx={{ mt: 1, minHeight: 120, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <CircularProgress size={28} aria-label="Loading LLM providers" />
+        </Box>
+      ) : providers.length === 0 ? (
         <StateNotice
           compact
           icon={ServerCog}
@@ -196,7 +206,7 @@ export function TargetsSection({
                             },
                           }}
                           onChange={(e) =>
-                            e.target.value === CREATE_PROVIDER
+                            canCreateProvider && e.target.value === CREATE_PROVIDER
                               ? setCreateFor(i)
                               : onChange(i, { ...target, provider: e.target.value })
                           }

@@ -217,6 +217,15 @@ describe("ViewLLMProvider", () => {
     expect(screen.queryByText("claude")).not.toBeInTheDocument();
   });
 
+  it("shows a spinner while the Models that use the provider load", () => {
+    hoisted.models = { data: undefined, isLoading: true, error: null };
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Models" }));
+    expect(
+      screen.getByRole("progressbar", { name: "Loading models that use this provider" }),
+    ).toBeInTheDocument();
+  });
+
   it("says when no Models use the provider", () => {
     hoisted.models = { data: { list: [] }, isLoading: false, error: null };
     renderPage();

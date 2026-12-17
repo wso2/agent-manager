@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Box,
   Button,
+  CircularProgress,
   IconButton,
   SearchBar,
   Stack,
@@ -167,6 +168,11 @@ export function ModelsTab({ orgId, query, createAction }: ModelsTabProps) {
             : undefined
         }
         isLoading={query.isLoading}
+        loadingPlaceholder={
+          <Box display="flex" justifyContent="center" alignItems="center" minHeight={240}>
+            <CircularProgress aria-label="Loading models" />
+          </Box>
+        }
         isEmpty={!query.isLoading && models.length === 0}
         isSearchEmpty={visible.length === 0}
         emptyState={{

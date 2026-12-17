@@ -18,7 +18,9 @@
 
 import { Link as RouterLink } from "react-router-dom";
 import {
+  Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -27,7 +29,6 @@ import {
   Link,
   List,
   ListItem,
-  Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -78,7 +79,9 @@ export function ProviderUsedByModelsDialog({
       <DialogContent>
         <Stack spacing={2}>
           {isLoading && canSeeModels ? (
-            <Skeleton variant="text" />
+            <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}>
+              <CircularProgress size={24} aria-label="Loading models that use this provider" />
+            </Box>
           ) : (
             <DialogContentText>{explanation}</DialogContentText>
           )}

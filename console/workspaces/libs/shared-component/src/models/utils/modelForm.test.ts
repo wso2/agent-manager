@@ -74,6 +74,16 @@ describe("validateModelForm", () => {
     v.weights = { [v.targets[0].key]: "0", k2: "0" };
     expect(validateModelForm(v).weights).toBeDefined();
   });
+  it("rejects weights and a suspend duration too large to stay a finite number", () => {
+    const huge = "9".repeat(400);
+    const v = filled();
+    expect(validateModelForm({ ...v, weights: { ...v.weights, k2: huge } })["weights.1"]).toBe(
+      "Enter a whole number.",
+    );
+    expect(validateModelForm({ ...v, suspendDuration: huge }).suspendDuration).toBeDefined();
+    expect(validateModelForm({ ...v, suspendDuration: "30" }).suspendDuration).toBeUndefined();
+    expect(validateModelForm({ ...v, weights: { ...v.weights, k2: "0" } })).toEqual({});
+  });
   it("skips the identifier on edit", () => {
     const v = filled();
     v.identifier = "";
@@ -82,13 +92,40 @@ describe("validateModelForm", () => {
 });
 
 describe("routing defaults", () => {
-  it("starts a new Model, and reads one saved without routing, as round robin", () => {
+  it("starts a new Model as round robin", () => {
     expect(emptyModelForm().router).toBe("model-round-robin");
     const v = { ...filled(), router: emptyModelForm().router };
     expect(modelSpecFromForm(v).routing).toEqual({
       policy: { name: "model-round-robin", version: "v1" },
       params: { models: [{ model: "primary" }, { model: "claude" }] },
     });
+  });
+  it("keeps a saved Model with several targets and no routing without routing", () => {
+    const spec = { ...modelSpecFromForm(filled()), routing: undefined };
+    const doc = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec,
+    } as ModelDocument;
+    const back = modelFormFromDocument(doc);
+    expect(back.routingAbsent).toBe(true);
+    expect(modelSpecFromForm({ ...back, description: "edited" }).routing).toBeUndefined();
+    expect(modelSpecFromForm(withRouter(back, "model-round-robin")).routing?.policy.name).toBe(
+      "model-round-robin",
+    );
+  });
+  it("does not mark a single-target or routed Model as having no routing", () => {
+    const routed = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: modelSpecFromForm(filled()),
+    } as ModelDocument;
+    expect(modelFormFromDocument(routed).routingAbsent).toBe(false);
+    const single = { ...routed, spec: { ...routed.spec, targets: [routed.spec.targets[0]] } };
+    delete single.spec.routing;
+    expect(modelFormFromDocument(single).routingAbsent).toBe(false);
   });
   it("gives each unweighted target a weight of 1 on a switch to weighted, keeping set ones", () => {
     const v = { ...filled(), router: "model-round-robin" as const, weights: { k2: "4" } };
@@ -181,6 +218,40 @@ describe("names the form leaves out", () => {
       { model: "openai-prod", weight: 3 },
       { model: "azure-prod", weight: 1 },
     ]);
+  });
+
+  it("keeps a generated alias off a name another target keeps", () => {
+    const targets = [
+      { key: "a", provider: "a", name: "x", alias: "" },
+      { key: "b", provider: "b", name: "x", alias: "" },
+      { key: "c", provider: "c", name: "a", alias: "" },
+    ];
+    const named = withRoutingNames(targets);
+    expect(named.map((t) => t.alias)).toEqual(["a-1", "b", ""]);
+    const v: ModelFormValues = {
+      ...filled(),
+      targets,
+      weights: { a: "3", b: "1", c: "2" },
+    };
+    const doc = {
+      apiVersion: "ai-control-plane.choreolabs.com/v1",
+      kind: "Model",
+      metadata: { name: "support-router" },
+      spec: modelSpecFromForm(v),
+    } as ModelDocument;
+    const back = modelFormFromDocument(doc);
+    expect(back.targets.map((t) => back.weights[t.key])).toEqual(["3", "1", "2"]);
+  });
+
+  it("tries further suffixes until a generated alias is free", () => {
+    const targets = [
+      { key: "a", provider: "p", name: "x", alias: "" },
+      { key: "b", provider: "p", name: "x", alias: "p-1" },
+      { key: "c", provider: "q", name: "x", alias: "" },
+      { key: "d", provider: "p", name: "p", alias: "" },
+    ];
+    // "p" is kept by the fourth target and "p-1" by the second.
+    expect(withRoutingNames(targets).map((t) => t.alias)).toEqual(["p-2", "p-1", "q", ""]);
   });
 
   it("leaves targets with distinct model names unnamed", () => {

@@ -427,6 +427,27 @@ describe("AddLLMProviderForm", () => {
     );
   });
 
+  it("drops the API version requirement when the route is turned back on or the template changes", () => {
+    setup({ templates: [openai, azure], showExposure: true });
+    type("displayName", "Azure prod");
+    fireEvent.click(screen.getByText("Azure OpenAI"));
+    type("upstreamUrl", "https://acme.openai.azure.com");
+    const routeSwitch = screen.getByRole("switch", { name: "Deploy API route" });
+    fireEvent.click(routeSwitch);
+    fireEvent.click(submitButton());
+    expect(screen.getByText("API version is required for this provider")).toBeInTheDocument();
+
+    fireEvent.click(routeSwitch);
+    expect(screen.queryByText("API version is required for this provider")).not.toBeInTheDocument();
+
+    fireEvent.click(routeSwitch);
+    fireEvent.click(submitButton());
+    expect(screen.getByText("API version is required for this provider")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("OpenAI"));
+    fireEvent.click(screen.getByText("Azure OpenAI"));
+    expect(screen.queryByText("API version is required for this provider")).not.toBeInTheDocument();
+  });
+
   it("asks no other template for an API version", () => {
     setup();
     fireEvent.click(screen.getByText("OpenAI"));

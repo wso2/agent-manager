@@ -105,6 +105,15 @@ describe("EndpointViewPage", () => {
     expect(screen.queryByText(/Deployed/)).not.toBeInTheDocument();
   });
 
+  it("shows a spinner while the models on the endpoint load", () => {
+    api.endpoint = query(makeEndpoint("partners", {}, { modelCount: 1 })) as never;
+    api.models = { ...query(), isLoading: true } as never;
+    renderView("partners");
+    expect(
+      screen.getByRole("progressbar", { name: "Loading models on this endpoint" }),
+    ).toBeInTheDocument();
+  });
+
   it("adds the tabs modules contribute, with the endpoint they are on", () => {
     api.endpoint = query(makeEndpoint("partners")) as never;
     renderView("partners");

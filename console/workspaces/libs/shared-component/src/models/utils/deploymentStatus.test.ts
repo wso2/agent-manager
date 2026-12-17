@@ -120,6 +120,9 @@ describe("row actions and sentences", () => {
     expect(placementRowAction(undefined, "default")).toBeUndefined();
     expect(placementRowAction(placementView({ ...gw, status: "DEPLOYED" }))).toBe("undeploy");
     expect(placementRowAction(placementView({ ...gw, status: "FAILED" }))).toBe("redeploy");
+    expect(
+      placementRowAction(placementView({ ...gw, status: "FAILED" }), "default"),
+    ).toBeUndefined();
     expect(placementRowAction(placementView({ ...gw, status: "UNDEPLOYING" }))).toBeUndefined();
   });
   it("explains each state", () => {

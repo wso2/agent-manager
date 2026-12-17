@@ -17,9 +17,9 @@
  */
 
 import { useMemo } from "react";
-import { Chip, Stack, Typography } from "@wso2/oxygen-ui";
+import { Box, Chip, CircularProgress, Link, Stack, Typography } from "@wso2/oxygen-ui";
 import { Network } from "@wso2/oxygen-ui-icons-react";
-import { useNavigate } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
   clientFormat,
   CodeCell,
@@ -69,6 +69,11 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
           : undefined
       }
       isLoading={isLoading}
+      loadingPlaceholder={
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight={240}>
+          <CircularProgress aria-label="Loading model endpoints" />
+        </Box>
+      }
       isEmpty={!isLoading && endpoints.length === 0}
       emptyState={{
         illustration: <Network size={64} />,
@@ -100,7 +105,17 @@ export function EndpointsTab({ orgId }: EndpointsTabProps) {
               >
                 <ResourceTable.Cell>
                   <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-                    <ResourceTable.Name name={spec.displayName} />
+                    {/* A link, so keyboard users can open the endpoint; the row click stays. */}
+                    <Link
+                      component={RouterLink}
+                      to={endpointPath(orgId, metadata.name)}
+                      underline="none"
+                      color="inherit"
+                      onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                      sx={{ minWidth: 0 }}
+                    >
+                      <ResourceTable.Name name={spec.displayName} />
+                    </Link>
                     {reserved && (
                       <Chip label="Default" size="small" variant="outlined" color="info" />
                     )}

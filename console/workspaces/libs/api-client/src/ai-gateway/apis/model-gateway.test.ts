@@ -58,6 +58,7 @@ describeHttpCases("Model gateway API", mocks, [
     call: () => getModelGatewayConfig(model, getToken),
     method: "GET",
     url: `${MODELS}/chat%2Fstandard/gateway-config`,
+    checksOk: false,
   },
   {
     name: "updateModelGatewayConfig leaves the read-only fields out",
@@ -66,6 +67,7 @@ describeHttpCases("Model gateway API", mocks, [
     method: "PUT",
     url: `${MODELS}/chat%2Fstandard/gateway-config`,
     body: placement,
+    checksOk: false,
   },
 ]);
 
@@ -75,6 +77,7 @@ describeHttpCases("Model endpoint gateway API", mocks, [
     call: () => getModelEndpointGatewayConfig(endpoint, getToken),
     method: "GET",
     url: `${ENDPOINTS}/partners/gateway-config`,
+    checksOk: false,
   },
   {
     name: "updateModelEndpointGatewayConfig leaves the read-only fields out",
@@ -87,12 +90,14 @@ describeHttpCases("Model endpoint gateway API", mocks, [
     method: "PUT",
     url: `${ENDPOINTS}/partners/gateway-config`,
     body: { security: { enabled: true } },
+    checksOk: false,
   },
   {
     name: "listModelEndpointAPIKeys",
     call: () => listModelEndpointAPIKeys(endpoint, getToken),
     method: "GET",
     url: `${ENDPOINTS}/partners/api-keys`,
+    checksOk: false,
   },
   {
     name: "createModelEndpointAPIKey",
@@ -100,6 +105,7 @@ describeHttpCases("Model endpoint gateway API", mocks, [
     method: "POST",
     url: `${ENDPOINTS}/partners/api-keys`,
     body: { displayName: "CI" },
+    checksOk: false,
   },
   {
     name: "rotateModelEndpointAPIKey",
@@ -107,6 +113,7 @@ describeHttpCases("Model endpoint gateway API", mocks, [
     method: "PUT",
     url: `${ENDPOINTS}/partners/api-keys/ci%20key`,
     body: {},
+    checksOk: false,
   },
   {
     name: "revokeModelEndpointAPIKey",
@@ -114,5 +121,6 @@ describeHttpCases("Model endpoint gateway API", mocks, [
     method: "DELETE",
     url: `${ENDPOINTS}/partners/api-keys/ci%20key`,
     returnsBody: false,
+    checksOk: false,
   },
 ]);

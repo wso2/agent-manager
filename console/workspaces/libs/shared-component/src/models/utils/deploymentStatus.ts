@@ -229,15 +229,16 @@ export function currentGatewayIds(
 export type RowAction = "deploy" | "redeploy" | "undeploy";
 
 /**
- * What a gateway's row offers: deploy where nothing is, unless `heldBy`, another gateway of
- * the same environment, has it; that one has to be undeployed first, as for LLM providers.
+ * What a gateway's row offers: deploy (or deploy again after a failure) where nothing is,
+ * unless `heldBy`, another gateway of the same environment, has it; that one has to be
+ * undeployed first, as for LLM providers.
  */
 export function placementRowAction(
   view: PlacementView | undefined,
   heldBy?: string,
 ): RowAction | undefined {
   if (view?.status === "UNDEPLOYING") return undefined;
-  if (view?.failed) return "redeploy";
+  if (view?.failed) return heldBy ? undefined : "redeploy";
   if (view && (view.serving || view.inFlight)) return "undeploy";
   return heldBy ? undefined : "deploy";
 }

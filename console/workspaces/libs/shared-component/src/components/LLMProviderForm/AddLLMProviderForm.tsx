@@ -322,6 +322,11 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         const next = { ...prev, [field]: value } as AddLLMProviderFormValues;
         const fieldError = validateField(field, next[field], next);
         setFieldError(field, fieldError);
+        // The API version is required only for a Models-only provider (checked on submit), so
+        // a route switch drops that error and keeps what the schema says.
+        if (field === "exposure") {
+          setFieldError("apiVersion", validateField("apiVersion", next.apiVersion, next));
+        }
         return next;
       });
     },
@@ -351,6 +356,7 @@ export const AddLLMProviderForm: React.FC<AddLLMProviderFormProps> = ({
         // Clear any stale upstream/apiKey errors when switching templates.
         setFieldError("upstreamUrl", undefined);
         setFieldError("apiKey", undefined);
+        setFieldError("apiVersion", validateField("apiVersion", next.apiVersion, next));
         return next;
       });
     },
