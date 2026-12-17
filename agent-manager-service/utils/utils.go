@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -815,6 +816,9 @@ func validateInputInterface(agentType spec.AgentType, inputInterface *spec.Input
 	}
 	subType := StrPointerAsStr(agentType.SubType, "")
 	if IsA2AAgentSubType(subType) {
+		if err := validateA2ABasePath(StrPointerAsStr(inputInterface.BasePath, "")); err != nil {
+			return err
+		}
 		return validateInputInterfacePort(inputInterface.Port)
 	}
 	if subType == string(AgentSubTypeCustomAPI) {
@@ -845,6 +849,18 @@ func validateInputInterface(agentType spec.AgentType, inputInterface *spec.Input
 	}
 
 	return nil
+}
+
+// validateA2ABasePath refuses a base path the gateway would refuse as an A2A route prefix: it must be canonical,
+// since Envoy matches the normalized request path.
+func validateA2ABasePath(basePath string) error {
+	if basePath == "" || path.Clean(basePath) == basePath {
+		return nil
+	}
+	return NewValidationErrorf(
+		"Base path must not end with / or contain empty or '.' segments",
+		"inputInterface.basePath %q is not canonical; did you mean %q?", basePath, path.Clean(basePath),
+	)
 }
 
 func validateInputInterfacePort(port *int32) error {

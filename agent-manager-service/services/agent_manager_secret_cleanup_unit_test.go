@@ -295,7 +295,7 @@ func TestCreateAgentRollback_SurvivesCallerDisconnect(t *testing.T) {
 	req := createAgentRequest(utils.InternalAgent)
 	req.Configurations = &spec.Configurations{Env: []spec.EnvironmentVariable{secret}}
 
-	err := svc.createComponentAgent(requestCtx, cleanupOrg, cleanupProj, req, "")
+	err := svc.createComponentAgent(requestCtx, cleanupOrg, cleanupProj, req, "", "")
 
 	require.ErrorContains(t, err, "database unavailable", "the create fails at the A2A state cleanup, after the component")
 	require.ErrorIs(t, requestCtx.Err(), context.Canceled, "the fixture cancels the request mid-create")
@@ -328,7 +328,7 @@ func TestCreateAgentRollback_DeletesAgentAPIKeySecret(t *testing.T) {
 	req := createAgentRequest(utils.InternalAgent)
 	req.Build = &spec.Build{DockerBuild: &spec.DockerBuild{Type: "docker"}}
 
-	err := svc.createComponentAgent(requestCtx, cleanupOrg, cleanupProj, req, "")
+	err := svc.createComponentAgent(requestCtx, cleanupOrg, cleanupProj, req, "", "")
 
 	require.ErrorContains(t, err, "trait attachment failed", "the create fails after the API key was stored")
 	assert.Equal(t, []secretmanagersvc.SecretLocation{expectedAgentSecretLocations("dev")[1]}, rec.byLocation)
@@ -372,7 +372,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 	t.Run("deletes the component the interrupted create made", func(t *testing.T) {
 		svc, deleted := interruptedCreateFixture(t, interrupted, &models.AgentResponse{Name: cleanupAgent, CreatedAt: time.Now()})
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, []string{"my-agent"}, *deleted)
@@ -382,7 +382,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 		svc, deleted := interruptedCreateFixture(t, interrupted,
 			&models.AgentResponse{Name: cleanupAgent, CreatedAt: time.Now().Add(-componentCreateClockSkew / 2)})
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Equal(t, []string{"my-agent"}, *deleted)
@@ -392,7 +392,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 		svc, deleted := interruptedCreateFixture(t, fmt.Errorf("failed to create component: %w", context.Canceled),
 			&models.AgentResponse{Name: cleanupAgent, CreatedAt: time.Now().Add(-time.Hour)})
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, *deleted)
@@ -401,7 +401,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 	t.Run("does nothing when no component was created", func(t *testing.T) {
 		svc, deleted := interruptedCreateFixture(t, interrupted, nil)
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Empty(t, *deleted)
@@ -411,7 +411,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 		svc, deleted := interruptedCreateFixture(t, fmt.Errorf("%w: component exists", utils.ErrConflict),
 			&models.AgentResponse{Name: cleanupAgent, CreatedAt: time.Now()})
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, utils.ErrConflict)
 		assert.Empty(t, *deleted)
@@ -424,7 +424,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 			fmt.Errorf("%w: name check: %w", client.ErrComponentCreateNotSent, context.DeadlineExceeded),
 			&models.AgentResponse{Name: cleanupAgent, CreatedAt: time.Now()})
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 		assert.Empty(t, *deleted)
@@ -436,7 +436,7 @@ func TestCreateAgent_InterruptedComponentCreate(t *testing.T) {
 		svc, _ := interruptedCreateFixture(t,
 			fmt.Errorf("%w: component %q already exists in project %q", utils.ErrConflict, cleanupAgent, "project-a"), nil)
 
-		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "")
+		err := svc.createComponentAgent(tierGrantedCtx(t), cleanupOrg, cleanupProj, createAgentRequest(utils.InternalAgent), "", "")
 
 		require.ErrorIs(t, err, utils.ErrAgentAlreadyExists)
 		assert.Contains(t, err.Error(), `project "project-a"`)

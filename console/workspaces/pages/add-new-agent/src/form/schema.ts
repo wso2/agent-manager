@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -25,6 +25,8 @@ import {
   formatBytes,
   getFileMountMaxFileBytes,
   utf8ByteLength,
+  A2A_BASE_PATH_MESSAGE,
+  isCanonicalA2ABasePath,
 } from '@agent-management-platform/types';
 import type { AuthenticationType } from '@agent-management-platform/shared-component';
 
@@ -309,6 +311,9 @@ export const createAgentSchema = z.object({
     return true;
   },
   { message: 'Base path is required when using custom interface', path: ['basePath'] }
+).refine(
+  (data) => data.interfaceType !== 'A2A' || isCanonicalA2ABasePath(data.basePath ?? ''),
+  { message: A2A_BASE_PATH_MESSAGE, path: ['basePath'] }
 ).refine(
   (data) => {
     if (data.interfaceType === 'CUSTOM' && !data.openApiPath) {

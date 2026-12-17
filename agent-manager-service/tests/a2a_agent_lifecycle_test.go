@@ -172,7 +172,7 @@ func TestA2AAgentLifecycle(t *testing.T) {
 		return currentServiceURL(), nil
 	}
 	openChoreoClient.GetReleaseBindingRolloutFunc = func(ctx context.Context, ouID, componentName, environment string) (client.ReleaseBindingRollout, error) {
-		return client.ReleaseBindingRollout{Deployed: true}, nil
+		return client.ReleaseBindingRollout{ServiceURL: currentServiceURL(), Deployed: true}, nil
 	}
 
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{
@@ -194,7 +194,7 @@ func TestA2AAgentLifecycle(t *testing.T) {
 	kind := services.NewA2AAgentKind(tx,
 		services.NewPlatformAgentExposures(exposureRepo, repositories.NewGatewayRepo(gdb), openChoreoClient),
 		repositories.NewA2AProxyRepository(gdb), cardRepo, deploymentRepo, repositories.NewAgentConfigRepo(gdb), openChoreoClient,
-		services.NewA2ACardFetcher(), repositories.NewAPIKeyRepo(gdb), services.NewGatewayEventsService(hub), bytes.Repeat([]byte{7}, 32), testLifecycleLogger())
+		services.NewAgentKindService(repositories.NewAgentKindRepo(gdb), openChoreoClient), services.NewA2ACardFetcher(), repositories.NewAPIKeyRepo(gdb), services.NewGatewayEventsService(hub), bytes.Repeat([]byte{7}, 32), testLifecycleLogger())
 	core := reconcile.NewCore(gdb, deploymentRepo, hub, reconcile.Kinds{kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, testLifecycleLogger())
 	worker := reconcile.NewWorker(core, testLifecycleLogger())

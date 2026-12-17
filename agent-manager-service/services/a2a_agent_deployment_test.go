@@ -57,7 +57,7 @@ func TestGenerateA2AAgentDeploymentYAMLMatchesGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
-// Both transports, in this order, at these prefixes. M1 fixes them.
+// Both transports, in this order, at these prefixes when nothing says otherwise.
 func TestBuildA2AAgentDeploymentYAMLTransports(t *testing.T) {
 	got, err := buildA2AAgentDeploymentYAML(a2aInput())
 	require.NoError(t, err)
@@ -205,4 +205,37 @@ func TestGenerateProxiedA2AAgentYAMLCarriesTheSecretOnlyAsARef(t *testing.T) {
 	require.Len(t, transports, 2)
 	assert.Equal(t, "/a2a/jsonrpc", transports[0]["pathPrefix"])
 	assert.NotContains(t, transports[1], "pathPrefix", "the gateway rejects an explicit empty prefix")
+}
+
+// The gateway upstream is the agent's service URL, minus the "/" OpenChoreo copies from every endpoint without a base
+// path. A path that is more than that is a legacy agent's routing and stays.
+func TestA2AUpstreamURL(t *testing.T) {
+	for serviceURL, want := range map[string]string{
+		"http://h:9099":       "http://h:9099",
+		"http://h:9099/":      "http://h:9099",
+		"http://h:9099/v1":    "http://h:9099/v1",
+		"http://h:9099/v1/":   "http://h:9099/v1",
+		"http://h:9099/api//": "http://h:9099/api",
+	} {
+		upstream, err := a2aUpstreamURL(serviceURL)
+		require.NoError(t, err, serviceURL)
+		assert.Equal(t, want, upstream, serviceURL)
+		// Drifted normalises the published upstream again; a second pass must not change it, or every check re-renders.
+		assert.True(t, sameA2AUpstream(upstream, upstream), serviceURL)
+	}
+	for _, serviceURL := range []string{"", "://bad", "/v1"} {
+		_, err := a2aUpstreamURL(serviceURL)
+		assert.Error(t, err, serviceURL)
+	}
+}
+
+// Both bindings are published at the base path; none keeps the platform's /rpc and /rest.
+func TestA2ATransportsFor(t *testing.T) {
+	assert.Equal(t, a2aDefaultTransports(), a2aTransportsFor(""))
+	for basePath, prefix := range map[string]string{"/": "/", "/v1": "/v1", "/v1/": "/v1", "/a2a/v1": "/a2a/v1"} {
+		assert.Equal(t, []A2ATransport{
+			{ProtocolBinding: "JSONRPC", PathPrefix: prefix},
+			{ProtocolBinding: "HTTP+JSON", PathPrefix: prefix},
+		}, a2aTransportsFor(basePath), basePath)
+	}
 }

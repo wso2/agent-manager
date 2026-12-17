@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -52,6 +52,9 @@ import {
   healthChecksToSend,
   suggestedHealthCheckPath,
   type HealthChecks,
+  A2A_BASE_PATH_MESSAGE,
+  a2aTransportPaths,
+  isCanonicalA2ABasePath,
 } from "@agent-management-platform/types";
 import {
   HealthCheckFields,
@@ -86,9 +89,37 @@ interface ConfigureBuildFormValues {
 }
 
 // An A2A agent listens on its own port like a custom API, but serves its own
-// agent card at the well-known path — so it declares no OpenAPI document and no
-// base path.
+// agent card at the well-known path — so it declares no OpenAPI document, and its
+// base path is optional (see a2aBasePath below).
 const interfacesNeedingPort = new Set<InputInterfaceType>(["CUSTOM", "A2A"]);
+
+const A2A_BASE_PATH_HELP =
+  "Where your agent serves A2A. Leave empty for /rpc (JSON-RPC) and /rest (HTTP+JSON).";
+
+// An A2A agent's base path is optional: empty keeps the gateway's /rpc and /rest,
+// so it is not sent.
+const a2aBasePath = (basePath?: string) => {
+  const trimmed = basePath?.trim() ?? "";
+  return trimmed === "" ? {} : { basePath: trimmed };
+};
+
+/** Where the gateway will publish the agent's bindings, followed by where its card is served. */
+const A2ATransportSummary = ({ basePath }: { basePath?: string }) => {
+  const { jsonrpc, httpJson } = a2aTransportPaths(basePath);
+  return (
+    <>
+      {jsonrpc === httpJson ? (
+        <>Both A2A transports at <strong>{jsonrpc}</strong>. </>
+      ) : (
+        <>
+          The gateway exposes JSON-RPC at <strong>{jsonrpc}</strong> and HTTP+JSON at{" "}
+          <strong>{httpJson}</strong>.{" "}
+        </>
+      )}
+      The agent&apos;s own card is served at the well-known path.
+    </>
+  );
+};
 
 const subTypeByInterface: Record<InputInterfaceType, string> = {
   DEFAULT: "chat-api",
@@ -173,6 +204,9 @@ const configureBuildSchema = z.object({
     return true;
   },
   { message: "Base path is required when using custom interface", path: ["basePath"] }
+).refine(
+  (data) => data.interfaceType !== "A2A" || isCanonicalA2ABasePath(data.basePath ?? ""),
+  { message: A2A_BASE_PATH_MESSAGE, path: ["basePath"] }
 ).refine(
   (data) => {
     if (data.interfaceType === "CUSTOM" && !data.openApiPath) {
@@ -393,9 +427,11 @@ export function ConfigureBuildDrawer({
             port: undefined,
             basePath: "/",
           } : {}),
-          ...(value === "A2A" ? {
+          // "/" would publish an A2A agent's bindings at the root; empty keeps /rpc and /rest.
+          // Clicking the selected card again keeps the base path the agent already has.
+          ...(value === "A2A" && prevData.interfaceType !== "A2A" ? {
             openApiPath: "",
-            basePath: "/",
+            basePath: "",
           } : {}),
         };
         return newData;
@@ -477,7 +513,7 @@ export function ConfigureBuildDrawer({
               },
             }
           : formData.interfaceType === "A2A"
-            ? { port: Number(formData.port) }
+            ? { port: Number(formData.port), ...a2aBasePath(formData.basePath) }
             : {}),
       },
       ...(healthChecksChanged
@@ -731,6 +767,7 @@ export function ConfigureBuildDrawer({
                         <Box>
                           <TextInput
                             label="Port"
+                            id="customPort"
                             placeholder="8080"
                             required={formData.interfaceType === "CUSTOM"}
                             value={formData.port ?? ""}
@@ -755,6 +792,7 @@ export function ConfigureBuildDrawer({
                         <TextInput
                           maxLength={INPUT_LIMITS.PATH}
                           label="Base Path"
+                          id="customBasePath"
                           placeholder="/"
                           required={formData.interfaceType === "CUSTOM"}
                           fullWidth
@@ -774,14 +812,12 @@ export function ConfigureBuildDrawer({
                   <Collapse in={formData.interfaceType === "A2A"}>
                     <Box display="flex" flexDirection="column" gap={1}>
                       <Alert severity="info">
-                        The gateway exposes both A2A transports — JSON-RPC at{" "}
-                        <strong>/rpc</strong> and HTTP+JSON at{" "}
-                        <strong>/rest</strong> — and serves the agent&apos;s own
-                        card at the well-known path.
+                        <A2ATransportSummary basePath={formData.basePath} />
                       </Alert>
                       <Box>
                         <TextInput
                           label="Port"
+                          id="a2aPort"
                           placeholder="9099"
                           required={formData.interfaceType === "A2A"}
                           value={formData.port ?? ""}
@@ -798,6 +834,21 @@ export function ConfigureBuildDrawer({
                             errors.port ||
                             (formData.port ? undefined : "Port is required")
                           }
+                          disabled={isPending}
+                        />
+                      </Box>
+                      <Box>
+                        <TextInput
+                          maxLength={INPUT_LIMITS.PATH}
+                          label="Base Path (optional)"
+                          id="a2aBasePath"
+                          placeholder="/rpc and /rest"
+                          fullWidth
+                          size="small"
+                          value={formData.basePath || ""}
+                          onChange={(e) => handleFieldChange('basePath', e.target.value)}
+                          error={!!errors.basePath}
+                          helperText={errors.basePath || A2A_BASE_PATH_HELP}
                           disabled={isPending}
                         />
                       </Box>

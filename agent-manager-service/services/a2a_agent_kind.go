@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -47,18 +48,20 @@ type a2aAgentEnv struct {
 // platform_agent_exposures, an external agent in a2a_proxies (joined to its artifact on the handle). Its Render
 // calls OpenChoreo, or fetches the external origin's card, so only the worker renders it.
 type A2AAgentKind struct {
-	tx              TxRunner
-	exposures       *PlatformAgentExposures
-	proxyRepo       repositories.A2AProxyRepository
-	cardRepo        repositories.A2AAgentCardRepository
-	deploymentRepo  repositories.DeploymentRepository
-	agentConfigRepo repositories.AgentConfigRepository
-	ocClient        client.OpenChoreoClient
-	fetcher         A2ACardFetcher
-	apiKeyRepo      repositories.APIKeyRepository
-	events          *GatewayEventsService
-	encryptionKey   []byte
-	logger          *slog.Logger
+	tx               TxRunner
+	exposures        *PlatformAgentExposures
+	proxyRepo        repositories.A2AProxyRepository
+	cardRepo         repositories.A2AAgentCardRepository
+	deploymentRepo   repositories.DeploymentRepository
+	agentConfigRepo  repositories.AgentConfigRepository
+	ocClient         client.OpenChoreoClient
+	builds           imageBuilds
+	fetcher          A2ACardFetcher
+	apiKeyRepo       repositories.APIKeyRepository
+	events           *GatewayEventsService
+	encryptionKey    []byte
+	logger           *slog.Logger
+	releaseBasePaths *releaseBasePathCache
 }
 
 // NewA2AAgentKind builds the A2A agent kind.
@@ -70,6 +73,7 @@ func NewA2AAgentKind(
 	deploymentRepo repositories.DeploymentRepository,
 	agentConfigRepo repositories.AgentConfigRepository,
 	ocClient client.OpenChoreoClient,
+	kinds AgentKindService,
 	fetcher A2ACardFetcher,
 	apiKeyRepo repositories.APIKeyRepository,
 	events *GatewayEventsService,
@@ -78,8 +82,10 @@ func NewA2AAgentKind(
 ) *A2AAgentKind {
 	return &A2AAgentKind{
 		tx: tx, exposures: exposures, proxyRepo: proxyRepo, cardRepo: cardRepo,
-		deploymentRepo: deploymentRepo, agentConfigRepo: agentConfigRepo, ocClient: ocClient, fetcher: fetcher,
+		deploymentRepo: deploymentRepo, agentConfigRepo: agentConfigRepo,
+		ocClient: ocClient, builds: imageBuilds{ocClient: ocClient, kinds: kinds}, fetcher: fetcher,
 		apiKeyRepo: apiKeyRepo, events: events, encryptionKey: encryptionKey, logger: logger,
+		releaseBasePaths: newReleaseBasePathCache(releaseBasePathCacheLimit),
 	}
 }
 
@@ -132,11 +138,126 @@ func (k *A2AAgentKind) Render(ctx context.Context, artifact models.ArtifactRef) 
 func (k *A2AAgentKind) renderPlatform(
 	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure,
 ) (reconcile.Rendered, error) {
-	url, err := k.exposures.serviceURL(ctx, exposure)
+	// One read of the binding, so the service URL and the desired release are from the same moment.
+	rollout, err := k.ocClient.GetReleaseBindingRollout(ctx, exposure.OUID, exposure.AgentName, exposure.EnvironmentName)
+	if err != nil {
+		return reconcile.Rendered{}, fmt.Errorf("failed to read the agent's release binding: %w", err)
+	}
+	serviceURL, err := servedURL(rollout.ServiceURL)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: url}, false)
+	upstreamURL, err := a2aUpstreamURL(serviceURL)
+	if err != nil {
+		return reconcile.Rendered{}, err
+	}
+	transports, err := k.platformTransports(ctx, artifact, exposure, rollout.ReleaseName)
+	if err != nil {
+		return reconcile.Rendered{}, err
+	}
+	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
+}
+
+// platformTransports follows the bound release immediately. Only a missing build
+// requires looking up the previous routes or, on first publish, the saved base path.
+func (k *A2AAgentKind) platformTransports(
+	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure, releaseName string,
+) ([]A2ATransport, error) {
+	basePath, found, err := k.releaseBasePath(ctx, exposure, releaseName)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return a2aTransportsFor(basePath), nil
+	}
+	published, err := k.publishedRoutes(ctx, artifact, exposure)
+	if err != nil {
+		return nil, err
+	}
+	if len(published.transports) > 0 {
+		return published.transports, nil
+	}
+	return k.savedTransports(ctx, exposure)
+}
+
+// releaseBasePath is the base path recorded by the build that produced the image releaseName was cut with. found is
+// false when there is no such build to ask: no release is bound yet, the release is gone or carries no image, or no
+// build produced its image (a kind version whose source agent was deleted with its builds). A failed read is an
+// error, never a fallback, so the render is retried rather than published at a guessed base path.
+func (k *A2AAgentKind) releaseBasePath(
+	ctx context.Context, exposure *models.PlatformAgentExposure, releaseName string,
+) (basePath string, found bool, err error) {
+	if releaseName == "" {
+		return "", false, nil
+	}
+	cacheKey := exposure.OUID + "/" + releaseName
+	if basePath, found, cached := k.releaseBasePaths.get(cacheKey); cached {
+		return basePath, found, nil
+	}
+	image, err := k.ocClient.GetComponentReleaseImage(ctx, exposure.OUID, releaseName)
+	switch {
+	case errors.Is(err, utils.ErrNotFound):
+		image = ""
+	case err != nil:
+		return "", false, fmt.Errorf("failed to read the image of release %q: %w", releaseName, err)
+	}
+	build, err := k.buildOfImage(ctx, exposure, image)
+	if err != nil {
+		return "", false, err
+	}
+	if build == nil {
+		if k.releaseBasePaths.storeMiss(cacheKey) {
+			k.logger.Warn("No build produced the A2A agent's release image; its base path is unknown",
+				"agentName", exposure.AgentName, "environment", exposure.EnvironmentName,
+				"release", releaseName, "image", image)
+		}
+		return "", false, nil
+	}
+	k.releaseBasePaths.storeFound(cacheKey, build.A2ABasePath)
+	return build.A2ABasePath, true, nil
+}
+
+// buildOfImage is the build that produced image, among the agent's own builds and those of its kind's versions; nil
+// when there is no image or no build produced it.
+func (k *A2AAgentKind) buildOfImage(
+	ctx context.Context, exposure *models.PlatformAgentExposure, image string,
+) (*models.BuildDetailsResponse, error) {
+	if image == "" {
+		return nil, nil //nolint:nilnil // A release without an image has no build.
+	}
+	agent, err := k.ocClient.GetComponent(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the agent's kind: %w", err)
+	}
+	var kindName string
+	if agent != nil {
+		kindName = agent.KindName
+	}
+	return k.builds.find(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName, kindName, image)
+}
+
+// publishedRoutes are the upstream and A2A routes the environment's gateway holds for the agent; empty when nothing is
+// published.
+func (k *A2AAgentKind) publishedRoutes(
+	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure,
+) (a2aPublishedRoutes, error) {
+	gateway, ok, err := k.exposures.target(ctx, reconcile.Record{ArtifactRef: artifact, EnvironmentUUID: exposure.EnvironmentUUID})
+	if err != nil || !ok {
+		return a2aPublishedRoutes{}, err
+	}
+	return deployedUpstream(ctx, k.deploymentRepo, models.Placement{ArtifactRef: artifact, GatewayUUID: gateway}, publishedA2ARoutes)
+}
+
+// savedTransports are the routes of the base path the agent has saved.
+func (k *A2AAgentKind) savedTransports(ctx context.Context, exposure *models.PlatformAgentExposure) ([]A2ATransport, error) {
+	agent, err := k.ocClient.GetComponent(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the agent's base path: %w", err)
+	}
+	if agent == nil {
+		return a2aTransportsFor(""), nil
+	}
+	return a2aTransportsFor(agent.A2ABasePath), nil
 }
 
 func (k *A2AAgentKind) renderExternal(ctx context.Context, artifact models.ArtifactRef, proxy *models.A2AProxy) (reconcile.Rendered, error) {
@@ -351,8 +472,8 @@ func (k *A2AAgentKind) queueCardFetch(ctx context.Context, tx *gorm.DB, p models
 	return err
 }
 
-// Drifted reports a platform agent whose release binding now serves a URL other than the one its current
-// deployment was rendered with. A new release on the same URL needs no re-render, only its card re-fetched.
+// Drifted compares the published routes with the binding's endpoint and desired release.
+// Only agent-card refresh waits for the workload to serve.
 func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string, bool, error) {
 	exposure, err := k.exposures.exposure(ctx, nil, p.ArtifactRef)
 	if errors.Is(err, repositories.ErrPlatformAgentExposureNotFound) {
@@ -366,34 +487,64 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 	if err != nil {
 		return "", false, err
 	}
-	deployed, err := deployedUpstream(ctx, k.deploymentRepo, p, func(y A2AAgentDeploymentYAML) string {
-		return y.Spec.Upstream.URL
-	})
+	deployed, err := deployedUpstream(ctx, k.deploymentRepo, p, publishedA2ARoutes)
 	if err != nil {
 		return "", false, err
 	}
-	if rollout.ServiceURL != "" && rollout.ServiceURL != deployed {
-		return endpointChangedReason, true, nil
+	if rollout.ServiceURL != "" {
+		upstreamURL, err := a2aUpstreamURL(rollout.ServiceURL)
+		if err != nil {
+			return "", false, err
+		}
+		// The URL first: it needs no lookup, so a release that can't be read doesn't hide a URL change.
+		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) {
+			return endpointChangedReason, true, nil
+		}
+		basePath, found, err := k.releaseBasePath(ctx, exposure, rollout.ReleaseName)
+		if err != nil {
+			return "", false, err
+		}
+		if found && !slices.Equal(a2aTransportsFor(basePath), deployed.transports) {
+			return endpointChangedReason, true, nil
+		}
 	}
 	k.refetchCardOfNewRelease(ctx, exposure, rollout)
 	return "", false, nil
 }
 
+// sameA2AUpstream compares a rendered upstream with a published one by the same rule, so the raw service URL main
+// published ("http://h:p/") matches the "http://h:p" rendered for it now.
+func sameA2AUpstream(rendered, published string) bool {
+	normalised, err := a2aUpstreamURL(published)
+	return err == nil && rendered == normalised
+}
+
 // endpointChangedReason is why a placement is re-rendered when its release binding serves another URL.
 const endpointChangedReason = "the agent's endpoint changed"
 
-// deployedUpstream is the upstream URL the placement's current deployment was rendered with, read from its YAML
-// as T; empty when nothing is deployed.
-func deployedUpstream[T any](
-	ctx context.Context, repo repositories.DeploymentRepository, p models.Placement, upstream func(T) string,
-) (string, error) {
+// a2aPublishedRoutes is the part of a deployed Agent its bound release decides.
+type a2aPublishedRoutes struct {
+	upstreamURL string
+	transports  []A2ATransport
+}
+
+func publishedA2ARoutes(y A2AAgentDeploymentYAML) a2aPublishedRoutes {
+	return a2aPublishedRoutes{upstreamURL: y.Spec.Upstream.URL, transports: y.Spec.A2A.OperationConfigs.Transports}
+}
+
+// deployedUpstream is what upstream picks out of the placement's current deployment, read from its YAML as T;
+// R's zero value when nothing is deployed.
+func deployedUpstream[T any, R any](
+	ctx context.Context, repo repositories.DeploymentRepository, p models.Placement, upstream func(T) R,
+) (R, error) {
+	var none R
 	deployment, err := repo.GetPullable(ctx, p.OUID, p.ArtifactUUID, p.GatewayUUID.String())
 	if err != nil || deployment == nil {
-		return "", err
+		return none, err
 	}
 	var content T
 	if err := yaml.Unmarshal(deployment.Content, &content); err != nil {
-		return "", fmt.Errorf("failed to read the deployed agent's upstream: %w", err)
+		return none, fmt.Errorf("failed to read the deployed agent's upstream: %w", err)
 	}
 	return upstream(content), nil
 }

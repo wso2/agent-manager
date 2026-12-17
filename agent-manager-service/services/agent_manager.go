@@ -760,44 +760,15 @@ func (s *agentManagerService) environmentRunsImage(ctx context.Context, ouID, pr
 // rather than treated as "no build", which would quietly switch the environment to the
 // defaults; the caller decides what a failed lookup means.
 func (s *agentManagerService) healthChecksOfImageBuild(ctx context.Context, ouID, projectName, agentName, kindName, imageID string) (*models.HealthChecks, error) {
-	// Step 1: the agent's own builds.
-	builds, err := s.ocClient.ListBuilds(ctx, ouID, projectName, agentName)
+	build, err := imageBuilds{ocClient: s.ocClient, kinds: s.agentKindService}.
+		find(ctx, ouID, projectName, agentName, kindName, imageID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list builds to find the deployed image's health checks: %w", err)
+		return nil, fmt.Errorf("failed to find the deployed image's health checks: %w", err)
 	}
-	for _, build := range builds {
-		if build != nil && build.ImageId == imageID {
-			return build.HealthChecks, nil
-		}
+	if build != nil {
+		return build.HealthChecks, nil
 	}
 
-	// Step 2: the catalog version the agent was created from.
-	if kindName != "" {
-		kind, err := s.agentKindService.GetKind(ctx, ouID, kindName)
-		// The kind was deleted: none of its versions can name the build, so no build is found.
-		if errors.Is(err, utils.ErrAgentKindNotFound) {
-			kind = &models.AgentKindResponse{}
-		} else if err != nil {
-			return nil, fmt.Errorf("failed to read agent kind %q to find the deployed image's health checks: %w", kindName, err)
-		}
-		for _, version := range kind.Versions {
-			if version.ImageId != imageID || version.BuildName == "" {
-				continue
-			}
-			build, err := s.ocClient.GetBuildByName(ctx, ouID, version.BuildName)
-			// This version's build record is gone (e.g. its source agent was deleted). Another
-			// version published from the same image may still have its build, so keep looking.
-			if errors.Is(err, utils.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, fmt.Errorf("failed to read build %q of kind version %q: %w", version.BuildName, version.Version, err)
-			}
-			return build.HealthChecks, nil
-		}
-	}
-
-	// Step 3: no build found.
 	s.logger.Warn("No build found for the deployed image; the environment uses the default health checks",
 		"agentName", agentName, "ouID", ouID, "projectName", projectName, "imageId", imageID)
 	return nil, nil //nolint:nilnil // documented contract: nil means the default health checks
@@ -834,26 +805,72 @@ func (s *agentManagerService) kindAgentFirstBindingComponentTypeConfigs(ctx cont
 	return configs
 }
 
-// kindBuildInputInterface reads the input interface off the build that produced a
-// kind version's image. Returns nil when the version has no build, or the build can
-// no longer be read, so callers fall back rather than failing over it.
-func (s *agentManagerService) kindBuildInputInterface(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) *models.InputInterface {
+// kindVersionBuild reads the build that produced a kind version's image. Returns nil when the version names no
+// build or its build is gone, so the caller falls back to the source agent; any other failure is returned, since a
+// guess would build the agent's routes from the wrong interface.
+func (s *agentManagerService) kindVersionBuild(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) (*models.BuildDetailsResponse, error) {
 	if kindVersion == nil || kindVersion.Kind == nil || kindVersion.BuildName == "" {
-		return nil
+		return nil, nil //nolint:nilnil // documented contract: nil means no build, so the source agent stands in
 	}
 	// A version's build may come from an agent other than the kind's own (see
 	// AddVersion), and the version records only the build name.
 	build, err := s.ocClient.GetBuildByName(ctx, ouID, kindVersion.BuildName)
+	if errors.Is(err, utils.ErrNotFound) {
+		s.logger.Warn("A kind version's build is gone; the source agent's input interface stands in",
+			"kindName", kindVersion.Kind.Name, "kindVersion", kindVersion.Version, "buildName", kindVersion.BuildName)
+		return nil, nil //nolint:nilnil // documented contract: nil means no build, so the source agent stands in
+	}
 	if err != nil {
-		s.logger.Warn("Failed to read a kind version's build while resolving its input interface",
-			"kindName", kindVersion.Kind.Name, "kindVersion", kindVersion.Version,
-			"buildName", kindVersion.BuildName, "error", err)
+		return nil, fmt.Errorf("failed to read build %q of kind version %q: %w", kindVersion.BuildName, kindVersion.Version, err)
+	}
+	return build, nil
+}
+
+// kindAgentInputInterface is the input interface an agent created from a kind version gets: the one recorded on the
+// build that produced the version's image or, when that build is gone, the source agent's. An A2A agent's base path
+// is the build's a2aBasePath, never its endpoint basePath, which is "/" for every A2A agent.
+func kindAgentInputInterface(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) *spec.InputInterface {
+	var iface *models.InputInterface
+	var a2aBasePath string
+	switch {
+	case build != nil && build.InputInterface != nil:
+		iface, a2aBasePath = build.InputInterface, build.A2ABasePath
+	case source != nil && source.InputInterface != nil:
+		iface, a2aBasePath = source.InputInterface, source.A2ABasePath
+	default:
 		return nil
 	}
-	if build == nil {
-		return nil
+	port := iface.Port
+	basePath := iface.BasePath
+	if utils.IsA2AAgentSubType(subType) {
+		basePath = a2aBasePath
 	}
-	return build.InputInterface
+	result := &spec.InputInterface{Type: iface.Type, Port: &port, BasePath: &basePath}
+	if iface.Schema != nil && iface.Schema.Path != "" {
+		schemaPath := iface.Schema.Path
+		result.Schema = &spec.InputInterfaceSchema{Path: &schemaPath}
+	}
+	return result
+}
+
+// kindAgentLegacyA2AEndpointPath is the endpoint path a kind agent keeps from a build that predates the A2A base path:
+// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. When the build is gone
+// (a version can be published from another agent's build, which can be deleted on its own), the source agent's legacy
+// endpoint path stands in. Empty for any other agent.
+func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) string {
+	if !utils.IsA2AAgentSubType(subType) {
+		return ""
+	}
+	if build == nil || build.InputInterface == nil {
+		if source == nil {
+			return ""
+		}
+		return source.A2ALegacyEndpointPath
+	}
+	if build.A2ABasePath != "" || build.InputInterface.BasePath == "/" {
+		return ""
+	}
+	return build.InputInterface.BasePath
 }
 
 // ErrInstrumentationVersionNotPinned indicates an agent has no pinned AMP
@@ -2413,6 +2430,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	}
 
 	imageID := ""
+	legacyA2AEndpointPath := ""
 	if req.Provisioning.AgentKind != nil {
 		kindVersion, err := s.agentKindService.GetKindVersion(ctx, ouID, req.Provisioning.AgentKind.Name, req.Provisioning.AgentKind.Version)
 		if err != nil {
@@ -2458,22 +2476,14 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 		// agent's api-configuration trait — and so the gateway's upstream URL — is
 		// built from, which is why a wrong value here is a 503 rather than a
 		// cosmetic slip.
-		iface := s.kindBuildInputInterface(ctx, ouID, kindVersion)
-		if iface == nil {
-			iface = sourceComponent.InputInterface
+		kindBuild, err := s.kindVersionBuild(ctx, ouID, kindVersion)
+		if err != nil {
+			return err
 		}
-		if iface != nil {
-			port := iface.Port
-			basePath := iface.BasePath
-			req.InputInterface = &spec.InputInterface{
-				Type:     iface.Type,
-				Port:     &port,
-				BasePath: &basePath,
-			}
-			if iface.Schema != nil && iface.Schema.Path != "" {
-				req.InputInterface.Schema = &spec.InputInterfaceSchema{Path: &iface.Schema.Path}
-			}
+		if iface := kindAgentInputInterface(subType, kindBuild, sourceComponent); iface != nil {
+			req.InputInterface = iface
 		}
+		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild, sourceComponent)
 		imageID = kindVersion.ImageId
 	}
 
@@ -2490,7 +2500,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 			return err
 		}
 	}
-	return s.createComponentAgent(ctx, ouID, projectName, req, imageID)
+	return s.createComponentAgent(ctx, ouID, projectName, req, imageID, legacyA2AEndpointPath)
 }
 
 func (s *agentManagerService) SetEntitlementChecker(checker EntitlementChecker) {
@@ -2576,7 +2586,7 @@ func (s *agentManagerService) checkBuildEntitlement(ctx context.Context, ouID, a
 // createComponentAgent is the shared agent creation flow for all internal agents.
 // For source-based (imageID == ""): CreateComponent (with Workflow) → AttachTraits → TriggerBuild
 // For kind-based (imageID != ""): CreateComponent (no Workflow) → AttachTraits → CreateInternalAgentFromKindWorkload
-func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, imageID string) error {
+func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, imageID, legacyA2AEndpointPath string) error {
 	s.logger.Info("Creating agent", "agentName", req.Name, "ouID", ouID, "projectName", projectName, "provisioningType", req.Provisioning.Type)
 
 	_, err := s.ocClient.GetOrganization(ctx, ouID)
@@ -2716,6 +2726,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 	}
 
 	createAgentReq := s.toCreateAgentRequestWithSecrets(req, secretReference)
+	createAgentReq.LegacyA2AEndpointPath = legacyA2AEndpointPath
 	createStartedAt := time.Now()
 	if err := s.ocClient.CreateComponent(ctx, ouID, projectName, createAgentReq); err != nil {
 		s.logger.Error("Failed to create agent component", "agentName", req.Name, "error", err)
@@ -2869,7 +2880,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 			}
 			kindEnvVars = append(kindEnvVars, identityEnvVars...)
 			kindEnvVars = append(kindEnvVars, apiKeyEnvVars...)
-			kindEndpoints := inputInterfaceToEndpoints(createAgentReq.InputInterface, req.Name)
+			kindEndpoints := kindWorkloadEndpoints(createAgentReq)
 			// Env/Files are carried to the binding below, not the Workload: a value on the
 			// Workload is inherited by every environment and a binding can replace but never
 			// remove it. CreateInternalAgentFromKindWorkload writes only image + endpoints.
@@ -7873,6 +7884,11 @@ func (s *agentManagerService) GetBuild(ctx context.Context, ouID string, project
 		s.logger.Error("Failed to get build from OpenChoreo", "buildName", buildName, "agentName", agentName, "ouID", ouID, "projectName", projectName, "error", err)
 		return nil, translateBuildError(err)
 	}
+	// As for the agent (applyA2ABasePath): an A2A build's inputInterface.basePath is its A2A base path, not the "/"
+	// on its endpoint. Only here: kind creation reads the endpoint path through GetBuildByName.
+	if utils.IsA2AAgentSubType(agent.Type.SubType) && build.InputInterface != nil {
+		build.InputInterface.BasePath = build.A2ABasePath
+	}
 
 	s.logger.Info("Fetched build successfully", "agentName", agentName, "ouID", ouID, "projectName", projectName, "buildName", build.Name)
 	return build, nil
@@ -8273,6 +8289,18 @@ func inputInterfaceToEndpoints(cfg *client.InputInterfaceConfig, componentName s
 		ep.Schema = &client.EndpointSchema{Content: cfg.SchemaContent, Type: client.SchemaTypeOpenAPI}
 	}
 	return []client.InputInterfaceEndpoint{ep}
+}
+
+// kindWorkloadEndpoints is the endpoint a kind agent's workload declares. An A2A agent's endpoint path is its service
+// URL's path, not its base path (see client.CreateComponentRequest.A2AEndpointBasePath).
+func kindWorkloadEndpoints(req client.CreateComponentRequest) []client.InputInterfaceEndpoint {
+	endpoints := inputInterfaceToEndpoints(req.InputInterface, req.Name)
+	if utils.IsA2AAgentSubType(req.AgentType.SubType) {
+		for i := range endpoints {
+			endpoints[i].BasePath = req.A2AEndpointBasePath()
+		}
+	}
+	return endpoints
 }
 
 // buildNameOf returns a triggered build's name for an audit record, tolerating

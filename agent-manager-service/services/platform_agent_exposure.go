@@ -75,6 +75,11 @@ func (e *PlatformAgentExposures) serviceURL(ctx context.Context, exposure *model
 	if err != nil {
 		return "", fmt.Errorf("failed to read release binding service URL: %w", err)
 	}
+	return servedURL(url)
+}
+
+// servedURL is a release binding's service URL, or not ready while the binding has none.
+func servedURL(url string) (string, error) {
 	if url == "" {
 		return "", reconcile.InputNotReady(waitingForEndpoint)
 	}

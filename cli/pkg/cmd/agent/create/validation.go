@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -223,9 +223,9 @@ func internalRequestViolations(req amsvc.CreateAgentRequest) []string {
 			v = append(v, "spec.inputInterface.port is required for subtype custom-api")
 		}
 	case subTypeA2A:
-		// No schema and no base path: an a2a agent serves its own agent card at a
-		// well-known path, and the gateway derives its upstream from the endpoint
-		// this port declares.
+		// No schema: an a2a agent serves its own agent card at a well-known path, and
+		// the gateway derives its upstream from the endpoint this port declares. Its
+		// base path is optional (both A2A bindings are served there).
 		if req.InputInterface == nil || req.InputInterface.Port == nil {
 			v = append(v, "spec.inputInterface.port is required for subtype a2a-agent")
 		}

@@ -18,6 +18,7 @@ package services
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -39,12 +40,48 @@ const (
 	a2aAgentVersion = "v1.0"
 
 	// The two bindings the gateway supports, at platform-chosen prefixes. There
-	// is no gRPC binding. M1 exposes both and makes neither configurable.
+	// is no gRPC binding. A hosted agent with a base path serves both there instead.
 	a2aTransportJSONRPC  = "JSONRPC"
 	a2aTransportHTTPJSON = "HTTP+JSON"
 	a2aPathPrefixJSONRPC = "/rpc"
 	a2aPathPrefixHTTPRPC = "/rest"
 )
+
+// a2aDefaultTransports are the platform-chosen prefixes a hosted agent without a base path is published at.
+func a2aDefaultTransports() []A2ATransport {
+	return []A2ATransport{
+		{ProtocolBinding: a2aTransportJSONRPC, PathPrefix: a2aPathPrefixJSONRPC},
+		{ProtocolBinding: a2aTransportHTTPJSON, PathPrefix: a2aPathPrefixHTTPRPC},
+	}
+}
+
+// a2aUpstreamURL is the gateway upstream for a hosted agent: its service URL. OpenChoreo copies the endpoint's base path
+// into it, and "/" is what every new A2A agent has, so that is dropped; the gateway fetches the card from the upstream
+// root and the bindings live at the agent's A2A base path. A longer path belongs to an agent created before the base
+// path existed, which is forwarded to that path and keeps being. Every trailing slash goes, so normalising a
+// published upstream again leaves it as it is.
+func a2aUpstreamURL(serviceURL string) (string, error) {
+	parsed, err := url.Parse(serviceURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("the agent's service URL %q is not an absolute URL", serviceURL)
+	}
+	return parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.Path, "/"), nil
+}
+
+// a2aTransportsFor publishes both bindings at a hosted agent's A2A base path; none keeps /rpc and /rest.
+func a2aTransportsFor(basePath string) []A2ATransport {
+	if basePath == "" {
+		return a2aDefaultTransports()
+	}
+	// AMS only saves canonical paths; the trim guards a value edited on the resource outside AMS.
+	if basePath != "/" {
+		basePath = strings.TrimSuffix(basePath, "/")
+	}
+	return []A2ATransport{
+		{ProtocolBinding: a2aTransportJSONRPC, PathPrefix: basePath},
+		{ProtocolBinding: a2aTransportHTTPJSON, PathPrefix: basePath},
+	}
+}
 
 // A2AAgentDeploymentYAML is the kind: Agent resource agent-manager publishes to
 // the gateway. It is a structural sibling of MCPProxyDeploymentYAML.
@@ -136,7 +173,8 @@ type A2AAgentDeploymentInput struct {
 	// CardPolicies is the output of buildCardPolicies. Empty means no agentCard
 	// block is written.
 	CardPolicies []map[string]interface{}
-	// Transports are a proxied external agent's derived routes; nil keeps M1's /rpc and /rest.
+	// Transports are where each binding is published: a proxied agent's derived routes or a hosted agent's base
+	// path. Nil means a2aDefaultTransports.
 	Transports []A2ATransport
 	// UpstreamAuth is a proxied origin's credential, as a secretRef the internal API decrypts.
 	UpstreamAuth *models.UpstreamAuth
@@ -176,10 +214,7 @@ func buildA2AAgentDeploymentYAML(in A2AAgentDeploymentInput) (*A2AAgentDeploymen
 
 	transports := in.Transports
 	if transports == nil {
-		transports = []A2ATransport{
-			{ProtocolBinding: a2aTransportJSONRPC, PathPrefix: a2aPathPrefixJSONRPC},
-			{ProtocolBinding: a2aTransportHTTPJSON, PathPrefix: a2aPathPrefixHTTPRPC},
-		}
+		transports = a2aDefaultTransports()
 	}
 
 	a2a := A2AConfig{

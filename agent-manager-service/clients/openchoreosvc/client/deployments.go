@@ -2512,6 +2512,26 @@ func (c *openChoreoClient) GetReleaseBindingTraits(ctx context.Context, ouID, co
 	return componentReleaseTraits(resp.JSON200), true, nil
 }
 
+// GetComponentReleaseImage returns the image a component release was cut with, or "" when it carries none.
+func (c *openChoreoClient) GetComponentReleaseImage(ctx context.Context, ouID, releaseName string) (string, error) {
+	resp, err := c.ocClient.GetComponentReleaseWithResponse(ctx, c.NamespaceFor(ouID), releaseName)
+	if err != nil {
+		return "", fmt.Errorf("failed to get component release %s: %w", releaseName, err)
+	}
+	if resp.StatusCode() != http.StatusOK {
+		return "", handleErrorResponse(resp.StatusCode(), ErrorResponses{
+			JSON401: resp.JSON401,
+			JSON403: resp.JSON403,
+			JSON404: resp.JSON404,
+			JSON500: resp.JSON500,
+		})
+	}
+	if resp.JSON200 == nil {
+		return "", fmt.Errorf("invalid OpenChoreo response: missing component release %q payload", releaseName)
+	}
+	return findDeployedImageFromComponentRelease(resp.JSON200), nil
+}
+
 // componentReleaseTraits reads the typed trait instances, not spec.traits, which holds untyped frozen trait specs.
 func componentReleaseTraits(release *gen.ComponentRelease) []TraitType {
 	if release.Spec == nil || release.Spec.ComponentProfile == nil || release.Spec.ComponentProfile.Traits == nil {

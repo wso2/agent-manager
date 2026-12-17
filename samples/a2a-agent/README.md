@@ -97,12 +97,19 @@ longer emitting traces.
 
 ### Step 3: Select the agent interface
 
-Choose **A2A Agent**. An A2A agent needs a port and nothing else: it serves its
-own agent card, so there is no OpenAPI document and no base path to give it.
+Choose **A2A Agent** and set the port. It serves its own agent card, so there is
+no OpenAPI document to give it. Leave **Base Path** empty: this sample serves
+JSON-RPC at `/rpc` and HTTP+JSON at `/rest`, which is what an empty base path
+means.
 
 The gateway then publishes both A2A transports for it — JSON-RPC under
 `/<agent-name>/rpc` and HTTP+JSON under `/<agent-name>/rest` — and serves the
 agent's card at the well-known path.
+
+An agent that serves both bindings at one path instead, such as the a2a-sdk
+default of `/`, sets **Base Path** to that path, and the gateway publishes both
+transports under `/<agent-name><base path>`. The card is still read from the
+agent's root, at `/.well-known/agent-card.json`.
 
 ### Step 4: Configure environment variables
 

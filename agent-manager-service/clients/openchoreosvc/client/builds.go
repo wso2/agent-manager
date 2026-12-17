@@ -409,7 +409,8 @@ func (c *openChoreoClient) UpdateComponentBuildParameters(ctx context.Context, o
 		}
 		parameters := *component.Spec.Parameters
 
-		if req.InputInterface.BasePath != "" {
+		// An A2A agent's base path is a build parameter of its own (a2aBasePath), not the component's.
+		if req.InputInterface.BasePath != "" && !utils.IsA2AAgentSubType(req.AgentType.SubType) {
 			parameters["basePath"] = req.InputInterface.BasePath
 		}
 		if req.InputInterface.Port > 0 {
@@ -515,7 +516,14 @@ func buildUpdatedWorkflowParameters(componentName string, existingParams map[str
 		if err != nil {
 			return nil, fmt.Errorf("failed to build endpoints: %w", err)
 		}
+		a2aBasePath := req.InputInterface.BasePath
+		if legacyPath := savedLegacyA2AEndpointPath(existingParams); legacyPath != "" &&
+			utils.IsA2AAgentSubType(req.AgentType.SubType) && (a2aBasePath == "" || a2aBasePath == legacyPath) {
+			endpoints[0]["basePath"] = legacyPath
+			a2aBasePath = ""
+		}
 		existingParams["endpoints"] = endpoints
+		setA2ABasePathWorkflowParameter(existingParams, req.AgentType.SubType, a2aBasePath)
 	}
 
 	// Replace the saved health checks if sent; keep them if not
@@ -524,6 +532,27 @@ func buildUpdatedWorkflowParameters(componentName string, existingParams map[str
 	setImageScanWorkflowParameter(existingParams, req.ImageScan)
 
 	return existingParams, nil
+}
+
+// savedLegacyA2AEndpointPath is the path on the saved endpoint of an A2A agent created through the API before the base
+// path existed, which its upstream is forwarded to; empty for "/", none, or an agent already on the a2aBasePath model.
+// A save that sets no base path, or resends this one (the agent reads back none, but a client may replay the path it
+// created the agent with), keeps it, so the agent's next build still serves there; any other base path moves the
+// agent to the a2aBasePath model.
+func savedLegacyA2AEndpointPath(params map[string]any) string {
+	if a2aBasePathFromWorkflowParameters(params) != "" {
+		return ""
+	}
+	endpoints, _ := params["endpoints"].([]any)
+	if len(endpoints) == 0 {
+		return ""
+	}
+	endpoint, _ := endpoints[0].(map[string]any)
+	path, _ := endpoint["basePath"].(string)
+	if path == "/" {
+		return ""
+	}
+	return path
 }
 
 // buildEndpointsFromInputInterface builds endpoint configuration from InputInterface
@@ -540,6 +569,10 @@ func buildEndpointsFromInputInterface(componentName string, inputInterface *Inpu
 	} else {
 		port = inputInterface.Port
 		basePath = inputInterface.BasePath
+	}
+	// As at create: an A2A endpoint's basePath is "/", and the agent's base path is the a2aBasePath parameter.
+	if utils.IsA2AAgentSubType(agentType.SubType) {
+		basePath = "/"
 	}
 
 	endpoints := []map[string]any{
@@ -637,6 +670,7 @@ func toWorkflowRunBuild(run *gen.WorkflowRun, componentName, projectName string)
 			slog.Warn("failed to read a build's health checks", "build", run.Metadata.Name, "error", err)
 		}
 		build.HealthChecks = healthChecks
+		build.A2ABasePath = a2aBasePathFromWorkflowParameters(params)
 	}
 
 	return build, nil

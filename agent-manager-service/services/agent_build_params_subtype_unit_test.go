@@ -128,3 +128,34 @@ func TestUpdateBuildParametersKeepsTheSubTypeWhenOmitted(t *testing.T) {
 	assert.Equal(t, string(utils.AgentSubTypeA2A),
 		ocClient.UpdateComponentBuildParametersCalls()[0].Req.AgentType.SubType)
 }
+
+// A build's details show an A2A build's base path as inputInterface.basePath, as the agent's details do, not its
+// endpoint's "/"; other builds show their endpoint path.
+func TestGetBuildShowsAnA2ABuildsBasePath(t *testing.T) {
+	buildOf := func(a2aBasePath string) *models.BuildDetailsResponse {
+		return &models.BuildDetailsResponse{
+			BuildResponse:  models.BuildResponse{Name: "build-1", A2ABasePath: a2aBasePath},
+			InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"},
+		}
+	}
+	cases := []struct {
+		name, subType, a2aBasePath, want string
+	}{
+		{"an A2A build with a base path", string(utils.AgentSubTypeA2A), "/v1", "/v1"},
+		{"an A2A build without one", string(utils.AgentSubTypeA2A), "", ""},
+		{"a custom API build", string(utils.AgentSubTypeCustomAPI), "", "/"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, ocClient := buildParamsServiceForSubType(tc.subType)
+			ocClient.GetBuildFunc = func(context.Context, string, string, string, string) (*models.BuildDetailsResponse, error) {
+				return buildOf(tc.a2aBasePath), nil
+			}
+
+			build, err := svc.GetBuild(context.Background(), "org-1", "proj-1", "agent-1", "build-1")
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, build.InputInterface.BasePath)
+		})
+	}
+}

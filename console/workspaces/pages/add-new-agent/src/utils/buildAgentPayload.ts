@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -248,6 +248,13 @@ export function buildMCPConfig(
   return configs.length > 0 ? configs : undefined;
 }
 
+// An A2A agent's base path is optional: empty keeps the gateway's /rpc and /rest,
+// so it is not sent.
+const a2aBasePath = (basePath?: string) => {
+  const trimmed = basePath?.trim() ?? "";
+  return trimmed === "" ? {} : { basePath: trimmed };
+};
+
 const subTypeByInterface = {
   CUSTOM: "custom-api",
   A2A: "a2a-agent",
@@ -354,7 +361,7 @@ export const buildAgentCreationPayload = (
               },
             }
             : data.interfaceType === "A2A"
-            ? { port: Number(data.port) }
+            ? { port: Number(data.port), ...a2aBasePath(data.basePath) }
             : {}),
         },
         ...(Object.keys(healthChecks).length > 0 ? { healthChecks } : {}),

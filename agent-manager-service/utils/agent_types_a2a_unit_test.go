@@ -88,6 +88,29 @@ func TestValidateInputInterfaceA2APort(t *testing.T) {
 	}
 }
 
+// The gateway publishes an A2A agent's base path as a route prefix and refuses one that is not canonical, so a
+// path it would refuse is a 400 at create time rather than a failed deploy.
+func TestValidateInputInterfaceA2ABasePath(t *testing.T) {
+	subType := string(AgentSubTypeA2A)
+	agentType := spec.AgentType{Type: string(AgentTypeAPI), SubType: &subType}
+	port := int32(9099)
+	validate := func(basePath *string) error {
+		return validateInputInterface(agentType, &spec.InputInterface{Type: "HTTP", Port: &port, BasePath: basePath})
+	}
+
+	assert.NoError(t, validate(nil))
+	for _, accepted := range []string{"", "/", "/v1", "/a2a/v1"} {
+		assert.NoError(t, validate(&accepted), accepted)
+	}
+	for _, refused := range []string{"/v1/", "//v1", "/a//b", "/./v1"} {
+		err := validate(&refused)
+		require.Error(t, err, refused)
+		validationErr := IsValidationError(err)
+		require.NotNil(t, validationErr, refused)
+		assert.Equal(t, "Base path must not end with / or contain empty or '.' segments", validationErr.Message, refused)
+	}
+}
+
 func TestValidateInputInterfaceCustomAPI(t *testing.T) {
 	subType := string(AgentSubTypeCustomAPI)
 	agentType := spec.AgentType{Type: string(AgentTypeAPI), SubType: &subType}

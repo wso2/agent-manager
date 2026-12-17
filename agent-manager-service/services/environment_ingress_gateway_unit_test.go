@@ -204,7 +204,7 @@ func TestCreateRefusedWithoutIngressGateway(t *testing.T) {
 		AgentType:    &spec.AgentType{Type: string(utils.AgentTypeAPI)},
 	}
 
-	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", req, "")
+	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", req, "", "")
 
 	require.ErrorIs(t, err, utils.ErrEnvironmentHasNoGateway)
 	rec.assertNoWrites(t)
