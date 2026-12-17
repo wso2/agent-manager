@@ -158,10 +158,12 @@ export function AgentChat() {
   }, [activeId]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [isRetryingAuth, setIsRetryingAuth] = useState(false);
-  const [keyAlert, setKeyAlert] = useState<"unauthorized" | "refreshed" | null>(
-    null,
-  );
+  const [retryKind, setRetryKind] = useState<
+    "unauthorized" | "blocked" | null
+  >(null);
+  const [keyAlert, setKeyAlert] = useState<
+    "unauthorized" | "blocked" | "refreshed" | null
+  >(null);
   const [isRefreshingKey, setIsRefreshingKey] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -416,17 +418,23 @@ export function AgentChat() {
           signal: abortController.signal,
         });
       };
-      // The gateway strips CORS headers from auth-rejected responses, so a
-      // cross-origin 401 surfaces as a thrown TypeError ("Failed to fetch")
-      // rather than a readable status. While security is enabled, treat both
-      // shapes as a possible auth failure (null = auth-like failure).
-      const attemptSend = async (): Promise<Response | null> => {
+      // A readable 401 is a confirmed auth failure. A thrown TypeError is
+      // not: the gateway strips CORS headers from auth-rejected responses,
+      // so a cross-origin 401 can surface that way, but so can a request
+      // blocked before it ever reached the gateway, such as a WAF 403
+      // without CORS headers. The browser cannot tell those apart, so the
+      // two shapes are kept separate and only the first one blames the key.
+      const attemptSend = async (): Promise<
+        Response | "unauthorized" | "blocked"
+      > => {
         try {
           const res = await sendChatRequest(testKey?.apiKey);
-          return securityEnabled && res.status === 401 ? null : res;
+          return securityEnabled && res.status === 401
+            ? "unauthorized"
+            : res;
         } catch (err) {
           if (securityEnabled && err instanceof TypeError) {
-            return null;
+            return "blocked";
           }
           throw err;
         }
@@ -437,29 +445,29 @@ export function AgentChat() {
       // Retry once with the same key: an auth failure right after key
       // issuance usually just means the gateway has not finished loading the
       // key. Refetching here would rotate the key and restart that
-      // propagation window.
-      if (apiResponse === null) {
-        setIsRetryingAuth(true);
+      // propagation window. A blocked request gets the same single retry in
+      // case the block was transient.
+      if (typeof apiResponse === "string") {
+        setRetryKind(apiResponse);
         try {
           await new Promise((resolve) =>
             setTimeout(resolve, TEST_KEY_PROPAGATION_RETRY_DELAY_MS),
           );
           apiResponse = await attemptSend();
         } finally {
-          setIsRetryingAuth(false);
+          setRetryKind(null);
         }
       }
 
-      // Persistent auth failure: hand control back to the user instead of
+      // Persistent failure: hand control back to the user instead of
       // retrying blindly — restore the message so it can be resent with one
-      // click after the key is refreshed. When the gateway is offline the
-      // standing warning banner already explains the failure and refreshing
-      // the key cannot help, so no additional alert is shown.
-      if (apiResponse === null) {
+      // click. When the gateway is offline the standing warning banner
+      // already explains the failure, so no additional alert is shown.
+      if (typeof apiResponse === "string") {
         updateChat(chatId, (prev) => prev.filter((m) => m.id !== userMessage.id));
         setMessage(userMessage.content);
         if (testKey?.gatewayConnected !== false) {
-          setKeyAlert("unauthorized");
+          setKeyAlert(apiResponse);
         }
         return;
       }
@@ -624,6 +632,16 @@ export function AgentChat() {
           on the gateway yet.
         </Alert>
       )}
+      {keyAlert === "blocked" && (
+        <Alert
+          severity="error"
+          onClose={() => setKeyAlert(null)}
+          sx={{ borderRadius: 1 }}
+        >
+          The request could not reach the agent. It may have been blocked
+          before it got there, so check the endpoint and try again.
+        </Alert>
+      )}
       {keyAlert === "refreshed" && (
         <Alert
           severity="info"
@@ -778,9 +796,11 @@ export function AgentChat() {
                     color="text.secondary"
                     sx={{ fontSize: "0.875rem" }}
                   >
-                    {isRetryingAuth
+                    {retryKind === "unauthorized"
                       ? "Waiting for the test API key to become active..."
-                      : "Loading..."}
+                      : retryKind === "blocked"
+                        ? "Retrying the request..."
+                        : "Loading..."}
                   </Typography>
                 </Box>
               </Box>

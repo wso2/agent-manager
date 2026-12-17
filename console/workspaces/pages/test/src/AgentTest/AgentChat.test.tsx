@@ -21,6 +21,7 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   useGetAgent,
+  useGetAgentConfigurations,
   useGetAgentEndpoints,
   useTestAgentAPIKey,
 } from "@agent-management-platform/api-client";
@@ -30,10 +31,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: vi.fn(),
   useGetAgentEndpoints: vi.fn(),
   useTestAgentAPIKey: vi.fn(),
-  // The environment's own security settings: none, so no test key is needed.
-  useGetAgentConfigurations: () => ({
-    data: { enableApiKeySecurity: false, enableOAuthSecurity: false },
-  }),
+  useGetAgentConfigurations: vi.fn(),
   useTrack: () => ({ track: vi.fn() }),
   ConsoleAction: { TestInvoke: "test-invoke" },
 }));
@@ -70,6 +68,11 @@ vi.mock("react-router-dom", async (importOriginal) => {
 });
 
 function mockHooks() {
+  // The environment's own security settings: none, so no test key is needed.
+  vi.mocked(useGetAgentConfigurations).mockReturnValue({
+    data: { enableApiKeySecurity: false, enableOAuthSecurity: false },
+  } as unknown as ReturnType<typeof useGetAgentConfigurations>);
+
   vi.mocked(useGetAgentEndpoints).mockReturnValue({
     data: { dev: { url: "https://agent.example.test" } },
     isLoading: false,
@@ -87,6 +90,19 @@ function mockHooks() {
 
   vi.mocked(useTestAgentAPIKey).mockReturnValue({
     data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useTestAgentAPIKey>);
+}
+
+function enableApiKeySecurity() {
+  vi.mocked(useGetAgentConfigurations).mockReturnValue({
+    data: { enableApiKeySecurity: true, enableOAuthSecurity: false },
+  } as unknown as ReturnType<typeof useGetAgentConfigurations>);
+
+  vi.mocked(useTestAgentAPIKey).mockReturnValue({
+    data: { apiKey: "test-key", gatewayConnected: true },
     isLoading: false,
     error: null,
     refetch: vi.fn(),
@@ -428,4 +444,59 @@ describe("AgentChat", () => {
     expect(screen.getByText("Hello from agent")).toBeInTheDocument();
     expect(screen.queryByText(notice)).not.toBeVisible();
   });
+
+  it("does not blame the test key when the request is blocked before reaching the agent", async () => {
+    enableApiKeySecurity();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AgentChat />);
+    await sendMessage("Hi");
+
+    // One retry, then a neutral message: an opaque failure can be a block
+    // in front of the gateway, not a bad key.
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText(/could not reach the agent/i),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/may not be active/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Type your message...")).toHaveValue(
+      "Hi",
+    );
+  }, 10000);
+
+  it("still blames the test key when the gateway answers 401", async () => {
+    enableApiKeySecurity();
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail: "Unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AgentChat />);
+    await sendMessage("Hi");
+
+    await waitFor(
+      () =>
+        expect(screen.getByText(/may not be active/i)).toBeInTheDocument(),
+      { timeout: 5000 },
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByText(/could not reach the agent/i),
+    ).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Type your message...")).toHaveValue(
+      "Hi",
+    );
+  }, 10000);
 });
