@@ -37,7 +37,7 @@ import (
 
 const testPortalOU = "0190a000-0000-7000-8000-000000000001"
 
-// testPortalKey is a dummy portal access key: 64 hex characters, as the registry requires.
+// testPortalKey is a dummy access key: 64 hex characters, as the registry requires.
 var testPortalKey = strings.Repeat("a1b2c3d4", 8)
 
 func newTestRegistry(repo *PortalRepositoryMock, secrets *fakeSecrets) *registryService {

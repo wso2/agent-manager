@@ -93,4 +93,11 @@ type MCPServerInfo struct {
 	Resources         []map[string]any
 	ServerInfo        map[string]any
 	SupportedVersions []string
+	// Listed says which lists the server answered, so an empty list can be told from one that failed.
+	Listed MCPServerListed
+}
+
+// MCPServerListed says, per list, whether the server answered its list request.
+type MCPServerListed struct {
+	Tools, Prompts, Resources bool
 }

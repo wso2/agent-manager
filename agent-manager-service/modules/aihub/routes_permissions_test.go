@@ -48,7 +48,7 @@ func wantPublicationPerm(t *testing.T, pattern, publish string) string {
 			return portalperm.PublicationDraftRead
 		}
 		return portalperm.PublicationDraftUpdate
-	case strings.HasSuffix(path, "/publish"), strings.HasSuffix(path, "/deprecate"), strings.HasSuffix(path, "/unpublish"):
+	case strings.HasSuffix(path, "/change-status"):
 		return publish
 	case strings.Contains(path, "/publication"):
 		assert.Equal(t, http.MethodGet, method, pattern)
@@ -65,7 +65,7 @@ func TestMCPPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 	for pattern, perm := range routes {
 		assert.Equal(t, wantPublicationPerm(t, pattern, portalperm.PublicationMCPProxyPublish), perm, pattern)
 	}
-	assert.Equal(t, portalperm.PublicationMCPProxyPublish, routes["POST "+mcpPublicationBase+"/publish"])
+	assert.Equal(t, portalperm.PublicationMCPProxyPublish, routes["POST "+mcpPublicationBase+"/change-status"])
 	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+mcpPublicationBase+"/draft"])
 }
 
@@ -73,7 +73,7 @@ func TestMCPPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 func TestAgentPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 	routes := routePerms{}
 	RegisterAgentRoutes(routes, NewAgentController(nil))
-	assert.Len(t, routes, 18)
+	assert.Len(t, routes, 16)
 	for pattern, perm := range routes {
 		if pattern == "GET /agents/{agentName}/publications" {
 			assert.Equal(t, portalperm.PublicationRead, perm, pattern)
@@ -82,9 +82,7 @@ func TestAgentPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 		assert.Equal(t, wantPublicationPerm(t, pattern, portalperm.PublicationAgentPublish), perm, pattern)
 		assert.NotEqual(t, portalperm.PublicationMCPProxyPublish, perm, pattern)
 	}
-	for _, action := range []string{"/publish", "/deprecate", "/unpublish"} {
-		assert.Equal(t, portalperm.PublicationAgentPublish, routes["POST "+agentPublicationBase+action], action)
-	}
+	assert.Equal(t, portalperm.PublicationAgentPublish, routes["POST "+agentPublicationBase+"/change-status"])
 	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+agentPublicationBase+"/draft"])
 	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+agentPublicationBase+"/draft/definition"])
 	assert.Equal(t, portalperm.PublicationDraftRead, routes["GET "+agentPublicationBase+"/draft/definition"])
@@ -120,20 +118,19 @@ func TestAgentRoutesAreAudited(t *testing.T) {
 		require.NotEmpty(t, want, "%s has no MCP twin with an action", pattern)
 		assert.Equal(t, want, o.AuditAction, pattern)
 	}
-	assert.Equal(t, 9, writes)
-	assert.Equal(t, ActionPublish, resolvedOptions("POST "+agentPublicationBase+"/publish").AuditAction)
+	assert.Equal(t, 7, writes)
+	assert.Equal(t, ActionChangeStatus, resolvedOptions("POST "+agentPublicationBase+"/change-status").AuditAction)
 	assert.Equal(t, ActionReplaceDefinition, resolvedOptions("PUT "+agentPublicationBase+"/draft/definition").AuditAction)
 }
 
-// The draft save, publish and deprecate answers carry the listing's Agent Card summary, so those
-// writes also need the core's agent read; the other writes answer without one.
+// The draft save and change-status (its publish and deprecate answers) carry the listing's Agent
+// Card summary, so those writes also need the core's agent read; the other writes answer without one.
 func TestAgentWritesThatAnswerWithTheCardAlsoNeedAgentRead(t *testing.T) {
 	routes := routePerms{}
 	RegisterAgentRoutes(routes, NewAgentController(nil))
 	withCard := map[string]bool{
-		"PUT " + agentPublicationBase + "/draft":      true,
-		"POST " + agentPublicationBase + "/publish":   true,
-		"POST " + agentPublicationBase + "/deprecate": true,
+		"PUT " + agentPublicationBase + "/draft":          true,
+		"POST " + agentPublicationBase + "/change-status": true,
 	}
 	for pattern := range routes {
 		if method, _, _ := strings.Cut(pattern, " "); method == http.MethodGet {

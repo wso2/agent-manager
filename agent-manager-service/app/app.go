@@ -371,12 +371,12 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
 		Capabilities: map[string]any{
 			identityv1.ID.ID(): identityDirectory(deps),
-			mcpprobev1.ID.ID(): services.NewModuleMCPProber(services.NewMCPServerProbe()),
 			// The nil is the secret store: the notifier only lists destinations and never
 			// reads or writes their credentials.
 			notifyv1.ID.ID(): services.NewModuleNotifier(func(db *gorm.DB) repositories.EventRepository {
 				return repositories.NewEventRepository(db, nil)
 			}, repositories.NewEventOutboxRepository, database),
+			mcpprobev1.ID.ID(): services.NewModuleMCPProbe(services.NewMCPServerProbe()),
 		},
 		Managed: deps.ManagedResources,
 	}

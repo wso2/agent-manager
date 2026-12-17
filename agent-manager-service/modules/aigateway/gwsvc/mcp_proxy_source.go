@@ -18,11 +18,11 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
-	"sync/atomic"
 
 	"github.com/google/uuid"
 
@@ -42,36 +42,31 @@ import (
 // was hidden keeps the handle of its first one, so its gateway artifacts keep their names.
 const defaultMCPEndpointHandle = "default"
 
-// mcpProber is how the service reaches mcp-probe/v1, which the core provides.
-type mcpProber struct {
-	lookup atomic.Pointer[func() (mcpprobev1.Prober, bool)]
+// UseProbe sets the gateway's way to mcp.probe/v1, which reads what a URL proxy's upstream offers.
+func (s *MCPProxyService) UseProbe(p *MCPProbe) {
+	s.prober = p
 }
 
-// UseProbe sets how the service finds mcp-probe/v1, the core's MCP server reader.
-func (s *MCPProxyService) UseProbe(lookup func() (mcpprobev1.Prober, bool)) {
-	s.prober.lookup.Store(&lookup)
-}
-
-func (s *MCPProxyService) probe(ctx context.Context, req mcpprobev1.Request) (mcpprobev1.Info, error) {
-	lookup := s.prober.lookup.Load()
-	if lookup == nil {
-		return mcpprobev1.Info{}, errors.New("the core does not provide mcp-probe/v1")
-	}
-	prober, ok := (*lookup)()
-	if !ok {
-		return mcpprobev1.Info{}, errors.New("the core does not provide mcp-probe/v1")
-	}
-	info, err := prober.Probe(ctx, req)
+// probe reads the MCP server at a URL proxy's upstream. A list the server didn't answer is stored as empty.
+func (s *MCPProxyService) probe(ctx context.Context, orgUUID, url, header, value string) (mcpprobev1.Offers, error) {
+	offers, ok, err := s.prober.Probe(ctx, orgUUID, url, header, value)
 	switch {
+	case !ok:
+		return mcpprobev1.Offers{}, errors.New("the core does not provide mcp.probe/v1")
 	case errors.Is(err, mcpprobev1.ErrBusy):
-		return mcpprobev1.Info{}, fmt.Errorf("%w: %w", gwerr.ErrMCPProbeBusy, err)
+		return mcpprobev1.Offers{}, fmt.Errorf("%w: %w", gwerr.ErrMCPProbeBusy, err)
 	case errors.Is(err, mcpprobev1.ErrRefused), errors.Is(err, mcpprobev1.ErrUnreachable),
 		errors.Is(err, mcpprobev1.ErrUnauthorized):
-		return mcpprobev1.Info{}, fmt.Errorf("%w: spec.upstream: %w", httpx.ErrInvalidInput, err)
+		return mcpprobev1.Offers{}, fmt.Errorf("%w: spec.upstream: %w", httpx.ErrInvalidInput, err)
 	case err != nil:
-		return mcpprobev1.Info{}, fmt.Errorf("failed to read the MCP server at spec.upstream.url: %w", err)
+		return mcpprobev1.Offers{}, fmt.Errorf("failed to read the MCP server at spec.upstream.url: %w", err)
 	}
-	return info, nil
+	for _, list := range []*json.RawMessage{&offers.Tools, &offers.Prompts, &offers.Resources} {
+		if *list == nil {
+			*list = json.RawMessage(`[]`)
+		}
+	}
+	return offers, nil
 }
 
 // mcpProxySource is what a create or update resolved the proxy's source to: exactly one of server and upstream.
@@ -80,7 +75,7 @@ type mcpProxySource struct {
 	// upstream is a URL proxy's, its auth carrying the new credential in Value or the kept one in SecretRef.
 	upstream *gwmodels.UpstreamEndpoint
 	// info is what the URL offers, fetched now; nil keeps what the proxy last fetched.
-	info *mcpprobev1.Info
+	info *mcpprobev1.Offers
 }
 
 // url is the address the placement checks judge.
@@ -110,7 +105,7 @@ func (s *MCPProxyService) requestProject(ctx context.Context, orgUUID string, na
 // resolveMCPProxySource checks the request's source against the proxy's handle and project and, for a URL, fetches
 // what it offers when it is new or changed. current is the proxy an update changes, nil on create.
 func (s *MCPProxyService) resolveMCPProxySource(
-	ctx context.Context, orgUUID, caller, handle string, project *modkit.Project, req *gwmodels.MCPProxyDTO,
+	ctx context.Context, orgUUID, handle string, project *modkit.Project, req *gwmodels.MCPProxyDTO,
 	current *gwmodels.MCPProxy,
 ) (mcpProxySource, error) {
 	hasServer := req.McpServer != nil && strings.TrimSpace(*req.McpServer) != ""
@@ -125,7 +120,7 @@ func (s *MCPProxyService) resolveMCPProxySource(
 	if hasServer {
 		return s.resolveServerSource(ctx, orgUUID, handle, project, strings.TrimSpace(*req.McpServer), current)
 	}
-	return s.resolveURLSource(ctx, orgUUID, caller, req.Upstream, current)
+	return s.resolveURLSource(ctx, orgUUID, req.Upstream, current)
 }
 
 // resolveServerSource: the server is named by handle, has at most one proxy, named after it, in its own scope.
@@ -161,7 +156,7 @@ func (s *MCPProxyService) resolveServerSource(
 // changed or a new credential was given. An update that leaves upstream.auth.value out keeps the stored credential,
 // unless the URL moved to another origin: the credential was given for the old one.
 func (s *MCPProxyService) resolveURLSource(
-	ctx context.Context, orgUUID, caller string, in *gwmodels.MCPProxyUpstream, current *gwmodels.MCPProxy,
+	ctx context.Context, orgUUID string, in *gwmodels.MCPProxyUpstream, current *gwmodels.MCPProxy,
 ) (mcpProxySource, error) {
 	rawURL := strings.TrimSpace(in.URL)
 	next, err := url.Parse(rawURL)
@@ -222,7 +217,7 @@ func (s *MCPProxyService) resolveURLSource(
 			}
 		}
 	}
-	info, err := s.probe(ctx, mcpprobev1.Request{Caller: orgUUID + "/" + caller, URL: rawURL, HeaderName: headerName, HeaderValue: headerValue})
+	info, err := s.probe(ctx, orgUUID, rawURL, headerName, headerValue)
 	if err != nil {
 		return mcpProxySource{}, err
 	}

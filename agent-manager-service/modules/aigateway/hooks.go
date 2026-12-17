@@ -203,6 +203,29 @@ func fromThisModule(e modkit.Event) bool {
 	return d.Managed.Manager == Name
 }
 
+// agentProxyRedeployer re-renders the MCP proxies an agent is connected to.
+type agentProxyRedeployer interface {
+	RedeployAgentMCPProxies(ctx context.Context, orgID, agentID string) error
+}
+
+// subscribeAgentIdentity redeploys an agent's MCP proxies when its identity changes: the renderer decides from the
+// connected agents' identities whether a proxy's external issuers can be served.
+func subscribeAgentIdentity(rt modkit.Runtime, proxies agentProxyRedeployer) {
+	rt.Subscribe(modkit.EventAgentUpdated, func(ctx context.Context, e modkit.Event) error {
+		var d struct {
+			ID              string `json:"id"`
+			IdentityChanged bool   `json:"identityChanged"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return fmt.Errorf("read the agent update event: %w", err)
+		}
+		if !d.IdentityChanged {
+			return nil
+		}
+		return proxies.RedeployAgentMCPProxies(ctx, e.OrgID, d.ID)
+	})
+}
+
 // subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
 // proxy that fronts the server wherever it is placed, so the gateways pull its
 // new upstream, and the mcp_server.deleted handler delete the server's proxy,

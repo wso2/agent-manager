@@ -33,22 +33,29 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// fakeProber answers every probe with info or err and records the requests.
-type fakeProber struct {
-	info     mcpprobev1.Info
-	err      error
-	requests []mcpprobev1.Request
+// probeRequest is one probe a urlProber was asked for.
+type probeRequest struct {
+	org, url, header, value string
 }
 
-func (p *fakeProber) Probe(_ context.Context, req mcpprobev1.Request) (mcpprobev1.Info, error) {
-	p.requests = append(p.requests, req)
-	return p.info, p.err
+// urlProber answers every probe with offers or err and records the requests.
+type urlProber struct {
+	offers   mcpprobev1.Offers
+	err      error
+	requests []probeRequest
+}
+
+func (p *urlProber) Probe(_ context.Context, orgID, url, header, value string) (mcpprobev1.Offers, error) {
+	p.requests = append(p.requests, probeRequest{org: orgID, url: url, header: header, value: value})
+	return p.offers, p.err
 }
 
 // sourceService resolves sources against the org's servers, probing URLs with prober.
-func sourceService(prober *fakeProber, servers ...modkit.MCPServer) *MCPProxyService {
+func sourceService(prober *urlProber, servers ...modkit.MCPServer) *MCPProxyService {
 	svc := &MCPProxyService{coreAPI: mcpServerCore(servers...), logger: discardLogger(), secrets: gwtest.NewSecrets()}
-	svc.UseProbe(func() (mcpprobev1.Prober, bool) { return prober, true })
+	probe := NewMCPProbe()
+	probe.Use(func() (mcpprobev1.Prober, bool) { return prober, true })
+	svc.UseProbe(probe)
 	return svc
 }
 
@@ -75,12 +82,12 @@ func storedURLProxy(rawURL, ref string) *gwmodels.MCPProxy {
 }
 
 func TestResolveMCPProxySourceNeedsExactlyOne(t *testing.T) {
-	svc := sourceService(&fakeProber{})
+	svc := sourceService(&urlProber{})
 	for name, req := range map[string]*gwmodels.MCPProxyDTO{
 		"neither": {},
 		"both":    {McpServer: strPtr("weather"), Upstream: urlUpstream("https://mcp.example.com/mcp", strPtr("k"))},
 	} {
-		_, err := svc.resolveMCPProxySource(context.Background(), "org1", "user", "weather", nil, req, nil)
+		_, err := svc.resolveMCPProxySource(context.Background(), "org1", "weather", nil, req, nil)
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput, name)
 	}
 }
@@ -93,11 +100,11 @@ func TestResolveServerSource(t *testing.T) {
 		ID: uuid.NewString(), Handle: "shop-mcp", ProjectID: "p-shop",
 		Upstream: modkit.Upstream{URL: publicMCPUpstream},
 	}
-	svc := sourceService(&fakeProber{}, orgServer, projectServer)
+	svc := sourceService(&urlProber{}, orgServer, projectServer)
 	ctx := context.Background()
 	shop := &modkit.Project{ID: "p-shop", Name: "shop"}
 	resolve := func(handle string, project *modkit.Project, server string, current *gwmodels.MCPProxy) error {
-		_, err := svc.resolveMCPProxySource(ctx, "org1", "user", handle, project, &gwmodels.MCPProxyDTO{McpServer: &server}, current)
+		_, err := svc.resolveMCPProxySource(ctx, "org1", handle, project, &gwmodels.MCPProxyDTO{McpServer: &server}, current)
 		return err
 	}
 
@@ -128,15 +135,14 @@ func TestResolveServerSource(t *testing.T) {
 
 // A new URL proxy fetches what the URL offers, with the credential it was given.
 func TestResolveURLSourceProbesOnCreate(t *testing.T) {
-	prober := &fakeProber{info: mcpprobev1.Info{SpecVersions: []string{"2025-06-18"}, Tools: json.RawMessage(`[{"name":"forecast"}]`)}}
+	prober := &urlProber{offers: mcpprobev1.Offers{SpecVersions: []string{"2025-06-18"}, Tools: json.RawMessage(`[{"name":"forecast"}]`)}}
 	svc := sourceService(prober)
 
-	src, err := svc.resolveMCPProxySource(context.Background(), "org1", "user", "weather", nil,
+	src, err := svc.resolveMCPProxySource(context.Background(), "org1", "weather", nil,
 		&gwmodels.MCPProxyDTO{Upstream: urlUpstream("https://mcp.example.com/mcp", strPtr("key-1"))}, nil)
 	require.NoError(t, err)
 	require.Len(t, prober.requests, 1)
-	assert.Equal(t, mcpprobev1.Request{Caller: "org1/user", URL: "https://mcp.example.com/mcp", HeaderName: "X-API-Key", HeaderValue: "key-1"},
-		prober.requests[0])
+	assert.Equal(t, probeRequest{org: "org1", url: "https://mcp.example.com/mcp", header: "X-API-Key", value: "key-1"}, prober.requests[0])
 	require.NotNil(t, src.info)
 	assert.Equal(t, []string{"2025-06-18"}, src.info.SpecVersions)
 	require.NotNil(t, src.upstream.Auth.Value)
@@ -170,8 +176,8 @@ func TestResolveURLSourceRefusals(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc := sourceService(&fakeProber{err: c.probeErr})
-			_, err := svc.resolveMCPProxySource(ctx, "org1", "user", "weather", nil, &gwmodels.MCPProxyDTO{Upstream: c.upstream}, nil)
+			svc := sourceService(&urlProber{err: c.probeErr})
+			_, err := svc.resolveMCPProxySource(ctx, "org1", "weather", nil, &gwmodels.MCPProxyDTO{Upstream: c.upstream}, nil)
 			assert.ErrorIs(t, err, c.want)
 		})
 	}
@@ -180,11 +186,11 @@ func TestResolveURLSourceRefusals(t *testing.T) {
 // An update that leaves the credential out keeps the stored one while the URL stays on its origin, and fetches
 // nothing when neither the URL nor the credential changed.
 func TestResolveURLSourceKeepsTheCredentialOnTheSameOrigin(t *testing.T) {
-	prober := &fakeProber{}
+	prober := &urlProber{}
 	svc := sourceService(prober)
 	current := storedURLProxy("https://mcp.example.com/mcp", "mcp-proxies/x/upstream-auth")
 
-	src, err := svc.resolveMCPProxySource(context.Background(), "org1", "user", "weather", nil,
+	src, err := svc.resolveMCPProxySource(context.Background(), "org1", "weather", nil,
 		&gwmodels.MCPProxyDTO{Upstream: urlUpstream("https://mcp.example.com/mcp", nil)}, current)
 	require.NoError(t, err)
 	assert.Empty(t, prober.requests, "nothing changed, so nothing is fetched")
@@ -196,11 +202,11 @@ func TestResolveURLSourceKeepsTheCredentialOnTheSameOrigin(t *testing.T) {
 
 // A credential given for one origin is never sent to another: moving the URL there needs the credential again.
 func TestResolveURLSourceRefusesToCarryTheCredentialToAnotherOrigin(t *testing.T) {
-	prober := &fakeProber{}
+	prober := &urlProber{}
 	svc := sourceService(prober)
 	current := storedURLProxy("https://mcp.example.com/mcp", "mcp-proxies/x/upstream-auth")
 
-	_, err := svc.resolveMCPProxySource(context.Background(), "org1", "user", "weather", nil,
+	_, err := svc.resolveMCPProxySource(context.Background(), "org1", "weather", nil,
 		&gwmodels.MCPProxyDTO{Upstream: urlUpstream("https://attacker.example.net/mcp", nil)}, current)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, "another origin")
@@ -233,16 +239,16 @@ func TestResolveURLSourceRefetchesWhenTheAuthChanges(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			prober := &fakeProber{}
+			prober := &urlProber{}
 			svc := sourceService(prober)
 			require.NoError(t, svc.secrets.Put(context.Background(), "org1", ref, "kept-key"))
-			src, err := svc.resolveMCPProxySource(context.Background(), "org1", "user", "weather", nil,
+			src, err := svc.resolveMCPProxySource(context.Background(), "org1", "weather", nil,
 				&gwmodels.MCPProxyDTO{Upstream: upstream}, storedURLProxy("https://mcp.example.com/mcp", ref))
 			require.NoError(t, err)
 			require.Len(t, prober.requests, 1, "the tools are fetched again")
 			assert.NotNil(t, src.info)
 			if upstream.Auth != nil {
-				assert.Equal(t, "kept-key", prober.requests[0].HeaderValue, "the kept credential is sent")
+				assert.Equal(t, "kept-key", prober.requests[0].value, "the kept credential is sent")
 			}
 		})
 	}

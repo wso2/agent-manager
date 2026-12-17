@@ -540,14 +540,19 @@ function ListingEditor() {
   // The agent serves another card than the form holds: offered, never taken on its own.
   const cardChanged = ready && hasCard(agentCard) && !sameCard(agentCard, card);
   // Not edited here: the card URL comes from the agent, as the card does. A listing keeps the
-  // one it was saved with until the agent's current card is taken, or a new draft is made.
+  // one it was saved with until the agent's current card is taken.
   const agentCardUrl = agentNow?.cardUrl || undefined;
   const loadCurrentCard = () => {
     setCard(agentCard);
     if (agentCardUrl) setCardUrl(agentCardUrl);
   };
-  /** The card URL the next save sends: the agent's current one for a new draft. */
-  const cardUrlToSend = (draft ? cardUrl : (agentCardUrl ?? cardUrl)).trim();
+  /**
+   * The card URL the next save sends. A new draft takes the agent's current one only with the
+   * agent's current card; with the published card it keeps that card's URL, so the two match.
+   */
+  const cardUrlToSend = (
+    !draft && sameCard(agentCard, card) ? (agentCardUrl ?? cardUrl) : cardUrl
+  ).trim();
 
   const deprecated = live?.status === "DEPRECATED";
   // As for MCP proxies: Save draft once there are edits; Publish always, once the listing holds
@@ -871,7 +876,7 @@ function ListingEditor() {
     },
     formatRelativeTime,
   );
-  // Offered for the URLs: where the agent is reached now, else where it was when last saved.
+  // Offered for the URLs: where the agent is reached now.
   const offeredUrl = agentNow?.agentUrl || undefined;
   const offeredLabel = agentNow?.direct ? "Agent" : "Gateway";
 

@@ -146,7 +146,7 @@ export function stableJSON(value: unknown): string {
 }
 
 /** How an entry of the MCP server differs from what the listing was last synced with. */
-export type ServerChangeKind = "new" | "changed" | "removed";
+type ServerChangeKind = "new" | "changed" | "removed";
 
 export interface ServerChange {
   kind: ListingKind;

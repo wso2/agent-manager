@@ -145,11 +145,26 @@ func (s *MCPProxyService) DeleteServerProxies(ctx context.Context, orgID, server
 		if proxy.MCPServerID == nil || *proxy.MCPServerID != serverID {
 			continue
 		}
-		if err := s.deleteLoadedMCPProxy(ctx, orgID, proxy); err != nil && !errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+		if err := s.deleteServerProxy(ctx, orgID, proxy); err != nil && !errors.Is(err, gwerr.ErrMCPProxyNotFound) {
 			errs = append(errs, fmt.Errorf("delete MCP proxy %s: %w", handle, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// deleteServerProxy deletes one proxy of a deleted server. A proxy a gateway created is deleted as Delete deletes it:
+// only the gateways it was sent to are told, and one a gateway still runs is kept until the event's retry finds it
+// undeployed.
+func (s *MCPProxyService) deleteServerProxy(ctx context.Context, orgID string, proxy *gwmodels.MCPProxy) error {
+	imported, err := s.imported(ctx, orgID, proxy.UUID)
+	if err != nil {
+		return fmt.Errorf("check the origin of MCP proxy %s: %w", proxy.Handle, err)
+	}
+	sentOnly, err := s.guard.DeletesToSentGatewaysOnly(ctx, orgID, imported, proxy.MCPServerID)
+	if err != nil {
+		return err
+	}
+	return s.deleteLoadedMCPProxy(ctx, orgID, proxy, imported, sentOnly)
 }
 
 // maxServerProxies bounds the proxies of one server a delete handles at once; a server made now has one.

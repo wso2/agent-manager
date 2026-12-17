@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package mcpprobev1 is the mcp-probe/v1 capability: the core connects to an MCP server at a URL and reads what it
-// offers, with the same address checks and rate limits as the MCP server routes.
+// Package mcpprobev1 is the mcp.probe/v1 capability: the core asks an MCP server what it offers, as its
+// fetch-server-info route does for the console.
 package mcpprobev1
 
 import (
@@ -26,28 +26,17 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// ID is the capability. The core provides it; a module that fronts a URL looks it up when it reads one.
-var ID = modkit.Cap[Prober]("mcp-probe/v1")
+// ID is the capability. The core provides it; a module looks it up when it probes.
+var ID = modkit.Cap[Prober]("mcp.probe/v1")
 
-// Request is one URL to read.
-type Request struct {
-	// Caller identifies who asks, for the per-caller limit, such as "<org id>/<subject>".
-	Caller string
-	URL    string
-	// HeaderName and HeaderValue authenticate to the server; both empty for none.
-	HeaderName  string
-	HeaderValue string
+// Offers is what an MCP server answered: its tools/list, prompts/list and resources/list, each a JSON array (empty
+// when the list is), and the MCP versions it supports. A list request that failed is nil.
+type Offers struct {
+	Tools, Prompts, Resources json.RawMessage
+	SpecVersions              []string
 }
 
-// Info is what an MCP server offers. Tools, Prompts and Resources are JSON arrays.
-type Info struct {
-	SpecVersions []string
-	Tools        json.RawMessage
-	Prompts      json.RawMessage
-	Resources    json.RawMessage
-}
-
-// Errors a probe wraps, so a module can answer the caller without knowing the core's own errors.
+// Errors a probe wraps when the failure is the caller's, so a module can answer without knowing the core's errors.
 var (
 	// ErrRefused: the URL is not one the core connects to, such as a private address.
 	ErrRefused = errors.New("the MCP server URL is not allowed")
@@ -55,13 +44,14 @@ var (
 	ErrUnreachable = errors.New("the MCP server URL is unreachable")
 	// ErrUnauthorized: the server refused the credential.
 	ErrUnauthorized = errors.New("the MCP server refused the credential")
-	// ErrBusy: the caller has too many probes in progress.
+	// ErrBusy: too many probes are running.
 	ErrBusy = errors.New("too many MCP server probes in progress")
 )
 
-// Prober reads MCP servers.
+// Prober asks MCP servers what they offer.
 type Prober interface {
-	// Probe connects to the URL and lists its tools, prompts and resources. It fails with an error that wraps one
-	// of the errors above when it is the caller's, or with any other error when it is the core's.
-	Probe(ctx context.Context, req Request) (Info, error)
+	// Probe calls the server at url, sending value in header when header is not empty. Like the console's probe, it
+	// refuses a URL that isn't publicly reachable, bounds its calls, and refuses when too many probes are running.
+	// Those failures wrap the errors above; any other error is the core's.
+	Probe(ctx context.Context, orgID, url, header, value string) (Offers, error)
 }

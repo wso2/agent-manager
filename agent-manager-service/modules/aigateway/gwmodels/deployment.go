@@ -198,3 +198,7 @@ func IsDeploymentStatusFilter(status string) bool {
 		return false
 	}
 }
+
+// RenderWithdrawalReason marks a fail-closed withdrawal that remains queued for a replacement.
+// It is a reconnect tombstone even though no revision is pullable.
+const RenderWithdrawalReason = "RENDER_AUTHORIZATION_WITHDRAWN"

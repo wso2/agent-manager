@@ -153,7 +153,7 @@ describe("adding an API portal", () => {
     type("Name", " Partners EU! ");
     expect(screen.getByLabelText("Handle")).toHaveValue("partners-eu");
     type("Portal URL", " https://p.example.com ");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(state.create).toHaveBeenCalledWith({
       params: { orgName: "acme" },
@@ -218,7 +218,7 @@ describe("adding an API portal", () => {
     expect(screen.getByText("Use at most 1023 characters")).toBeInTheDocument();
     type("Name", "x".repeat(256));
     expect(screen.getByText("Use at most 255 characters")).toBeInTheDocument();
-    type("Portal Access Key", "short");
+    type("Access Key", "short");
     expect(screen.getByText("A key is 64 hexadecimal characters (0-9, a-f)")).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe("adding an API portal", () => {
     renderAt("/org/acme/ai-hubs/create");
     type("Name", "Partners");
     type("Portal URL", "https://p.example.com");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(screen.getByRole("alert")).toHaveTextContent("An AI Hub with this handle already exists.");
   });
@@ -243,7 +243,7 @@ describe("adding an API portal", () => {
     renderAt("/org/acme/ai-hubs/create");
     type("Name", "Partners");
     type("Portal URL", "https://p.example.com");
-    type("Portal Access Key", KEY);
+    type("Access Key", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" })));
     expect(screen.getByRole("alert")).toHaveTextContent("already registered");
     expect(screen.getByRole("heading", { name: "Add an AI Hub" })).toBeInTheDocument();
@@ -317,7 +317,7 @@ describe("editing an API portal", () => {
   it("sends a replacement key", async () => {
     state.update.mockResolvedValue(partners);
     renderAt("/org/acme/ai-hubs/partners/edit");
-    type("New Portal Access Key (optional)", KEY);
+    type("New Access Key (optional)", KEY);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
     expect(state.update.mock.calls[0][0].body).toEqual({ sharedKey: KEY });
   });

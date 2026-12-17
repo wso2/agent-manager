@@ -62,7 +62,8 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement),
+		Status: withManaged(mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement), dto.Import,
+			mcpImportEditable(dto.ProjectName)),
 	}, nil
 }
 
@@ -158,7 +159,8 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, nil),
+		Status: withManaged(mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Placement), item.Import,
+			mcpImportEditable(item.ProjectName)),
 	}, nil
 }
 
@@ -226,4 +228,12 @@ func checkMCPProxyDocument(doc apiv1.McpProxyDocument) error {
 		return fmt.Errorf("%w: spec.upstream.url is required", ErrDocument)
 	}
 	return nil
+}
+
+// mcpImportEditable is importEditable for an MCP proxy: none for a project's, which refuses every edit.
+func mcpImportEditable(projectName *string) []string {
+	if projectName != nil {
+		return []string{}
+	}
+	return importEditable
 }

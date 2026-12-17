@@ -77,7 +77,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
 		},
 		Subscribes: []string{
-			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
 			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
 			subplanv1.SubscriptionChanged.Name(),
@@ -150,8 +150,11 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
-	if gw.MCPProxyService != nil {
-		gw.MCPProxyService.UseProbe(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+	if gw.MCPProbe != nil {
+		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+		if gw.MCPProxyService != nil {
+			gw.MCPProxyService.UseProbe(gw.MCPProbe)
+		}
 	}
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
@@ -165,6 +168,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
 		gwsvc.NewGatewayEventsService(gw.EventHub)))
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
@@ -178,6 +182,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	// The AI Hub lists A2A agents on API portals as the gateway serves them: it reads them from this module.
 	modkit.Provide(rt, agentcatalogv1.ID, agentcatalogv1.Catalog(gw.AgentCatalog))
+	subscribeAgentIdentity(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

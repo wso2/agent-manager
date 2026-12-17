@@ -180,6 +180,30 @@ func decodeBounded(w http.ResponseWriter, r *http.Request, out any, limit int64)
 
 // writeAPIPortalError maps the portal and publishing errors to HTTP. Every
 // message comes from this service's own errors; the portal's free text never
+// QueryParamAction is the change-status routes' query parameter naming what to do with a listing.
+const QueryParamAction = "action"
+
+// What a change-status route does with a listing.
+const (
+	StatusActionPublish   = "PUBLISH"
+	StatusActionUnpublish = "UNPUBLISH"
+	StatusActionDeprecate = "DEPRECATE"
+)
+
+// statusAction reads a change-status route's action and names it on the route's audit record and
+// webhook event; it answers 400 when the action is missing or unknown.
+func statusAction(w http.ResponseWriter, r *http.Request) (string, bool) {
+	action := r.URL.Query().Get(QueryParamAction)
+	switch action {
+	case StatusActionPublish, StatusActionUnpublish, StatusActionDeprecate:
+		modkit.AuditDetail(r.Context(), "action", action)
+		modkit.EventData(r.Context(), "action", action)
+		return action, true
+	}
+	httpx.WriteErrorResponse(w, http.StatusBadRequest, "action query parameter must be PUBLISH, UNPUBLISH or DEPRECATE")
+	return "", false
+}
+
 // reaches the caller.
 func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
 	if errors.Is(err, ErrCatalogUnavailable) || errors.Is(err, ErrAgentCatalogUnavailable) {
