@@ -602,7 +602,12 @@ export function MCPExternalIssuerSecurity({
           control={
             <Checkbox
               checked={draft.thunder}
-              disabled={blocked || !!saved?.length || draft.issuers.length > 0}
+              disabled={
+                blocked ||
+                externalAuthMode.current ||
+                !!saved?.length ||
+                draft.issuers.length > 0
+              }
               onChange={(_, checked) =>
                 setDraft({ ...draft, thunder: checked })
               }

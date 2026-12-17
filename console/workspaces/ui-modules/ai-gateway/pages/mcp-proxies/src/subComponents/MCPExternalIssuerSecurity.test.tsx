@@ -535,6 +535,7 @@ describe("unified OAuth draft", () => {
     h.list.data.externalAuthConfigured = true;
     render(<Harness legacy />);
     expect(await screen.findByRole("checkbox", { name: "Agent Identity (Thunder)" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeDisabled();
   });
   it("can save when the user cannot read gateway details", async () => {
     h.gateways.error = new Error("forbidden");
