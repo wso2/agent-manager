@@ -1390,16 +1390,16 @@ func normalizeBudgetWarnings(in *apiv1.BudgetWarnings) (*gwmodels.BudgetWarnings
 	if len(in.Channels) < 1 || len(in.Channels) > maxBudgetChannels {
 		return nil, invalidBudget("spec.warnings.channels", msgChannels)
 	}
-	// Channels are named, and stored by name as received (the kind as received).
+	// Channels are named by handle, and stored by handle as received (the kind as received).
 	channels := make([]string, 0, len(in.Channels))
 	seenChannel := map[string]bool{}
 	for i, raw := range in.Channels {
-		name := strings.TrimSpace(raw)
-		if name == "" || seenChannel[name] {
+		handle := strings.TrimSpace(raw)
+		if handle == "" || seenChannel[handle] {
 			return nil, invalidBudget(fmt.Sprintf("spec.warnings.channels[%d]", i), msgChannels)
 		}
-		seenChannel[name] = true
-		channels = append(channels, name)
+		seenChannel[handle] = true
+		channels = append(channels, handle)
 	}
 	return &gwmodels.BudgetWarnings{Thresholds: in.Thresholds, Channels: channels}, nil
 }
@@ -1526,7 +1526,7 @@ func (s *budgetService) canNameChannels(ctx context.Context) bool {
 	return s.perms != nil && s.perms.Can(ctx, gwperm.EventsRead)
 }
 
-// checkChannels checks each warning channel, given by name, exists and is available to
+// checkChannels checks each warning channel, given by handle, exists and is available to
 // the budget: availability all or org, or projects when the budget's project is one of
 // them. A budget counting several projects (budgetProjects) may use a channel only when
 // every one of them may; with none named, the organization's own channels only.
@@ -1537,20 +1537,20 @@ func (s *budgetService) checkChannels(ctx context.Context, ouID string, projects
 	if len(projects) == 0 {
 		projects = []string{""}
 	}
-	// The channels no project can use, or that one of the projects cannot, by name.
-	unusableBy := map[string]bool{} // name → missing
+	// The channels no project can use, or that one of the projects cannot, by handle.
+	unusableBy := map[string]bool{} // handle → missing
 	for _, project := range projects {
 		unusable, err := s.channels.Unusable(ctx, ouID, project, warnings.Channels)
 		if err != nil {
 			return fmt.Errorf("failed to check notification channels: %w", err)
 		}
 		for _, u := range unusable {
-			unusableBy[u.Name] = unusableBy[u.Name] || u.Missing
+			unusableBy[u.Handle] = unusableBy[u.Handle] || u.Missing
 		}
 	}
 	// The first of the budget's channels, in its order, that cannot be used.
-	for idx, name := range warnings.Channels {
-		missing, bad := unusableBy[name]
+	for idx, handle := range warnings.Channels {
+		missing, bad := unusableBy[handle]
 		if !bad {
 			continue
 		}

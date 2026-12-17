@@ -107,7 +107,7 @@ type BudgetExemption struct {
 // BudgetWarnings is when, and to which notification channels, a budget warns.
 type BudgetWarnings struct {
 	Thresholds []int32 `json:"thresholds"`
-	// Channels are notification channel names, as in the kind.
+	// Channels are notification channel handles, as in the kind.
 	Channels []string `json:"channels"`
 }
 
