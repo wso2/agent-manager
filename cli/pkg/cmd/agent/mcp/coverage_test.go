@@ -55,10 +55,13 @@ func failingClient(context.Context) (*amsvc.ClientWithResponses, error) {
 }
 
 var subcommandArgs = map[string][]string{
-	"list":  {"list"},
-	"get":   {"get", "--name", "primary"},
-	"set":   {"set", "--name", "primary", "--proxy", "github"},
-	"unset": {"unset", "--name", "primary", "--yes"},
+	"list":   {"list"},
+	"show":   {"show", "--name", "primary"},
+	"create": {"create", "--name", "fresh", "--proxy", "github"},
+	"update": {"update", "--name", "primary"},
+	"delete": {"delete", "--name", "primary", "--yes"},
+	"set":    {"set", "--name", "primary", "--proxy", "github"},
+	"unset":  {"unset", "--name", "primary", "--yes"},
 }
 
 func Test_commands_requireProject(t *testing.T) {
@@ -93,6 +96,7 @@ func Test_commands_requireAgent(t *testing.T) {
 func Test_commands_runThroughCobra(t *testing.T) {
 	routes := map[string]route{
 		listPath:                      okJSON(listResponse(mcpItem("primary", getUUID))),
+		postPath:                      {status: http.StatusCreated, body: getResponseFixture()},
 		configPath("GET", getUUID):    okJSON(getResponseFixture()),
 		configPath("PUT", getUUID):    okJSON(getResponseFixture()),
 		configPath("DELETE", getUUID): {status: http.StatusNoContent},
@@ -118,10 +122,25 @@ func runners(io *iostreams.IOStreams, client clientFn, agent string) map[string]
 		"list": func() error {
 			return runList(ctx, &ListOptions{IO: io, Client: client, Scope: baseScope(), Org: "acme", Proj: "triage", AgentName: agent})
 		},
-		"get": func() error {
+		"show": func() error {
 			o := newGetOpts(io, client)
 			o.AgentName = agent
-			return runGet(ctx, o)
+			return runShow(ctx, o)
+		},
+		"create": func() error {
+			o := newSetOpts(io, client)
+			o.Mode, o.AgentName, o.Proxy = modeCreate, agent, "github"
+			return runSet(ctx, o)
+		},
+		"update": func() error {
+			o := newSetOpts(io, client)
+			o.Mode, o.AgentName = modeUpdate, agent
+			return runSet(ctx, o)
+		},
+		"delete": func() error {
+			o := newUnsetOpts(io, client)
+			o.AgentName, o.Yes = agent, true
+			return runDelete(ctx, o)
 		},
 		"set": func() error {
 			o := newSetOpts(io, client)
@@ -131,7 +150,7 @@ func runners(io *iostreams.IOStreams, client clientFn, agent string) map[string]
 		"unset": func() error {
 			o := newUnsetOpts(io, client)
 			o.AgentName, o.Yes = agent, true
-			return runUnset(ctx, o)
+			return runDelete(ctx, o)
 		},
 	}
 }
@@ -178,7 +197,7 @@ func Test_runGet_transportError(t *testing.T) {
 	})
 	defer cleanup()
 	ios, _, _ := newTestIO(true)
-	if err := runGet(context.Background(), newGetOpts(ios, client)); err == nil {
+	if err := runShow(context.Background(), newGetOpts(ios, client)); err == nil {
 		t.Fatal("expected a transport error")
 	}
 }
@@ -226,7 +245,7 @@ func Test_runSet_serverErrors(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteTransportError(t *testing.T) {
+func Test_runDelete_deleteTransportError(t *testing.T) {
 	client, cleanup := newClient(t, map[string]route{
 		listPath:                      okJSON(listResponse(mcpItem("primary", getUUID))),
 		configPath("DELETE", getUUID): {transportErr: errors.New("drop")},
@@ -235,7 +254,7 @@ func Test_runUnset_deleteTransportError(t *testing.T) {
 	ios, _, _ := newTestIO(true)
 	o := newUnsetOpts(ios, client)
 	o.Yes = true
-	if err := runUnset(context.Background(), o); err == nil {
+	if err := runDelete(context.Background(), o); err == nil {
 		t.Fatal("expected a transport error")
 	}
 }

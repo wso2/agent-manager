@@ -87,6 +87,8 @@ func (c *llmDeploymentController) RestoreLLMProviderDeployment(w http.ResponseWr
 	deployment, err := c.deploymentService.RestoreLLMProviderDeployment(ctx, providerID, deploymentID, gatewayID, ouID)
 	if err != nil {
 		switch {
+		case writeArtifactGuardError(w, err):
+			return
 		case errors.Is(err, gwerr.ErrContextInUse):
 			log.Warn("RestoreLLMProviderDeployment: context in use on the gateway", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),

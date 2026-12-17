@@ -169,7 +169,7 @@ const gatewayNameMaxLen = 64
 //
 // It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: whether a handle exists is the server's to
 // say, and mirroring the pattern would make the CLI reject valid input the day the server relaxes the rule. The
-// checks kept are the ones cmdutil.ValidatePathParam already applies to the gateway passed to `amctl gateway get`,
+// checks kept are the ones cmdutil.ValidatePathParam already applies to the gateway passed to `amctl gateway show`,
 // plus the length bound.
 func gatewayViolation(value string) string {
 	trimmed := strings.TrimSpace(value)

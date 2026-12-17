@@ -91,6 +91,10 @@ func (h *LLMProviderHandler) UpdateLLMProviderGuardrails(
 	// Get resolves a handle or a UUID, but the update path keys on the UUID
 	// alone, so use the one the lookup resolved to from here on.
 	providerID = provider.UUID.String()
+	// Before the placement read: a detach the guard learns of drops the import's placement.
+	if err := h.providerSvc.RequireEditableLoaded(ctx, ouID, provider); err != nil {
+		return nil, nil, err
+	}
 
 	// The gateways the provider is placed on, read the way UpdateAndSync reads
 	// them: it undeploys every placed gateway missing from the list, so sending

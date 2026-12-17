@@ -34,7 +34,8 @@ func NewAgentCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmdutil.EnableProjectOverride(cmd, f)
 	cmd.AddCommand(NewListCmd(f))
-	cmd.AddCommand(NewGetCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewShowCmd(f), "get", "amctl agent show"))
 	cmd.AddCommand(NewDeleteCmd(f))
 	cmd.AddCommand(NewInitCmd(f))
 	cmd.AddCommand(NewExportCmd(f))

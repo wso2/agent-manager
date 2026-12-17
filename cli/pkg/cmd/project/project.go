@@ -30,7 +30,8 @@ func NewProjectCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Manage projects in an organization",
 	}
 	cmd.AddCommand(NewListCmd(f))
-	cmd.AddCommand(NewGetCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
+	cmd.AddCommand(cmdutil.Deprecate(f.IOStreams, NewShowCmd(f), "get", "amctl project show"))
 	cmd.AddCommand(NewCreateCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))
 	return cmd

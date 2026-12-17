@@ -1,0 +1,39 @@
+module: ai-gateway
+tables:
+  # A module artifact that a gateway push created; core_* name the core row it mirrors, if any.
+  - name: mod_ai_gateway_imported_artifacts
+    columns:
+      - {name: artifact_id, type: id}
+      - {name: org_id, type: id}
+      - {name: core_kind, type: text, size: 30, nullable: true}
+      - {name: core_id, type: id, nullable: true}
+      - {name: source_label, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [artifact_id]
+    indexes: [[org_id, core_kind, core_id]]
+    foreign_keys:
+      - {columns: [org_id, artifact_id], references: mod_ai_gateway_artifacts, ref_columns: [org_id, id], on_delete: cascade}
+    checks: ["core_kind IN ('llm_provider', 'mcp_server')"]
+  # A core row the module applied. detached keeps later pushes answering "detached".
+  - name: mod_ai_gateway_import_claims
+    columns:
+      - {name: org_id, type: id}
+      - {name: kind, type: text, size: 30}
+      - {name: handle, type: text, size: 255}
+      - {name: core_id, type: id}
+      - {name: detached, type: bool}
+      - {name: updated_at, type: time}
+    primary_key: [org_id, kind, handle]
+    indexes: [[org_id, kind, core_id]]
+    checks: ["kind IN ('llm_provider_template', 'llm_provider', 'mcp_server')"]
+  # A template a gateway pushed that a user's template of the same handle refused.
+  - name: mod_ai_gateway_import_refused_templates
+    columns:
+      - {name: org_id, type: id}
+      - {name: gateway_id, type: id}
+      - {name: template_handle, type: text, size: 255}
+      - {name: created_at, type: time}
+    primary_key: [org_id, gateway_id, template_handle]
+    foreign_keys:
+      - {columns: [org_id, gateway_id], references: mod_ai_gateway_gateways, ref_columns: [org_id, id], on_delete: cascade}

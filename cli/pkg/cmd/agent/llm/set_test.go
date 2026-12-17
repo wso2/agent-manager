@@ -142,7 +142,7 @@ func Test_runSet_rejectsInvalidEnvVarName(t *testing.T) {
 		wantArg string
 	}{
 		{name: "url-env", set: func(o *SetOptions) { o.URLEnv = "1BAD" }, wantArg: "--url-env"},
-		{name: "apikey-env", set: func(o *SetOptions) { o.APIKeyEnv = "BAD-KEY" }, wantArg: "--apikey-env"},
+		{name: "apikey-env", set: func(o *SetOptions) { o.APIKeyEnv = "BAD-KEY" }, wantArg: "--api-key-env"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			io, out, _ := newTestIO(true)

@@ -139,12 +139,17 @@ func (s *agentManagerService) populateCreatedBy(ctx context.Context, ouID, proje
 		agent.CreatedBy = createdBy
 		return
 	}
-	if username, ok := user.Attributes["username"].(string); ok && username != "" {
-		createdBy.Display = username
-	} else {
-		createdBy.Display = user.Display
-	}
+	createdBy.Display = userDisplayName(user)
 	agent.CreatedBy = createdBy
+}
+
+// userDisplayName is the name to show for a user: the username attribute when
+// set, else the identity provider's display name.
+func userDisplayName(user *thundersvc.ThunderUser) string {
+	if username, ok := user.Attributes["username"].(string); ok && username != "" {
+		return username
+	}
+	return user.Display
 }
 
 func (s *agentManagerService) ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {

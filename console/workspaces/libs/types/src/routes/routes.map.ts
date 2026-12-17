@@ -43,7 +43,13 @@ export const rootRouteMap: AppRoute = {
                 catalog: {
                     path: 'catalog',
                     index: true,
-                    children: {},
+                    children: {
+                        agent: {
+                            path: 'projects/:catalogProjectId/agents/:catalogAgentId',
+                            index: true,
+                            children: {},
+                        },
+                    },
                 },
                 analytics: {
                     path: 'analytics',

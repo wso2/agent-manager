@@ -22,6 +22,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/config"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -49,5 +51,20 @@ func TestRunInitRunsOffline(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), dir) {
 		t.Errorf("out = %q", out.String())
+	}
+}
+
+// show completes a name for its one argument and nothing after it; without a
+// configured org the completion is empty rather than an error.
+func TestShowCompletesNames(t *testing.T) {
+	io, _, _, _ := iostreams.Test()
+	cfg := &config.Config{Path: filepath.Join(t.TempDir(), "config.yaml"), Instances: map[string]config.Instance{}}
+	cmd := NewShowCmd(cmdutil.NewFactory(cfg, io))
+	cmd.SetContext(context.Background())
+	for _, args := range [][]string{nil, {"x"}} {
+		got, dir := cmd.ValidArgsFunction(cmd, args, "")
+		if got != nil || dir != cobra.ShellCompDirectiveNoFileComp {
+			t.Errorf("args %v: got %v, %v", args, got, dir)
+		}
 	}
 }

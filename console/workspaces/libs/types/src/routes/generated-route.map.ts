@@ -24,7 +24,13 @@ export const generatedRouteMap =  {
         "catalog": {
           "path": "/org/:orgId/catalog",
           "wildPath": "/org/:orgId/catalog/*",
-          "children": {}
+          "children": {
+            "agent": {
+              "path": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId",
+              "wildPath": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId/*",
+              "children": {}
+            }
+          }
         },
         "analytics": {
           "path": "/org/:orgId/analytics",

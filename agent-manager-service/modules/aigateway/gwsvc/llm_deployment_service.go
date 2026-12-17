@@ -61,6 +61,7 @@ type LLMProviderDeploymentService struct {
 	gatewayRepo          gwrepo.GatewayRepository
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
+	guard                *ImportGuard
 }
 
 // NewLLMProviderDeploymentService creates a new LLM deployment service
@@ -113,6 +114,12 @@ type GatewayUpstream struct {
 	URL  string                 `yaml:"url,omitempty" json:"url,omitempty"`
 	Ref  string                 `yaml:"ref,omitempty" json:"ref,omitempty"`
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
+}
+
+// WithImportGuard makes restores refuse a provider that a gateway created.
+func (s *LLMProviderDeploymentService) WithImportGuard(g *ImportGuard) *LLMProviderDeploymentService {
+	s.guard = g
+	return s
 }
 
 // resolveProvider looks up a provider by UUID or handle.
@@ -284,6 +291,12 @@ func (s *LLMProviderDeploymentService) RestoreLLMProviderDeployment(ctx context.
 	}
 	if provider == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
+	}
+	// Before any transaction opens: the guard may clean up in its own.
+	if s.guard != nil {
+		if err := s.guard.RequireEditable(ctx, ouID, provider.UUID); err != nil {
+			return nil, err
+		}
 	}
 
 	deployment, err := s.restorableDeployment(deploymentID, provider.UUID.String(), ouID)

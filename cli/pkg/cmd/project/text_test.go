@@ -56,7 +56,7 @@ func TestGet_TextOutput(t *testing.T) {
 	}())
 	defer closeFn()
 
-	if err := runGet(context.Background(), &GetOptions{IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "alpha"}); err != nil {
+	if err := runShow(context.Background(), &ShowOptions{IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "alpha"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"alpha", "Alpha One", "first", "acme", "2026-03-04T05:06:07Z"} {
@@ -68,7 +68,7 @@ func TestGet_TextOutput(t *testing.T) {
 
 func TestGet_ClientAndTransportFailures(t *testing.T) {
 	io, out, _ := newTestIO(false)
-	err := runGet(context.Background(), &GetOptions{IO: io, Org: "acme", Scope: baseScope(), ProjectName: "alpha",
+	err := runShow(context.Background(), &ShowOptions{IO: io, Org: "acme", Scope: baseScope(), ProjectName: "alpha",
 		Client: func(context.Context) (*amsvc.ClientWithResponses, error) {
 			return nil, clierr.New(clierr.NoInstance, "no instance configured")
 		}})
@@ -83,7 +83,7 @@ func TestGet_ClientAndTransportFailures(t *testing.T) {
 	clientFn, _, closeFn := newTestClient(t, http.StatusOK, nil)
 	closeFn()
 	io2, out2, _ := newTestIO(false)
-	if err := runGet(context.Background(), &GetOptions{IO: io2, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "alpha"}); err == nil {
+	if err := runShow(context.Background(), &ShowOptions{IO: io2, Client: clientFn, Org: "acme", Scope: baseScope(), ProjectName: "alpha"}); err == nil {
 		t.Fatal("expected transport error")
 	}
 	if code := decodeEnvelope(t, out2.String())["error"].(map[string]any)["code"]; code != clierr.Transport {
@@ -93,7 +93,7 @@ func TestGet_ClientAndTransportFailures(t *testing.T) {
 
 func TestGet_PathTraversalNameRejected(t *testing.T) {
 	io, out, _ := newTestIO(false)
-	err := runGet(context.Background(), &GetOptions{IO: io, Client: unreachableClient, Org: "acme", Scope: baseScope(), ProjectName: "../other"})
+	err := runShow(context.Background(), &ShowOptions{IO: io, Client: unreachableClient, Org: "acme", Scope: baseScope(), ProjectName: "../other"})
 	if err == nil {
 		t.Fatal("expected error")
 	}

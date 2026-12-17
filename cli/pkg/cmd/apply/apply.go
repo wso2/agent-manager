@@ -130,5 +130,5 @@ func runApply(ctx context.Context, opts *ApplyOptions, defaultProject string) er
 		Wait:            opts.Wait,
 		WaitTimeout:     opts.WaitTimeout,
 	})
-	return renderReport(opts.IO, opts.Scope, rep, opts.KeysFile)
+	return renderReport(opts.IO, opts.Scope, rep, opts.KeysFile, true)
 }

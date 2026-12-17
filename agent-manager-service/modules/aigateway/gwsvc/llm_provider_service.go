@@ -41,6 +41,37 @@ import (
 // DeploymentResult captures the outcome of deploying to a single gateway.
 type DeploymentResult = gwmodels.GatewayDeploymentResult
 
+// WithImportGuard makes the service refuse runtime changes to a provider that a gateway created.
+func (s *LLMProviderService) WithImportGuard(g *ImportGuard) *LLMProviderService {
+	s.guard = g
+	return s
+}
+
+// RequireEditable refuses an imported provider. It runs before any transaction opens, as the guard may clean up in
+// its own. An unknown provider is left for the caller's own lookup to report.
+func (s *LLMProviderService) RequireEditable(ctx context.Context, providerID, ouID string) error {
+	if s.guard == nil {
+		return nil
+	}
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, ouID)
+	if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
+}
+
+// RequireEditableLoaded is RequireEditable for a provider the caller already loaded. Call it before reading the
+// provider's placements, as a detach the guard learns of drops the import's placement.
+func (s *LLMProviderService) RequireEditableLoaded(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) error {
+	if s.guard == nil || provider == nil {
+		return nil
+	}
+	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
+}
+
 // UpdateAndSyncResponse contains the updated provider and sync results
 type UpdateAndSyncResponse struct {
 	Provider      *gwmodels.LLMProvider `json:"provider"`
@@ -58,6 +89,7 @@ type LLMProviderService struct {
 	deploymentRepo   gwrepo.DeploymentRepository
 	agentMappingRepo gwrepo.EnvAgentModelMappingRepository
 	apiKeyService    *LLMProviderAPIKeyService
+	guard            *ImportGuard
 
 	// proxySyncLocks serialises dependent-proxy syncs per provider. Zero value is
 	// usable, so it needs no wiring in the constructor.
@@ -356,6 +388,9 @@ var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed"
 // UpdateAndSync updates an LLM provider and syncs its gateway deployments
 func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID string, updates *gwmodels.LLMProvider, gatewayIDs []string, deploymentService *LLMProviderDeploymentService) (*UpdateAndSyncResponse, error) {
 	slog.Info("LLMProviderService.UpdateAndSync: starting", "providerID", providerID, "ouID", ouID, "gatewayCount", len(gatewayIDs))
+	if err := s.RequireEditable(ctx, providerID, ouID); err != nil {
+		return nil, err
+	}
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
 
 	// First, save the gateway config

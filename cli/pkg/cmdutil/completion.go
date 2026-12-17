@@ -203,6 +203,75 @@ func CompleteLLMProviders(cmd *cobra.Command, f *Factory) []string {
 	return out
 }
 
+// CompleteMCPServers returns sorted MCP server names in the resolved org, from
+// the first 100. Returns nil if org cannot be resolved or on any API error.
+func CompleteMCPServers(cmd *cobra.Command, f *Factory) []string {
+	return completeAIGatewayNames(cmd, f, "CompleteMCPServers", func(ctx context.Context, c *amsvc.ClientWithResponses) ([]string, error) {
+		limit := int32(completionPageSize)
+		resp, err := c.ListMCPServersWithResponse(ctx, &amsvc.ListMCPServersParams{Limit: &limit})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		out := make([]string, 0, len(resp.JSON200.List))
+		for _, s := range resp.JSON200.List {
+			out = append(out, s.Metadata.Name)
+		}
+		return out, nil
+	})
+}
+
+// CompleteMCPProxies returns sorted MCP proxy names in the resolved org, from
+// the first 100. Returns nil if org cannot be resolved or on any API error.
+func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
+	return completeAIGatewayNames(cmd, f, "CompleteMCPProxies", func(ctx context.Context, c *amsvc.ClientWithResponses) ([]string, error) {
+		limit := int32(completionPageSize)
+		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit})
+		if err != nil {
+			return nil, err
+		}
+		if resp.JSON200 == nil {
+			return nil, fmt.Errorf("status %d", resp.StatusCode())
+		}
+		out := make([]string, 0, len(resp.JSON200.List))
+		for _, p := range resp.JSON200.List {
+			out = append(out, p.Metadata.Name)
+		}
+		return out, nil
+	})
+}
+
+// completionPageSize bounds how many names an MCP completion asks for.
+const completionPageSize = 100
+
+// completeAIGatewayNames resolves the org, calls list with an AI Gateway
+// client under the completion timeout, and returns the names sorted; any
+// failure is logged and gives nil.
+func completeAIGatewayNames(cmd *cobra.Command, f *Factory, op string,
+	list func(context.Context, *amsvc.ClientWithResponses) ([]string, error)) []string {
+	org, _, err := f.ResolveOrgProject(cmd, true, false)
+	if err != nil {
+		logCompletionErr(op, nil, err)
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), completionTimeout)
+	defer cancel()
+	client, err := f.AIGateway(ctx)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	out, err := list(ctx, client)
+	if err != nil {
+		logCompletionErr(op, map[string]string{"org": org}, err)
+		return nil
+	}
+	sort.Strings(out)
+	return out
+}
+
 // CompleteLLMProviderTemplates returns sorted LLM provider template handles in
 // the resolved org (including built-in system templates). Returns nil if org
 // cannot be resolved or on any API error.

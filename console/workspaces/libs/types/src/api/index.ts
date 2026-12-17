@@ -24,6 +24,7 @@ export * from './agent-api-keys';
 export * from './agent-card';
 export * from './a2a-proxy';
 export * from './catalog';
+export * from './catalog-items';
 export * from './agents';
 export * from './deployments';
 export * from './evaluators';

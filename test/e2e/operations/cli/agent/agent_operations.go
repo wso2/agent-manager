@@ -83,14 +83,14 @@ func CreateExternalAgent(g Gomega, h *amctl.Harness, org, project, name, display
 	return amctl.DecodeData[CreateExternalResult](g, h.Run(args...))
 }
 
-// GetAgent runs `amctl agent get`.
+// GetAgent runs `amctl agent show`.
 func GetAgent(g Gomega, h *amctl.Harness, org, project, name string) Agent {
-	return amctl.DecodeData[Agent](g, h.Run("agent", "get", name, "--org", org, "--project", project, "--json"))
+	return amctl.DecodeData[Agent](g, h.Run("agent", "show", name, "--org", org, "--project", project, "--json"))
 }
 
-// GetAgentExpectError runs `amctl agent get` expecting a non-zero exit.
+// GetAgentExpectError runs `amctl agent show` expecting a non-zero exit.
 func GetAgentExpectError(g Gomega, h *amctl.Harness, org, project, name string) amctl.EnvelopeError {
-	return h.Run("agent", "get", name, "--org", org, "--project", project, "--json").ExpectError(g)
+	return h.Run("agent", "show", name, "--org", org, "--project", project, "--json").ExpectError(g)
 }
 
 // ListAgents runs `amctl agent list`.

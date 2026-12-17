@@ -69,7 +69,7 @@ class _SimpleJudge(LLMAsJudgeEvaluator):
 @pytest.fixture(autouse=True)
 def _isolate_gateway_env():
     """Ensure a clean gateway config around each test, then restore."""
-    keys = ("AMP_LLM_JUDGE_API_BASE", "AMP_LLM_JUDGE_API_KEY")
+    keys = ("AMP_LLM_JUDGE_API_BASE", "AMP_LLM_JUDGE_API_KEY", "AMP_LLM_JUDGE_API_KEY_HEADER", "AMP_LLM_JUDGE_TIMEOUT")
     saved = {k: os.environ.get(k) for k in keys}
     for k in keys:
         os.environ.pop(k, None)
@@ -333,3 +333,40 @@ def test_gateway_kwargs_no_key_defers_to_provider_env():
     reload_config()
     kw = LLMAsJudgeEvaluator._gateway_kwargs("openai/gpt-4o-mini")
     assert kw == {"api_base": "https://gw.example/v1"}
+
+
+def test_gateway_kwargs_named_header_carries_the_key():
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "API-Key"
+    reload_config()
+    kw = LLMAsJudgeEvaluator._gateway_kwargs("openai/gpt-4o-mini")
+    assert kw["client_args"] == {"default_headers": {"API-Key": "secret-key"}}
+    assert kw["api_key"] != "secret-key"
+
+
+@pytest.mark.parametrize("model", ["openai/gpt-4o-mini", "anthropic/claude-haiku-4-5"])
+def test_gateway_kwargs_authorization_gives_the_sdk_the_key(model):
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "Authorization"
+    reload_config()
+    assert LLMAsJudgeEvaluator._gateway_kwargs(model) == {"api_base": "https://gw.example/v1", "api_key": "secret-key"}
+
+
+def test_gateway_kwargs_authorization_keeps_groq_on_the_gateway():
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "Authorization"
+    reload_config()
+    kw = LLMAsJudgeEvaluator._gateway_kwargs("groq/llama-3.1-8b")
+    assert kw["api_key"] == "gateway"
+    assert kw["client_args"]["base_url"] == "https://gw.example/v1"
+
+
+def test_gateway_kwargs_timeout_bounds_openai_style_calls():
+    _set_gateway()
+    os.environ["AMP_LLM_JUDGE_TIMEOUT"] = "12.5"
+    reload_config()
+    kw = LLMAsJudgeEvaluator._gateway_kwargs("openai/gpt-4o-mini")
+    assert kw["client_args"] == {"default_headers": {"api-key": "secret-key"}, "timeout": 12.5}
+    os.environ["AMP_LLM_JUDGE_API_KEY_HEADER"] = "authorization"
+    reload_config()
+    assert LLMAsJudgeEvaluator._gateway_kwargs("openai/gpt-4o-mini")["client_args"] == {"timeout": 12.5}

@@ -26,7 +26,7 @@ import (
 	"github.com/wso2/agent-manager/test/e2e/framework/amctl"
 )
 
-// AgentLLMConfig is the configuration document `agent llm set`/`get --json` prints.
+// AgentLLMConfig is the configuration document `agent llm create`/`show --json` prints.
 type AgentLLMConfig = framework.AgentConfigDocument
 
 // AgentLLMConfigList is the list response `agent llm list --json` prints.
@@ -35,8 +35,8 @@ type AgentLLMConfigList struct {
 	List  []AgentLLMConfig `json:"list"`
 }
 
-// SetAgentLLMParams are the inputs to `agent llm set`.
-type SetAgentLLMParams struct {
+// CreateAgentLLMParams are the inputs to `agent llm create`.
+type CreateAgentLLMParams struct {
 	Name        string
 	Env         string
 	Provider    string
@@ -45,14 +45,14 @@ type SetAgentLLMParams struct {
 	Description string
 }
 
-// SetAgentLLM runs `agent llm set <agent>` (create or update) and returns the config.
-func SetAgentLLM(g Gomega, h *amctl.Harness, org, project, agent string, p SetAgentLLMParams) AgentLLMConfig {
-	args := []string{"agent", "llm", "set", agent, "--name", p.Name, "--provider", p.Provider}
+// CreateAgentLLM runs `agent llm create <agent>` and returns the config.
+func CreateAgentLLM(g Gomega, h *amctl.Harness, org, project, agent string, p CreateAgentLLMParams) AgentLLMConfig {
+	args := []string{"agent", "llm", "create", agent, "--name", p.Name, "--provider", p.Provider}
 	if p.URLEnv != "" {
 		args = append(args, "--url-env", p.URLEnv)
 	}
 	if p.APIKeyEnv != "" {
-		args = append(args, "--apikey-env", p.APIKeyEnv)
+		args = append(args, "--api-key-env", p.APIKeyEnv)
 	}
 	if p.Description != "" {
 		args = append(args, "--description", p.Description)
@@ -61,17 +61,17 @@ func SetAgentLLM(g Gomega, h *amctl.Harness, org, project, agent string, p SetAg
 	return amctl.DecodeData[AgentLLMConfig](g, h.Run(args...))
 }
 
-// GetAgentLLM runs `agent llm get <agent> --name` and returns the config.
+// GetAgentLLM runs `agent llm show <agent> --name` and returns the config.
 func GetAgentLLM(g Gomega, h *amctl.Harness, org, project, agent, name string) AgentLLMConfig {
 	return amctl.DecodeData[AgentLLMConfig](g, h.Run(
-		"agent", "llm", "get", agent, "--name", name,
+		"agent", "llm", "show", agent, "--name", name,
 		"--org", org, "--project", project, "--json"))
 }
 
-// GetAgentLLMExpectError runs `agent llm get` expecting a non-zero exit (e.g. the
+// GetAgentLLMExpectError runs `agent llm show` expecting a non-zero exit (e.g. the
 // config no longer exists) and returns the error envelope — the deletion check.
 func GetAgentLLMExpectError(g Gomega, h *amctl.Harness, org, project, agent, name string) amctl.EnvelopeError {
-	return h.Run("agent", "llm", "get", agent, "--name", name,
+	return h.Run("agent", "llm", "show", agent, "--name", name,
 		"--org", org, "--project", project, "--json").ExpectError(g)
 }
 
@@ -82,13 +82,13 @@ func ListAgentLLM(g Gomega, h *amctl.Harness, org, project, agent string) AgentL
 		"--org", org, "--project", project, "--json"))
 }
 
-// UnsetAgentLLM runs `agent llm unset <agent> --name --yes` (whole-config
+// DeleteAgentLLM runs `agent llm delete <agent> --name --yes` (whole-config
 // delete) and returns the delete result (reusing the package's DeleteResult).
-// A whole-config unset (no --env) prompts for confirmation, so --yes is
+// A whole-config delete (no --env) prompts for confirmation, so --yes is
 // required under the non-terminal harness.
-func UnsetAgentLLM(g Gomega, h *amctl.Harness, org, project, agent, name string) DeleteResult {
+func DeleteAgentLLM(g Gomega, h *amctl.Harness, org, project, agent, name string) DeleteResult {
 	return amctl.DecodeData[DeleteResult](g, h.Run(
-		"agent", "llm", "unset", agent, "--name", name,
+		"agent", "llm", "delete", agent, "--name", name,
 		"--org", org, "--project", project, "--yes", "--json"))
 }
 

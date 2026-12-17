@@ -80,6 +80,8 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
+  /** The organization's catalog of agents across every project; for organization admins. */
+  catalog_item_read: boolean;
   /** Register MCP servers; also needed to fetch a server's tools (fetch-server-info). */
   mcp_server_create: boolean;
   /** Change a registered MCP server (its URL, credential and tools). */

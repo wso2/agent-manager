@@ -31,6 +31,8 @@ func NewMCPProxyCmd(f *cmdutil.Factory) *cobra.Command {
 		Short:   "Manage the MCP proxies in your organization",
 		Aliases: []string{"mcp-proxies"},
 	}
+	cmd.AddCommand(NewListCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
 	cmd.AddCommand(NewInitCmd(f))
 	cmd.AddCommand(NewExportCmd(f))
 	return cmd

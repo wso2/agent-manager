@@ -40,6 +40,9 @@ import (
 //			ListByArtifactKindAndEnvsFunc: func(ouID string, kinds []string, envUUIDs []string) ([]gwmodels.StoredAPIKey, error) {
 //				panic("mock out the ListByArtifactKindAndEnvs method")
 //			},
+//			ListPermanentByAgentProxiesFunc: func(ctx context.Context, ouID string, envID string) ([]gwmodels.StoredAPIKey, error) {
+//				panic("mock out the ListPermanentByAgentProxies method")
+//			},
 //			ListPermanentByArtifactKindsFunc: func(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
 //				panic("mock out the ListPermanentByArtifactKinds method")
 //			},
@@ -73,6 +76,9 @@ type APIKeyRepositoryMock struct {
 
 	// ListByArtifactKindAndEnvsFunc mocks the ListByArtifactKindAndEnvs method.
 	ListByArtifactKindAndEnvsFunc func(ouID string, kinds []string, envUUIDs []string) ([]gwmodels.StoredAPIKey, error)
+
+	// ListPermanentByAgentProxiesFunc mocks the ListPermanentByAgentProxies method.
+	ListPermanentByAgentProxiesFunc func(ctx context.Context, ouID string, envID string) ([]gwmodels.StoredAPIKey, error)
 
 	// ListPermanentByArtifactKindsFunc mocks the ListPermanentByArtifactKinds method.
 	ListPermanentByArtifactKindsFunc func(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error)
@@ -135,6 +141,15 @@ type APIKeyRepositoryMock struct {
 			// EnvUUIDs is the envUUIDs argument value.
 			EnvUUIDs []string
 		}
+		// ListPermanentByAgentProxies holds details about calls to the ListPermanentByAgentProxies method.
+		ListPermanentByAgentProxies []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// EnvID is the envID argument value.
+			EnvID string
+		}
 		// ListPermanentByArtifactKinds holds details about calls to the ListPermanentByArtifactKinds method.
 		ListPermanentByArtifactKinds []struct {
 			// OuID is the ouID argument value.
@@ -155,6 +170,7 @@ type APIKeyRepositoryMock struct {
 	lockListByArtifact               sync.RWMutex
 	lockListByArtifactKind           sync.RWMutex
 	lockListByArtifactKindAndEnvs    sync.RWMutex
+	lockListPermanentByAgentProxies  sync.RWMutex
 	lockListPermanentByArtifactKinds sync.RWMutex
 	lockUpsert                       sync.RWMutex
 }
@@ -416,6 +432,46 @@ func (mock *APIKeyRepositoryMock) ListByArtifactKindAndEnvsCalls() []struct {
 	mock.lockListByArtifactKindAndEnvs.RLock()
 	calls = mock.calls.ListByArtifactKindAndEnvs
 	mock.lockListByArtifactKindAndEnvs.RUnlock()
+	return calls
+}
+
+// ListPermanentByAgentProxies calls ListPermanentByAgentProxiesFunc.
+func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxies(ctx context.Context, ouID string, envID string) ([]gwmodels.StoredAPIKey, error) {
+	if mock.ListPermanentByAgentProxiesFunc == nil {
+		panic("APIKeyRepositoryMock.ListPermanentByAgentProxiesFunc: method is nil but APIKeyRepository.ListPermanentByAgentProxies was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		OuID  string
+		EnvID string
+	}{
+		Ctx:   ctx,
+		OuID:  ouID,
+		EnvID: envID,
+	}
+	mock.lockListPermanentByAgentProxies.Lock()
+	mock.calls.ListPermanentByAgentProxies = append(mock.calls.ListPermanentByAgentProxies, callInfo)
+	mock.lockListPermanentByAgentProxies.Unlock()
+	return mock.ListPermanentByAgentProxiesFunc(ctx, ouID, envID)
+}
+
+// ListPermanentByAgentProxiesCalls gets all the calls that were made to ListPermanentByAgentProxies.
+// Check the length with:
+//
+//	len(mockedAPIKeyRepository.ListPermanentByAgentProxiesCalls())
+func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxiesCalls() []struct {
+	Ctx   context.Context
+	OuID  string
+	EnvID string
+} {
+	var calls []struct {
+		Ctx   context.Context
+		OuID  string
+		EnvID string
+	}
+	mock.lockListPermanentByAgentProxies.RLock()
+	calls = mock.calls.ListPermanentByAgentProxies
+	mock.lockListPermanentByAgentProxies.RUnlock()
 	return calls
 }
 

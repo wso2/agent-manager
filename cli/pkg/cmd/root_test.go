@@ -182,3 +182,50 @@ func TestNewRootCmd_InitCommands(t *testing.T) {
 		}
 	}
 }
+
+// The Choreo CLI reads with "show"; the old "get" names stay, hidden, until
+// they are removed.
+// Renamed commands: the new name is visible and the old one is kept hidden,
+// as a deprecated alias.
+func TestNewRootCmd_RenamedCommands(t *testing.T) {
+	root, _, _, _ := newRoot(t)
+	for _, c := range []struct {
+		parent       []string
+		newName, old string
+	}{
+		{[]string{"agent"}, "show", "get"},
+		{[]string{"agent", "llm"}, "show", "get"},
+		{[]string{"agent", "mcp"}, "show", "get"},
+		{[]string{"agent", "card"}, "show", "get"},
+		{[]string{"project"}, "show", "get"},
+		{[]string{"gateway"}, "show", "get"},
+		{[]string{"agent", "llm"}, "create", "set"},
+		{[]string{"agent", "llm"}, "update", "set"},
+		{[]string{"agent", "llm"}, "delete", "unset"},
+		{[]string{"agent", "mcp"}, "create", "set"},
+		{[]string{"agent", "mcp"}, "update", "set"},
+		{[]string{"agent", "mcp"}, "delete", "unset"},
+		{[]string{"agent", "card"}, "update", "set"},
+		{[]string{"context", "instance"}, "delete", "remove"},
+	} {
+		parent, _, err := root.Find(c.parent)
+		if err != nil {
+			t.Fatalf("%v: %v", c.parent, err)
+		}
+		var newCmd, oldCmd *cobra.Command
+		for _, sub := range parent.Commands() {
+			switch sub.Name() {
+			case c.newName:
+				newCmd = sub
+			case c.old:
+				oldCmd = sub
+			}
+		}
+		if newCmd == nil || newCmd.Hidden {
+			t.Errorf("%v %s missing or hidden", c.parent, c.newName)
+		}
+		if oldCmd == nil || !oldCmd.Hidden {
+			t.Errorf("%v %s missing or not hidden", c.parent, c.old)
+		}
+	}
+}

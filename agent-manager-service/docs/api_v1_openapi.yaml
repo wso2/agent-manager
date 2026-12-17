@@ -1348,6 +1348,114 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /catalog-items:
+    get:
+      summary: List catalog items
+      description: >-
+        Lists the organization's catalog: every agent in every project, newest first.
+        Only agents are in the catalog for now; each item names its kind so other kinds
+        can join it later.
+      operationId: listCatalogItems
+      parameters:
+        - name: project
+          in: query
+          description: Project handle. Omit it to list every project's items.
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          required: false
+          schema:
+            type: integer
+            default: 10
+            minimum: 1
+            maximum: 500
+        - name: offset
+          in: query
+          description: Number of results to skip
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: label
+          in: query
+          description: >-
+            Filter by label as key:value. Repeat the parameter to require
+            multiple labels (AND semantics).
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 10
+            items:
+              type: string
+      responses:
+        "200":
+          description: A page of catalog items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogItemListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /catalog-items/agents/{agentName}:
+    parameters:
+      - name: agentName
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      summary: Get an agent's catalog entry
+      description: An agent as the catalog shows it, with the identity it carries from a trusted identity provider, if any.
+      operationId: getCatalogAgent
+      responses:
+        "200":
+          description: The agent's catalog entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogAgent"
+        "404":
+          description: Project or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /environments:
 
     get:
@@ -5954,6 +6062,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The template is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Template not found
           content:
@@ -6113,7 +6227,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Forbidden
+          description: Forbidden; or the provider is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -7050,6 +7164,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The provider is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -14941,6 +15061,90 @@ components:
             $ref: "#/components/schemas/AgentDocument"
         pagination:
           $ref: "#/components/schemas/Pagination"
+    CatalogItemListResponse:
+      type: object
+      required:
+        - count
+        - list
+        - pagination
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogItem"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    CatalogItem:
+      type: object
+      description: One entry of the organization's catalog.
+      required:
+        - kind
+        - name
+        - displayName
+        - project
+        - createdAt
+        - updatedAt
+      properties:
+        kind:
+          type: string
+          enum: [agent]
+          x-go-type-name: CatalogItemKind
+          description: What the item is. Only agents are in the catalog for now.
+        name:
+          type: string
+          description: The item's handle.
+        displayName:
+          type: string
+        description:
+          type: string
+        project:
+          $ref: "#/components/schemas/CatalogProjectRef"
+        labels:
+          $ref: "#/components/schemas/Labels"
+        createdBy:
+          $ref: "#/components/schemas/CatalogCreatedBy"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the item last changed.
+    CatalogAgent:
+      description: An agent's catalog entry.
+      allOf:
+        - $ref: "#/components/schemas/CatalogItem"
+        - type: object
+          properties:
+            identity:
+              $ref: "#/components/schemas/AgentIdentity"
+    CatalogProjectRef:
+      type: object
+      required:
+        - name
+        - displayName
+      properties:
+        name:
+          type: string
+          description: The project's handle.
+        displayName:
+          type: string
+    CatalogCreatedBy:
+      type: object
+      description: The user who created the item, when known.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: Subject of the user who created the item.
+        displayName:
+          type: string
+          description: The user's name, when it could be resolved.
     ConfigResponse:
       type: object
       required: [modules]
@@ -21218,6 +21422,7 @@ components:
           description: >-
             The groupBy value (a project, agent, LLM provider or organization handle, an API
             key name, a user id or a model); null when requests carried none (e.g. no user).
+            "Other keys" sums the API keys the caller is not shown.
           example: support-prod
         project:
           type: string
@@ -21339,7 +21544,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: LLM provider, project or agent handle, or API key name
+          description: LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
         project:
           type: string
           description: The agent's project; agent only
@@ -21414,7 +21619,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute"
+          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change"
         project:
           type: string
           description: "agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)"
@@ -21488,7 +21693,7 @@ components:
       properties:
         usage:
           type: object
-          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+          description: The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
           additionalProperties:
             type: string
         spent:

@@ -136,6 +136,12 @@ const (
 	MCPServerDelete Permission = "mcp_server:delete"
 )
 
+// Catalog permissions. The catalog is the organization's view of its agents
+// across every project, for organization admins.
+const (
+	CatalogItemRead Permission = "catalog_item:read"
+)
+
 // Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.
 const (
 	SubscriptionPlanCreate Permission = "subscription_plan:create"

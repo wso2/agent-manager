@@ -69,3 +69,9 @@ type GatewayDeploymentContent struct {
 	DeploymentID uuid.UUID
 	Content      []byte
 }
+
+// ImportPlacement is what an imported placement holds: its status and the revision the gateway pushed.
+type ImportPlacement struct {
+	Status   DeploymentStatus
+	Revision int64
+}

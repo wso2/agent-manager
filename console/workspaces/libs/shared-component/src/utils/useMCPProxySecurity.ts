@@ -86,10 +86,10 @@ export interface UseMCPProxyEndpointsResult {
 
 /**
  * The endpoints of an MCP proxy, as far as how it is secured goes. An org proxy's
- * are on its org GET. A project proxy (its org GET has `projectName` set) carries
- * no endpoints there; its per-environment bindings are read from the project
- * route instead, under the project the org GET names, so a caller needs no
- * project context of its own.
+ * are on its org GET, and so is an imported project proxy's. Any other project
+ * proxy (its org GET has `projectName` set and no endpoints) has its
+ * per-environment bindings read from the project route instead, under the project
+ * the org GET names, so a caller needs no project context of its own.
  */
 export function useMCPProxyEndpoints({
   orgName,
@@ -104,9 +104,10 @@ export function useMCPProxyEndpoints({
     proxyId: proxyId ?? "",
   });
 
-  // Only a project proxy asks its project route; for an org proxy the query stays
-  // disabled (no project, no proxy id).
-  const ownerProject = proxyId ? orgProxy?.projectName : undefined;
+  // Only a project proxy with no endpoints on its org GET asks its project route; an
+  // imported one carries its endpoint there. Otherwise the query stays disabled.
+  const ownerProject =
+    proxyId && !orgProxy?.endpoints?.length ? orgProxy?.projectName : undefined;
   const {
     data: projectProxy,
     isLoading: isProjectLoading,

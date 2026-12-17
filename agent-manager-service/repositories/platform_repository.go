@@ -332,6 +332,8 @@ func agentResponse(projectName string, a *models.Agent, identity *models.AgentId
 		Type:         models.AgentType{Type: string(utils.AgentTypeForProvisioning(a.ProvisioningType))},
 		Labels:       labels,
 		Identity:     identity,
+		UpdatedAt:    a.UpdatedAt,
+		CreatorID:    deref(a.CreatedBy),
 	}
 }
 

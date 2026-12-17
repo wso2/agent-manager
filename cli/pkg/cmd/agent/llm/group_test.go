@@ -30,7 +30,7 @@ func Test_NewLLMCmd_registersSubcommands(t *testing.T) {
 	if cmd.Use != "llm" {
 		t.Errorf("Use = %q, want llm", cmd.Use)
 	}
-	want := map[string]bool{"list": false, "get": false, "set": false, "unset": false}
+	want := map[string]bool{"list": false, "show": false, "create": false, "update": false, "delete": false, "set": false, "unset": false}
 	for _, c := range cmd.Commands() {
 		if _, ok := want[c.Name()]; ok {
 			want[c.Name()] = true

@@ -38,6 +38,8 @@ type rowJSON struct {
 	Action  string `json:"action"`
 	Detail  string `json:"detail,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Next is the command that shows what a created or updated row wrote.
+	Next string `json:"next,omitempty"`
 }
 
 type keyJSON struct {
@@ -242,12 +244,80 @@ func actionText(a applypkg.Action, dryRun bool) string {
 	return string(a)
 }
 
+// maxNextHints caps the "Next:" lines; the rest are counted.
+const maxNextHints = 5
+
+// ownerKind is the kind whose show command covers a child kind's row.
+var ownerKind = map[string]string{
+	applypkg.KindAgentModelConfig:         applypkg.KindAgent,
+	applypkg.KindAgentMcpConfig:           applypkg.KindAgent,
+	applypkg.KindAgentA2A:                 applypkg.KindAgent,
+	applypkg.KindAgentGatewaySettings:     applypkg.KindAgent,
+	applypkg.KindLlmProviderGatewayConfig: applypkg.KindLlmProvider,
+	applypkg.KindMcpProxyScope:            applypkg.KindMcpProxy,
+}
+
+// nextCommand is the show command for what a created or updated row wrote,
+// or "" for other rows, a dry run, or a kind with no show command. A child
+// row (an agent's config, a proxy's scope) points at its owner.
+func nextCommand(r applypkg.Row, dryRun bool) string {
+	if dryRun || (r.Action != applypkg.Created && r.Action != applypkg.Updated) {
+		return ""
+	}
+	kind, name := r.Kind, r.Name
+	if k, ok := ownerKind[kind]; ok {
+		kind = k
+		if r.Owner != "" {
+			name = r.Owner
+		}
+	}
+	switch kind {
+	case applypkg.KindAgent:
+		if r.Project == "" {
+			return "amctl agent show " + name
+		}
+		return "amctl agent show " + name + " --project " + r.Project
+	case applypkg.KindLlmProvider:
+		return "amctl llm-provider show " + name
+	case applypkg.KindMcpProxy:
+		return "amctl mcp-proxy show " + name
+	case applypkg.KindMcpServer:
+		return "amctl mcp-server show " + name
+	}
+	return ""
+}
+
+// printNextHints lists, on stderr, the distinct show commands for what the
+// run wrote: the first maxNextHints, then how many more.
+func printNextHints(ios *iostreams.IOStreams, rep applypkg.Report) {
+	var cmds []string
+	seen := map[string]bool{}
+	for _, r := range rep.Rows {
+		if c := nextCommand(r, rep.DryRun); c != "" && !seen[c] {
+			seen[c] = true
+			cmds = append(cmds, c)
+		}
+	}
+	if len(cmds) == 0 {
+		return
+	}
+	fmt.Fprintln(ios.ErrOut, "\nNext:")
+	for i, c := range cmds {
+		if i == maxNextHints {
+			fmt.Fprintf(ios.ErrOut, "  and %d more\n", len(cmds)-maxNextHints)
+			break
+		}
+		fmt.Fprintf(ios.ErrOut, "  %s\n", c)
+	}
+}
+
 // renderReport prints the rows (and, once, any keys the server returned) and
 // then turns a failed row into the command's error. In JSON mode the rows
 // envelope is the only document on stdout, so the failure is marked rendered
 // instead of writing a second envelope. Keys go to keysFile when given, and
-// are withheld when stdout is not a terminal.
-func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Report, keysFile string) error {
+// are withheld when stdout is not a terminal. With hints, a successful run
+// ends with the show commands for what it wrote.
+func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Report, keysFile string, hints bool) error {
 	failure := firstFailure(rep)
 	withheld, keysErr := withholdKeys(ios, rep.Keys, keysFile)
 	switch {
@@ -262,6 +332,10 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil, DryRun: rep.DryRun}
 		for _, r := range rep.Rows {
 			j := rowJSON{Kind: r.Kind, Name: r.Name, Project: r.Project, Owner: r.Owner, Action: string(r.Action), Detail: r.Detail}
+			// As in the text output, a failed run gets no hints.
+			if hints && failure == nil {
+				j.Next = nextCommand(r, rep.DryRun)
+			}
 			if r.Err != nil {
 				j.Error = r.Err.Error()
 			}
@@ -309,6 +383,9 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 	}
 	if failure != nil {
 		return render.Error(ios, scope, failure)
+	}
+	if hints {
+		printNextHints(ios, rep)
 	}
 	return nil
 }
