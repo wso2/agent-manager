@@ -40,7 +40,7 @@ func (r ApiCreateModelRequest) Execute() (*ModelDocument, *http.Response, error)
 /*
 CreateModel Create a Model
 
-Create a Model; metadata.name is its handle. Its targets name the organization's LLM providers, and its endpoints the model endpoints that serve it (the built-in `openai` when it names none). Nothing is deployed: the AI Gateway places it on gateways (PUT /models/{modelId}/gateway-config), and needs neither a gateway nor the module to create it.
+Create a Model; metadata.name is its handle. Its targets name the organization's LLM providers, and its endpoints the model endpoints that serve it. When spec.endpoints is omitted or empty, the built-in `openai` serves it; a nonempty list is kept as given. Nothing is deployed: the AI Gateway places it on gateways (PUT /models/{modelId}/gateway-config), and needs neither a gateway nor the module to create it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateModelRequest
@@ -658,7 +658,7 @@ func (r ApiDeleteModelEndpointRequest) Execute() (*http.Response, error) {
 /*
 DeleteModelEndpoint Delete a model endpoint
 
-Delete a model endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, and for the built-in `openai`. The AI Gateway removes it from the gateways it is placed on afterwards.
+Delete a model endpoint. Deleting the built-in `openai` is refused with 400. An endpoint that Models still name is refused with 409 MODEL_ENDPOINT_IN_USE, as is one a module still uses. The AI Gateway removes it from the gateways it is placed on afterwards.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param endpointId Model endpoint handle (metadata.name)
@@ -765,7 +765,7 @@ func (a *ModelsAPIService) DeleteModelEndpointExecute(r ApiDeleteModelEndpointRe
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
+			var v ModelEndpointConflictResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -2751,7 +2751,7 @@ func (a *ModelsAPIService) UpdateModelEndpointExecute(r ApiUpdateModelEndpointRe
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
+			var v ModelEndpointConflictResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
@@ -2931,7 +2931,7 @@ func (a *ModelsAPIService) UpdateModelEndpointGatewayConfigExecute(r ApiUpdateMo
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
-			var v ErrorResponse
+			var v ModelEndpointConflictResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()

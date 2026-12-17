@@ -24,7 +24,7 @@ type ModelSpec struct {
 	Version     string  `json:"version"`
 	// The name clients send in `model`. Unique in the organization; case-sensitive.
 	ModelName string `json:"modelName"`
-	// Handles of the model endpoints that serve the Model. Defaults to [\"openai\"], the built-in one.
+	// Handles of the model endpoints that serve the Model. Omitted or empty, it is [\"openai\"], the built-in one.
 	Endpoints []string `json:"endpoints,omitempty"`
 	// The LLM providers that serve the Model, each with the model name it knows. The first is the default.
 	Targets []ModelTarget `json:"targets"`

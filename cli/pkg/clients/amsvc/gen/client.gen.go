@@ -15930,7 +15930,7 @@ func NewListModelsOnlyLLMProvidersRequest(server string) (*http.Request, error) 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/llm-providers/models-only")
+	operationPath := fmt.Sprintf("/llm-providers/models-only/handles")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -29447,7 +29447,7 @@ type DeleteModelEndpointResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
 	JSON500      *ErrorResponse
 }
 
@@ -29499,7 +29499,7 @@ type UpdateModelEndpointResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
 	JSON500      *ErrorResponse
 }
 
@@ -29686,7 +29686,7 @@ type UpdateModelEndpointGatewayConfigResp struct {
 	JSON401      *ErrorResponse
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -47696,7 +47696,7 @@ func ParseDeleteModelEndpointResp(rsp *http.Response) (*DeleteModelEndpointResp,
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
+		var dest ModelEndpointConflictResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -47804,7 +47804,7 @@ func ParseUpdateModelEndpointResp(rsp *http.Response) (*UpdateModelEndpointResp,
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
+		var dest ModelEndpointConflictResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -48217,7 +48217,7 @@ func ParseUpdateModelEndpointGatewayConfigResp(rsp *http.Response) (*UpdateModel
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
+		var dest ModelEndpointConflictResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

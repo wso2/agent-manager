@@ -5982,7 +5982,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /llm-providers/models-only:
+  /llm-providers/models-only/handles:
 
     get:
       x-amp-module: ai-gateway
@@ -9545,7 +9545,8 @@ paths:
       summary: Create a Model
       description: >-
         Create a Model; metadata.name is its handle. Its targets name the organization's LLM providers, and its
-        endpoints the model endpoints that serve it (the built-in `openai` when it names none). Nothing is deployed:
+        endpoints the model endpoints that serve it. When spec.endpoints is omitted or empty, the built-in `openai`
+        serves it; a nonempty list is kept as given. Nothing is deployed:
         the AI Gateway places it on gateways (PUT /models/{modelId}/gateway-config), and needs neither a gateway nor
         the module to create it.
       operationId: createModel
@@ -9913,7 +9914,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
         "500":
           description: Internal server error
           content:
@@ -9930,8 +9931,9 @@ paths:
         - Models
       summary: Delete a model endpoint
       description: >-
-        Delete a model endpoint. Refused with 409 MODEL_ENDPOINT_IN_USE while a Model names it, and for the built-in
-        `openai`. The AI Gateway removes it from the gateways it is placed on afterwards.
+        Delete a model endpoint. Deleting the built-in `openai` is refused with 400. An endpoint that Models still
+        name is refused with 409 MODEL_ENDPOINT_IN_USE, as is one a module still uses. The AI Gateway removes it from
+        the gateways it is placed on afterwards.
       operationId: deleteModelEndpoint
       responses:
         "204":
@@ -9959,7 +9961,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
         "500":
           description: Internal server error
           content:
@@ -10288,7 +10290,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
         "500":
           description: Internal server error
           content:
@@ -20194,7 +20196,7 @@ components:
           example: Chat Standard
         description:
           type: string
-          maxLength: 1000
+          maxLength: 512
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
@@ -20207,8 +20209,9 @@ components:
           example: chat-standard
         endpoints:
           type: array
-          description: Handles of the model endpoints that serve the Model. Defaults to ["openai"], the built-in one.
-          minItems: 1
+          description: >-
+            Handles of the model endpoints that serve the Model. Omitted or empty, it is ["openai"], the built-in
+            one.
           maxItems: 64
           uniqueItems: true
           items:
@@ -20348,7 +20351,7 @@ components:
           example: Partner Model Endpoint
         description:
           type: string
-          maxLength: 1000
+          maxLength: 512
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
@@ -20558,6 +20561,16 @@ components:
         url:
           type: string
           example: https://gw.example.com/openai/v1
+    ModelEndpointConflictResponse:
+      description: >-
+        A 409 about a model endpoint. For MODEL_ENDPOINT_IN_USE and MODEL_ENDPOINT_UNSERVABLE, additionalData.models
+        lists the Models concerned; other conflict codes carry the generic error shape.
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            additionalData:
+              $ref: "#/components/schemas/EndpointModels"
     EndpointModels:
       type: object
       description: >-
