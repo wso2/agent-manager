@@ -957,3 +957,66 @@ func TestEveryConnectionOfAPlaneGetsItsOrganizations(t *testing.T) {
 	assert.Equal(t, obsproto.KindKeySign, newer.next().Kind)
 	older.quiet("a key request goes to the newest connection only")
 }
+
+// TestPlaneRoutesRefuseACallerThatNamesNoOrganization: every plane route answers 400 without an organization.
+func TestPlaneRoutesRefuseACallerThatNamesNoOrganization(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	for name, call := range map[string]func() answer{
+		"get":        func() answer { return a.call(a.p.getPlane, "no-org", "", "") },
+		"connect":    func() answer { return a.call(a.p.connect, "no-org", connectBodyOf(orgA), "") },
+		"credential": func() answer { return a.call(a.p.newCredential, "no-org", "", "") },
+		"join code":  func() answer { return a.call(a.p.makeJoinCode, "no-org", "", "") },
+		"join":       func() answer { return a.call(a.p.join, "no-org", `{"code":"`+joinCodePrefix+`x"}`, "") },
+		"remove":     func() answer { return a.call(a.p.removeOrg, "no-org", "", orgB) },
+		"disconnect": func() answer { return a.call(a.p.disconnect, "no-org", "", "") },
+	} {
+		got := call()
+		assert.Equal(t, http.StatusBadRequest, got.code, name)
+		assert.Contains(t, got.body, "the caller names no organization", name)
+	}
+}
+
+// TestConnectRefusesAMissingOrOverlongAddress: each address is required and at most maxAddress long.
+func TestConnectRefusesAMissingOrOverlongAddress(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	body := func(otlp string) string {
+		return fmt.Sprintf(`{"name":"plane","otlpEndpoint":%q,"gatewayOtlpEndpoint":"https://gw.example.com:4319","queryUrl":"https://traces.example.com"}`, otlp)
+	}
+	got := a.call(a.p.connect, orgA, body(""), "")
+	assert.Equal(t, http.StatusBadRequest, got.code)
+	assert.Contains(t, got.body, "otlpEndpoint is required")
+	got = a.call(a.p.connect, orgA, body("https://"+strings.Repeat("a", maxAddress)+".example.com"), "")
+	assert.Equal(t, http.StatusBadRequest, got.code)
+	assert.Contains(t, got.body, fmt.Sprintf("otlpEndpoint is longer than %d characters", maxAddress))
+}
+
+// TestJoiningThePlaneTheOrganizationIsOnIsRefused: a second join of the same plane answers 409.
+func TestJoiningThePlaneTheOrganizationIsOnIsRefused(t *testing.T) {
+	a := planesOn(t, queueDB(t), &fakeCore{}, true)
+	_, credential := a.connectPlane(t, orgA)
+	drain(a.open(t, credential, "q-0"))
+	got := a.call(a.p.join, orgB, `{"code":"`+a.joinCode(t, orgA)+`"}`, "")
+	require.Equal(t, http.StatusOK, got.code, got.body)
+	got = a.call(a.p.join, orgB, `{"code":"`+a.joinCode(t, orgA)+`"}`, "")
+	assert.Equal(t, http.StatusConflict, got.code)
+	assert.Contains(t, got.body, "the organization is on this plane already")
+}
+
+// TestThePlaneViewShowsItsLastReport: a plane with no live connection shows when it last reported, and the report.
+func TestThePlaneViewShowsItsLastReport(t *testing.T) {
+	db := queueDB(t)
+	a := planesOn(t, db, &fakeCore{}, true)
+	planeID, _ := a.connectPlane(t, orgA)
+	reported, newest := time.Now().Add(-time.Minute).UTC().Truncate(time.Second), time.Now().Add(-2*time.Minute).UTC().Truncate(time.Second)
+	require.NoError(t, db.Model(&plane{}).Where("id = ?", planeID).Updates(map[string]any{
+		"store": "clickhouse", "store_reachable": false, "reported_at": reported, "newest_span": newest, "report_error": "the store didn't answer",
+	}).Error)
+	v := a.planeView(t, orgA)
+	require.NotNil(t, v.LastSeenAt)
+	assert.True(t, v.LastSeenAt.Equal(reported))
+	assert.False(t, v.Connected)
+	require.NotNil(t, v.Report)
+	require.NotNil(t, v.Report.NewestSpan)
+	assert.True(t, v.Report.NewestSpan.Equal(newest))
+	assert.Equal(t, "the store didn't answer", v.Report.Error)
+}
