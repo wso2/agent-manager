@@ -469,6 +469,29 @@ func with(body map[string]any, key string, value any) map[string]any {
 	return body
 }
 
+// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-query is over 1 MiB once each evaluator's
+// settings are filled in is refused, when it is made and when it is changed, and nothing of it is kept.
+func TestMonitorCopyIsAtMostOneMebibyte(t *testing.T) {
+	w := newEvalWorld(t)
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", with(judgeBody("Big"), "configSchema",
+		[]map[string]any{{"key": "rubric", "type": "string", "description": "", "required": false, "default": strings.Repeat("a", 25<<10)}}), nil))
+	evals := make([]map[string]any, maxMonitorEvaluators)
+	for i := range evals {
+		evals[i] = eval("big", fmt.Sprintf("Big %d", i), nil)
+	}
+
+	rec := w.raw(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("huge", evals...))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "at most 1 MiB with each evaluator's settings filled in")
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodGet, monitorURL("huge", ""), nil, nil), "the transaction was rolled back")
+
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", evals[:2]...), &m), "a normal monitor")
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"evaluators": evals}, nil))
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	assert.Len(t, m.Evaluators, 2, "the refused change kept nothing")
+}
+
 func TestMonitorLifecycle(t *testing.T) {
 	w := newEvalWorld(t)
 	acc := eval("accuracy", "Accuracy", nil)

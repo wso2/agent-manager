@@ -626,10 +626,10 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 	mu.Lock()
 	failing = true
 	mu.Unlock()
-	before := h.connected()
+	require.Eventually(t, func() bool { return h.connected() == 2 }, 5*time.Second, 10*time.Millisecond)
 	broken := h.connect(t, credential, "q-2", true)
 	assert.Equal(t, websocket.CloseInternalServerErr, broken.gone(), "a connection with no copy is closed, not kept")
-	assert.Equal(t, before, h.connected())
+	assert.Equal(t, 2, h.connected())
 }
 
 // TestChannelKeepsPlanesApart: a plane gets and confirms only its own messages.
@@ -695,6 +695,26 @@ func TestChannelClosesAConnectionItNoLongerTrusts(t *testing.T) {
 	mute := silent.connect(t, core.newCredential(QueryWorkload, ""), "q-0", false)
 	mute.fullCopy()
 	assert.Equal(t, websocket.CloseGoingAway, mute.gone(), "a plane that answers no ping")
+}
+
+// TestChannelKeepsAPlaneWhoseFullCopyIsSlow: a full copy that takes longer than the wait for a pong doesn't close a
+// plane that answers pings, since nothing reads its pongs while the copy is sent.
+func TestChannelKeepsAPlaneWhoseFullCopyIsSlow(t *testing.T) {
+	db := queueDB(t)
+	core := &fakeCore{}
+	h := startHub(t, db, core, func(h *hub) {
+		h.pingEvery, h.pongWait = 20*time.Millisecond, 200*time.Millisecond
+		h.addCopy("slow", func(_ context.Context, _ string, send func(any) error) error {
+			time.Sleep(500 * time.Millisecond)
+			return send(map[string]any{"slow": true})
+		})
+	})
+	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p.fullCopy()
+	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
+	assert.Equal(t, 1, h.connected(), "the plane answered every ping after the copy")
+	assert.Zero(t, p.closed)
 }
 
 // TestChannelLimitsHowOftenAPlaneConnects: over connectsPerMinute in a minute a plane is refused before any upgrade.

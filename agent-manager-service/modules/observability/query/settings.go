@@ -99,8 +99,12 @@ type judgeCopy struct {
 
 func (judgeCopy) TableName() string { return judgeCopiesTable }
 
-// errOlderCopy is a full copy read before changes the plane already holds.
-var errOlderCopy = errors.New("the full copy is older than the changes held; asking for a new one")
+var (
+	// errOlderCopy is a full copy read before changes the plane already holds.
+	errOlderCopy = errors.New("the full copy is older than the changes held; asking for a new one")
+	// errCopyOvertaken is a full copy during which another observability-query on the database kept a change.
+	errCopyOvertaken = errors.New("another observability-query kept a change during the full copy; asking for a new one")
+)
 
 // orgSettings are the settings of one organization that arrived so far in a full copy.
 type orgSettings struct {
@@ -113,7 +117,9 @@ type orgSettings struct {
 
 // fullCopy is a full copy while its pieces arrive.
 type fullCopy struct {
-	pieces int
+	// seq is the message number the copy was read at, and held the one the database held when it began.
+	seq, held int64
+	pieces    int
 	// waiting are the organizations whose settings have not all arrived, and whole those whose settings were replaced.
 	waiting map[string]*orgSettings
 	whole   map[string]bool
@@ -156,31 +162,44 @@ func setCopySeq(tx *gorm.DB, seq int64) error {
 }
 
 // BeginCopy starts a full copy read at message number seq. One older than the changes held is refused once, so the
-// channel opens again for a newer one. The copy's number is kept at once: a change at or before it that is still on
-// its way is then skipped, as the copy holds it.
+// channel opens again for a newer one. The copy's number is written when the copy ends.
 func (s *Settings) BeginCopy(ctx context.Context, seq int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.copying = nil
+	var held int64
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		held, err := lockCopy(tx)
-		if err != nil {
+		var err error
+		if held, err = lockCopy(tx); err != nil {
 			return err
 		}
 		if seq < held && !s.turnedBack {
 			return errOlderCopy
 		}
-		return setCopySeq(tx, seq)
+		return nil
 	})
 	s.turnedBack = errors.Is(err, errOlderCopy)
 	if err == nil {
-		s.copying = &fullCopy{waiting: map[string]*orgSettings{}, whole: map[string]bool{}}
+		s.copying = &fullCopy{seq: seq, held: held, waiting: map[string]*orgSettings{}, whole: map[string]bool{}}
 	}
 	return err
 }
 
+// lockCopyFor takes the copy's lock for the rest of tx and checks that no other observability-query kept a change since c began.
+func lockCopyFor(tx *gorm.DB, c *fullCopy) error {
+	held, err := lockCopy(tx)
+	switch {
+	case err != nil:
+		return err
+	case held != c.held:
+		return errCopyOvertaken
+	}
+	return nil
+}
+
 // CopyPiece takes one piece of the settings in a full copy. An organization's settings replace what the plane holds of
-// it once the piece that completes them arrived, in one transaction; until then the plane keeps what it holds.
+// it once the piece that completes them arrived, in one transaction; until then the plane keeps what it holds. A copy
+// during which another observability-query kept a change writes nothing more and is refused, so a new one is asked for.
 func (s *Settings) CopyPiece(ctx context.Context, piece json.RawMessage) error {
 	var p obsproto.Settings
 	if err := json.Unmarshal(piece, &p); err != nil {
@@ -212,7 +231,7 @@ func (s *Settings) CopyPiece(ctx context.Context, piece json.RawMessage) error {
 	}
 	now := s.now()
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := lockCopy(tx); err != nil {
+		if err := lockCopyFor(tx, c); err != nil {
 			return err
 		}
 		for _, orgID := range p.Complete {
@@ -223,6 +242,9 @@ func (s *Settings) CopyPiece(ctx context.Context, piece json.RawMessage) error {
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errCopyOvertaken) {
+			s.copying = nil
+		}
 		return err
 	}
 	for _, orgID := range p.Complete {
@@ -233,8 +255,9 @@ func (s *Settings) CopyPiece(ctx context.Context, piece json.RawMessage) error {
 	return nil
 }
 
-// EndCopy drops the settings of every organization the full copy did not hold. A copy that brought no settings, or
-// only a part of an organization's, is refused.
+// EndCopy drops the settings of every organization the full copy did not hold and records the copy's number. A copy
+// that brought no settings, only a part of an organization's, or during which another observability-query kept a
+// change, is refused.
 func (s *Settings) EndCopy(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -247,7 +270,7 @@ func (s *Settings) EndCopy(ctx context.Context) error {
 		return errors.New("amp-api's full copy ended before an organization's settings were whole")
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := lockCopy(tx); err != nil {
+		if err := lockCopyFor(tx, c); err != nil {
 			return err
 		}
 		for _, model := range []any{&evaluatorCopy{}, &monitorCopy{}, &judgeCopy{}} {
@@ -262,7 +285,7 @@ func (s *Settings) EndCopy(ctx context.Context) error {
 				}
 			}
 		}
-		return nil
+		return setCopySeq(tx, c.seq)
 	})
 	if err == nil {
 		s.log.InfoContext(ctx, "observability-query: kept amp-api's full copy of the evaluation settings", "organizations", len(c.whole))
@@ -319,12 +342,19 @@ func (s *Settings) replaceOrg(tx *gorm.DB, orgID string, o orgSettings, now time
 }
 
 // Changed keeps one setting as amp-api sent it, or drops it when it was deleted. A change numbered at or before the
-// copy is skipped: the copy already has it. When keeping it fails the channel is opened again, so a new full copy
-// brings it and no later change is kept before it.
+// one the database holds is skipped, and so is one at or before a full copy this observability-query is taking: the
+// copy has it. When keeping it fails the channel is opened again, so a new full copy brings it and no later change is
+// kept before it.
 func (s *Settings) Changed(ctx context.Context, msg obsproto.Message) error {
 	var c obsproto.SettingChanged
 	if !readBody(msg, &c) || !isUUID(c.OrgID) {
 		s.log.WarnContext(ctx, "observability-query: amp-api sent a setting change that is not readable; dropping it", "message", msg.ID)
+		return nil
+	}
+	s.mu.Lock()
+	copying := s.copying
+	s.mu.Unlock()
+	if copying != nil && msg.Seq <= copying.seq {
 		return nil
 	}
 	now := s.now()
@@ -376,8 +406,9 @@ func (s *Settings) apply(tx *gorm.DB, c obsproto.SettingChanged, now time.Time) 
 	return fmt.Errorf("a %q change without its setting", c.Setting)
 }
 
-// putMonitor keeps a monitor and sets when it runs next: a new one and one started again run from now, a stopped one
-// not at all, and a past one again when its window, sampling rate or evaluators changed. Any other keeps its time.
+// putMonitor keeps a monitor and sets when it runs next: a new one, one started again and a future one whose interval
+// got shorter run from now, a stopped one not at all, and a past one again when its window, sampling rate or
+// evaluators changed. Any other keeps its time.
 // One started again also keeps the time of the start, which no later window begins before. Stopping it fails its
 // waiting runs, so none starts after the stop.
 func (s *Settings) putMonitor(tx *gorm.DB, m obsproto.Monitor, now time.Time) error {
@@ -403,7 +434,8 @@ func (s *Settings) putMonitor(tx *gorm.DB, m obsproto.Monitor, now time.Time) er
 		row.NextRunAt = &now
 	case !held[0].Started:
 		row.NextRunAt, row.StartedAt = &now, &now
-	case row.Kind == monitorPast && !sameRun(held[0], row):
+	case row.Kind == monitorPast && !sameRun(held[0], row),
+		row.Kind == monitorFuture && shorter(row.IntervalMinutes, held[0].IntervalMinutes):
 		row.NextRunAt, row.StartedAt = &now, held[0].StartedAt
 	default:
 		row.NextRunAt, row.StartedAt = held[0].NextRunAt, held[0].StartedAt
@@ -425,6 +457,9 @@ func (s *Settings) AgentDeleted(ctx context.Context, msg obsproto.Message) error
 	}
 	return s.db.WithContext(ctx).Where("org_id = ? AND agent_id = ?", agent.OrgID, agent.AgentID).Delete(&monitorCopy{}).Error
 }
+
+// shorter reports whether interval a is set and shorter than b.
+func shorter(a, b *int) bool { return a != nil && b != nil && *a < *b }
 
 // sameRun reports whether a past monitor's run would score the same: the window, sampling rate and evaluators are unchanged.
 func sameRun(a, b monitorCopy) bool {

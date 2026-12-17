@@ -492,8 +492,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation runs", "runs, scores, alerts",
-     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; running them comes with its data plane."),
+    ("d_eval", "Evaluation alerts", "alerts",
+     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs, their totals and the scores live in observability-query's own database."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",

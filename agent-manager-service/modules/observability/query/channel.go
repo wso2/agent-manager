@@ -60,10 +60,16 @@ const (
 	maxWorkRetry = 5 * time.Minute
 )
 
-// errNotConnected is a message that couldn't be sent because the channel is closed.
-var errNotConnected = errors.New("not connected to amp-api")
+var (
+	// errNotConnected is a message that couldn't be sent because the channel is closed.
+	errNotConnected = errors.New("not connected to amp-api")
+	// errLeaveWaiting is a handler's answer for a message this observability-query can't do yet: it is neither
+	// confirmed nor tried again, so it waits in amp-api and comes again on the next connection.
+	errLeaveWaiting = errors.New("the message is left waiting in amp-api")
+)
 
-// Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later.
+// Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later, and
+// errLeaveWaiting leaves it to amp-api to send again on the next connection.
 type Handler func(ctx context.Context, msg obsproto.Message) error
 
 // CopyHandler replaces what the plane holds of one part of the full copy, which amp-api sends in pieces.
@@ -405,6 +411,13 @@ func (c *Channel) finished(id string) {
 	_ = c.send(obsproto.Message{ID: id, Kind: obsproto.KindConfirm})
 }
 
+// forget drops a message's ID unconfirmed, so it is handled again when amp-api sends it again.
+func (c *Channel) forget(id string) {
+	c.mu.Lock()
+	delete(c.handled, id)
+	c.mu.Unlock()
+}
+
 // Send sends amp-api a message that asks for no confirmation.
 func (c *Channel) Send(kind string, body any) error {
 	raw, err := json.Marshal(body)
@@ -499,6 +512,8 @@ func (w *worker) run(ctx context.Context, c *Channel) {
 		switch {
 		case ctx.Err() != nil:
 			return
+		case errors.Is(err, errLeaveWaiting):
+			c.forget(j.msg.ID)
 		case err != nil:
 			j.failures++
 			wait := c.workRetry(j.failures)
