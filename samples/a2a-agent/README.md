@@ -68,7 +68,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
    click **Create**.
 3. Open the project, click **New agent**, enter the name
    `A2A Notes Agent` and click **Register**.
-4. The **Setup Agent** panel opens with an API key already generated. Copy it
+4. The **Configure instrumentation** panel opens with an API key already generated. Copy it
    as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is
    valid, pick another **Token Duration** and click **Regenerate**.
 
@@ -92,7 +92,7 @@ can read them. To run it without tracing, leave out `amp-instrument` and the two
 
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with
 `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
-the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector
+the agent's **Configure instrumentation** panel shows; otherwise an OpenTelemetry collector
 you run. See [Traces](../../docs/platform/observability.md).
 
 Tracing works with this agent only because `requirements.txt` pins `a2a-sdk`
