@@ -1083,6 +1083,8 @@ describe("TracesComponent export warning", () => {
     ...extra,
   });
   const clickExport = () => fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  // The export only reads the list's length, so one placeholder trace stands in.
+  const oneTrace = [{ traceId: "trace-ok" }] as TraceExportResponse["traces"];
 
   beforeEach(() => {
     exportTraces.mockReset();
@@ -1283,7 +1285,7 @@ describe("TracesComponent export warning", () => {
 
   it("says how many traces couldn't be read, without filters", async () => {
     exportTraces.mockResolvedValue(
-      exportResponse({ failedTraceIds: ["trace-1", "trace-2", "trace-3"] }),
+      exportResponse({ traces: oneTrace, failedTraceIds: ["trace-1", "trace-2", "trace-3"] }),
     );
     renderPage();
 
@@ -1294,7 +1296,9 @@ describe("TracesComponent export warning", () => {
   });
 
   it("says one trace couldn't be read in the singular", async () => {
-    exportTraces.mockResolvedValue(exportResponse({ failedTraceIds: ["trace-1"] }));
+    exportTraces.mockResolvedValue(
+      exportResponse({ traces: oneTrace, failedTraceIds: ["trace-1"] }),
+    );
     renderPage("?status=error");
 
     clickExport();
@@ -1311,6 +1315,7 @@ describe("TracesComponent export warning", () => {
       exportResponse({
         truncated: true,
         spansTruncated: true,
+        traces: oneTrace,
         failedTraceIds: ["trace-1", "trace-2", "trace-3"],
       }),
     );
@@ -1327,6 +1332,7 @@ describe("TracesComponent export warning", () => {
       exportResponse({
         truncated: true,
         lookedBackTo: LOOKED_BACK_TO,
+        traces: oneTrace,
         failedTraceIds: ["trace-1", "trace-2", "trace-3"],
       }),
     );
@@ -1346,6 +1352,50 @@ describe("TracesComponent export warning", () => {
 
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("downloads an empty file when nothing matched and nothing failed", async () => {
+    exportTraces.mockResolvedValue(exportResponse());
+    renderPage();
+
+    clickExport();
+
+    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      failedTraceIds: ["trace-1", "trace-2", "trace-3"],
+      text: "3 traces can't be exported because they have no root span, so no file was downloaded.",
+    },
+    {
+      failedTraceIds: ["trace-1"],
+      text: "1 trace can't be exported because it has no root span, so no file was downloaded.",
+    },
+  ])("downloads nothing when every unfiltered trace failed: $text", async ({ failedTraceIds, text }) => {
+    exportTraces.mockResolvedValue(exportResponse({ failedTraceIds }));
+    renderPage();
+
+    clickExport();
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Export again to retry/)).not.toBeInTheDocument();
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("downloads nothing when every filtered trace failed, without naming a cause", async () => {
+    exportTraces.mockResolvedValue(
+      exportResponse({ failedTraceIds: ["trace-1", "trace-2", "trace-3"] }),
+    );
+    renderPage("?status=error");
+
+    clickExport();
+
+    expect(
+      await screen.findByText("3 traces couldn't be exported, so no file was downloaded."),
+    ).toBeInTheDocument();
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 });
 
