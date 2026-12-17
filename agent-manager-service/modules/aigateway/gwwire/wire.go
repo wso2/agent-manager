@@ -20,6 +20,7 @@ package gwwire
 
 import (
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/wire"
@@ -91,6 +92,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewProjectNamer,
 	ProvideMCPProxyService,
 	gwsvc.NewAgentCatalog,
+	ProvidePolicyHubClient,
 	gwsvc.NewIdentityDirectory,
 	gwsvc.NewSubscriptionPlans,
 	gwsvc.NewSubscriptionArtifacts,
@@ -181,6 +183,12 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 
 // ProvideManagedResources is the module's managed-resources API, which the core binds to the module.
 func ProvideManagedResources(core modkit.CoreAPI) modkit.ManagedResources { return core.Managed() }
+
+// ProvidePolicyHubClient builds the cached public policy hub client. An empty
+// base URL (POLICY_HUB_BASE_URL=none) disables the hub.
+func ProvidePolicyHubClient(s gwconfig.Settings) gwsvc.PolicyHubClient {
+	return gwsvc.NewPolicyHubClient(s.PolicyHub.BaseURL, 10*time.Minute, 3*time.Second, &http.Client{})
+}
 
 // ProvideGatewayManifestCacheBackend builds the gateway-manifest cache backend the settings select (gwconfig.Load
 // has refused any other). Not part of the wire provider sets: the cache is a package-level backend (see
@@ -320,10 +328,10 @@ func ProvideLLMProviderService(
 	db *gorm.DB, providerRepo gwrepo.LLMProviderRepository, proxyRepo gwrepo.LLMProxyRepository,
 	artifactRepo gwrepo.ArtifactRepository, gatewayRepo gwrepo.GatewayRepository,
 	deploymentRepo gwrepo.DeploymentRepository, agentMappingRepo gwrepo.EnvAgentModelMappingRepository,
-	apiKeyService *gwsvc.LLMProviderAPIKeyService, guard *gwsvc.ImportGuard,
+	apiKeyService *gwsvc.LLMProviderAPIKeyService, policyHub gwsvc.PolicyHubClient, guard *gwsvc.ImportGuard,
 ) *gwsvc.LLMProviderService {
 	return gwsvc.NewLLMProviderService(db, providerRepo, proxyRepo, artifactRepo, gatewayRepo, deploymentRepo,
-		agentMappingRepo, apiKeyService).WithImportGuard(guard)
+		agentMappingRepo, apiKeyService, policyHub).WithImportGuard(guard)
 }
 
 // ProvideArtifactImportService builds the import service, which syncs the proxies over a provider an import changes.
@@ -375,11 +383,12 @@ func ProvideMCPProxyService(
 	envMCPMappingRepo gwrepo.EnvAgentMCPMappingRepository, agentConfigRepo gwrepo.AgentConfigurationRepository,
 	events *gwsvc.GatewayEventsService, apiKeyRepo gwrepo.APIKeyRepository, logger *slog.Logger, secrets modkit.Secrets,
 	scopeRepo gwrepo.MCPProxyScopeRepository, resolver identityv1.Directory, core *reconcile.Core,
-	kind *gwsvc.MCPProxyKind, ocClient modkit.CoreAPI, plans *gwsvc.SubscriptionPlans, guard *gwsvc.ImportGuard,
+	kind *gwsvc.MCPProxyKind, ocClient modkit.CoreAPI, plans *gwsvc.SubscriptionPlans,
+	policyHub gwsvc.PolicyHubClient, guard *gwsvc.ImportGuard,
 ) *gwsvc.MCPProxyService {
 	return gwsvc.NewMCPProxyService(db, repo, endpointRepo, deploymentRepo, gatewayRepo, envMCPMappingRepo,
-		agentConfigRepo, events, apiKeyRepo, logger, secrets, scopeRepo, resolver, core, kind, ocClient, plans).
-		WithImportGuard(guard)
+		agentConfigRepo, events, apiKeyRepo, logger, secrets, scopeRepo, resolver, core, kind, ocClient, plans,
+		policyHub).WithImportGuard(guard)
 }
 
 // ProvidePlatformGatewayService makes each new gateway-environment mapping place the environment's artifacts, and

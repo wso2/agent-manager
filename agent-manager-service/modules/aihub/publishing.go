@@ -858,7 +858,7 @@ func (s *publishingService) portalError(ctx context.Context, orgID string, porta
 		}
 		return fmt.Errorf("%w: %s", ErrPortalRejected, reason)
 	case portalclient.FailureUnauthorized:
-		return fmt.Errorf("%w: it refused the portal access key", ErrPortalUnavailable)
+		return fmt.Errorf("%w: it refused the access key", ErrPortalUnavailable)
 	case portalclient.FailureTLS:
 		return fmt.Errorf("%w: its TLS certificate is not trusted", ErrPortalUnavailable)
 	default:

@@ -85,7 +85,6 @@ export function apiClientMock() {
     useRevokeModelEndpointAPIKey: () => api.revokeKey,
     useListAllLLMProviders: () => query({ providers: [] }),
     useModelPoliciesCatalog: () => query({ count: 0, data: [] }),
-    useGuardrailPolicyDefinition: () => query(),
     filterGuardrailPolicies: (policies: unknown[]) => policies,
   };
 }

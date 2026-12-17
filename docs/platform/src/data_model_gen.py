@@ -458,7 +458,8 @@ card("sub", "events", RX, EY, ECW, "Event subscription", "event_subscriptions",
      rel="Deleted with its agent.")
 card("dest", "events", RX + ESP, EY, ECW, "Event destination", "event_destinations",
      "A webhook or other target for events.",
-     [("name", "unique per org"), ("kind", ""), ("config", "JSON"), ("availability", "all | org | projects")],
+     [("handle", "unique per org"), ("name", "unique per org"), ("kind", ""), ("config", "JSON"),
+      ("availability", "all | org | projects")],
      chips=["secret"])
 card("delivery", "events", RX + 2 * ESP, EY, ECW, "Event delivery", "event_deliveries, event_delivery_subscriptions",
      "One event sent to one destination, with retries. Outlives deleted agents.",

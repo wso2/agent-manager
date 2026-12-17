@@ -399,9 +399,9 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 	ouID := modkit.OrgID(r.Context())
 	providerID := r.URL.Query().Get("providerId")
 
-	log.Info("ListAvailableLLMPolicies: starting", "ouID", ouID, "providerID", providerID)
+	log.Debug("ListAvailableLLMPolicies: starting", "ouID", ouID, "providerID", providerID)
 
-	var resp *gwmodels.LLMPolicyAvailabilityResponse
+	var resp *gwmodels.PolicyCatalogResponse
 	var err error
 	switch r.URL.Query().Get("for") {
 	case "":
@@ -427,7 +427,7 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 		return
 	}
 
-	log.Info("ListAvailableLLMPolicies: completed", "ouID", ouID, "count", resp.Count)
+	log.Debug("ListAvailableLLMPolicies: completed", "ouID", ouID, "count", resp.Count)
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 

@@ -16,8 +16,14 @@
  * under the License.
  */
 
-import React, { useState, useCallback, useEffect, useMemo } from "react";
-import { Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { Alert, Box, Button, Stack, Typography } from "@wso2/oxygen-ui";
 import {
   AnyOfBranch,
   ParameterSchema,
@@ -239,6 +245,24 @@ function isLevelOneValid(
   return true;
 }
 
+/**
+ * Draft values a schema change cannot carry over: top-level fields the previous
+ * schema had and the new one dropped. They are set aside, not silently lost.
+ */
+function droppedFieldValues(
+  previous: ParameterSchema,
+  next: ParameterSchema,
+  values: ParameterValues,
+): ParameterValues {
+  const dropped: ParameterValues = {};
+  Object.keys(previous.properties ?? {}).forEach((key) => {
+    if (next.properties?.[key] === undefined && hasMeaningfulValue(values[key])) {
+      dropped[key] = values[key];
+    }
+  });
+  return dropped;
+}
+
 interface PolicyParameterEditorProps {
   policyDefinition: PolicyDefinition;
   policyDisplayName?: string;
@@ -247,6 +271,8 @@ interface PolicyParameterEditorProps {
   onSubmit: (values: ParameterValues) => void;
   isEditMode?: boolean;
   disabled?: boolean;
+  /** Disables only the submit button; the form stays editable. */
+  submitDisabled?: boolean;
   /** Reports whether the values differ from their initial/existing ones. */
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -259,6 +285,7 @@ const PolicyParameterEditor: React.FC<PolicyParameterEditorProps> = ({
   onSubmit,
   isEditMode = false,
   disabled = false,
+  submitDisabled = false,
   onDirtyChange,
 }) => {
   const { name, description, parameters } = policyDefinition;
@@ -269,14 +296,6 @@ const PolicyParameterEditor: React.FC<PolicyParameterEditorProps> = ({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const initialValuesJson = useMemo(
-    () => JSON.stringify(initializeDefaultValues(parameters, existingValues)),
-    [parameters, existingValues],
-  );
-  const isDirty = JSON.stringify(values) !== initialValuesJson;
-  useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
   // Unmounting drops the values, so stop reporting them as unsaved.
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
@@ -285,11 +304,69 @@ const PolicyParameterEditor: React.FC<PolicyParameterEditorProps> = ({
     [parameters, values],
   );
 
+  // Draft values a schema change could not carry over. Saving waits until the
+  // user has seen and discarded them.
+  const [unreconciled, setUnreconciled] = useState<ParameterValues>({});
+  const hasUnreconciled = Object.keys(unreconciled).length > 0;
+
+  // The values the form started from, less any set aside: those are no longer
+  // in the form, and whether they were edited is tracked on its own below.
+  const initialValuesJson = useMemo(() => {
+    const initial = initializeDefaultValues(parameters, existingValues);
+    Object.keys(unreconciled).forEach((key) => delete initial[key]);
+    return JSON.stringify(initial);
+  }, [parameters, existingValues, unreconciled]);
+  const isDirty = JSON.stringify(values) !== initialValuesJson;
+  // Whether any set-aside value differs from its baseline (the saved setting,
+  // or the default): those are unsaved, so closing would lose the user's
+  // input and the drawer asks first until they are discarded. A default or
+  // saved value set aside by a refresh leaves an untouched form clean.
+  const [unreconciledEdited, setUnreconciledEdited] = useState(false);
+  useEffect(() => {
+    onDirtyChange?.(isDirty || unreconciledEdited);
+  }, [isDirty, unreconciledEdited, onDirtyChange]);
+
+  const discardUnreconciled = useCallback(() => {
+    setUnreconciled({});
+    setUnreconciledEdited(false);
+  }, []);
+
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
+  const parametersRef = useRef(parameters);
+  const existingValuesRef = useRef(existingValues);
+  existingValuesRef.current = existingValues;
+
+  // A schema change (e.g. the gateway reported a new definition while the form
+  // is open) keeps the draft: every value whose field still exists is carried
+  // over and checked against the new schema's rules, new fields get their
+  // defaults, and values of dropped fields are set aside for the user.
+  useEffect(() => {
+    const previous = parametersRef.current;
+    if (previous === parameters) return;
+    parametersRef.current = parameters;
+    if (JSON.stringify(previous) === JSON.stringify(parameters)) return;
+    const draft = valuesRef.current;
+    const dropped = droppedFieldValues(previous, parameters, draft);
+    const baseline = initializeDefaultValues(previous, existingValuesRef.current);
+    const edited = Object.keys(dropped).some(
+      (key) => JSON.stringify(dropped[key]) !== JSON.stringify(baseline[key]),
+    );
+    const kept = { ...draft };
+    Object.keys(dropped).forEach((key) => delete kept[key]);
+    setValues(initializeDefaultValues(parameters, kept));
+    setUnreconciled((prev) => ({ ...prev, ...dropped }));
+    if (edited) setUnreconciledEdited(true);
+    setErrors({});
+  }, [parameters]);
+
+  // New saved settings (not a schema change) replace the draft.
   useEffect(() => {
     if (existingValues) {
-      setValues(initializeDefaultValues(parameters, existingValues));
+      setValues(initializeDefaultValues(parametersRef.current, existingValues));
+      discardUnreconciled();
     }
-  }, [existingValues, parameters]);
+  }, [existingValues, discardUnreconciled]);
 
   const handleChange = useCallback((path: string, value: unknown) => {
     setValues((prev) => setValueByPath(prev, path, value));
@@ -351,6 +428,33 @@ const PolicyParameterEditor: React.FC<PolicyParameterEditorProps> = ({
         {description && <TruncatedDescription text={description} />}
       </Box>
 
+      {hasUnreconciled && (
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={discardUnreconciled}
+            >
+              Discard
+            </Button>
+          }
+        >
+          <Typography variant="body2">
+            This policy&apos;s settings changed on the gateway. These values no
+            longer match a setting and will not be saved; discard them to
+            continue.
+          </Typography>
+          <Box
+            component="pre"
+            sx={{ m: 0, mt: 1, whiteSpace: "pre-wrap", fontFamily: "monospace" }}
+          >
+            {JSON.stringify(unreconciled, null, 2)}
+          </Box>
+        </Alert>
+      )}
+
       <SchemaTree
         schema={parameters}
         values={values}
@@ -369,7 +473,9 @@ const PolicyParameterEditor: React.FC<PolicyParameterEditorProps> = ({
           variant="contained"
           color="primary"
           onClick={handleSubmit}
-          disabled={disabled || !levelOneValid}
+          disabled={
+            disabled || submitDisabled || !levelOneValid || hasUnreconciled
+          }
           startIcon={isEditMode ? undefined : <Plus size={16} />}
         >
           {isEditMode ? "Save" : "Add"}

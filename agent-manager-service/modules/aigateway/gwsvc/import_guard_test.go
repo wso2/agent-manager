@@ -223,7 +223,7 @@ func TestGuardListFailureLeavesTheImport(t *testing.T) {
 
 func TestRequireEditableLoaded(t *testing.T) {
 	f := newGuardFixture(t)
-	svc := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil).WithImportGuard(f.guard)
+	svc := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil, nil).WithImportGuard(f.guard)
 	imported, _, _ := f.importedProvider(t, "imported", true)
 	detached, _, p := f.importedProvider(t, "detached", false)
 	ctx := context.Background()

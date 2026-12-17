@@ -230,9 +230,9 @@ func TestGuardrailUpdateErrors(t *testing.T) {
 // guardrails: the service gives an empty catalog, not the org's.
 type noGuardrailGatewaysMock struct{ policiesMock }
 
-func (m noGuardrailGatewaysMock) ListDeployableLLMGuardrails(_ context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	m.recordCall("ListDeployableLLMGuardrails", ouID, providerID)
-	return &gwmodels.LLMPolicyAvailabilityResponse{}, nil
+func (m noGuardrailGatewaysMock) ListLLMGuardrails(_ context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
+	m.recordCall("ListLLMGuardrails", ouID, providerID)
+	return &gwmodels.PolicyCatalogResponse{AvailabilityKnown: true, AvailabilityScope: gwmodels.PolicyAvailabilityScopeDeployed}, nil
 }
 
 // A guardrail the gateways do not report, or a gateway policy that is not a
@@ -247,6 +247,7 @@ func TestAddGuardrailMustBeOneTheGatewaysReport(t *testing.T) {
 		"non-guardrail policy":    {map[string]any{"name": "jwt-auth", "version": "v1"}, "jwt-auth is a gateway policy, not a guardrail"},
 		"reported, not guardrail": {map[string]any{"name": "cors", "version": "v1"}, "cors is a gateway policy, not a guardrail"},
 		"unavailable version":     {map[string]any{"name": "word-count", "version": "v9"}, "word-count version v9 is not available"},
+		"not installed":           {map[string]any{"name": testNotInstalledGuardrail, "version": "v1"}, `no guardrail named "` + testNotInstalledGuardrail + `"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			failed, text, saved := callGuardrailTool(t, nil, "add_llm_provider_guardrails", map[string]any{"guardrails": []any{tc.guardrail}})
@@ -259,7 +260,7 @@ func TestAddGuardrailMustBeOneTheGatewaysReport(t *testing.T) {
 		})
 	}
 
-	t.Run("checked against the provider's deployable catalog", func(t *testing.T) {
+	t.Run("checked against the provider's catalog only", func(t *testing.T) {
 		mock := policiesMock{MockToolsetHandler: NewMockToolsetHandler()}
 		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
 		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
@@ -269,9 +270,9 @@ func TestAddGuardrailMustBeOneTheGatewaysReport(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("a guardrail in the catalog should be accepted: err=%v %+v", err, res.Content)
 		}
-		calls := mock.calls["ListDeployableLLMGuardrails"]
-		if len(calls) != 1 || calls[0].([]interface{})[1] != testProviderID || len(mock.calls["ListLLMGuardrails"]) != 0 {
-			t.Errorf("looked up %v and %v, want one deployable lookup for the provider", calls, mock.calls["ListLLMGuardrails"])
+		calls := mock.calls["ListLLMGuardrails"]
+		if len(calls) != 1 || calls[0].([]interface{})[1] != testProviderID {
+			t.Errorf("looked up %v, want one lookup for the provider", calls)
 		}
 	})
 
@@ -517,4 +518,207 @@ func TestGuardrailOutputLeavesOutNonGuardrails(t *testing.T) {
 	if len(saved) != 1 || saved[0].Name != "cors" {
 		t.Errorf("saved %+v, want cors kept on the provider", saved)
 	}
+}
+
+// patchVersionMock reports word-count at a patch version, as a gateway does: the catalog lists one installed
+// version per name.
+type patchVersionMock struct{ policiesMock }
+
+func (m patchVersionMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
+	resp, err := m.MockToolsetHandler.ListLLMGuardrails(ctx, ouID, providerID)
+	for i := range resp.List {
+		if resp.List[i].Name == "word-count" {
+			resp.List[i].Version = "v1.0.2"
+		}
+	}
+	return resp, err
+}
+
+// The catalog carries one installed version per guardrail, so a request for another version of the same major is
+// accepted; a different major, or a not-installed guardrail, is still refused.
+func TestAddGuardrailAcceptsSameMajorVersion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		version string
+		refused bool
+	}{
+		"exact":             {"v1.0.2", false},
+		"major only":        {"v1", false},
+		"newer minor":       {"v1.3.0", false},
+		"no v prefix":       {"1.1.0", false},
+		"upper case prefix": {"V1", false},
+		"other major":       {"v2", true},
+		"other major full":  {"v2.0.0", true},
+		"prefix lookalike":  {"v10", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := patchVersionMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+			session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+				"provider_id": testProviderID,
+				"guardrails":  []any{map[string]any{"name": "word-count", "version": tc.version}},
+			}})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if res.IsError != tc.refused {
+				t.Fatalf("version %s: refused=%v, want %v: %+v", tc.version, res.IsError, tc.refused, res.Content)
+			}
+			if tc.refused {
+				text := res.Content[0].(*gomcp.TextContent).Text
+				if !strings.Contains(text, "is not available") || !strings.Contains(text, "v1.0.2") {
+					t.Errorf("refusal should name the available version: %s", text)
+				}
+			}
+		})
+	}
+
+	t.Run("not installed stays refused at any version", func(t *testing.T) {
+		mock := patchVersionMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+			"provider_id": testProviderID,
+			"guardrails":  []any{map[string]any{"name": testNotInstalledGuardrail, "version": "v1"}},
+		}})
+		if err != nil || !res.IsError {
+			t.Fatalf("a not-installed guardrail must be refused: err=%v %+v", err, res.Content)
+		}
+	})
+}
+
+// unknownAvailabilityMock serves a catalog where no gateway has reported its policies: every row is not_installed
+// and the response says installation is unknown.
+type unknownAvailabilityMock struct {
+	policiesMock
+	// readFailed: availability is unknown because a gateway's manifest could not be read.
+	readFailed bool
+	// schemaless: rows carry no parameter schema, as policy hub entries do.
+	schemaless bool
+}
+
+func (m unknownAvailabilityMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
+	resp, err := m.MockToolsetHandler.ListLLMGuardrails(ctx, ouID, providerID)
+	resp.AvailabilityKnown = false
+	resp.ManifestReadFailed = m.readFailed
+	for i := range resp.List {
+		resp.List[i].Status = gwmodels.PolicyCatalogStatusNotInstalled
+		if m.schemaless {
+			resp.List[i].Parameters = nil
+		}
+	}
+	return resp, err
+}
+
+// readFailedProviderMock fails the provider's own manifest read and lists nothing for it, while the org-wide
+// catalog reads fine.
+type readFailedProviderMock struct{ policiesMock }
+
+func (m readFailedProviderMock) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
+	if providerID != "" {
+		return &gwmodels.PolicyCatalogResponse{List: []gwmodels.PolicyCatalogItem{}, ManifestReadFailed: true}, nil
+	}
+	return m.MockToolsetHandler.ListLLMGuardrails(ctx, ouID, providerID)
+}
+
+// A failed read on the provider's own gateways refuses the guardrail even though the org-wide catalog would list it.
+func TestAddGuardrailRefusedWhenProviderManifestReadFails(t *testing.T) {
+	mock := readFailedProviderMock{policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+	session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+	res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+		"provider_id": testProviderID, "guardrails": []any{map[string]any{"name": "word-count", "version": "v1"}},
+	}})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError {
+		t.Fatalf("want a refusal, got %+v", res.Content)
+	}
+	if len(mock.calls["UpdateLLMProviderGuardrails"]) != 0 {
+		t.Errorf("guardrail must not be saved")
+	}
+}
+
+// When no gateway has reported yet, a not-installed catalog guardrail is accepted (the major version must still
+// match, its params must match its schema, and non-guardrail policies are still refused), and the guardrail list
+// says availability is unknown.
+func TestGuardrailsWhenAvailabilityUnknown(t *testing.T) {
+	newSession := func() (*testSession, unknownAvailabilityMock) {
+		mock := unknownAvailabilityMock{policiesMock: policiesMock{MockToolsetHandler: NewMockToolsetHandler()}}
+		return setupTestServerWithToolsets(t, &Tools{LLMProviders: mock}), mock
+	}
+	add := func(session *testSession, g map[string]any) *gomcp.CallToolResult {
+		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "add_llm_provider_guardrails", Arguments: map[string]any{
+			"provider_id": testProviderID, "guardrails": []any{g},
+		}})
+		if err != nil {
+			t.Fatalf("CallTool: %v", err)
+		}
+		return res
+	}
+
+	t.Run("accepts a catalog guardrail whatever its status", func(t *testing.T) {
+		session, mock := newSession()
+		if res := add(session, map[string]any{"name": "word-count", "version": "v1"}); res.IsError {
+			t.Fatalf("want accepted, got %+v", res.Content)
+		}
+		if len(mock.calls["UpdateLLMProviderGuardrails"]) != 1 {
+			t.Errorf("guardrail was not saved")
+		}
+	})
+
+	t.Run("refuses every guardrail when a gateway's manifest could not be read", func(t *testing.T) {
+		mock := unknownAvailabilityMock{policiesMock: policiesMock{MockToolsetHandler: NewMockToolsetHandler()}, readFailed: true}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res := add(session, map[string]any{"name": "word-count", "version": "v1"})
+		if !res.IsError {
+			t.Fatalf("want a refusal, got %+v", res.Content)
+		}
+		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, "Try again") {
+			t.Errorf("the refusal should say to retry: %s", text)
+		}
+		if len(mock.calls["UpdateLLMProviderGuardrails"]) != 0 {
+			t.Errorf("guardrail must not be saved")
+		}
+	})
+
+	t.Run("refuses a guardrail with no schema to check its params against", func(t *testing.T) {
+		mock := unknownAvailabilityMock{policiesMock: policiesMock{MockToolsetHandler: NewMockToolsetHandler()}, schemaless: true}
+		session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+		res := add(session, map[string]any{"name": "word-count", "version": "v1"})
+		if !res.IsError {
+			t.Fatalf("want a refusal, got %+v", res.Content)
+		}
+		if text := res.Content[0].(*gomcp.TextContent).Text; !strings.Contains(text, "once a gateway has connected") {
+			t.Errorf("the refusal should say when to retry: %s", text)
+		}
+		if len(mock.calls["UpdateLLMProviderGuardrails"]) != 0 {
+			t.Errorf("guardrail must not be saved")
+		}
+	})
+
+	t.Run("still refuses a different major, an unknown name and a non-guardrail", func(t *testing.T) {
+		session, _ := newSession()
+		for name, g := range map[string]map[string]any{
+			"other major":   {"name": "word-count", "version": "v9"},
+			"unknown name":  {"name": "pii-maskin", "version": "v1"},
+			"non-guardrail": {"name": "cors", "version": "v1"},
+		} {
+			if res := add(session, g); !res.IsError {
+				t.Errorf("%s: want a refusal", name)
+			}
+		}
+	})
+
+	t.Run("list does not filter by status and flags the unknown availability", func(t *testing.T) {
+		session, _ := newSession()
+		res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: "list_llm_guardrails", Arguments: map[string]any{}})
+		if err != nil || res.IsError {
+			t.Fatalf("CallTool: %v %+v", err, res.Content)
+		}
+		text := res.Content[0].(*gomcp.TextContent).Text
+		for _, want := range []string{"word-count", testNotInstalledGuardrail, `"availability_known":false`, "not known which are installed"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("list should contain %q: %s", want, text)
+			}
+		}
+	})
 }

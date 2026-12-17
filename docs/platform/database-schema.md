@@ -602,7 +602,7 @@ One row per agent per environment each, unique (agent_id, environment_id), remov
 
 Today: `event_destinations`, `event_subscriptions`, `event_deliveries`, `event_outbox` (migrations 056-058). Lists stored as JSON today become child tables because the dispatcher and screens filter on them.
 
-- `event_destinations`: id, org_id, name (unique per org), description, kind, config JSON, `secret_id` → secrets (was `secret_encrypted`), availability (all | org | projects, CHECK), created_by, timestamps.
+- `event_destinations`: id, org_id, handle (unique per org, never changed), name (unique per org), description, kind, config JSON, `secret_id` → secrets (was `secret_encrypted`), availability (all | org | projects, CHECK), created_by, timestamps.
 - `event_destination_projects` (was the `projects` JSON list): PK (destination_id, project_id), org_id. Cascade from the destination; the project FK has no action, so deleting a project removes its rows in the service.
 - `event_subscriptions`: id, org_id, scope (org | project | agent, CHECK), project_id and agent_id (nullable, composite FKs; set to match the scope, CHECK), name, description, destination_id (restrict: a destination in use can't be deleted), enabled, created_by, timestamps. Cascade from the agent; project FK has no action. Index (org_id, scope, project_id, agent_id).
 - `event_subscription_types` (was `event_types` JSON): PK (subscription_id, event_type). Index (event_type).
@@ -811,7 +811,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies and A2A agents to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies and A2A agents to. The access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|

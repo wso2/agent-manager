@@ -19,6 +19,8 @@ var _ MappedNullable = &EventDestinationRequest{}
 
 // EventDestinationRequest struct for EventDestinationRequest
 type EventDestinationRequest struct {
+	// Names the destination for good, unique in the organization. Made from the name when left out on create. On update it may be left out or sent as stored; another value is refused.
+	Handle *string `json:"handle,omitempty"`
 	// Unique in the organization, ignoring case.
 	Name        string  `json:"name"`
 	Description *string `json:"description,omitempty"`
@@ -51,6 +53,38 @@ func NewEventDestinationRequest(name string, kind string, config map[string]inte
 func NewEventDestinationRequestWithDefaults() *EventDestinationRequest {
 	this := EventDestinationRequest{}
 	return &this
+}
+
+// GetHandle returns the Handle field value if set, zero value otherwise.
+func (o *EventDestinationRequest) GetHandle() string {
+	if o == nil || IsNil(o.Handle) {
+		var ret string
+		return ret
+	}
+	return *o.Handle
+}
+
+// GetHandleOk returns a tuple with the Handle field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *EventDestinationRequest) GetHandleOk() (*string, bool) {
+	if o == nil || IsNil(o.Handle) {
+		return nil, false
+	}
+	return o.Handle, true
+}
+
+// HasHandle returns a boolean if a field has been set.
+func (o *EventDestinationRequest) HasHandle() bool {
+	if o != nil && !IsNil(o.Handle) {
+		return true
+	}
+
+	return false
+}
+
+// SetHandle gets a reference to the given string and assigns it to the Handle field.
+func (o *EventDestinationRequest) SetHandle(v string) {
+	o.Handle = &v
 }
 
 // GetName returns the Name field value
@@ -223,6 +257,9 @@ func (o EventDestinationRequest) MarshalJSON() ([]byte, error) {
 
 func (o EventDestinationRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
+	if !IsNil(o.Handle) {
+		toSerialize["handle"] = o.Handle
+	}
 	toSerialize["name"] = o.Name
 	if !IsNil(o.Description) {
 		toSerialize["description"] = o.Description

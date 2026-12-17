@@ -18,56 +18,37 @@ package gwsvc
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
-// llmPolicyManifestItem is one guardrail policy definition reported by a gateway's
-// pushed manifest. Scoped to LLM guardrail listing only — intentionally independent
-// from MCP proxy's own manifest walk in mcp_proxy_service.go, which has different
-// availability semantics (hub-intersected) and must not be affected by this endpoint.
+// llmPolicyManifestItem is one policy definition reported by a gateway's pushed
+// manifest. LLM guardrail and MCP policy listings both read manifests through this
+// path, merged with the policy hub by buildCatalogResponse.
 type llmPolicyManifestItem struct {
 	Name             string
 	Version          string
 	DisplayName      string
 	Description      string
+	ManagedBy        string
 	Parameters       map[string]interface{}
 	SystemParameters map[string]interface{}
-}
-
-// intersectActiveGatewayLLMPolicies returns, keyed by "name\x00version", the full policy
-// definitions available across every active managed gateway in the org (listCatalogGateways).
-// Used when the caller has no specific provider/deployment to scope to (e.g. a
-// provider-agnostic listing).
-// See intersectLLMPolicies for the availability semantics.
-func intersectActiveGatewayLLMPolicies(gatewayRepo gwrepo.GatewayRepository, orgUUID string) (map[string]llmPolicyManifestItem, error) {
-	if gatewayRepo == nil {
-		return map[string]llmPolicyManifestItem{}, nil
-	}
-
-	gateways, err := listCatalogGateways(gatewayRepo, orgUUID)
-	if err != nil {
-		return nil, err
-	}
-	return intersectLLMPolicies(gateways), nil
 }
 
 // listCatalogGateways is the gateways whose reported policies make up an org-wide policy catalog: the active managed
 // ones. A self-hosted gateway runs whatever bundle its operator installed; one older bundle would narrow the catalog
 // for the whole org.
-func listCatalogGateways(gatewayRepo gwrepo.GatewayRepository, orgUUID string) ([]*gwmodels.Gateway, error) {
+func listCatalogGateways(ctx context.Context, gatewayRepo gwrepo.GatewayRepository, orgUUID string) ([]*gwmodels.Gateway, error) {
 	active := true
-	gateways, err := gatewayRepo.ListWithFilters(gwrepo.GatewayFilterOptions{
+	gateways, err := gatewayRepo.ListWithFiltersCtx(ctx, gwrepo.GatewayFilterOptions{
 		OrganizationID: orgUUID,
 		Status:         &active,
 		Hosting:        gwmodels.GatewayHostingManaged,
@@ -78,47 +59,225 @@ func listCatalogGateways(gatewayRepo gwrepo.GatewayRepository, orgUUID string) (
 	return gateways, nil
 }
 
-// intersectDeployedGatewayLLMPolicies returns, keyed by "name\x00version", the full policy
-// definitions available across the gateways a specific LLM provider is deployed to. Used
-// to scope the guardrail catalog to what that provider's actual gateways support, instead
-// of every active gateway in the org. See intersectLLMPolicies for the availability
-// semantics.
-func intersectDeployedGatewayLLMPolicies(ctx context.Context, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository, providerUUID uuid.UUID, orgUUID string) (map[string]llmPolicyManifestItem, error) {
-	if gatewayRepo == nil || deploymentRepo == nil {
-		return map[string]llmPolicyManifestItem{}, nil
+// resolveCatalogGateways returns the gateways a policy catalog is checked against. When the artifacts are placed on at
+// least one gateway of the org, those gateways (of any hosting) are returned with the deployed scope. Otherwise (no
+// artifacts, no deployment repository, or none placed) the org's active managed gateways are returned with the
+// org_managed scope. A resource deployed through several artifacts, as an MCP proxy is, passes all of them.
+func resolveCatalogGateways(ctx context.Context, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository, orgUUID string, artifactUUIDs []uuid.UUID) ([]*gwmodels.Gateway, gwmodels.PolicyAvailabilityScope, error) {
+	if gatewayRepo == nil {
+		return []*gwmodels.Gateway{}, gwmodels.PolicyAvailabilityScopeOrgManaged, nil
+	}
+	if deploymentRepo != nil && len(artifactUUIDs) > 0 {
+		var gatewayUUIDs []string
+		seen := map[string]struct{}{}
+		for _, artifactUUID := range artifactUUIDs {
+			placed, err := deploymentRepo.PlacedGateways(ctx, orgUUID, artifactUUID)
+			if err != nil {
+				return nil, "", fmt.Errorf("failed to list deployed gateways: %w", err)
+			}
+			for _, id := range placed {
+				if _, dup := seen[id]; !dup {
+					seen[id] = struct{}{}
+					gatewayUUIDs = append(gatewayUUIDs, id)
+				}
+			}
+		}
+
+		gateways := make([]*gwmodels.Gateway, 0, len(gatewayUUIDs))
+		if len(gatewayUUIDs) > 0 {
+			// One org-scoped read: a deployment row can outlive the gateway it points to (e.g. the gateway was since
+			// deleted), and such a stale reference is skipped rather than failing the whole listing.
+			orgGateways, err := gatewayRepo.GetByOrganizationID(ctx, orgUUID)
+			if err != nil {
+				return nil, "", fmt.Errorf("failed to get deployed gateways: %w", err)
+			}
+			byUUID := make(map[string]*gwmodels.Gateway, len(orgGateways))
+			for _, gateway := range orgGateways {
+				if gateway != nil && gateway.OUID == orgUUID {
+					byUUID[gateway.UUID.String()] = gateway
+				}
+			}
+			for _, gatewayUUID := range gatewayUUIDs {
+				if gateway, ok := byUUID[gatewayUUID]; ok {
+					gateways = append(gateways, gateway)
+				}
+			}
+		}
+		if len(gateways) > 0 {
+			return gateways, gwmodels.PolicyAvailabilityScopeDeployed, nil
+		}
 	}
 
-	gatewayUUIDs, err := deploymentRepo.PlacedGateways(ctx, orgUUID, providerUUID)
+	gateways, err := listCatalogGateways(ctx, gatewayRepo, orgUUID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list deployed gateways for provider: %w", err)
+		return nil, "", err
 	}
-	return intersectGatewayLLMPolicies(gatewayRepo, gatewayUUIDs, orgUUID)
+	return gateways, gwmodels.PolicyAvailabilityScopeOrgManaged, nil
 }
 
-// intersectGatewayLLMPolicies is intersectLLMPolicies over the given gateways
-// of the organization, by UUID.
-func intersectGatewayLLMPolicies(gatewayRepo gwrepo.GatewayRepository, gatewayUUIDs []string, orgUUID string) (map[string]llmPolicyManifestItem, error) {
-	gateways := make([]*gwmodels.Gateway, 0, len(gatewayUUIDs))
-	for _, gatewayUUID := range gatewayUUIDs {
-		gateway, err := gatewayRepo.GetByUUID(gatewayUUID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				// A deployment row can outlive the gateway it points to (e.g. the
-				// gateway was since deleted); skip it rather than failing the whole
-				// listing over one stale reference.
-				continue
-			}
-			return nil, fmt.Errorf("failed to get deployed gateway %s: %w", gatewayUUID, err)
-		}
-		// Defense in depth: GetByUUID isn't org-scoped, so verify the gateway we
-		// fetched actually belongs to the caller's org before including its
-		// policies, even though gatewayUUIDs itself was already org-filtered.
-		if gateway != nil && gateway.OUID == orgUUID {
-			gateways = append(gateways, gateway)
+// gatewayRef identifies a gateway in catalog results.
+type gatewayRef = gwmodels.PolicyCatalogGatewayRef
+
+// installedPolicies is the per-gateway presence of policies across a set of gateways.
+type installedPolicies struct {
+	// ByName lists, per name, one policy for each major version that every reporting gateway reports, lowest major
+	// first. A gateway serves a policy at its major (deployments normalize the version to it), so a major missing on
+	// one gateway is not installed, even when that gateway reports another major of the same name.
+	ByName map[string][]llmPolicyManifestItem
+	// Custom holds, per name, the majors that any reporting gateway marks managedBy "organization". Ownership is
+	// per major, like availability: an organization's v2 of a name does not make the hub's v1 of it custom.
+	Custom map[string]map[string]bool
+	// Partial lists, per name, each major that some but not all reporting gateways report, lowest major first. A name
+	// can have both: v1 installed everywhere and v2 on only some gateways.
+	Partial map[string][]partialPolicy
+	// Reporting lists the gateways that have reported a manifest.
+	Reporting []gatewayRef
+	// ReadFailed is true when a gateway's manifest could not be read. That gateway is left out of every result, so
+	// the others alone would decide what is installed: availability is then not known.
+	ReadFailed bool
+}
+
+// partialPolicy is one major of a policy that only some reporting gateways report.
+type partialPolicy struct {
+	// Item is the highest-version definition reported at this major, so the row shows a real name, version and
+	// description.
+	Item llmPolicyManifestItem
+	// MissingOn lists the reporting gateways that do not report this major.
+	MissingOn []gatewayRef
+}
+
+// customAt reports whether the name at version's major is an organization's own policy.
+func (p installedPolicies) customAt(name, version string) bool {
+	return p.Custom[name][normalizePolicyVersionToMajor(version)]
+}
+
+// installedAt reports whether every reporting gateway has the name at the major.
+func (p installedPolicies) installedAt(name, major string) bool {
+	for _, item := range p.ByName[name] {
+		if normalizePolicyVersionToMajor(item.Version) == major {
+			return true
 		}
 	}
+	return false
+}
 
-	return intersectLLMPolicies(gateways), nil
+// partialAt returns the major of the name that only some reporting gateways report, if it is one.
+func (p installedPolicies) partialAt(name, major string) (partialPolicy, bool) {
+	for _, partial := range p.Partial[name] {
+		if normalizePolicyVersionToMajor(partial.Item.Version) == major {
+			return partial, true
+		}
+	}
+	return partialPolicy{}, false
+}
+
+// collectInstalledPolicies computes which policies are installed, custom or missing on which of the given gateways,
+// per name and major. A gateway that has not reported a manifest is left out of every result, as in
+// intersectLLMPolicies.
+func collectInstalledPolicies(ctx context.Context, gateways []*gwmodels.Gateway) installedPolicies {
+	result := installedPolicies{
+		ByName:    map[string][]llmPolicyManifestItem{},
+		Custom:    map[string]map[string]bool{},
+		Partial:   map[string][]partialPolicy{},
+		Reporting: []gatewayRef{},
+	}
+	// Read every manifest exactly once: a gateway can push a new manifest at any moment, and every view below must
+	// be computed from the same snapshot.
+	snapshots, readFailed := snapshotGatewayManifests(ctx, gateways)
+	result.ReadFailed = readFailed
+
+	// majorsByGateway holds, per reporting gateway, the major versions it reports for each name.
+	majorsByGateway := make([]map[string]map[string]struct{}, 0, len(snapshots))
+	// sightings holds every reported definition per name and major, across gateways.
+	type nameMajor struct{ name, major string }
+	sightings := map[nameMajor][]llmPolicyManifestItem{}
+	for _, snapshot := range snapshots {
+		gateway := snapshot.gateway
+		label := gateway.DisplayName
+		if label == "" {
+			label = gateway.Name
+		}
+		result.Reporting = append(result.Reporting, gatewayRef{ID: gateway.UUID.String(), Name: label})
+		majors := map[string]map[string]struct{}{}
+		// A gateway that lists one name and version twice still counts once in installedDefinition.
+		seenVersions := map[string]struct{}{}
+		for _, policy := range snapshot.items {
+			if policy.Name == "" || policy.Version == "" {
+				continue
+			}
+			major := normalizePolicyVersionToMajor(policy.Version)
+			if policy.ManagedBy == "organization" {
+				if result.Custom[policy.Name] == nil {
+					result.Custom[policy.Name] = map[string]bool{}
+				}
+				result.Custom[policy.Name][major] = true
+			}
+			if majors[policy.Name] == nil {
+				majors[policy.Name] = map[string]struct{}{}
+			}
+			majors[policy.Name][major] = struct{}{}
+			if _, dup := seenVersions[policy.Name+"\x00"+policy.Version]; dup {
+				continue
+			}
+			seenVersions[policy.Name+"\x00"+policy.Version] = struct{}{}
+			key := nameMajor{policy.Name, major}
+			sightings[key] = append(sightings[key], policy)
+		}
+		majorsByGateway = append(majorsByGateway, majors)
+	}
+
+	for key, items := range sightings {
+		var missing []gatewayRef
+		for i, majors := range majorsByGateway {
+			if _, ok := majors[key.name][key.major]; !ok {
+				missing = append(missing, result.Reporting[i])
+			}
+		}
+		if len(missing) == 0 {
+			result.ByName[key.name] = append(result.ByName[key.name], installedDefinition(items, len(majorsByGateway)))
+			continue
+		}
+		result.Partial[key.name] = append(result.Partial[key.name], partialPolicy{Item: highestVersionLLMPolicy(items), MissingOn: missing})
+	}
+	for name, items := range result.ByName {
+		sort.Slice(items, func(i, j int) bool { return compareVersions(items[i].Version, items[j].Version) < 0 })
+		result.ByName[name] = items
+	}
+	for name, partials := range result.Partial {
+		sort.Slice(partials, func(i, j int) bool {
+			return compareVersions(partials[i].Item.Version, partials[j].Item.Version) < 0
+		})
+		result.Partial[name] = partials
+	}
+	return result
+}
+
+// installedDefinition picks the definition to list for one name and major that every one of gatewayCount gateways
+// reports. That is the highest version every gateway reports exactly; when the gateways disagree within the major (a
+// rolling upgrade), it is the lowest version any of them reports, which they all still serve.
+func installedDefinition(sightings []llmPolicyManifestItem, gatewayCount int) llmPolicyManifestItem {
+	versionCount := map[string]int{}
+	byVersion := map[string]llmPolicyManifestItem{}
+	for _, item := range sightings {
+		if _, seen := byVersion[item.Version]; !seen {
+			byVersion[item.Version] = item
+		}
+		versionCount[item.Version]++
+	}
+	var best *llmPolicyManifestItem
+	for version, count := range versionCount {
+		if count < gatewayCount {
+			continue
+		}
+		item := byVersion[version]
+		if best == nil || compareVersions(item.Version, best.Version) > 0 {
+			best = &item
+		}
+	}
+	if best != nil {
+		return *best
+	}
+	return lowestVersionLLMPolicy(sightings)
 }
 
 // intersectLLMPolicies returns, keyed by "name\x00version", the full policy definitions
@@ -131,6 +290,39 @@ func intersectGatewayLLMPolicies(gatewayRepo gwrepo.GatewayRepository, gatewayUU
 // A gateway that has not reported a manifest yet (see gatewayManifest) is left out of the
 // intersection rather than emptying it; if none has reported, nothing is available.
 func intersectLLMPolicies(gateways []*gwmodels.Gateway) map[string]llmPolicyManifestItem {
+	snapshots, _ := snapshotGatewayManifests(context.Background(), gateways)
+	return intersectGatewaySnapshots(snapshots)
+}
+
+// gatewayManifestSnapshot is one gateway's policy items as read from its manifest at a single point in time.
+type gatewayManifestSnapshot struct {
+	gateway *gwmodels.Gateway
+	items   []llmPolicyManifestItem
+}
+
+// snapshotGatewayManifests reads each gateway's manifest exactly once and extracts its policy items. Gateways that
+// have not reported a manifest (see gatewayManifestCtx) are left out, and so are gateways whose manifest could not be
+// read; readFailed reports the latter, so the caller does not mistake the rest for the whole set.
+func snapshotGatewayManifests(ctx context.Context, gateways []*gwmodels.Gateway) (snapshots []gatewayManifestSnapshot, readFailed bool) {
+	snapshots = make([]gatewayManifestSnapshot, 0, len(gateways))
+	for _, gateway := range gateways {
+		manifest, known, err := gatewayManifestCtx(ctx, gateway)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to read a gateway's policy manifest; policy availability is not known",
+				"gatewayID", gateway.UUID.String(), "error", err)
+			readFailed = true
+			continue
+		}
+		if !known {
+			continue
+		}
+		snapshots = append(snapshots, gatewayManifestSnapshot{gateway: gateway, items: extractLLMPolicyManifestItems(manifest)})
+	}
+	return snapshots, readFailed
+}
+
+// intersectGatewaySnapshots is the intersection logic of intersectLLMPolicies over already-read manifests.
+func intersectGatewaySnapshots(snapshots []gatewayManifestSnapshot) map[string]llmPolicyManifestItem {
 	var perGatewayPolicies []map[string]llmPolicyManifestItem
 	// byName collects every (gateway, version) sighting per policy name, used for the
 	// backward-compatible fallback when strict intersection yields nothing for that name.
@@ -141,15 +333,11 @@ func intersectLLMPolicies(gateways []*gwmodels.Gateway) map[string]llmPolicyMani
 	gatewayCountByName := map[string]int{}
 	gatewayCount := 0
 
-	for _, gateway := range gateways {
-		manifest, known := gatewayManifest(gateway)
-		if !known {
-			continue
-		}
+	for _, snapshot := range snapshots {
 		gatewayCount++
 		gatewayPolicies := map[string]llmPolicyManifestItem{}
 		namesOnThisGateway := map[string]struct{}{}
-		for _, policy := range extractLLMPolicyManifestItems(manifest) {
+		for _, policy := range snapshot.items {
 			if policy.Name == "" || policy.Version == "" {
 				continue
 			}
@@ -212,6 +400,17 @@ func lowestVersionLLMPolicy(sightings []llmPolicyManifestItem) llmPolicyManifest
 	return lowest
 }
 
+// highestVersionLLMPolicy returns the sighting with the highest Version. sightings must be non-empty.
+func highestVersionLLMPolicy(sightings []llmPolicyManifestItem) llmPolicyManifestItem {
+	highest := sightings[0]
+	for _, candidate := range sightings[1:] {
+		if compareVersions(candidate.Version, highest.Version) > 0 {
+			highest = candidate
+		}
+	}
+	return highest
+}
+
 // compareVersions compares two dot-separated version strings segment by segment,
 // numerically where possible (so "1.10.0" > "1.9.0", unlike a plain string compare).
 // A single optional leading "v"/"V" is stripped from each side first, so "v10" and
@@ -232,22 +431,6 @@ func compareVersions(a, b string) int {
 		}
 	}
 	return len(segmentsA) - len(segmentsB)
-}
-
-// sortedLLMPolicyManifestItems returns the map's values sorted by Name then Version,
-// for a stable API response.
-func sortedLLMPolicyManifestItems(available map[string]llmPolicyManifestItem) []llmPolicyManifestItem {
-	items := make([]llmPolicyManifestItem, 0, len(available))
-	for _, item := range available {
-		items = append(items, item)
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Name == items[j].Name {
-			return items[i].Version < items[j].Version
-		}
-		return items[i].Name < items[j].Name
-	})
-	return items
 }
 
 // extractLLMPolicyManifestItems recursively walks a gateway's arbitrarily-shaped,
@@ -300,6 +483,7 @@ func extractLLMPolicyManifestItems(value interface{}) []llmPolicyManifestItem {
 			Version:          version,
 			DisplayName:      stringValue(lookup(entry, "displayName")),
 			Description:      stringValue(lookup(entry, "description")),
+			ManagedBy:        stringValue(lookup(entry, "managedBy")),
 			Parameters:       mapValue(lookup(entry, "parameters")),
 			SystemParameters: mapValue(lookup(entry, "systemParameters")),
 		})

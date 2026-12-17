@@ -399,6 +399,14 @@ func nameTaken(tx *gorm.DB, d *models.EventDestination) (bool, error) {
 	return n > 0, err
 }
 
+// handleTaken reports whether another of the org's destinations has d's handle.
+func handleTaken(tx *gorm.DB, d *models.EventDestination) (bool, error) {
+	var n int64
+	err := tx.Model(&models.EventDestination{}).
+		Where("org_id = ? AND handle = ? AND id <> ?", d.OUID, d.Handle, d.ID).Count(&n).Error
+	return n > 0, err
+}
+
 func (r *eventRepository) prepareDestinationSecret(ctx context.Context, d *models.EventDestination, current *uuid.UUID) (*uuid.UUID, context.Context, error) {
 	if d.Secret == "" {
 		return current, ctx, nil
@@ -425,6 +433,12 @@ func (r *eventRepository) CreateDestination(ctx context.Context, d *models.Event
 		if _, err := EnsureOrg(ctx, tx, d.OUID); err != nil {
 			return err
 		}
+		if taken, err := handleTaken(tx, d); err != nil || taken {
+			if taken {
+				return utils.ErrEventDestinationHandleTaken
+			}
+			return err
+		}
 		if taken, err := nameTaken(tx, d); err != nil || taken {
 			if taken {
 				return utils.ErrEventDestinationNameTaken
@@ -442,9 +456,22 @@ func (r *eventRepository) CreateDestination(ctx context.Context, d *models.Event
 		return saveDestinationProjects(tx, d)
 	})
 	if dberr.IsDuplicateKey(err) {
-		return utils.ErrEventDestinationNameTaken
+		return r.destinationConflict(ctx, d)
 	}
 	return err
+}
+
+// destinationConflict says which unique key a refused insert hit: the handle when another of the organization's
+// destinations has it, else the name. The checks before the insert pass when two creates run together.
+func (r *eventRepository) destinationConflict(ctx context.Context, d *models.EventDestination) error {
+	taken, err := handleTaken(r.db.WithContext(ctx), d)
+	if err != nil {
+		return fmt.Errorf("failed to check which event destination key is taken: %w", err)
+	}
+	if taken {
+		return utils.ErrEventDestinationHandleTaken
+	}
+	return utils.ErrEventDestinationNameTaken
 }
 
 func (r *eventRepository) UpdateDestination(

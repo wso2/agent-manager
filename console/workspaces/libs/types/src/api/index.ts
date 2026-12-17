@@ -33,6 +33,7 @@ export * from './projects';
 export * from './metrics';
 export * from './monitors';
 export * from './logs';
+export * from './policy-catalog';
 export * from './llm-providers';
 export * from './mcp-proxies';
 export * from './mcp-servers';

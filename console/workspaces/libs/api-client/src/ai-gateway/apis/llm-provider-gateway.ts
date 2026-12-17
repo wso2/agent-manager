@@ -29,7 +29,7 @@ import type {
   ListModelsOnlyLLMProvidersPathParams,
   LLMDeploymentListResponse,
   LLMDeploymentResponse,
-  LLMPolicyAvailabilityResponse,
+  PolicyCatalogResponse,
   LLMProviderConsumerListResponse,
   LLMProviderGatewayConfig,
   LLMProviderGatewayConfigPathParams,
@@ -128,7 +128,7 @@ export async function listAvailableLLMPolicies(
   // for: "model" lists the policies a Model takes, its rate limits included.
   query?: { providerId?: string; for?: "model" },
   getToken?: () => Promise<string>,
-): Promise<LLMPolicyAvailabilityResponse> {
+): Promise<PolicyCatalogResponse> {
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};

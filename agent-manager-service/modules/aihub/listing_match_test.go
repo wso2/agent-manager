@@ -192,8 +192,9 @@ func TestListingMatchOverHTTP(t *testing.T) {
 	const base = "/ai-hubs/partners/mcp-proxies/deepwiki"
 	for _, route := range []string{
 		"PUT " + base + "/draft", "PUT " + base + "/draft/definition", "PUT " + base + "/draft/synced-definition",
-		"PUT " + base + "/draft/landing-page", "DELETE " + base + "/draft/thumbnail", "POST " + base + "/publish",
-		"POST " + base + "/unpublish", "POST " + base + "/deprecate",
+		"PUT " + base + "/draft/landing-page", "DELETE " + base + "/draft/thumbnail",
+		"POST " + base + "/change-status?action=PUBLISH", "POST " + base + "/change-status?action=UNPUBLISH",
+		"POST " + base + "/change-status?action=DEPRECATE",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		do := func(ifMatch string) *httptest.ResponseRecorder {

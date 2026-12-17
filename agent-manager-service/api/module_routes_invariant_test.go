@@ -158,16 +158,16 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 		assert.Contains(t, specOperations(aihub.Name), meta.Pattern, "%s is not an ai-hub operation of the API spec", meta.Pattern)
 		byPattern[meta.Pattern] = meta
 	}
-	// Publishing: a portal registration holds its portal access key, and each
-	// publishing operation is recorded under its own action.
+	// Publishing: a portal registration holds its access key, and a listing's
+	// status changes are recorded under one action, with the action as a detail.
 	create := byPattern["POST /ai-hubs"]
 	assert.Equal(t, audit.Action("ai_hub:api_portal:create"), create.Action)
 	assert.Equal(t, audit.ClassCredential, create.Action.Class())
-	assert.Equal(t, audit.Action("ai_hub:publication:unpublish"),
-		byPattern["POST /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/unpublish"].Action)
+	assert.Equal(t, audit.Action("ai_hub:publication:change_status"),
+		byPattern["POST /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/change-status"].Action)
 	// Agents are recorded under the same publishing actions, and gated by their own publish permission.
-	assert.Equal(t, audit.Action("ai_hub:publication:publish"),
-		byPattern["POST /ai-hubs/{portalHandle}/agents/{agentName}/publish"].Action)
+	assert.Equal(t, audit.Action("ai_hub:publication:change_status"),
+		byPattern["POST /ai-hubs/{portalHandle}/agents/{agentName}/change-status"].Action)
 	assert.Equal(t, audit.Action("ai_hub:publication:replace_definition"),
 		byPattern["PUT /ai-hubs/{portalHandle}/agents/{agentName}/draft/definition"].Action)
 	assert.Contains(t, byPattern, "GET /agents/{agentName}/publications")

@@ -28,13 +28,11 @@ import type { ConfirmationEvent } from "../ConfirmationDialog/ConfirmationDialog
 import { PolicySelectorDrawer, type PolicySelectorDrawerProps } from "./PolicySelectorDrawer";
 
 const useLLMPoliciesCatalog = vi.fn();
-const useGuardrailPolicyDefinition = vi.fn();
 const filterGuardrailPolicies = vi.fn((policies: GuardrailDefinition[]) =>
   policies.filter((p) => p.name !== "excluded"),
 );
 vi.mock("@agent-management-platform/api-client", () => ({
   useLLMPoliciesCatalog: (...args: unknown[]) => useLLMPoliciesCatalog(...args),
-  useGuardrailPolicyDefinition: (...args: unknown[]) => useGuardrailPolicyDefinition(...args),
   filterGuardrailPolicies: (policies: GuardrailDefinition[]) => filterGuardrailPolicies(policies),
 }));
 
@@ -51,6 +49,11 @@ const inlinePolicy: GuardrailDefinition = {
   displayName: "PII Masking",
   version: "1.0.0",
   description: "Masks personal data",
+  source: "hub",
+  status: "installed",
+  provider: "hub",
+  categories: [],
+  isLatest: true,
   parameters: {
     type: "object",
     required: ["pattern"],
@@ -99,7 +102,6 @@ const inputByLabel = (label: string) =>
 beforeEach(() => {
   confirmations.length = 0;
   useLLMPoliciesCatalog.mockReturnValue({ data: undefined, isLoading: false, error: null });
-  useGuardrailPolicyDefinition.mockReturnValue({ data: undefined, isLoading: false, error: null });
 });
 
 afterEach(() => {
@@ -154,7 +156,7 @@ describe("PolicySelectorDrawer", () => {
   });
 
   it("lists policies with versions, truncated descriptions and added ones disabled", () => {
-    renderDrawer({ disabledPolicyKeys: ["word-count@2.1.0"] });
+    renderDrawer({ isAdded: (p) => p.name === "word-count" && p.version === "2.1.0" });
     expect(screen.getByText("Choose a policy to configure advanced options.")).toBeInTheDocument();
     expect(screen.getByText("2.1.0")).toBeInTheDocument();
     expect(screen.getByText(`${"x".repeat(200)}...`)).toBeInTheDocument();
@@ -163,27 +165,6 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
     fireEvent.click(screen.getByText("PII Masking"));
     expect(screen.getByText("* Pattern")).toBeInTheDocument();
-  });
-
-  it("disables by policy name when no keys are given", () => {
-    renderDrawer({ disabledPolicyNames: ["pii-masking"] });
-    fireEvent.click(screen.getByText("PII Masking"));
-    expect(screen.queryByText("* Pattern")).not.toBeInTheDocument();
-  });
-
-  it("shows a policy that can't be added disabled, with the reason", () => {
-    renderDrawer({
-      getPolicyUnavailableReason: (p) =>
-        p.name === "pii-masking" ? "Not every gateway of the organization runs this policy." : undefined,
-    });
-    expect(screen.getByText("Not every gateway of the organization runs this policy.")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("PII Masking"));
-    expect(screen.queryByText("* Pattern")).not.toBeInTheDocument();
-  });
-
-  it("shows no reason for a policy that is already added", () => {
-    renderDrawer({ disabledPolicyNames: ["pii-masking"], getPolicyUnavailableReason: () => "gone" });
-    expect(screen.getAllByText("gone")).toHaveLength(1);
   });
 
   it("filters by name and description and shows the empty search state", () => {
@@ -210,8 +191,6 @@ describe("PolicySelectorDrawer", () => {
     const { onSubmit } = renderDrawer();
     fireEvent.click(screen.getByText("PII Masking"));
 
-    // The inline schema needs no definition fetch.
-    expect(useGuardrailPolicyDefinition).toHaveBeenLastCalledWith(undefined, undefined);
     expect(screen.getAllByText("PII Masking").length).toBeGreaterThan(0);
     fireEvent.change(inputByLabel("* Pattern"), { target: { value: "\\d{4}" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -231,52 +210,11 @@ describe("PolicySelectorDrawer", () => {
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
   });
 
-  it("fetches a hub policy's YAML definition at the resolved version", () => {
-    useGuardrailPolicyDefinition.mockReturnValue({
-      data: "name: word-count\nversion: 2.1.0\nparameters:\n  type: object\n  properties:\n    max:\n      type: integer\n",
-      isLoading: false,
-      error: null,
-    });
-    renderDrawer({ getPolicyDefinitionVersion: () => "v2" });
-    fireEvent.click(screen.getByText("word-count"));
-
-    expect(useGuardrailPolicyDefinition).toHaveBeenLastCalledWith("word-count", "v2");
-    expect(screen.getByText("Max")).toBeInTheDocument();
-  });
-
-  it.each([
-    [
-      "loading",
-      { data: undefined, isLoading: true, error: null },
-      "Loading definition...",
-    ],
-    [
-      "a fetch error",
-      { data: undefined, isLoading: false, error: new Error("404 not found") },
-      "404 not found",
-    ],
-    [
-      "unparseable YAML",
-      { data: "description: no name", isLoading: false, error: null },
-      "Failed to parse policy definition.",
-    ],
-    [
-      "no definition",
-      { data: undefined, isLoading: false, error: null },
-      "No definition available",
-    ],
-  ])("shows %s for a hub policy", (_label, result, text) => {
-    useGuardrailPolicyDefinition.mockReturnValue(result);
+  it("opens a policy without a known schema as a form with no settings and returns to the list", () => {
     renderDrawer();
     fireEvent.click(screen.getByText("word-count"));
-    expect(screen.getByText(text)).toBeInTheDocument();
-  });
-
-  it("returns to the list from an error state", () => {
-    useGuardrailPolicyDefinition.mockReturnValue({ data: undefined, isLoading: false, error: {} });
-    renderDrawer();
-    fireEvent.click(screen.getByText("word-count"));
-    expect(screen.getByText("Failed to load policy definition.")).toBeInTheDocument();
+    expect(screen.queryByText("No definition available")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByPlaceholderText("Search policies")).toBeInTheDocument();
   });

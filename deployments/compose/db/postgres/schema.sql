@@ -334,6 +334,7 @@ CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration
 CREATE TABLE event_destinations (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
+    handle VARCHAR(63) NOT NULL,
     name VARCHAR(255) NOT NULL,
     description VARCHAR(1000),
     kind VARCHAR(32) NOT NULL,
@@ -344,6 +345,7 @@ CREATE TABLE event_destinations (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_event_destinations PRIMARY KEY (id),
+    CONSTRAINT uq_event_destinations_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_event_destinations_org_id_name UNIQUE (org_id, name),
     CONSTRAINT uq_event_destinations_org_id_id UNIQUE (org_id, id),
     CONSTRAINT fk_event_destinations_org_id_secret_id FOREIGN KEY (org_id, secret_id) REFERENCES secrets (org_id, id),
@@ -1446,7 +1448,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'ef39e638d7ebea83b103fc0cfcdc3cc67c3e03cd530f03163fe24737e41b4448', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '17ff762d70a787adc66f75b0cc42b21b235eef3ec8a6ddd3bff558e0d1b446fc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '0064cbfaba55163bae4b87fcc7be88d29a467f7f97e16061797dea242c0ffc22', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);

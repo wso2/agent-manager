@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,21 @@ type Settings struct {
 	BudgetUsageFlush time.Duration
 	// SpanKeysFile is where the gateway keys' public key set is written; empty writes none.
 	SpanKeysFile string
+	// PolicyHub is the public policy hub the LLM guardrail and MCP policy catalogs read.
+	PolicyHub PolicyHub
+}
+
+// DefaultPolicyHubBaseURL is the public WSO2 policy hub's policies endpoint.
+const DefaultPolicyHubBaseURL = "https://db720294-98fd-40f4-85a1-cc6a3b65bc9a-prod.e1-us-east-azure.choreoapis.dev/api-platform/policy-hub-api/policy-hub-public/v1.0/policies"
+
+// policyHubDisabled is the POLICY_HUB_BASE_URL value that turns the hub off. An unset setting reads as "", which
+// selects the public hub, so "" cannot mean off here.
+const policyHubDisabled = "none"
+
+// PolicyHub configures the public policy hub client.
+type PolicyHub struct {
+	// BaseURL is the hub's policies endpoint. Empty disables the hub.
+	BaseURL string
 }
 
 // DefaultGateway registers one gateway at startup, so a bundled gateway connects with no manual step. An empty
@@ -190,9 +206,19 @@ func Load(get func(key string) string) (Settings, error) {
 		},
 		BudgetUsageFlush:       r.seconds("BUDGET_USAGE_FLUSH_SECONDS", 5),
 		CostManagementDisabled: !r.boolean("COST_MANAGEMENT_ENABLED", true),
+		PolicyHub:              PolicyHub{BaseURL: policyHubBaseURL(r.str("POLICY_HUB_BASE_URL", DefaultPolicyHubBaseURL))},
 	}
 	s.check(&r)
 	return s, errors.Join(r.errs...)
+}
+
+// policyHubBaseURL maps the POLICY_HUB_BASE_URL value to the hub's base URL: "none" (any case) disables the hub.
+func policyHubBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.EqualFold(raw, policyHubDisabled) {
+		return ""
+	}
+	return raw
 }
 
 func (s Settings) check(r *reader) {
@@ -208,6 +234,14 @@ func (s Settings) check(r *reader) {
 			r.fail("%sA2A_CARD_FETCH_DIAL_ADDR must be host:port: %v", envPrefix, err)
 		} else if host == "" || port == "" {
 			r.fail("%sA2A_CARD_FETCH_DIAL_ADDR must contain a non-empty host and port", envPrefix)
+		}
+	}
+	if raw := s.PolicyHub.BaseURL; raw != "" {
+		if u, err := url.Parse(raw); err != nil {
+			r.fail("%sPOLICY_HUB_BASE_URL %q is not a valid URL: %v", envPrefix, raw, err)
+		} else if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			r.fail("%sPOLICY_HUB_BASE_URL %q must be an absolute http or https URL with a host, or %q to disable the hub",
+				envPrefix, raw, policyHubDisabled)
 		}
 	}
 	switch s.ManifestCache.Backend {

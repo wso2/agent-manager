@@ -27,6 +27,7 @@ export const destination = (
   over: Partial<EventDestinationResponse> = {},
 ): EventDestinationResponse => ({
   id: "d1",
+  handle: "platform-alerts",
   name: "Platform alerts",
   description: "",
   kind: "notify",

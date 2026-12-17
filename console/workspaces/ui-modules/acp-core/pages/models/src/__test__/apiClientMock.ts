@@ -165,7 +165,6 @@ export function apiClientMock() {
     useRotateModelEndpointAPIKey: () => api.rotateKey,
     useRevokeModelEndpointAPIKey: () => api.revokeKey,
     useModelPoliciesCatalog: () => query({ count: 0, data: [] }),
-    useGuardrailPolicyDefinition: () => query(),
     filterGuardrailPolicies: (policies: unknown[]) => policies,
     useTransformerPoliciesCatalog: () => api.transformers,
     getTransformerPoliciesCatalogUrl: () => api.hubUrl,

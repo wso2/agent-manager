@@ -5937,7 +5937,7 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
+      description: Returns the merged LLM guardrail policy catalog (policy hub plus gateway-reported policies, including parameter schemas) with per-gateway installation status. When providerId is given, availability is checked against the gateways that provider is currently deployed to; otherwise against the organization's active managed gateways. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
       operationId: listAvailableLLMPolicies
       parameters:
         - name: for
@@ -5958,11 +5958,11 @@ paths:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Available LLM guardrail policies
+          description: Merged LLM guardrail policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/LLMPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
         "401":
           description: Unauthorized
           content:
@@ -6487,19 +6487,51 @@ paths:
       tags:
         - MCP Proxies
       summary: List available MCP policies
-      description: Returns MCP policy names and versions reported by active gateways.
+      description: Returns the merged MCP policy catalog (policy hub plus gateway-reported policies) with per-gateway installation status.
       operationId: listAvailableMCPPolicies
+      parameters:
+        - name: proxyId
+          in: query
+          required: false
+          description: MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+          schema:
+            type: string
+        - name: endpointId
+          in: query
+          required: false
+          description: Endpoint handle (the endpoint's id in the MCP proxy document); with proxyId, availability is checked only against the gateways this endpoint is deployed to, since policies are saved per endpoint.
+          schema:
+            type: string
+        - name: environmentUuid
+          in: query
+          required: false
+          description: Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
+          schema:
+            type: string
+            format: uuid
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Available MCP policies
+          description: Merged MCP policy catalog
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MCPPolicyAvailabilityResponse"
+                $ref: "#/components/schemas/PolicyCatalogResponse"
+        "400":
+          description: Invalid environmentUuid, or an endpointId that names no endpoint of the proxy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
           content:
             application/json:
               schema:
@@ -12559,7 +12591,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publish:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/change-status:
     parameters:
       - name: portalHandle
         in: path
@@ -12573,35 +12605,48 @@ paths:
         description: MCP proxy handle
         schema:
           type: string
+      - name: action
+        in: query
+        required: true
+        description: >-
+          What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+        schema:
+          type: string
+          enum: [PUBLISH, UNPUBLISH, DEPRECATE]
     post:
       x-amp-module: ai-hub
       x-amp-event:
-        type: ai-hub.publication.published
+        type: ai-hub.publication.status_changed
         scope: org
         category: AI Hub
-        description: An MCP proxy was published to an AI Hub, or its listing was updated.
+        description: An MCP proxy was published to an AI Hub (or its listing updated), taken off one, or its listing deprecated; `action` in the data says which.
       tags:
         - API Portals
-      summary: Publish the draft listing of an MCP proxy to a portal
+      summary: Publish, unpublish or deprecate an MCP proxy's listing on a portal
       description: |
-        Pushes the draft to the portal and makes it the published listing.
-        The first publish creates the listing (201); a later one updates it
-        (200). A listing the portal already has under the
-        proxy's handle is updated, whoever made it.
-      operationId: publishMCPProxy
+        Changes the listing on the portal, as `action` says:
+
+        - `PUBLISH` pushes the draft to the portal and makes it the published
+          listing. The first publish creates the listing (201); a later one
+          updates it (200) and lifts a deprecation. A listing the portal already has under the proxy's handle is updated, whoever made it.
+        - `UNPUBLISH` deletes the listing on the portal and keeps it here as a
+          draft, so it can be published again (204).
+        - `DEPRECATE` marks the published listing as deprecated on the portal
+          (200). It stays listed, marked as deprecated, until it is unpublished.
+      operationId: changeMCPProxyPublicationStatus
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/StatusChangeIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Listing updated on the portal
+          description: PUBLISH updated the listing on the portal, or DEPRECATE deprecated it
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "201":
-          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          description: PUBLISH, the first from this control plane (the portal may already have had a listing with this handle, which is updated)
           headers:
             Location:
               description: The published listing
@@ -12611,75 +12656,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
-        "400":
-          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named), or the MCP proxy belongs to a project
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal, MCP proxy or draft not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/unpublish:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: proxyId
-        in: path
-        required: true
-        description: MCP proxy handle
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.publication.unpublished
-        scope: org
-        category: AI Hub
-        description: An MCP proxy was taken off an AI Hub.
-      tags:
-        - API Portals
-      summary: Remove an MCP proxy's listing from a portal
-      description: |
-        Deletes the listing on the portal and keeps it here as a draft, so it
-        can be published again.
-      operationId: unpublishMCPProxy
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: Listing removed
+          description: UNPUBLISH removed the listing
         "400":
-          description: The MCP proxy belongs to a project
+          description: >-
+            `action` is missing or unknown; or the MCP proxy belongs to a project; or, for PUBLISH, the draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named)
           content:
             application/json:
               schema:
@@ -12687,85 +12668,15 @@ paths:
         "412":
           $ref: "#/components/responses/ListingChanged"
         "404":
-          description: API portal or MCP proxy not found
+          description: >-
+            API portal or MCP proxy not found, or, for PUBLISH, there is no draft
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/deprecate:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: proxyId
-        in: path
-        required: true
-        description: MCP proxy handle
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.publication.deprecated
-        scope: org
-        category: AI Hub
-        description: An MCP proxy's listing on an AI Hub was marked deprecated.
-      tags:
-        - API Portals
-      summary: Deprecate an MCP proxy's listing on a portal
-      description: |
-        Marks the published listing as deprecated on the portal. It stays
-        listed, marked as deprecated, until it is unpublished; publishing the
-        draft again lifts the deprecation.
-      operationId: deprecateMCPProxy
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: Listing deprecated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MCPProxyPublicationResponse"
-        "400":
-          description: The MCP proxy belongs to a project
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal or MCP proxy not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          description: >-
+            For PUBLISH: the portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push. For UNPUBLISH and DEPRECATE: it is not published there, or it is already deprecated (DEPRECATE), or the portal refused the change (for example, the listing has subscriptions). For any action: the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -13580,7 +13491,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/agents/{agentName}/publish:
+  /ai-hubs/{portalHandle}/agents/{agentName}/change-status:
     parameters:
       - name: portalHandle
         in: path
@@ -13600,36 +13511,48 @@ paths:
         description: Project handle.
         schema:
           type: string
+      - name: action
+        in: query
+        required: true
+        description: >-
+          What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+        schema:
+          type: string
+          enum: [PUBLISH, UNPUBLISH, DEPRECATE]
     post:
       x-amp-module: ai-hub
       x-amp-event:
-        type: ai-hub.agent_publication.published
+        type: ai-hub.agent_publication.status_changed
         scope: agent
         category: AI Hub
-        description: An agent was published to an AI Hub, or its listing was updated.
+        description: An agent was published to an AI Hub (or its listing updated), taken off one, or its listing deprecated; `action` in the data says which.
       tags:
         - API Portals
-      summary: Publish the draft listing of an agent to a portal
+      summary: Publish, unpublish or deprecate an agent's listing on a portal
       description: |
-        Pushes the draft to the portal and makes it the published listing.
-        The first publish creates the listing (201); a later one updates it
-        (200). The listing's handle is the agent's name, which is unique in
-        the organization. A listing the portal already has under that handle
-        is updated, whoever made it.
-      operationId: publishAgent
+        Changes the listing on the portal, as `action` says:
+
+        - `PUBLISH` pushes the draft to the portal and makes it the published
+          listing. The first publish creates the listing (201); a later one
+          updates it (200) and lifts a deprecation. The listing's handle is the agent's name, which is unique in the organization. A listing the portal already has under that handle is updated, whoever made it.
+        - `UNPUBLISH` deletes the listing on the portal and keeps it here as a
+          draft, so it can be published again (204).
+        - `DEPRECATE` marks the published listing as deprecated on the portal
+          (200). It stays listed, marked as deprecated, until it is unpublished.
+      operationId: changeAgentPublicationStatus
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/StatusChangeIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Listing updated on the portal
+          description: PUBLISH updated the listing on the portal, or DEPRECATE deprecated it
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentPublicationResponse"
         "201":
-          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          description: PUBLISH, the first from this control plane (the portal may already have had a listing with this handle, which is updated)
           headers:
             Location:
               description: The published listing
@@ -13639,81 +13562,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentPublicationResponse"
-        "400":
-          description: The draft cannot be published (it has no Agent Card or no production URL), or the agent does not serve A2A, or the project query parameter is missing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal, agent or draft not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The portal refused the listing, or it does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/agents/{agentName}/unpublish:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: agentName
-        in: path
-        required: true
-        description: Agent name
-        schema:
-          type: string
-      - name: project
-        in: query
-        required: true
-        description: Project handle.
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.agent_publication.unpublished
-        scope: agent
-        category: AI Hub
-        description: An agent was taken off an AI Hub.
-      tags:
-        - API Portals
-      summary: Remove an agent's listing from a portal
-      description: |
-        Deletes the listing on the portal and keeps it here as a draft, so it
-        can be published again.
-      operationId: unpublishAgent
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: Listing removed
+          description: UNPUBLISH removed the listing
         "400":
-          description: The agent does not serve A2A, or the project query parameter is missing
+          description: >-
+            `action` or the project query parameter is missing, or `action` is unknown; or, for PUBLISH and DEPRECATE, the agent does not serve A2A; or, for PUBLISH, the draft cannot be published (it has no Agent Card or no production URL)
           content:
             application/json:
               schema:
@@ -13721,91 +13574,15 @@ paths:
         "412":
           $ref: "#/components/responses/ListingChanged"
         "404":
-          description: API portal or agent not found
+          description: >-
+            API portal or agent not found, or, for PUBLISH, there is no draft
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /ai-hubs/{portalHandle}/agents/{agentName}/deprecate:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: agentName
-        in: path
-        required: true
-        description: Agent name
-        schema:
-          type: string
-      - name: project
-        in: query
-        required: true
-        description: Project handle.
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.agent_publication.deprecated
-        scope: agent
-        category: AI Hub
-        description: An agent's listing on an AI Hub was marked deprecated.
-      tags:
-        - API Portals
-      summary: Deprecate an agent's listing on a portal
-      description: |
-        Marks the published listing as deprecated on the portal. It stays
-        listed, marked as deprecated, until it is unpublished; publishing the
-        draft again lifts the deprecation.
-      operationId: deprecateAgent
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: Listing deprecated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AgentPublicationResponse"
-        "400":
-          description: The agent does not serve A2A, or the project query parameter is missing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal or agent not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          description: >-
+            For PUBLISH: the portal refused the listing, or the draft changed during the push. For UNPUBLISH and DEPRECATE: it is not published there, or it is already deprecated (DEPRECATE), or the portal refused the change (for example, the listing has subscriptions). For any action: the portal does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -15086,13 +14863,14 @@ components:
         the change is made whatever the listing's revision is.
       schema:
         type: string
-    LiveListingIfMatch:
+    StatusChangeIfMatch:
       name: If-Match
       in: header
       required: false
       description: >-
-        The published listing's ETag (GET .../publication), also when there is a draft. Without it the published
-        listing is changed whatever its revision is.
+        The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published
+        listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a
+        draft. Without it the change is made whatever the listing's revision is.
       schema:
         type: string
     ListingIfNoneMatch:
@@ -16791,6 +16569,13 @@ components:
       type: object
       required: [name, kind, config, availability]
       properties:
+        handle:
+          type: string
+          maxLength: 63
+          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+          description: >-
+            Names the destination for good, unique in the organization. Made from the name when left out on
+            create. On update it may be left out or sent as stored; another value is refused.
         name:
           type: string
           maxLength: 100
@@ -16823,10 +16608,13 @@ components:
 
     EventDestinationResponse:
       type: object
-      required: [id, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
+      required: [id, handle, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
       properties:
         id:
           type: string
+        handle:
+          type: string
+          description: Names the destination for good; modules that name channels, such as budgets, use it.
         name:
           type: string
         description:
@@ -16892,9 +16680,11 @@ components:
     EventDestinationSummary:
       type: object
       description: A destination as subscriptions below the organization see it, without its settings.
-      required: [id, name, kind, health]
+      required: [id, handle, name, kind, health]
       properties:
         id:
+          type: string
+        handle:
           type: string
         name:
           type: string
@@ -19165,31 +18955,6 @@ components:
           type: object
           additionalProperties: true
           description: Policy-specific parameters
-    MCPPolicyAvailabilityResponse:
-      type: object
-      required:
-        - count
-        - list
-      properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/MCPPolicyAvailableItem"
-    MCPPolicyAvailableItem:
-      type: object
-      required:
-        - name
-        - version
-      properties:
-        name:
-          type: string
-          description: Policy name
-        version:
-          type: string
-          description: Policy version
     MCPServerInfoFetchResponse:
       type: object
       properties:
@@ -19467,24 +19232,26 @@ components:
           description: Provider handles, in handle order.
           items:
             type: string
-    LLMPolicyAvailabilityResponse:
+    PolicyCatalogGatewayRef:
       type: object
       required:
-        - count
-        - list
+        - id
+        - name
       properties:
-        count:
-          type: integer
-          format: int32
-        list:
-          type: array
-          items:
-            $ref: "#/components/schemas/LLMPolicyDefinition"
-    LLMPolicyDefinition:
+        id:
+          type: string
+          description: Gateway ID
+        name:
+          type: string
+          description: Gateway name
+    PolicyCatalogItem:
       type: object
       required:
         - name
         - version
+        - source
+        - status
+        - categories
       properties:
         name:
           type: string
@@ -19501,6 +19268,28 @@ components:
         description:
           type: string
           description: Policy description
+        source:
+          type: string
+          enum:
+            - hub
+            - custom
+          description: Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+        status:
+          type: string
+          enum:
+            - installed
+            - not_installed
+          description: Whether the policy is installed on every checked gateway.
+        missingOn:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogGatewayRef"
+          description: Checked gateways that do not have the policy installed
+        categories:
+          type: array
+          items:
+            type: string
+          description: Policy categories
         parameters:
           type: object
           additionalProperties: true
@@ -19509,6 +19298,34 @@ components:
           type: object
           additionalProperties: true
           description: JSON-Schema describing operator-level (gateway config) parameters
+    PolicyCatalogResponse:
+      type: object
+      required:
+        - count
+        - list
+        - hubAvailable
+        - availabilityScope
+        - availabilityKnown
+      properties:
+        count:
+          type: integer
+          format: int32
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyCatalogItem"
+        hubAvailable:
+          type: boolean
+          description: Whether the policy hub was reachable (or cached) when the catalog was built
+        availabilityScope:
+          type: string
+          enum:
+            - deployed
+            - org_managed
+          description: Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+        availabilityKnown:
+          type: boolean
+          description: False when none of the checked gateways has reported its policies yet, so installed/not_installed is not known
     LLMRateLimitingConfig:
       type: object
       properties:
@@ -21468,12 +21285,12 @@ components:
           pattern: "^[0-9a-fA-F]{64}$"
           writeOnly: true
           description: |
-            A portal access key created in the portal (Settings → Portal Access
+            An access key created in the portal (Settings → Access
             Keys), 64 hex characters; the portal files every call made with it
             under the portal organization the key belongs to. The portal's
             instance key from its config.toml is also accepted. Kept in the
             secret store, never returned. On update, a new key replaces the
-            stored one: use a key of the same Portal Access Key (a rotation).
+            stored one: use a key of the same Access Key (a rotation).
             As in Platform API, the URL and the key can change while listings
             are live: they must still reach the same portal organization, or
             its listings stay behind there.
@@ -22983,7 +22800,7 @@ components:
           minItems: 1
           maxItems: 20
           description: >-
-            Names of notification channels (event destinations, unique in the organization)
+            Handles of notification channels (event destinations, unique in the organization)
             available to the budget
           items:
             type: string

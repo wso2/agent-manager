@@ -24,7 +24,7 @@ import {
   type GuardrailDefinition,
 } from "@agent-management-platform/api-client";
 import type { PolicySelection } from "../../components/PolicyListSection/PolicyListSection";
-import { globalConfig, type GatewayPolicy } from "@agent-management-platform/types";
+import type { GatewayPolicy } from "@agent-management-platform/types";
 
 /** "v1.2.3", "1.2.3" or "v1-beta" → "v1": the gateway kinds name a policy's major version. */
 export function majorVersion(version: string): string {
@@ -92,7 +92,7 @@ export function filterModelRateLimitPolicies(
 export function filterModelGuardrailPolicies(
   policies: GuardrailDefinition[],
 ): GuardrailDefinition[] {
-  return filterGuardrailPolicies(policies, globalConfig?.guardrailCapabilities).filter(
+  return filterGuardrailPolicies(policies).filter(
     (p) => !isRateLimitPolicy(p.name),
   );
 }

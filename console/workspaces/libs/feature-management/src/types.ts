@@ -130,7 +130,7 @@ export interface FeatureAccessConfig {
   api_portal_read: boolean;
   /** Register an API portal. */
   api_portal_create: boolean;
-  /** Change an API portal, including replacing its portal access key. */
+  /** Change an API portal, including replacing its access key. */
   api_portal_update: boolean;
   /** Remove an API portal. */
   api_portal_delete: boolean;

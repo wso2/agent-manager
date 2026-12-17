@@ -18,10 +18,16 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import type { GuardrailDefinition } from "@agent-management-platform/api-client";
 import type { PolicySelectorDrawerProps } from "../PolicySelectorDrawer/PolicySelectorDrawer";
 import { PolicyListSection, type PolicySelection } from "./PolicyListSection";
+
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@agent-management-platform/api-client")>()),
+  useLLMPoliciesCatalog: () => ({ data: undefined, isLoading: false, error: null }),
+}));
 
 // The drawer has its own tests; stub it so these can drive its callbacks and
 // read the props the section hands it.
@@ -44,9 +50,11 @@ const picked = { name: "new-one", version: "3.0.0", displayName: "New One" } as 
 function renderSection(props: Partial<React.ComponentProps<typeof PolicyListSection>> = {}) {
   const handlers = { onAdd: vi.fn(), onEdit: vi.fn(), onRemove: vi.fn(), onReorder: vi.fn() };
   render(
-    <ThemeProvider theme={createTheme()}>
-      <PolicyListSection policies={policies} {...handlers} {...props} />
-    </ThemeProvider>,
+    <MemoryRouter>
+      <ThemeProvider theme={createTheme()}>
+        <PolicyListSection policies={policies} {...handlers} {...props} />
+      </ThemeProvider>
+    </MemoryRouter>,
   );
   return handlers;
 }
@@ -105,7 +113,10 @@ describe("PolicyListSection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add guardrail" }));
     expect(screen.getByTestId("drawer")).toHaveTextContent("Add Policy");
-    expect(drawerProps.disabledPolicyKeys).toEqual(["pii@1.0.0", "word-count@2.0.0", "regex@1.0.0"]);
+    // Already-added policies match by name and major version.
+    expect(drawerProps.isAdded?.({ ...picked, name: "pii", version: "1.4.0" })).toBe(true);
+    expect(drawerProps.isAdded?.({ ...picked, name: "word-count", version: "3.0.0" })).toBe(false);
+    expect(drawerProps.isAdded?.(picked)).toBe(false);
     expect(drawerProps.editPolicyKey).toBeUndefined();
 
     act(() => drawerProps.onSubmit(picked, { limit: 5 }));
@@ -125,7 +136,7 @@ describe("PolicyListSection", () => {
     expect(screen.getByTestId("drawer")).toHaveTextContent("Edit Policy");
     expect(drawerProps.editPolicyKey).toBe("pii@1.0.0");
     expect(drawerProps.existingSettings).toEqual({ a: 1 });
-    expect(drawerProps.disabledPolicyKeys).toEqual([]);
+    expect(drawerProps.isAdded).toBeUndefined();
     expect(drawerProps.subtitle).toBe("Update the policy configuration.");
 
     act(() => drawerProps.onSubmit({ ...picked, name: "pii", version: "1.0.0" }, { a: 2 }));
