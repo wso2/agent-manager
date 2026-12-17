@@ -773,6 +773,35 @@ func TestAConnectedPlanesReportStaysOnItsRow(t *testing.T) {
 	assert.NotEqual(t, planeA, obsproto.SharedPlane)
 }
 
+// TestAMoveLocksBothPlanesInIDOrder: a join from the shared plane locks the connected plane's row first, as a leave
+// does, so the two can't deadlock.
+func TestAMoveLocksBothPlanesInIDOrder(t *testing.T) {
+	db := queueDB(t)
+	a := planesOn(t, db, &fakeCore{}, true)
+	planeA, _ := a.connectPlane(t, orgA)
+	var mu sync.Mutex
+	var locked []string
+	require.NoError(t, db.Callback().Update().After("gorm:update").Register("test:plane-locks", func(d *gorm.DB) {
+		if d.Statement.Table == (planeState{}).TableName() && len(d.Statement.Vars) > 0 {
+			mu.Lock()
+			locked = append(locked, fmt.Sprint(d.Statement.Vars[len(d.Statement.Vars)-1]))
+			mu.Unlock()
+		}
+	}))
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return a.move(context.Background(), tx, orgB, "", planeA)
+	}))
+	mu.Lock()
+	defer mu.Unlock()
+	var order []string
+	for _, p := range locked {
+		if !slices.Contains(order, p) {
+			order = append(order, p)
+		}
+	}
+	assert.Equal(t, []string{planeA, obsproto.SharedPlane}, order)
+}
+
 // TestAFailedMoveLeavesTheOrganizationWhereItWas: a move whose news can't be recorded is undone with its transaction.
 func TestAFailedMoveLeavesTheOrganizationWhereItWas(t *testing.T) {
 	db := queueDB(t)
