@@ -67,7 +67,7 @@ const (
 var (
 	errLeaseLost   = errors.New("the run's lease was lost")
 	errTraceStore  = errors.New("the trace store could not be read")
-	errScoreSave   = errors.New("the observability plane's database did not save the run's scores")
+	errScoreSave   = errors.New("did not save the run's scores")
 	errRunDeadline = errors.New("the run reached its deadline")
 	errModuleOff   = errors.New("amp-api refuses this plane")
 )
@@ -86,14 +86,17 @@ type WorkerSettings struct {
 }
 
 // RunWorker scores the waiting runs: it reads a run's traces, keeps batches of them ready for the runners that ask,
-// checks each answer, saves its scores in the score table and the run's totals when it ends. It takes a run only
+// checks each answer, saves its scores in the score store and the run's totals when it ends. It takes a run only
 // while a runner waits for work, and needs no amp-api.
 type RunWorker struct {
-	db       *gorm.DB
-	queue    runQueue
-	settings *Settings
-	traces   store.TraceStore
-	runners  *Runners
+	db     *gorm.DB
+	scores store.ScoreStore
+	// storeName names the score store in a run's error.
+	storeName string
+	queue     runQueue
+	settings  *Settings
+	traces    store.TraceStore
+	runners   *Runners
 	// report sends amp-api the reports of ended runs.
 	report func(context.Context) error
 	// off reports whether amp-api refuses this plane: while it does, nothing is scored.
@@ -112,15 +115,16 @@ type RunWorker struct {
 	saveWaits []time.Duration
 }
 
-// NewRunWorker scores the runs in db for the runners that ask at runners, and saves their scores in db.
-func NewRunWorker(db *gorm.DB, settings *Settings, traces store.TraceStore, runners *Runners,
+// NewRunWorker scores the runs in db for the runners that ask at runners, and saves their scores in scores, the store
+// storeName names.
+func NewRunWorker(db *gorm.DB, scores store.ScoreStore, storeName string, settings *Settings, traces store.TraceStore, runners *Runners,
 	report func(context.Context) error, off func() bool, cfg WorkerSettings, log *slog.Logger,
 ) (*RunWorker, error) {
 	if cfg.BatchTraces < 1 || cfg.BatchBytes < 1<<10 {
 		return nil, errors.New("a batch needs at least 1 trace and 1 KiB")
 	}
 	return &RunWorker{
-		db: db, queue: runQueue{db: db, now: dbx.Now}, settings: settings, traces: traces, runners: runners,
+		db: db, scores: scores, storeName: storeName, queue: runQueue{db: db, now: dbx.Now}, settings: settings, traces: traces, runners: runners,
 		report: report, off: off, cfg: cfg, log: log, now: dbx.Now, idle: runIdle, keepEvery: runKeepEvery,
 		saveWaits: []time.Duration{10 * time.Second, 30 * time.Second},
 	}, nil
@@ -470,7 +474,7 @@ func (w *RunWorker) took(ctx context.Context, rw *runWork, o outcome, t *runTall
 		return nil
 	}
 	rows, counts := check(rw, o.batch.traces, o.answer, w.now(), log)
-	if err := w.save(ctx, rows, log); err != nil {
+	if err := w.save(ctx, rw.scope, rows, log); err != nil {
 		t.failAll(o.batch.traces)
 		return err
 	}
@@ -479,22 +483,22 @@ func (w *RunWorker) took(ctx context.Context, rw *runWork, o outcome, t *runTall
 	return nil
 }
 
-// save saves a batch's scores, again after each of saveWaits while the plane's database fails; errScoreSave when it
-// still does after the last.
-func (w *RunWorker) save(ctx context.Context, rows []scoreRow, log *slog.Logger) error {
+// save saves a batch's scores, again after each of saveWaits while the score store fails; errScoreSave, naming the
+// store, when it still does after the last.
+func (w *RunWorker) save(ctx context.Context, sc store.Scope, rows []store.Score, log *slog.Logger) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	for i := 0; ; i++ {
-		err := saveScores(ctx, w.db, rows)
+		err := w.scores.WriteScores(ctx, sc, rows)
 		switch {
 		case err == nil:
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case i >= len(w.saveWaits):
-			log.ErrorContext(ctx, "observability-query: the plane's database did not save a batch's scores", "scores", len(rows), "tries", i+1, "error", err)
-			return errScoreSave
+			log.ErrorContext(ctx, "observability-query: the score store did not save a batch's scores", "store", w.storeName, "scores", len(rows), "tries", i+1, "error", err)
+			return fmt.Errorf("the %s store %w", w.storeName, errScoreSave)
 		}
 		log.WarnContext(ctx, "observability-query: saving a batch's scores failed; trying again", "scores", len(rows), "error", err)
 		if !sleep(ctx, w.saveWaits[i]) {

@@ -198,6 +198,7 @@ check "external: its URL" grep -qx 'clickhouse.url: https://clickhouse.example.c
 check "external: the host shortcut" grep -qx 'query.core-host: amp.example.com' <<<"$s"
 eint="$(doc "$ext" Job obs-amp-observability-init)"
 check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
+check "external: init takes the scorer's password" grep -q 'take query scorer-password' <<<"$eint"
 none "external: init keeps no generated password" "$eint" 'restore query'
 check "external: init may read its Secret" grep -q 'resourceNames: \[clickhouse-logins\]' <<<"$(doc "$ext" Role obs-amp-observability-init)"
 check "ingress: observability-query" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-query)"

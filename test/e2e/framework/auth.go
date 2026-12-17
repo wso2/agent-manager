@@ -64,6 +64,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:ai_gateway:llm_proxy:create amp:ai_gateway:llm_proxy:read amp:ai_gateway:llm_proxy:update amp:ai_gateway:llm_proxy:delete " +
 	"amp:ai_gateway:llm_proxy:deploy amp:ai_gateway:llm_proxy:api_key_manage " +
 	"amp:ai_gateway:mcp_proxy:create amp:ai_gateway:mcp_proxy:read amp:ai_gateway:mcp_proxy:update amp:ai_gateway:mcp_proxy:delete " +
+	"amp:ai_gateway:a2a_proxy:create amp:ai_gateway:a2a_proxy:read amp:ai_gateway:a2a_proxy:update amp:ai_gateway:a2a_proxy:delete " +
 	"amp:ai_gateway:mcp_proxy:configure_guardrail amp:ai_gateway:mcp_proxy:connect amp:ai_gateway:mcp_proxy:api_key_manage " +
 	"amp:ai_gateway:scope:create amp:ai_gateway:scope:read amp:ai_gateway:scope:update amp:ai_gateway:scope:delete " +
 	"amp:ai_gateway:catalog:read " +

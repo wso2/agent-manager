@@ -37,6 +37,7 @@ var clickHouse = Backend{
 	Settings:     clickHouseSettings,
 	Open:         clickHouseOpen,
 	Cleaner:      clickHouseCleaner,
+	Scorer:       clickHouseScorer,
 	SchemaReader: clickHouseSchemaReader,
 	Migrator:     clickHouseMigrator,
 	Init:         clickHouseInit,
@@ -57,6 +58,7 @@ var clickHouseLogins = []obsinit.Login{
 	{Name: "migrator", Dir: obsinit.MigrateDir},
 	{Name: "reader", Dir: obsinit.QueryDir},
 	{Name: "cleaner", Dir: obsinit.QueryDir},
+	{Name: "scorer", Dir: obsinit.QueryDir},
 	{Name: "writer", Dir: obsinit.CollectorDir},
 }
 
@@ -69,9 +71,9 @@ func loginName(name string) string { return "amp_" + name }
 // clickHouseInit is what init writes for ClickHouse: its logins' passwords,
 // its users file (users.xml with their hashes and its grants on the
 // configured database), the same logins as SQL for your own ClickHouse,
-// observability-query's and the schema step's settings, which name the reader
-// and migrator logins, and the collector's exporter to that database, which
-// inserts as the writer login.
+// observability-query's and the schema step's settings, which name the reader,
+// cleaner, scorer and migrator logins, and the collector's exporter to that
+// database, which inserts as the writer login.
 func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 	days, err := ttlDays(config("clickhouse.ttl-days"))
 	if err != nil {
@@ -100,6 +102,7 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 				"clickhouse.database":     database,
 				"clickhouse.user":         loginName("reader"),
 				"clickhouse.cleaner-user": loginName("cleaner"),
+				"clickhouse.scorer-user":  loginName("scorer"),
 				"clickhouse.ttl-days":     strconv.Itoa(days),
 			},
 			obsinit.MigrateDir: {
@@ -123,14 +126,16 @@ func databaseOr(db string) string {
 // clickHouseSettings are the keys the ClickHouse backend reads.
 var clickHouseSettings = []Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network."},
-	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
-	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces as; required with url."},
+	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span and score tables are in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
+	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces and scores as; required with url."},
 	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
-	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans as; unset, they are kept until the TTL."},
+	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL."},
 	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
+	{Key: "clickhouse.scorer-user", Description: "The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url."},
+	{Key: "clickhouse.scorer-password", Description: "The scorer login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. observability-query keeps the scores of monitor runs as long, counted from their trace's start, and deletes older ones once an hour; it keeps ended runs and their totals 400 days, or as long if that is longer."},
+	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-query keeps ended runs and their totals 400 days, or as long if that is longer."},
 }
 
 // defaultTTLDays is how long ClickHouse keeps spans when ttl-days is unset.
@@ -173,6 +178,25 @@ func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
 	}
 	s, err := clickhouse.New(clickhouse.Config{
 		URL: config("clickhouse.url"), Database: config("clickhouse.database"), User: user, Password: password,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("observability: %w", err)
+	}
+	return s, nil
+}
+
+// errNoScorer refuses to start scoring without the scorer login, the only
+// login that may insert scores.
+var errNoScorer = errors.New("observability: clickhouse.scorer-user is not set (" + EnvName("clickhouse.scorer-user") + "); observability-query saves scores as that login")
+
+// clickHouseScorer is the ClickHouse score store as the scorer login.
+func clickHouseScorer(config func(string) string) (store.ScoreStore, error) {
+	user := config("clickhouse.scorer-user")
+	if user == "" {
+		return nil, errNoScorer
+	}
+	s, err := clickhouse.New(clickhouse.Config{
+		URL: config("clickhouse.url"), Database: config("clickhouse.database"), User: user, Password: config("clickhouse.scorer-password"),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("observability: %w", err)

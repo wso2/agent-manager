@@ -218,7 +218,7 @@ func TestInitWritesClickHousesLoginsAndTheSchemaStepsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"query/reader-password", "query/cleaner-password", "migrate/migrator-password", "collector/writer-password"} {
+	for _, f := range []string{"query/reader-password", "query/cleaner-password", "query/scorer-password", "migrate/migrator-password", "collector/writer-password"} {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil || len(b) != 64 {
 			t.Fatalf("%s: %d bytes, %v; want a generated password", f, len(b), err)
@@ -377,7 +377,7 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "collector/writer-password"} {
+	for _, f := range []string{"migrate/migrator-password", "query/reader-password", "query/cleaner-password", "query/scorer-password", "collector/writer-password"} {
 		if b, _ := os.ReadFile(filepath.Join(dir, f)); bytes.Contains(conf, b) {
 			t.Errorf("the collector's config holds %s", f)
 		}
@@ -427,7 +427,7 @@ func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
 }
 
 // TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
-// the reader and cleaner passwords, the schema step's only the migrator's,
+// the reader, cleaner and scorer passwords, the schema step's only the migrator's,
 // the collector's only the writer's, and the store's none. Init makes no
 // signing folder: observability-query's image does.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
@@ -438,7 +438,7 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	for folder, want := range map[string][]string{
-		"query":     {"cleaner-password", "reader-password"},
+		"query":     {"cleaner-password", "reader-password", "scorer-password"},
 		"migrate":   {"migrator-password"},
 		"collector": {"writer-password"},
 		"store":     nil,

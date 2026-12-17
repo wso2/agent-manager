@@ -60,9 +60,9 @@ clickhouse:
   # true: the bundled ClickHouse, one replica, for trials. false: your own,
   # at config's clickhouse.url, with existingSecret.
   bundled: true
-  # Your own ClickHouse: a Secret in this namespace with its four logins'
+  # Your own ClickHouse: a Secret in this namespace with its five logins'
   # passwords, under the keys migrator-password, reader-password,
-  # cleaner-password and writer-password.
+  # cleaner-password, scorer-password and writer-password.
   existingSecret: ""
   image:
     repository: docker.io/clickhouse/clickhouse-server

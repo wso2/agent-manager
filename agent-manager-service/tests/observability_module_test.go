@@ -559,9 +559,8 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 	assert.Equal(t, 1, traces(w.a), "nothing is deleted while the plane is away")
 
 	credential := w.credential(t)
-	plane := newObsPlane(t)
 	handle := func(c *query.Channel) {
-		c.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, plane.db, slog.New(slog.DiscardHandler)).AgentDeleted)
+		c.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
 	}
 	w.connect(t, credential, "q-0", handle)
 	eventually(t, "both messages confirmed", func() bool { return len(w.waitingDeletes(t)) == 0 })

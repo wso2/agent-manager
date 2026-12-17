@@ -40,7 +40,7 @@ import (
 func runServer(t *testing.T, db *gorm.DB) (*Server, querytest.Signer) {
 	t.Helper()
 	core := querytest.NewSigner(t, "k1")
-	srv := NewServer(memory.New(), fileLogin(loadKeys(t, core)), []string{console}, slog.New(slog.DiscardHandler)).ServeRuns(db)
+	srv := NewServer(memory.New(), fileLogin(loadKeys(t, core)), []string{console}, slog.New(slog.DiscardHandler)).ServeRuns(db, memory.New())
 	srv.now = func() time.Time { return testNow }
 	return srv, core
 }

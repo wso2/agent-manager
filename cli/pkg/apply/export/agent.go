@@ -28,7 +28,7 @@ import (
 const configPageSize = 100
 
 // Agent exports an agent as one Agent document with its AI Gateway parts in
-// spec, where apply reads them: settings, modelConfigs, mcpConfigs and a2a.
+// spec, where apply reads them: settings, modelConfigs, mcpConfigs, a2a and a2aProxy.
 // A part the agent lacks is omitted, never written empty: an empty
 // modelConfigs or mcpConfigs list would delete every config when applied back.
 // The Agent document carries the project annotation, since apply needs it to
@@ -63,12 +63,15 @@ func Agent(ctx context.Context, c *amsvc.ClientWithResponses, project, name stri
 	}
 	// A2A goes first so its fixed variable name is taken before any policy
 	// parameter could claim it.
-	a2a, a2aOff, err := agentA2A(ctx, c, col, project, name)
+	a2a, a2aProxy, a2aOff, err := agentA2A(ctx, c, col, project, name)
 	if err != nil {
 		return Result{}, err
 	}
 	if a2a != nil {
 		spec["a2a"] = a2a
+	}
+	if a2aProxy != nil {
+		spec["a2aProxy"] = a2aProxy
 	}
 	models, off, err := modelConfigs(ctx, c, project, name)
 	if err != nil {
@@ -227,52 +230,54 @@ func mcpConfigs(ctx context.Context, c *amsvc.ClientWithResponses, project, name
 	}
 }
 
-// agentA2A returns the agent's spec.a2a, or nil when it has none; the bool
+// agentA2A returns the agent's spec.a2a and spec.a2aProxy, nil when it has none; the bool
 // reports a 501 on a route. Only an external card source is a setting: a
 // platform card is fetched through the gateway and nothing in a file would
 // reproduce it, and a proxy behind a platform card source is not exported
-// either (apply leaves it alone). The proxy block names the upstream auth
+// either (apply leaves it alone). The proxy's spec names the upstream auth
 // header and a value placeholder, CHOREO_AM_<AGENT>_A2A_AUTH: the server
 // never returns the value, but a destination with no stored secret needs one
 // (a header alone is refused there). Apply compares only the header, so a
 // re-apply to the same server sends nothing. If the proxy route is
 // disabled the whole block is omitted: a card URL without the proxy would make
 // apply remove the proxy.
-func agentA2A(ctx context.Context, c *amsvc.ClientWithResponses, col *collector, project, name string) (map[string]any, bool, error) {
+func agentA2A(
+	ctx context.Context, c *amsvc.ClientWithResponses, col *collector, project, name string,
+) (a2a, a2aProxy map[string]any, off bool, err error) {
 	card, err := c.GetAgentCardWithResponse(ctx, name, &amsvc.GetAgentCardParams{Project: project})
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	if apiutil.IsNotFound(card.HTTPResponse) {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if apiutil.IsNotImplemented(card.HTTPResponse) {
-		return nil, true, nil
+		return nil, nil, true, nil
 	}
 	if card.JSON200 == nil {
-		return nil, false, apiutil.ServerErr(card.HTTPResponse, apiutil.FirstErr(card.JSON401, card.JSON404, card.JSON500))
+		return nil, nil, false, apiutil.ServerErr(card.HTTPResponse, apiutil.FirstErr(card.JSON401, card.JSON404, card.JSON500))
 	}
 	if card.JSON200.Source != amsvc.AgentCardResponseSourceExternal {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
-	a2a := map[string]any{"cardUrl": card.JSON200.SourceUrl}
+	a2a = map[string]any{"cardUrl": card.JSON200.SourceUrl}
 
 	px, err := c.GetA2AProxyWithResponse(ctx, name, &amsvc.GetA2AProxyParams{Project: project})
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	switch {
 	case apiutil.IsNotFound(px.HTTPResponse):
+		return a2a, nil, false, nil
 	case apiutil.IsNotImplemented(px.HTTPResponse):
-		return nil, true, nil
+		return nil, nil, true, nil
 	case px.JSON200 == nil:
-		return nil, false, apiutil.ServerErr(px.HTTPResponse, apiutil.FirstErr(px.JSON401, px.JSON404, px.JSON500))
-	default:
-		proxy := map[string]any{}
-		if h := px.JSON200.UpstreamAuthHeader; h != "" {
-			proxy["upstreamAuth"] = map[string]any{"header": h, "value": col.ref(name, "A2A_AUTH")}
-		}
-		a2a["proxy"] = proxy
+		return nil, nil, false, apiutil.ServerErr(px.HTTPResponse, apiutil.FirstErr(px.JSON401, px.JSON404, px.JSON500))
 	}
-	return a2a, false, nil
+	// An empty mapping proxies without upstream auth.
+	if up := px.JSON200.Spec.Upstream; up != nil && up.Auth != nil && up.Auth.Header != "" {
+		auth := map[string]any{"header": up.Auth.Header, "value": col.ref(name, "A2A_AUTH")}
+		return a2a, map[string]any{"spec": map[string]any{"upstream": map[string]any{"auth": auth}}}, false, nil
+	}
+	return a2a, map[string]any{}, false, nil
 }

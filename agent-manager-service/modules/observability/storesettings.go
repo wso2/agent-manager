@@ -22,6 +22,7 @@ import "log/slog"
 var storeSettings = []string{
 	"clickhouse.url", "clickhouse.database", "clickhouse.user", "clickhouse.password",
 	"clickhouse.cleaner-user", "clickhouse.cleaner-password",
+	"clickhouse.scorer-user", "clickhouse.scorer-password",
 	"clickhouse.migrator-user", "clickhouse.migrator-password", "clickhouse.ttl-days",
 }
 

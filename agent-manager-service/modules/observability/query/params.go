@@ -92,14 +92,14 @@ func parseTraceFilters(query url.Values) (store.TraceFilters, error) {
 }
 
 // parseScoreFilter reads minScore, maxScore, evaluator and scoreLevel; nil when none is set.
-func parseScoreFilter(query url.Values) (*scoreFilter, error) {
-	var f scoreFilter
+func parseScoreFilter(query url.Values) (*store.ScoreFilter, error) {
+	var f store.ScoreFilter
 	for _, p := range []struct {
 		name string
 		dst  **float64
 	}{
-		{"minScore", &f.min},
-		{"maxScore", &f.max},
+		{"minScore", &f.Min},
+		{"maxScore", &f.Max},
 	} {
 		s := query.Get(p.name)
 		if s == "" {
@@ -111,18 +111,18 @@ func parseScoreFilter(query url.Values) (*scoreFilter, error) {
 		}
 		*p.dst = &v
 	}
-	if f.min != nil && f.max != nil && *f.min > *f.max {
+	if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
 		return nil, badRequest("minScore must not be above maxScore")
 	}
-	if f.evaluator = query.Get("evaluator"); utf8.RuneCountInString(f.evaluator) > maxFilterValueLen {
+	if f.Evaluator = query.Get("evaluator"); utf8.RuneCountInString(f.Evaluator) > maxFilterValueLen {
 		return nil, badRequest("evaluator must be at most %d characters", maxFilterValueLen)
 	}
-	switch f.level = query.Get("scoreLevel"); f.level {
-	case "", scoreLevelTrace, scoreLevelSpan:
+	switch f.Level = query.Get("scoreLevel"); f.Level {
+	case "", store.ScoreLevelTrace, store.ScoreLevelSpan:
 	default:
-		return nil, badRequest("scoreLevel must be '%s' or '%s'", scoreLevelTrace, scoreLevelSpan)
+		return nil, badRequest("scoreLevel must be '%s' or '%s'", store.ScoreLevelTrace, store.ScoreLevelSpan)
 	}
-	if f.min == nil && f.max == nil && f.evaluator == "" && f.level == "" {
+	if f.Min == nil && f.Max == nil && f.Evaluator == "" && f.Level == "" {
 		return nil, nil //nolint:nilnil // no score filter is a value, not a failure
 	}
 	return &f, nil

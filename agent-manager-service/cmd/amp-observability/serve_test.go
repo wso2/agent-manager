@@ -70,6 +70,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"query.credential-file":           "/amp/credential/credential",
 		"query.core-insecure-skip-verify": "true",
 		"clickhouse.cleaner-user":         "amp_cleaner",
+		"clickhouse.scorer-user":          "amp_scorer",
 	} {
 		if got := config(key); got != want {
 			t.Errorf("query's %s = %q, want %q", key, got, want)
@@ -211,6 +212,7 @@ func TestServeRefusals(t *testing.T) {
 	}
 	base := map[string]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
+		"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER":    "amp_scorer",
 		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":    filepath.Join(dir, "signing-key.pem"),
 		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE": filepath.Join(dir, "encryption-key"),
 		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":       filepath.Join(dir, "data", "observability.db"),
@@ -225,6 +227,7 @@ func TestServeRefusals(t *testing.T) {
 		"no store":          {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_URL": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_URL"},
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
+		"no scorer login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
 		"no channel URL": {
 			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": ""},
@@ -323,6 +326,7 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
+		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(filepath.Dir(signingKey), "encryption-key"))
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(filepath.Dir(signingKey), "observability.db"))

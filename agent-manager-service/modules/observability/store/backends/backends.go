@@ -52,9 +52,13 @@ type Backend struct {
 	// Open returns the store traces are read from, as the reader login. It
 	// does not connect.
 	Open func(config func(string) string) (store.TraceStore, error)
-	// Cleaner returns what deletes a deleted agent's spans, as the cleaner
-	// login, or nil when no cleaner login is configured. It does not connect.
+	// Cleaner returns what deletes a deleted agent's spans and scores, as the
+	// cleaner login, or nil when no cleaner login is configured. It does not
+	// connect.
 	Cleaner func(config func(string) string) (store.Cleaner, error)
+	// Scorer returns the score store as the login that may only insert
+	// scores. It does not connect.
+	Scorer func(config func(string) string) (store.ScoreStore, error)
 	// SchemaReader returns the store's schema as the reader login, to check
 	// what was applied.
 	SchemaReader func(config func(string) string) (store.Schema, error)
@@ -62,8 +66,8 @@ type Backend struct {
 	Migrator func(config func(string) string) (store.Schema, error)
 	// Init returns what `amp-observability init` writes for the store.
 	Init func(config func(string) string) (obsinit.Store, error)
-	// Retention returns how long the store keeps spans, from the setting that
-	// sets it; observability-query keeps scores as long.
+	// Retention returns how long the store keeps spans and scores, from the
+	// setting that sets it.
 	Retention func(config func(string) string) (time.Duration, error)
 }
 

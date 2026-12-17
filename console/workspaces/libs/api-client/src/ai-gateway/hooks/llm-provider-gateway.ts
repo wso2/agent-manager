@@ -25,6 +25,7 @@ import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
   CreateLLMProviderAPIKeyPathParams,
+  GetLLMProviderTemplatePathParams,
   ListAPIKeysResponse,
   ListLLMDeploymentsPathParams,
   ListLLMProviderAPIKeysPathParams,
@@ -34,6 +35,7 @@ import type {
   LLMProviderConsumerListResponse,
   LLMProviderGatewayConfig,
   LLMProviderGatewayConfigPathParams,
+  LLMProviderTemplateGatewayConfig,
   RestoreLLMDeploymentPathParams,
   RestoreLLMDeploymentQuery,
   RevokeLLMProviderAPIKeyPathParams,
@@ -44,6 +46,7 @@ import type {
 import {
   createLLMProviderAPIKey,
   getLLMProviderGatewayConfig,
+  getLLMProviderTemplateGatewayConfig,
   listLLMDeployments,
   listLLMProviderAPIKeys,
   listLLMProviderConsumers,
@@ -51,6 +54,7 @@ import {
   revokeLLMProviderAPIKey,
   rotateLLMProviderAPIKey,
   updateLLMProviderGatewayConfig,
+  updateLLMProviderTemplateGatewayConfig,
 } from "../apis/llm-provider-gateway";
 
 // Gateway config
@@ -85,6 +89,38 @@ export function useUpdateLLMProviderGatewayConfig() {
       // ["llm-deployments"] must refetch or they go stale.
       queryClient.invalidateQueries({ queryKey: ["llm-deployments"] });
       queryClient.invalidateQueries({ queryKey: ["catalog", "llm-providers"] });
+    },
+  });
+}
+
+// Template gateway config
+
+/** Where the AI Gateway reads token counts and model names for providers on a template. */
+export function useGetLLMProviderTemplateGatewayConfig(params: GetLLMProviderTemplatePathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<LLMProviderTemplateGatewayConfig>({
+    queryKey: ["llm-provider-template-gateway-config", params],
+    queryFn: () => getLLMProviderTemplateGatewayConfig(params, getToken),
+    enabled: gatewayPresent && !!params.orgName && !!params.templateId,
+  });
+}
+
+/** Replaces a template's gateway settings: a mapping left out is cleared. */
+export function useUpdateLLMProviderTemplateGatewayConfig() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    LLMProviderTemplateGatewayConfig,
+    unknown,
+    { params: GetLLMProviderTemplatePathParams; body: LLMProviderTemplateGatewayConfig }
+  >({
+    action: { verb: "update", target: "llm provider template gateway settings" },
+    mutationFn: ({ params, body }) =>
+      updateLLMProviderTemplateGatewayConfig(params, body, getToken),
+    onSuccess: (saved, { params }) => {
+      queryClient.setQueryData(["llm-provider-template-gateway-config", params], saved);
+      queryClient.invalidateQueries({ queryKey: ["llm-provider-template-gateway-config"] });
     },
   });
 }

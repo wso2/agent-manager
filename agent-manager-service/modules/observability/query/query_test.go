@@ -383,7 +383,7 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 		}
 	}
 	var served []string
-	for pattern := range (handlers{db: &gorm.DB{}}).routes() {
+	for pattern := range (handlers{db: &gorm.DB{}, scores: memory.New()}).routes() {
 		served = append(served, "GET "+pattern)
 	}
 	for _, route := range (runRoutes{}).routes() {

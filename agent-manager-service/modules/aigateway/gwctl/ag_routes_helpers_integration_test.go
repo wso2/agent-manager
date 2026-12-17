@@ -54,6 +54,34 @@ func agentPathIn(project, agent, path string) string {
 	return "/agents/" + agent + path + sep + "project=" + project
 }
 
+// agProxyPath is path under the test agent's A2A proxy, in its project.
+func agProxyPath(path string) string { return a2aProxyPathIn(agProject, agAgent, path) }
+
+// a2aProxyPathIn is path under agent's A2A proxy with the project in the query.
+func a2aProxyPathIn(project, agent, path string) string {
+	return "/a2a-proxies/" + agent + path + "?project=" + project
+}
+
+// a2aProxyDoc is the A2aProxy document for agent; auth is spec.upstream.auth, nil for none.
+func a2aProxyDoc(project, agent string, auth map[string]any) map[string]any {
+	spec := map[string]any{"agent": agent}
+	if auth != nil {
+		spec["upstream"] = map[string]any{"auth": auth}
+	}
+	return map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"kind":       "A2aProxy",
+		"metadata": map[string]any{
+			"name":        agent,
+			"annotations": map[string]any{"ai-control-plane.choreolabs.com/project-id": project},
+		},
+		"spec": spec,
+	}
+}
+
+// agProxyDoc is the test agent's A2aProxy document.
+func agProxyDoc(auth map[string]any) map[string]any { return a2aProxyDoc(agProject, agAgent, auth) }
+
 // agSetup serves the gateway for a fresh organization with the test agent and
 // one gateway in the default environment, and returns the gateway.
 func agSetup(t *testing.T) (*routeAPI, *gwmodels.Gateway) {
