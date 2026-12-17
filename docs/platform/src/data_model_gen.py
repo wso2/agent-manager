@@ -27,6 +27,8 @@ AREAS = {
                 module="ai_hub"),
     "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
                 module="observability"),
+    "shadow": dict(name="Agent Discovery module: platform connections, scans and found agents", color="#0369a1",
+                   fill="#f0f9ff", module="shadow_ai_discovery"),
     "modules": dict(name="Module host", color="#0f766e", fill="#f0fdfa"),
     "deferred": dict(name="Not in AMP 2.x yet, or kept outside this database", color="#64748b", fill="#ffffff"),
 }
@@ -567,6 +569,21 @@ card("obsplane", "obs", 1760, 0, OW, "Connected plane", "planes, plane_orgs",
      "An observability plane an organization's admin connected, and which organizations it serves. The shared plane has no row.",
      [("subject", "its credential's; the credential by ID only"), ("owner_org_id", "one plane per owner"),
       ("first_opened_at", "moves the owner onto it"), ("plane_orgs.org_id", "PK: one plane per organization")])
+# Agent Discovery, in a row of its own below.
+SW = 360
+card("sconn", "shadow", 60, 0, SW, "Platform connection", "connections",
+     "An AI platform, a source code account or an uploaded inventory the org scans. Its credential is in Secrets, by path.",
+     [("name_key", "the name in lower case, unique per org"), ("provider", "openai | bedrock | github | ..."),
+      ("config", "settings, no credential")], chips=["secret"])
+card("sscan", "shadow", 470, 0, SW, "Scan", "scans, scan_connections, active_scans",
+     "A scan of one or more connections, run by a worker or, for source code, by a command that uploads its results. "
+     "An org's active scan has a row in active_scans, so only one runs at a time.",
+     [("status", "pending | queued | running | succeeded | partial | failed"), ("claimed_until", "the worker's lease"),
+      ("scan_connections.position", "the order connections run in")], chips=["queue"])
+card("sfind", "shadow", 920, 0, SW, "Found agent", "findings, finding_signals, scan_findings",
+     "An agent a scan found, with the evidence for it and the scans that saw it. Onboarding links it to a core agent.",
+     [("external_id", "its id at the platform, unique per connection and kind"), ("present", "seen by the last scan"),
+      ("linked_agent_id", "the core agent, no FK")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -629,7 +646,12 @@ cards["obsplane"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsjud
 h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge", "obsplane"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
-DY = h_b[3] + 22 + 58
+SY = h_b[3] + 22 + 58
+for k in ("sconn", "sscan", "sfind"):
+    cards[k].y = SY
+s_b = bbox(["sconn", "sscan", "sfind"])
+area_boxes["shadow"] = [LEFT_X0, s_b[1], R_X1, s_b[3]]
+DY = s_b[3] + 22 + 58
 dh = max(c.h for c in cards.values() if c.area == "deferred")
 for c in cards.values():
     if c.area == "deferred":
@@ -771,6 +793,15 @@ px = c["hportal"].x + 50
 arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
       (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
 
+# Agent Discovery: a found agent is on a connection, and a scan sees found agents
+fy = c["sfind"].y + 50
+arrow([(c["sfind"].x, fy), (c["sscan"].x + c["sscan"].w, fy)], "seen by",
+      ((c["sfind"].x + c["sscan"].x + c["sscan"].w) / 2, fy - 8, "middle"), "ref")
+sy_ = c["sconn"].y + c["sconn"].h + 24
+fx_, cx_ = c["sfind"].x + 60, c["sconn"].x + 60
+arrow([(fx_, c["sfind"].y + c["sfind"].h), (fx_, sy_), (cx_, sy_), (cx_, c["sconn"].y + c["sconn"].h)], "found in",
+      ((fx_ + cx_) / 2, sy_ - 6, "middle"), "own")
+
 # Observability: a monitor names evaluators
 ey = c["obsmon"].y + 50
 arrow([(c["obsmon"].x, ey), (c["obseval"].x + c["obseval"].w, ey)], "uses",
@@ -875,6 +906,11 @@ def render_svg(viewbox=None, width=None):
     for last, box, lines in notes:
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
+    sb = area_boxes["shadow"]
+    for i, ln in enumerate(["Its tables are named mod_shadow_ai_discovery_<table>.",
+                            "Connection credentials are in Secrets (connections/<id>/secret).",
+                            "Found agents name core agents by id, with no foreign key into the core."]):
+        out.append(f'<text x="{cards["sfind"].x + cards["sfind"].w + 60}" y="{sb[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
     ob = area_boxes["obs"]
     out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Spans and scores are in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]
