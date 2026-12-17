@@ -283,7 +283,7 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user; each evaluation route needs its own permission.
+// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, and each evaluation route needs its own.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
@@ -294,21 +294,22 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"
 	assert.Equal(t, map[string][]rbac.Permission{
-		"GET /observability/setup":                      nil,
-		"GET /observability/evaluators":                 perm(observability.EvaluatorRead),
-		"POST /observability/evaluators":                perm(observability.EvaluatorCreate),
-		"GET /observability/evaluators/{identifier}":    perm(observability.EvaluatorRead),
-		"PUT /observability/evaluators/{identifier}":    perm(observability.EvaluatorUpdate),
-		"DELETE /observability/evaluators/{identifier}": perm(observability.EvaluatorDelete),
-		"GET " + monitors:                               perm(observability.MonitorRead),
-		"POST " + monitors:                              perm(observability.MonitorCreate),
-		"GET " + monitor:                                perm(observability.MonitorRead),
-		"PATCH " + monitor:                              perm(observability.MonitorUpdate),
-		"DELETE " + monitor:                             perm(observability.MonitorDelete),
-		"POST " + monitor + "/start":                    perm(observability.MonitorExecute),
-		"POST " + monitor + "/stop":                     perm(observability.MonitorExecute),
-		"GET /observability/judge-connection":           perm(observability.JudgeManage),
-		"PUT /observability/judge-connection":           perm(observability.JudgeManage),
+		"GET /observability/setup":                        nil,
+		"POST /observability/agents/{agentName}/span-key": {rbac.AgentTokenManage},
+		"GET /observability/evaluators":                   perm(observability.EvaluatorRead),
+		"POST /observability/evaluators":                  perm(observability.EvaluatorCreate),
+		"GET /observability/evaluators/{identifier}":      perm(observability.EvaluatorRead),
+		"PUT /observability/evaluators/{identifier}":      perm(observability.EvaluatorUpdate),
+		"DELETE /observability/evaluators/{identifier}":   perm(observability.EvaluatorDelete),
+		"GET " + monitors:                                 perm(observability.MonitorRead),
+		"POST " + monitors:                                perm(observability.MonitorCreate),
+		"GET " + monitor:                                  perm(observability.MonitorRead),
+		"PATCH " + monitor:                                perm(observability.MonitorUpdate),
+		"DELETE " + monitor:                               perm(observability.MonitorDelete),
+		"POST " + monitor + "/start":                      perm(observability.MonitorExecute),
+		"POST " + monitor + "/stop":                       perm(observability.MonitorExecute),
+		"GET /observability/judge-connection":             perm(observability.JudgeManage),
+		"PUT /observability/judge-connection":             perm(observability.JudgeManage),
 	}, perms)
 }
 

@@ -346,6 +346,7 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	// Rules saved within the prune's skew margin are left for the next prune, so these are made older.
 	require.NoError(t, a.db.Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ?",
 		time.Now().UTC().Add(-time.Minute), a.org).Error)
+	deployments := countRows(t, a, "mod_ai_gateway_artifact_deployments")
 
 	expect(t, a.do(http.MethodPut, "/mcp-servers/ledger", map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer", "metadata": map[string]any{"name": "ledger"},
@@ -357,6 +358,10 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 
 	require.Eventually(t, func() bool { return countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules") == 1 },
 		15*time.Second, 100*time.Millisecond, "the rule of the removed tool is dropped")
+	// The same hook then redeploys the proxy. Wait for it: a redeploy still in its transaction when the test ends is
+	// rolled back as the server stops, and go-mssqldb races that rollback with the next test's use of the connection.
+	require.Eventually(t, func() bool { return countRows(t, a, "mod_ai_gateway_artifact_deployments") > deployments },
+		15*time.Second, 100*time.Millisecond, "the proxy is redeployed for the new tool list")
 	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
 	require.Len(t, got.Spec.Tools, 1)
 	assert.Equal(t, "get_balance", got.Spec.Tools[0].Name)

@@ -95,6 +95,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's span key route, mounted with modkit.Runtime.Handle: the module host " +
+		"registers it through RouteRegistrar.HandleModuleRoute, which applies the core agent key permission it names.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET obsproto.PathKeys"}: "observability-query's keys URL, outside amp: it serves only the public half of its " +
+		"signing key, which the collector reads with no credential.",
 	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and judge connection routes, mounted with modkit.Runtime.Handle: " +
 		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
@@ -245,6 +249,10 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
+
+	// --- ENFORCED BY A MODULE ROUTE ----------------------------------------
+	"AgentTokenManage": "ENFORCED BY THE OBSERVABILITY MODULE: its span key route checks it, and " +
+		"TestSpanKeysNeedTheAgentKeyPermission checks the route names this permission.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// AMP 2.x does not serve these features; their placeholder routes are gone.

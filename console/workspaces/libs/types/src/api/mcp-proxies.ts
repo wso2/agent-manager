@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, DocumentStatus, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentMetadata, ListQuery, ManagedDocumentStatus, ManagedStatus, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
   APIKeySecurity,
   GatewayPlacement,
@@ -127,6 +127,8 @@ export interface MCPProxy {
   version: string;
   description?: string;
   createdBy?: string;
+  /** Set while a gateway manages the proxy: only the editable fields may change. */
+  managed?: ManagedStatus;
   context?: string;
   vhost?: string;
   /**
@@ -202,6 +204,9 @@ export interface MCPProxyListItem {
   version?: string;
   description?: string;
   createdBy?: string;
+  managed?: ManagedStatus;
+  /** Handles (ids) of the gateways the proxy is placed on. */
+  gateways?: string[];
   context?: string;
   status?: "pending" | "deployed" | "failed";
   /** Handle of the MCP server the proxy fronts. */
@@ -218,7 +223,7 @@ export interface MCPProxyListItem {
  */
 export type MCPProxySpec = Omit<
   MCPProxy,
-  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints" | "mcpServerUnreadable"
+  "id" | "name" | "createdBy" | "managed" | "createdAt" | "updatedAt" | "endpoints" | "mcpServerUnreadable"
 > & {
   displayName: string;
   endpoints?: MCPProxyEndpointSpec[];
@@ -233,7 +238,7 @@ export interface MCPProxyDocument<S = MCPProxySpec> {
   metadata: DocumentMetadata;
   spec: S;
   /** The audit fields, and the gateways each endpoint is placed on. */
-  status?: DocumentStatus & { gateways?: MCPGatewayPlacement[] };
+  status?: ManagedDocumentStatus & { gateways?: MCPGatewayPlacement[] };
 }
 
 export interface MCPProxyDocumentList {

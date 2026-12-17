@@ -3519,7 +3519,7 @@ type BudgetExemption struct {
 	// Expression attribute only: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id LLM provider, project or agent handle, or API key name
+	// Id LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
 	Id *string `json:"id,omitempty"`
 
 	// Project The agent's project; agent only
@@ -3535,7 +3535,7 @@ type BudgetFilter struct {
 	// Expression attribute only, required: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute
+	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, "Other keys" stands for API key names the caller is not shown; an update must send it back as read, because filters cannot change
 	Id *string `json:"id,omitempty"`
 
 	// Project agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)
@@ -3695,7 +3695,7 @@ type BudgetUsageEntry struct {
 	Spent            string `json:"spent"`
 	UnpricedRequests int64  `json:"unpricedRequests"`
 
-	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared. An apiKey of "Other keys" sums the keys the caller is not shown, each with its own limit
 	Usage map[string]string `json:"usage"`
 }
 
@@ -3970,7 +3970,7 @@ type CostByGroup struct {
 	// Cost Total over the kept months
 	Cost string `json:"cost"`
 
-	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
+	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user). "Other keys" sums the API keys the caller is not shown.
 	Id nullable.Nullable[string] `json:"id"`
 
 	// Monthly The 3 kept months, oldest first; the last is the current month so far
@@ -7216,7 +7216,7 @@ type TokenRateLimit struct {
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	// ExpiresIn Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-	// If not provided, the default expiry from configuration is used.
+	// If not provided, the key lasts 90 days.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 }
 
@@ -7885,15 +7885,6 @@ type GetAgentRolesParams struct {
 	Project string `form:"project" json:"project"`
 }
 
-// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
-type GenerateAgentTokenParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// Environment Environment name (defaults to configured default if not provided)
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
-}
-
 // ListAPIPortalsParams defines parameters for ListAPIPortals.
 type ListAPIPortalsParams struct {
 	// Query Case-insensitive match on the portal's name or handle.
@@ -8512,6 +8503,12 @@ type StopMonitorParams struct {
 	Project ObservabilityProject `form:"project" json:"project"`
 }
 
+// CreateSpanKeyParams defines parameters for CreateSpanKey.
+type CreateSpanKeyParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // ListEvaluatorsParams defines parameters for ListEvaluators.
 type ListEvaluatorsParams struct {
 	// Limit How many to return, at most 100.
@@ -8704,9 +8701,6 @@ type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
 type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
-// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
-type GenerateAgentTokenJSONRequestBody = TokenRequest
-
 // CreateAPIPortalJSONRequestBody defines body for CreateAPIPortal for application/json ContentType.
 type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 
@@ -8871,6 +8865,9 @@ type CreateMonitorJSONRequestBody = CreateMonitorRequest
 
 // UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
 type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+
+// CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
+type CreateSpanKeyJSONRequestBody = TokenRequest
 
 // CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
 type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest

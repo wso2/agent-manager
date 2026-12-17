@@ -22,10 +22,12 @@ import {
   type AccessControlItem,
   type AccessControlMode,
   type AccessControlStatus,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useMCPPoliciesCatalog } from "@agent-management-platform/api-client";
 import type {
+  ManagedStatus,
   MCPEndpointConfig,
   MCPProxy,
   MCPProxyPolicy,
@@ -128,6 +130,8 @@ export type MCPProxyManageToolsTabProps = {
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
   isUpdating: boolean;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 export function MCPProxyManageToolsTab({
@@ -137,8 +141,11 @@ export function MCPProxyManageToolsTab({
   isLoading = false,
   onUpdate,
   isUpdating,
+  managed,
 }: MCPProxyManageToolsTabProps) {
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   const lastSavedRef = useRef<{
     mode: AccessControlMode;
     exceptionKeys: string[];
@@ -294,6 +301,8 @@ export function MCPProxyManageToolsTab({
 
   if (!isLoading && config && !hasAnyCapability) {
     return (
+      <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       <Stack
         alignItems="center"
         justifyContent="center"
@@ -308,11 +317,13 @@ export function MCPProxyManageToolsTab({
           rules require at least one capability.
         </Typography>
       </Stack>
+      </Stack>
     );
   }
 
   return (
     <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       {!isCatalogLoading && !availableAclPolicy && (
         <Alert severity="warning">
           The access control policy ({ACL_POLICY_NAME}) is not reported as

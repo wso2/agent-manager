@@ -20,8 +20,16 @@ import { useState, useEffect, useRef } from "react";
 import { Box, Typography, Button, CircularProgress } from "@wso2/oxygen-ui";
 import { KeyRound } from "@wso2/oxygen-ui-icons-react";
 import { CommandBlock, StepNumberBadge, useConfirmationDialog } from "@agent-management-platform/shared-component";
-import { TokenExpirySelector, DEFAULT_TOKEN_EXPIRY } from "@agent-management-platform/views";
-import { useGenerateAgentToken } from "@agent-management-platform/api-client";
+import {
+  TokenExpirySelector,
+  DEFAULT_TOKEN_EXPIRY,
+  useIsUIModuleInstalled,
+} from "@agent-management-platform/views";
+import {
+  extractServerErrorMessage,
+  isSpanKeyNoAnswer,
+  useSpanKey,
+} from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 
 interface TokenGenerationStepProps {
@@ -50,16 +58,20 @@ export const TokenGenerationStep = ({
   const autoGenFired = useRef(false);
   const { addConfirmation } = useConfirmationDialog();
   const canManageTokens = useFeatureAccess("agent_token_manage");
+  // The key is the agent's span key, which the observability module's data plane signs: asked
+  // for only once the module is known to be on.
+  const observability = useIsUIModuleInstalled("ai-observability");
+  const observabilityOff = observability === false;
 
   // Session-scoped guard so a reopen never silently re-mints (#1140). Scoped per
   // (org, project, agent, environment).
   const sessionKey = `amp-token-generated:${orgName}:${projName}:${agentName}:${environment ?? ""}`;
 
-  const { data, isFetching, error, refetch } = useGenerateAgentToken(
+  const { data, isFetching, error, refetch } = useSpanKey(
     { agentName, projName, orgName },
     { expires_in: duration },
-    environment ? { environment } : undefined,
-    enabled,
+    enabled && observability === true,
+    environment,
   );
   const token = data?.token ?? null;
 
@@ -122,6 +134,20 @@ export const TokenGenerationStep = ({
 
   const displayToken = token || "ey***";
 
+  if (observabilityOff) {
+    return (
+      <Box display="flex" gap={1} flexDirection="column">
+        <Box display="flex" alignItems="center" gap={1}>
+          <StepNumberBadge stepNumber={stepNumber} />
+          <Typography variant="body1">Generate API Key</Typography>
+        </Box>
+        <Typography variant="body2" color="textSecondary">
+          Observability is off, so agents need no API key for traces.
+        </Typography>
+      </Box>
+    );
+  }
+
   return (
     <Box display="flex" gap={1} flexDirection="column">
       <Box display="flex" alignItems="center" gap={1} justifyContent="space-between">
@@ -152,9 +178,18 @@ export const TokenGenerationStep = ({
 
       <Box display="flex" flexDirection="column" gap={1}>
         {error ? (
-          <Typography variant="body2" color="error">
-            Failed to generate token. Please try again.
-          </Typography>
+          <Box display="flex" alignItems="center" gap={1}>
+            <Typography variant="body2" color="error">
+              {isSpanKeyNoAnswer(error)
+                ? "The observability data plane didn't answer. Check that observability-query is running, then try again."
+                : (extractServerErrorMessage(error) ?? "Failed to generate the API key. Please try again.")}
+            </Typography>
+            {canManageTokens && (
+              <Button variant="text" size="small" onClick={generate} disabled={isFetching}>
+                Try again
+              </Button>
+            )}
+          </Box>
         ) : null}
 
         <CommandBlock
