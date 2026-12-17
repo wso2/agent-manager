@@ -76,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 		}},
 		// No thumbnail or landing page unless a test stores one.
 		pubs: &PublicationRepositoryMock{
-			ContentKindsFunc: func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil },
+			ContentTypesFunc: func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil },
 			GetContentFunc: func(context.Context, string, uuid.UUID, string) (*Content, error) {
 				return nil, gorm.ErrRecordNotFound
 			},
@@ -110,8 +110,8 @@ func (f *fixture) service() *publishingService {
 func (f *fixture) draft(definition string) *Publication {
 	return &Publication{
 		ID: uuid.New(), OrgID: testPortalOU, PortalID: f.portal.ID, ItemID: f.catalog.id(),
-		Kind: KindMCPProxy, IsDraft: true, PortalRef: "deepwiki", DisplayName: "DeepWiki", Version: "v1",
-		EndpointURL: f.catalog.proxy.URL, ProductionURL: ptr(f.catalog.proxy.URL), Definition: &definition,
+		Kind: KindMCPProxy, IsDraft: true, DisplayName: "DeepWiki", Version: "v1",
+		ProductionURL: ptr(f.catalog.proxy.URL), Definition: &definition,
 		UpdatedAt: time.Now().UTC().Truncate(time.Microsecond),
 	}
 }
@@ -145,13 +145,11 @@ func TestSaveDraftCreatesWhatWasSent(t *testing.T) {
 	require.NotNil(t, saved)
 	assert.True(t, saved.IsDraft)
 	assert.Equal(t, "DeepWiki", saved.DisplayName)
-	assert.Equal(t, "deepwiki", saved.PortalRef, "the listing handle is the proxy handle")
-	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", saved.EndpointURL)
 	assert.Equal(t, f.catalog.id(), saved.ItemID)
 	assert.Nil(t, saved.Definition)
 	assert.Nil(t, saved.SyncedDefinition)
 	assert.Nil(t, saved.ProductionURL)
-	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, saved.Plans)
 	assert.Equal(t, DefinitionCounts{}, l.Counts)
 	assert.Empty(t, l.ViewURL, "a draft has no page on the portal")
 }
@@ -172,7 +170,6 @@ func TestSaveDraftOfAProxyNotDeployed(t *testing.T) {
 		DraftInput{DisplayName: "DeepWiki", Version: "v1"})
 	require.NoError(t, err)
 	require.NotNil(t, saved)
-	assert.Empty(t, saved.EndpointURL)
 
 	t.Run("with a production URL set", func(t *testing.T) {
 		saved = nil
@@ -395,7 +392,9 @@ func TestUnpublishWorksForAnUndeployedProxy(t *testing.T) {
 	live := f.draft(twoTools)
 	live.IsDraft = false
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
-	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
+	}
 	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
 	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
 	assert.Len(t, f.pubs.DemoteCalls(), 1)
@@ -406,12 +405,31 @@ func TestUnpublishPortalRefuses(t *testing.T) {
 	live := f.draft(twoTools)
 	live.IsDraft = false
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
-	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error {
-		return &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 409, Code: "ERR_SUB_EXIST"}
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return false, &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 409, Code: "ERR_SUB_EXIST"}
 	}
 	// DemoteFunc nil: the live listing stays recorded.
 	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalRejected)
+}
+
+// A listing the portal no longer has (404 on delete) counts as removed: recorded as unpublished,
+// with nothing else asked of the portal. Only agents can be switched off on a portal.
+func TestUnpublishWhenThePortalNoLongerHasTheListing(t *testing.T) {
+	f := newFixture(t)
+	live := f.draft(twoTools)
+	live.IsDraft = false
+	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
+	f.client.DeleteFunc = func(_ context.Context, _ portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
+		assert.Equal(t, portalclient.MCPServer, kind)
+		assert.Equal(t, "deepwiki", handle, "the listing is named by the proxy's handle")
+		return false, nil
+	}
+	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
+	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
+	assert.Len(t, f.client.DeleteCalls(), 1)
+	assert.Empty(t, f.client.ServesCalls(), "the portal is not asked whether it serves MCP servers")
+	assert.Len(t, f.pubs.DemoteCalls(), 1)
 }
 
 // As Platform API: a published proxy can be deleted; its drafts and listing
@@ -458,7 +476,7 @@ func TestSaveDraftCountsCharacters(t *testing.T) {
 		return nil, gorm.ErrRecordNotFound
 	}
 	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
 	in := DraftInput{
 		DisplayName: strings.Repeat("අ", maxListingName), Version: strings.Repeat("අ", maxListingVersion),
 		Description: strings.Repeat("අ", maxListingDesc),
@@ -476,11 +494,11 @@ func TestPortalCallsShareADeadline(t *testing.T) {
 	live := f.draft(twoTools)
 	live.IsDraft = false
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
-	f.client.DeleteFunc = func(ctx context.Context, _ portalclient.Target, _ portalclient.ListingKind, _ string) error {
+	f.client.DeleteFunc = func(ctx context.Context, _ portalclient.Target, _ portalclient.ListingKind, _ string) (bool, error) {
 		deadline, ok := ctx.Deadline()
 		require.True(t, ok)
 		assert.LessOrEqual(t, time.Until(deadline), portalOperationTimeout)
-		return nil
+		return true, nil
 	}
 	f.pubs.DemoteFunc = func(ctx context.Context, _ string, _ uuid.UUID, _ string) error {
 		assert.NoError(t, ctx.Err(), "the record of what happened is not cut short")
@@ -568,7 +586,7 @@ func TestPortalErrorNamesARefusedKey(t *testing.T) {
 	err := f.service().portalError(context.Background(), testPortalOU, f.portal, "publish the listing",
 		&portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: 401})
 	require.ErrorIs(t, err, ErrPortalUnavailable)
-	assert.Contains(t, err.Error(), "portal access key")
+	assert.Contains(t, err.Error(), "access key")
 }
 
 // A caller who disconnects once the portal has answered doesn't leave the portal and the
@@ -680,13 +698,13 @@ func TestPublishingAuditNamesThePortal(t *testing.T) {
 	assert.Equal(t, map[string]any{"portal": "partners"}, rec.details)
 	declared := 0
 	for _, a := range Module().Manifest().AuditActions {
-		if a.Name == ActionPublish || a.Name == ActionUnpublish || a.Name == ActionDeprecate {
-			assert.Equal(t, map[string]string{"portal": "name"}, a.Details, a.Name)
+		if a.Name == ActionChangeStatus {
+			assert.Equal(t, map[string]string{"portal": "name", "action": "enum"}, a.Details, a.Name)
 			assert.Equal(t, "notice", a.Severity, a.Name)
 			declared++
 		}
 	}
-	assert.Equal(t, 3, declared)
+	assert.Equal(t, 1, declared)
 }
 
 // A failing database is an unexpected error of every operation, not a missing listing.
@@ -719,11 +737,11 @@ func TestPublishingReportsDatabaseFailures(t *testing.T) {
 			return err
 		},
 		"get content": func(s *publishingService) error {
-			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
+			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentImage)
 			return err
 		},
 		"delete content": func(s *publishingService) error {
-			return savedOK(s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail, ListingMatch{}))
+			return savedOK(s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentImage, ListingMatch{}))
 		},
 	}
 	for name, call := range calls {
@@ -821,7 +839,9 @@ func TestUnpublishWhileTheProxyIsDeleted(t *testing.T) {
 		}
 		return live, nil
 	}
-	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
+	}
 	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error {
 		f.catalog.err = mcpcatalogv1.ErrNotFound
 		return gorm.ErrRecordNotFound
@@ -952,7 +972,7 @@ func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
 	f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return nil }
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
 	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.True(t, l.Partial)
@@ -966,7 +986,7 @@ func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
 func TestDefinitionReadsDontNeedTheListingsDetails(t *testing.T) {
 	f := newFixture(t)
 	f.onlyDraft(f.draft(twoTools))
-	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+	f.pubs.ContentTypesFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
 		t.Fatal("a definition read doesn't read the content")
 		return nil, nil
 	}

@@ -241,13 +241,17 @@ func (p *MCPServerProbe) fetchToolsPromptsAndResources(ctx context.Context, endp
 	resp.ServerInfo = serverInfo
 	resp.SupportedVersions = obtainValidMCPVersionsFromServer(serverVersions)
 
-	if tools := p.fetchTools(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(tools) > 0 {
+	tools, toolsListed := p.fetchTools(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion)
+	prompts, promptsListed := p.fetchPrompts(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion)
+	resources, resourcesListed := p.fetchResources(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion)
+	resp.Listed = models.MCPServerListed{Tools: toolsListed, Prompts: promptsListed, Resources: resourcesListed}
+	if len(tools) > 0 {
 		resp.Tools = tools
 	}
-	if prompts := p.fetchPrompts(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(prompts) > 0 {
+	if len(prompts) > 0 {
 		resp.Prompts = prompts
 	}
-	if resources := p.fetchResources(ctx, endpointURL, sessionID, headerName, headerValue, protocolVersion); len(resources) > 0 {
+	if len(resources) > 0 {
 		resp.Resources = resources
 	}
 
@@ -412,61 +416,62 @@ func (p *MCPServerProbe) initializeMCPServer(ctx context.Context, endpointURL st
 	return headers.Get(mcpSessionHeader), initResult.Result.ProtocolVersion, initResult.Result.ServerInfo, nil
 }
 
-func (p *MCPServerProbe) fetchTools(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
+func (p *MCPServerProbe) fetchTools(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) ([]map[string]interface{}, bool) {
 	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 2, Method: mcpMethodToolsList}
 	body, err := p.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
 	if err != nil {
 		p.logger.Warn("Failed to fetch MCP tools, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	var result mcpToolsResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		p.logger.Warn("Failed to parse MCP tools response, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	if result.Error != nil {
 		p.logger.Warn("tools/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
+		return nil, false
 	}
-	return result.Result.Tools
+	// A missing or null list is no answer; only the array, even an empty one, is.
+	return result.Result.Tools, result.Result.Tools != nil
 }
 
-func (p *MCPServerProbe) fetchPrompts(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
+func (p *MCPServerProbe) fetchPrompts(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) ([]map[string]interface{}, bool) {
 	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 3, Method: mcpMethodPromptsList}
 	body, err := p.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
 	if err != nil {
 		p.logger.Warn("Failed to fetch MCP prompts, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	var result mcpPromptsResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		p.logger.Warn("Failed to parse MCP prompts response, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	if result.Error != nil {
 		p.logger.Warn("prompts/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
+		return nil, false
 	}
-	return result.Result.Prompts
+	return result.Result.Prompts, result.Result.Prompts != nil
 }
 
-func (p *MCPServerProbe) fetchResources(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) []map[string]interface{} {
+func (p *MCPServerProbe) fetchResources(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) ([]map[string]interface{}, bool) {
 	req := mcpJSONRPCRequest{JSONRPC: mcpJSONRPCVersion, ID: 4, Method: mcpMethodResourcesList}
 	body, err := p.postJSONRPCForVersion(ctx, endpointURL, req, sessionID, headerName, headerValue, protocolVersion)
 	if err != nil {
 		p.logger.Warn("Failed to fetch MCP resources, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	var result mcpResourcesResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		p.logger.Warn("Failed to parse MCP resources response, continuing with available info", "error", err)
-		return nil
+		return nil, false
 	}
 	if result.Error != nil {
 		p.logger.Warn("resources/list returned an error, continuing with available info", "error", result.Error.Message)
-		return nil
+		return nil, false
 	}
-	return result.Result.Resources
+	return result.Result.Resources, result.Result.Resources != nil
 }
 
 func (p *MCPServerProbe) postJSONRPCWithSession(ctx context.Context, endpointURL string, payload interface{}, sessionID string, headerName string, headerValue string) ([]byte, error) {

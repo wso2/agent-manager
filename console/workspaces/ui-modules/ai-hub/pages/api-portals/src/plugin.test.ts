@@ -18,7 +18,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { PLUGIN_API_VERSION, PLUGIN_PAGE_TABS, absoluteRouteMap } from "@agent-management-platform/types";
-import { apiPortalsPlugin } from "./plugin";
+import { apiPortalsPlugin, useAgentPublishActivation } from "./plugin";
 import { OrgAPIPortals } from "./index";
 
 const access = vi.hoisted(() => ({ keys: [] as string[] }));
@@ -30,6 +30,10 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   },
 }));
 vi.mock("./APIPortalsPage", () => ({ OrgAPIPortals: () => null }));
+const routeAgent = vi.hoisted(() => ({ agent: undefined as unknown, isLoading: false }));
+vi.mock("@agent-management-platform/api-client", () => ({
+  useRouteAgent: () => ({ data: routeAgent.agent, isLoading: routeAgent.isLoading }),
+}));
 
 describe("apiPortalsPlugin", () => {
   it("declares the plugin at the current API version", () => {
@@ -83,5 +87,34 @@ describe("apiPortalsPlugin", () => {
       page: PLUGIN_PAGE_TABS.mcpProxy,
       label: "Publish",
     });
+  });
+
+  it("adds an agent's Publish tab and its pages under the agent's environment", () => {
+    const env =
+      absoluteRouteMap.children.org.children.projects.children.agents.children.environment.children;
+    const byId = (id: string) => apiPortalsPlugin.contributions.find((c) => c.id === id);
+    expect(byId("agent-publish-page")).toMatchObject({
+      type: "route",
+      level: "agent",
+      path: "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish",
+    });
+    expect(byId("agent-listing-page")).toMatchObject({
+      type: "route",
+      level: "agent",
+      path: "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle",
+    });
+    expect(byId("agent-publish-tab")).toMatchObject({
+      type: "agent-tab",
+      label: "Publish",
+      route: env.publish,
+    });
+  });
+
+  it("shows the agent's Publish tab for external agents to those who can read publications", () => {
+    access.keys = [];
+    routeAgent.agent = { provisioning: { type: "external" } };
+    // The mock grants only api_portal_read, so not publications read: hidden.
+    expect(useAgentPublishActivation()).toBe(false);
+    expect(access.keys).toContain("api_portal_publications_read");
   });
 });

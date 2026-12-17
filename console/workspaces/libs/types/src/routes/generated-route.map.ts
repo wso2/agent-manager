@@ -265,6 +265,22 @@ export const generatedRouteMap =  {
                   }
                 }
               }
+            },
+            "llmProviderTemplates": {
+              "path": "/org/:orgId/settings/llm-provider-templates",
+              "wildPath": "/org/:orgId/settings/llm-provider-templates/*",
+              "children": {
+                "create": {
+                  "path": "/org/:orgId/settings/llm-provider-templates/create",
+                  "wildPath": "/org/:orgId/settings/llm-provider-templates/create/*",
+                  "children": {}
+                },
+                "detail": {
+                  "path": "/org/:orgId/settings/llm-provider-templates/:templateId",
+                  "wildPath": "/org/:orgId/settings/llm-provider-templates/:templateId/*",
+                  "children": {}
+                }
+              }
             }
           }
         },
@@ -291,22 +307,22 @@ export const generatedRouteMap =  {
           }
         },
         "apiPortals": {
-          "path": "/org/:orgId/api-portals",
-          "wildPath": "/org/:orgId/api-portals/*",
+          "path": "/org/:orgId/ai-hubs",
+          "wildPath": "/org/:orgId/ai-hubs/*",
           "children": {
             "create": {
-              "path": "/org/:orgId/api-portals/create",
-              "wildPath": "/org/:orgId/api-portals/create/*",
+              "path": "/org/:orgId/ai-hubs/create",
+              "wildPath": "/org/:orgId/ai-hubs/create/*",
               "children": {}
             },
             "view": {
-              "path": "/org/:orgId/api-portals/:portalHandle",
-              "wildPath": "/org/:orgId/api-portals/:portalHandle/*",
+              "path": "/org/:orgId/ai-hubs/:portalHandle",
+              "wildPath": "/org/:orgId/ai-hubs/:portalHandle/*",
               "children": {}
             },
             "edit": {
-              "path": "/org/:orgId/api-portals/:portalHandle/edit",
-              "wildPath": "/org/:orgId/api-portals/:portalHandle/edit/*",
+              "path": "/org/:orgId/ai-hubs/:portalHandle/edit",
+              "wildPath": "/org/:orgId/ai-hubs/:portalHandle/edit/*",
               "children": {}
             }
           }
@@ -338,9 +354,9 @@ export const generatedRouteMap =  {
             }
           }
         },
-        "llmProxies": {
-          "path": "/org/:orgId/llm-proxies",
-          "wildPath": "/org/:orgId/llm-proxies/*",
+        "a2aProxies": {
+          "path": "/org/:orgId/a2a-proxies",
+          "wildPath": "/org/:orgId/a2a-proxies/*",
           "children": {}
         },
         "evaluators": {
@@ -599,6 +615,17 @@ export const generatedRouteMap =  {
                       "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/security",
                       "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/security/*",
                       "children": {}
+                    },
+                    "publish": {
+                      "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish",
+                      "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/*",
+                      "children": {
+                        "portal": {
+                          "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle",
+                          "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle/*",
+                          "children": {}
+                        }
+                      }
                     },
                     "observability": {
                       "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/observability",

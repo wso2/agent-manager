@@ -50,6 +50,27 @@ func importedLLMSecurity(
 	return security, policies
 }
 
+// importedMCPSecurity is importedLLMSecurity for an MCP proxy's endpoint, whose security is off when no policy asks
+// for a key. A policy not in the exact shape AMP renders is kept, and the render leaves it as the key check.
+func importedMCPSecurity(policies []gwmodels.MCPPolicy) (*gwmodels.SecurityConfig, []gwmodels.MCPPolicy) {
+	for i, policy := range policies {
+		if policy.Name != apiKeyAuthPolicyName {
+			continue
+		}
+		key, in, ok := pushedAPIKey(policy.Params)
+		if !ok {
+			continue
+		}
+		if policy.Version == apiKeyAuthPolicyVersion && policy.DisplayName == "" && policy.ExecutionCondition == nil &&
+			renderedAPIKeyParams(policy.Params) {
+			policies = slices.Delete(slices.Clone(policies), i, i+1)
+		}
+		return apiKeySecurity(key, in), policies
+	}
+	off := false
+	return &gwmodels.SecurityConfig{Enabled: &off}, policies
+}
+
 // pushedAPIKey is the key name and location an api-key-auth policy's params ask for, as AMP's render reads them;
 // false when either is not one AMP can ask for.
 func pushedAPIKey(params map[string]any) (key, in string, ok bool) {
@@ -63,6 +84,14 @@ func pushedAPIKey(params map[string]any) (key, in string, ok bool) {
 func renderedAPIKeyParams(params map[string]any) bool {
 	key, in, ok := pushedAPIKey(params)
 	return ok && len(params) == 2 && params["key"] == key && params["in"] == in
+}
+
+// sameAPIKeyName reports whether two key names are the same: a header's ignoring case, a query parameter's exactly.
+func sameAPIKeyName(a, b, in string) bool {
+	if in == "header" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func apiKeySecurity(key, in string) *gwmodels.SecurityConfig {

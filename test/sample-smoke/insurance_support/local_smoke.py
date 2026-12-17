@@ -17,7 +17,7 @@ def run():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     with local_model() as (_, model), (reports / "openai-agent.log").open("w") as log:
-        env = {k: os.environ[k] for k in ("PATH", "HOME", "SYSTEMROOT") if k in os.environ}
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
         env.update(MODEL_PROVIDER="openai", OPENAI_BASE_URL=model + "/v1", OPENAI_API_KEY="smoke-only",
                    OPENAI_MODEL="smoke-model", USE_MCP="false", PORT=str(port), PYTHON_DOTENV_DISABLED="1",
                    OTEL_SDK_DISABLED="true", PYTHONUNBUFFERED="1")

@@ -46,7 +46,23 @@ import {
   useSetA2AProxy,
   useSetAgentCardSource,
 } from "@agent-management-platform/api-client";
+import {
+  FeatureManagementProvider, type FeatureAccessConfig,
+} from "@agent-management-platform/feature-management";
 import { A2AAgentCardPanel } from "./A2AAgentCardPanel";
+import type { A2AProxy, A2AProxyStatus } from "@agent-management-platform/types";
+
+// A stored A2aProxy document in the shape the API returns.
+const a2aProxy = (
+  { state, reason = "", gatewayUrl = "", header = "" }:
+  { state: A2AProxyStatus; reason?: string; gatewayUrl?: string; header?: string },
+): A2AProxy => ({
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "A2aProxy",
+  metadata: { name: "agent" },
+  spec: { agent: "agent", ...(header ? { upstream: { auth: { header } } } : {}) },
+  status: { state, reason, gatewayUrl },
+});
 
 const refresh = vi.fn();
 const setSource = vi.fn();
@@ -168,7 +184,7 @@ describe("A2AAgentCardPanel", () => {
       { mutateAsync: setProxy, isPending: false } as unknown as ReturnType<typeof useSetA2AProxy>);
     fillNewUrlAndRoute();
     expect(setSource).toHaveBeenCalledWith(expect.objectContaining({ routingFollows: true }));
-    await waitFor(() => expect(setProxy).toHaveBeenCalledWith({ params, body: {} }));
+    await waitFor(() => expect(setProxy).toHaveBeenCalledWith({ params, body: {}, create: true }));
   });
 
   it("keeps the URL form disabled while the routing save that follows it is in flight", () => {
@@ -213,7 +229,7 @@ describe("A2AAgentCardPanel", () => {
     mockCard({ data: { source: "external", status: "pending", sourceUrl: "https://agent.example/.well-known/agent-card.json", lastError: "" } });
     mockProxy({
       isSuccess: true,
-      data: { status: "FAILED", statusReason: "the agent cannot be proxied through the gateway", gatewayUrl: "", upstreamAuthHeader: "" },
+      data: a2aProxy({ state: "FAILED", reason: "the agent cannot be proxied through the gateway", gatewayUrl: "", header: "" }),
     });
     renderPanel(true);
     expect(screen.getByText("Gateway deploy failed")).toBeInTheDocument();
@@ -250,7 +266,7 @@ describe("A2AAgentCardPanel", () => {
   it("keeps the routing section mounted when a background refetch fails", () => {
     mockCard({ data: registeredCard });
     mockProxy({
-      data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "https://gw.example/agent", upstreamAuthHeader: "" },
+      data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "https://gw.example/agent", header: "" }),
       isSuccess: false,
       isError: true,
       error: { status: 500 },
@@ -375,7 +391,7 @@ describe("A2AAgentCardPanel", () => {
 
   const editStoredSecretUrl = () => {
     mockCard({ data: registeredCard });
-    mockProxy({ isSuccess: true, data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "", upstreamAuthHeader: "X-Key" } });
+    mockProxy({ isSuccess: true, data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "", header: "X-Key" }) });
     renderPanel(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit URL" }));
     return screen.getByRole("textbox", { name: "Agent card URL" });
@@ -392,7 +408,7 @@ describe("A2AAgentCardPanel", () => {
 
   it("lets a card with no stored header value move to another origin", () => {
     mockCard({ data: registeredCard });
-    mockProxy({ isSuccess: true, data: { status: "DEPLOYED", statusReason: "", gatewayUrl: "", upstreamAuthHeader: "" } });
+    mockProxy({ isSuccess: true, data: a2aProxy({ state: "DEPLOYED", reason: "", gatewayUrl: "", header: "" }) });
     renderPanel(true);
     fireEvent.click(screen.getByRole("button", { name: "Edit URL" }));
     expect(screen.queryByText(/clear the stored value first/)).not.toBeInTheDocument();
@@ -413,5 +429,73 @@ describe("A2AAgentCardPanel", () => {
     fireEvent.change(screen.getByLabelText("Header value"), { target: { value: "secret" } });
     expect(screen.getByText("The card URL must use https to send a header value")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /save/i })).toBeDisabled();
+  });
+
+  describe("card source permissions", () => {
+    const stored = { data: { source: "external", status: "fetched", sourceUrl: "https://agent.example/.well-known/agent-card.json", lastError: "" } };
+    const proxied = { data: a2aProxy({ state: "DEPLOYED" }), isSuccess: true };
+    const withAccess = (access: Partial<FeatureAccessConfig>) => render(
+      <FeatureManagementProvider featureAccess={access}>
+        <MemoryRouter>
+          <A2AAgentCardPanel orgId="org" projectId="proj" agentId="agent" envId="dev" external />
+        </MemoryRouter>
+      </FeatureManagementProvider>,
+    );
+
+    it("hides edit, refetch and remove without the agent update and deploy scopes", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      withAccess({ agent_write: true, agent_deploy_settings_update: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refetch" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("needs the proxy update scope to change a proxied agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy(proxied);
+      withAccess({ a2a_proxy_update: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
+
+    it("needs the proxy delete scope to remove a proxied agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy(proxied);
+      withAccess({ a2a_proxy_delete: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("does not read the routing, and says it is hidden, without the proxy read scope", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false });
+      expect(vi.mocked(useGetA2AProxy).mock.lastCall?.[1]).toEqual({ enabled: false });
+      expect(screen.getByText("Your role can't view gateway routing.")).toBeInTheDocument();
+      expect(screen.queryByText("Couldn't load gateway routing.")).toBeNull();
+    });
+
+    it("needs the proxy scopes when the routing is unknown", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false, a2a_proxy_update: false, a2a_proxy_delete: false });
+      expect(screen.queryByRole("button", { name: "Edit URL" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    });
+
+    it("lets a proxy writer without read access edit and remove the URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      mockProxy({ data: undefined });
+      withAccess({ a2a_proxy_read: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
+
+    it("needs no proxy scope for a direct agent's URL", () => {
+      mockCard(stored as Partial<ReturnType<typeof useGetAgentCard>>);
+      withAccess({ a2a_proxy_update: false, a2a_proxy_delete: false });
+      expect(screen.getByRole("button", { name: "Edit URL" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    });
   });
 });
