@@ -36,7 +36,9 @@ import {
 import { FormGridSpacer, TextInput } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
+  LLM_PROVIDER_API_VERSION_MAX_LENGTH,
   managedLockReason,
+  templateRequiresApiVersion,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 
@@ -85,6 +87,13 @@ export function LLMProviderConnectionTab({
     severity: "success" | "error";
   } | null>(null);
   const [endpointError, setEndpointError] = useState<string | null>(null);
+  const [apiVersion, setApiVersion] = useState("");
+
+  // Azure OpenAI needs an api-version on every request a Model makes through the provider, but a
+  // provider with its own route works without one, so the field is never required here. A
+  // provider that already has one keeps the field so it can be changed.
+  const requiresApiVersion = templateRequiresApiVersion(providerData?.template);
+  const showApiVersion = requiresApiVersion || !!providerData?.upstream?.main?.apiVersion;
 
   useEffect(() => {
     if (!providerData) return;
@@ -99,6 +108,7 @@ export function LLMProviderConnectionTab({
     setCredentialValue(MASKED_CREDENTIAL_VALUE);
     setIsCredentialMasked(true);
     setEndpointError(null);
+    setApiVersion(providerData.upstream?.main?.apiVersion ?? "");
   }, [providerData]);
 
   const isDirty = useMemo(() => {
@@ -111,6 +121,7 @@ export function LLMProviderConnectionTab({
     if (providerEndpoint.trim() !== savedUrl) return true;
     if ((authenticationType || AUTH_TYPE_API_KEY) !== savedAuthType) return true;
     if (authenticationHeader.trim() !== savedAuthHeader) return true;
+    if (apiVersion.trim() !== (main?.apiVersion ?? "").trim()) return true;
 
     if (
       !isCredentialMasked &&
@@ -126,6 +137,7 @@ export function LLMProviderConnectionTab({
     authenticationHeader,
     credentialValue,
     isCredentialMasked,
+    apiVersion,
   ]);
 
   const validateEndpoint = useCallback((value: string): string | null => {
@@ -149,6 +161,7 @@ export function LLMProviderConnectionTab({
     setCredentialValue(MASKED_CREDENTIAL_VALUE);
     setIsCredentialMasked(true);
     setEndpointError(null);
+    setApiVersion(providerData.upstream?.main?.apiVersion ?? "");
     setStatus(null);
   }, [providerData]);
 
@@ -195,6 +208,8 @@ export function LLMProviderConnectionTab({
         upstream: {
           main: {
             url: nextUrl,
+            // The whole upstream is replaced, so an unchanged API version goes back too.
+            ...(apiVersion.trim() ? { apiVersion: apiVersion.trim() } : {}),
             auth: authPayload,
           },
         },
@@ -223,6 +238,7 @@ export function LLMProviderConnectionTab({
     isCredentialMasked,
     onUpdate,
     validateEndpoint,
+    apiVersion,
   ]);
 
   if (isLoading) {
@@ -275,6 +291,27 @@ export function LLMProviderConnectionTab({
             />
           </Grid>
           <FormGridSpacer />
+          {showApiVersion && (
+            <>
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+                <TextInput
+                  label="API version (optional)"
+                  disabled={!canWrite}
+                  maxLength={LLM_PROVIDER_API_VERSION_MAX_LENGTH}
+                  hideCharacterCount={apiVersion.length < LLM_PROVIDER_API_VERSION_MAX_LENGTH}
+                  size="small"
+                  value={apiVersion}
+                  placeholder="e.g. 2024-10-21"
+                  onChange={(e) => setApiVersion(e.target.value)}
+                  helperText={
+                    (requiresApiVersion ? "Needed by Models that use this provider. " : "") +
+                    "Sent with every request models make through this provider."
+                  }
+                />
+              </Grid>
+              <FormGridSpacer />
+            </>
+          )}
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <TextInput
               select
