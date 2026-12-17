@@ -17,13 +17,7 @@
  */
 
 import { useEffect } from "react";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -167,6 +161,14 @@ describe("External identity view and edit", () => {
     expect(
       within(card).queryByRole("link", { name: "Edit identity" }),
     ).not.toBeInTheDocument();
+  });
+  it("keeps Edit identity the primary header action and Configure identity secondary", () => {
+    page();
+    expect(screen.getByRole("link", { name: "Edit identity" })).toHaveClass("MuiButton-contained");
+    cleanup();
+    h.agent!.identity = undefined;
+    page();
+    expect(screen.getByRole("link", { name: "Configure identity" })).toHaveClass("MuiButton-outlined");
   });
   it("allows read-only viewing and denies the edit route", () => {
     h.canWrite = false;
