@@ -98,6 +98,7 @@ done
 for d in query migrate collector; do
 	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
 done
+check "init: keeps the runner token" grep -q "kubectl get secret amp-observability-query-files -o json >/work/secret.json" <<<"$init"
 check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
 check "init: the encryption key in the same Secret" grep -q -- '--from-file=encryption-key=/tmp/encryption-key' <<<"$init"
 none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
@@ -206,6 +207,7 @@ eint="$(doc "$ext" Job obs-amp-observability-init)"
 check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
 check "external: init takes the scorer's password" grep -q 'take query scorer-password' <<<"$eint"
 none "external: init keeps no generated password" "$eint" 'restore query'
+check "external: init keeps the runner token" grep -q "kubectl get secret obs-amp-observability-query-files -o json >/work/secret.json" <<<"$eint"
 check "external: init may read its Secret" grep -q 'resourceNames: \[clickhouse-logins\]' <<<"$(doc "$ext" Role obs-amp-observability-init)"
 check "ingress: observability-query" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-query)"
 check "ingress: the collector" grep -q 'name: otlp-http' <<<"$(doc "$ext" Ingress obs-amp-observability-collector)"

@@ -5,7 +5,8 @@
 # upgrade and rollback, as observability-init writes them into Compose volumes:
 # amp-observability init, from observability.yaml (the values' config), then
 # kubectl. Passwords are kept: init gets back the ones the Secrets hold, or
-# your ClickHouse's from clickhouse.existingSecret. Settings follow the values.
+# your ClickHouse's from clickhouse.existingSecret, and the runner token the
+# Secrets hold. Settings follow the values.
 # The signing and encryption keys are made once. The Secrets are not the
 # release's, so an uninstall leaves them.
 apiVersion: batch/v1
@@ -34,7 +35,7 @@ spec:
       {{- with include "obs.podPlacement" . | trim }}{{ . | nindent 6 }}{{ end }}
       initContainers:
         # The passwords init keeps: those the Secrets already hold, or your
-        # ClickHouse's.
+        # ClickHouse's; and the runner token.
         - name: passwords
           image: {{ include "obs.image" .Values.initJob.image | quote }}
           imagePullPolicy: {{ .Values.initJob.image.pullPolicy }}
@@ -44,7 +45,6 @@ spec:
               set -eu
               umask 077
               mkdir -p /work/out/query /work/out/migrate /work/out/collector
-              {{- if .Values.clickhouse.bundled }}
               # exists NAME: whether the Secret is there; any error but
               # NotFound stops the Job.
               exists() {
@@ -53,6 +53,15 @@ spec:
                 echo "$out" >&2
                 exit 1
               }
+              # The runner token observability-query holds, kept so runners
+              # keep working.
+              if exists {{ $s.query }}; then
+                kubectl get secret {{ $s.query }} -o json >/work/secret.json
+                jq -r '.data["runner-token"] // empty' /work/secret.json | base64 -d >/work/out/query/runner-token
+                rm -f /work/secret.json
+                [ -s /work/out/query/runner-token ] || rm -f /work/out/query/runner-token
+              fi
+              {{- if .Values.clickhouse.bundled }}
               # restore DIR SECRET: the passwords SECRET holds, back into DIR.
               restore() {
                 exists "$2" || return 0
