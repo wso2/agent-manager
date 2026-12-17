@@ -20,7 +20,7 @@
  * Helpers for connecting an API portal to this control plane.
  *
  * The portal makes the key: an admin of the portal organization creates a
- * portal access key on the portal's Settings → Portal Access Keys page and
+ * access key on the portal's Settings → Access Keys page and
  * enters it here. The service keeps it encrypted and sends it as
  * `Authorization: SharedKey <key>`; the portal keeps only its hash and files
  * every call under the organization the key belongs to.
@@ -34,8 +34,8 @@ export const API_PORTAL_DESCRIPTION_MAX_LENGTH = 1023;
 /** A field's character counter shows once its value is this close to the limit. */
 export const nearLimit = (value: string, max: number) => value.length >= Math.floor(max * 0.9);
 
-/** Where in the portal a portal access key is made, for hint and error text. */
-export const PORTAL_KEYS_PAGE = "Settings → Portal Access Keys";
+/** Where in the portal an access key is made, for hint and error text. */
+export const PORTAL_KEYS_PAGE = "Settings → Access Keys";
 
 /** A raw key as the service accepts it: 64 hex characters, either case. */
 export const SHARED_KEY_PATTERN = /^[0-9a-fA-F]{64}$/;

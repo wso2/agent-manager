@@ -67,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 42)
+	require.Len(t, tables, 43)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -352,6 +352,29 @@ func TestMCPServerUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	assert.Equal(t, []string{"p1"}, rec.calls)
 }
 
+// agentRedeployRecorder records the agents whose MCP proxies were redeployed.
+type agentRedeployRecorder struct{ agents []string }
+
+func (r *agentRedeployRecorder) RedeployAgentMCPProxies(_ context.Context, _, agentID string) error {
+	r.agents = append(r.agents, agentID)
+	return nil
+}
+
+// Only an agent update that changed its identity redeploys the MCP proxies the agent is connected to.
+func TestAgentIdentityChangeRedeploysItsMCPProxies(t *testing.T) {
+	rec := &agentRedeployRecorder{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeAgentIdentity(rt, rec)
+	h := rt.handlers[modkit.EventAgentUpdated]
+	require.NotNil(t, h)
+
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a1"}`)
+	assert.Empty(t, rec.agents, "an update that kept the identity")
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a2","identityChanged":true}`)
+	assert.Equal(t, []string{"a2"}, rec.agents)
+	require.Error(t, h(context.Background(), modkit.Event{Type: modkit.EventAgentUpdated, OrgID: "org", Data: json.RawMessage(`not json`)}))
+}
+
 func TestFromThisModuleIgnoresMalformedData(t *testing.T) {
 	assert.False(t, fromThisModule(modkit.Event{Data: json.RawMessage(`not json`)}))
 	assert.False(t, fromThisModule(modkit.Event{}))
@@ -580,4 +603,56 @@ func TestPruneCutoffLeavesRulesSavedWithinTheMargin(t *testing.T) {
 		assert.False(t, saved.Before(cutoff), "saved %v is kept", saved)
 	}
 	assert.True(t, start.Add(-time.Minute).Before(cutoff), "an older rule is pruned")
+}
+
+type templateNotices struct {
+	sent []string
+	err  error
+}
+
+func (n *templateNotices) Notify(_ context.Context, ouID, eventType, handle string) error {
+	n.sent = append(n.sent, ouID+"/"+eventType+"/"+handle)
+	return n.err
+}
+
+// Each change of an organization's template goes to its gateways as the gateway event of the same kind, naming the
+// template's handle.
+func TestTemplateEventsAreSentToTheGateways(t *testing.T) {
+	notices := &templateNotices{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+
+	for _, eventType := range []string{
+		modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated, modkit.EventLLMProviderTemplateDeleted,
+	} {
+		h := rt.handlers[eventType]
+		require.NotNil(t, h, eventType)
+		deliver(t, eventType, h, `{"id":"t1","handle":"acme-llm"}`)
+	}
+
+	assert.Equal(t, []string{
+		"org/llmprovidertemplate.created/acme-llm",
+		"org/llmprovidertemplate.updated/acme-llm",
+		"org/llmprovidertemplate.deleted/acme-llm",
+	}, notices.sent)
+}
+
+// A delivery the gateways did not all get, or one naming no template, fails so the event is retried or reported.
+func TestTemplateEventDeliveryFailures(t *testing.T) {
+	notices := &templateNotices{err: errors.New("gateway unreachable")}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+	h := rt.handlers[modkit.EventLLMProviderTemplateUpdated]
+
+	ev := modkit.Event{Type: modkit.EventLLMProviderTemplateUpdated, OrgID: "org"}
+	ev.Data = json.RawMessage(`{"handle":"acme-llm"}`)
+	assert.Error(t, h(context.Background(), ev))
+
+	notices.err = nil
+	notices.sent = nil
+	ev.Data = json.RawMessage(`{"id":"t1"}`)
+	assert.Error(t, h(context.Background(), ev))
+	ev.Data = json.RawMessage(`not json`)
+	assert.Error(t, h(context.Background(), ev))
+	assert.Empty(t, notices.sent)
 }

@@ -30,6 +30,7 @@ const ampScopes = [
   'amp:ai_gateway:mcp_proxy:create amp:ai_gateway:mcp_proxy:read amp:ai_gateway:mcp_proxy:update',
   'amp:ai_gateway:mcp_proxy:delete amp:ai_gateway:mcp_proxy:configure_guardrail',
   'amp:ai_gateway:mcp_proxy:connect amp:ai_gateway:mcp_proxy:api_key_manage',
+  'amp:ai_gateway:a2a_proxy:create amp:ai_gateway:a2a_proxy:read amp:ai_gateway:a2a_proxy:update amp:ai_gateway:a2a_proxy:delete',
   'amp:ai_gateway:scope:create amp:ai_gateway:scope:read amp:ai_gateway:scope:update amp:ai_gateway:scope:delete',
   'amp:ai_gateway:cost:read amp:ai_gateway:budget:create amp:ai_gateway:budget:update amp:ai_gateway:budget:delete',
   'amp:ai_gateway:catalog:read',
@@ -43,6 +44,7 @@ const ampScopes = [
   'amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete',
   'amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update',
   'amp:ai_hub:publication:mcp_proxy_publish',
+  'amp:ai_hub:publication:agent_publish',
 ].join(' ');
 
 /** A token for the API's machine client, from ThunderID's client_credentials grant. */

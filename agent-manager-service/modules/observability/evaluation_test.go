@@ -39,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/catalog"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -102,12 +103,14 @@ func (rt *testRuntime) Core() modkit.CoreAPI    { return rt.core }
 func (rt *testRuntime) Logger() *slog.Logger    { return slog.New(slog.NewTextHandler(rt.logs, nil)) }
 func (rt *testRuntime) Secrets() modkit.Secrets { return rt.secrets }
 
-// memSecrets is the module's secret store in memory; Put stores only a value Prepare staged, and fail fails every call.
+// memSecrets is the module's secret store in memory; Put stores only a value Prepare staged, fail fails every call,
+// and Get gives no secret of the organization unreadable names.
 type memSecrets struct {
-	mu     sync.Mutex
-	m      map[string]string
-	staged map[string]string
-	fail   error
+	mu         sync.Mutex
+	m          map[string]string
+	staged     map[string]string
+	fail       error
+	unreadable string
 }
 
 func (s *memSecrets) Prepare(ctx context.Context, orgID, path, value string) (context.Context, error) {
@@ -138,6 +141,9 @@ func (s *memSecrets) Get(_ context.Context, orgID, path string) (string, error) 
 	defer s.mu.Unlock()
 	if s.fail != nil {
 		return "", s.fail
+	}
+	if orgID == s.unreadable {
+		return "", errors.New("the secret is not readable")
 	}
 	v, ok := s.m[orgID+"/"+path]
 	if !ok {
@@ -196,6 +202,8 @@ type evalWorld struct {
 	core    *twoOrgCore
 	secrets *memSecrets
 	logs    *syncBuffer
+	// copy is what tells the plane of each change; its hub sends nothing until a test serves it.
+	copy settingsCopy
 }
 
 func newEvalWorld(t *testing.T) evalWorld {
@@ -204,8 +212,9 @@ func newEvalWorld(t *testing.T) evalWorld {
 		db: queueDB(t), mux: http.NewServeMux(), core: &twoOrgCore{},
 		secrets: &memSecrets{m: map[string]string{}, staged: map[string]string{}}, logs: &syncBuffer{},
 	}
-	evaluationRoutes(rt)
-	return evalWorld{db: rt.db, mux: rt.mux, rt: rt, core: rt.core, secrets: rt.secrets, logs: rt.logs}
+	copy := settingsCopy{db: rt.DB, secrets: rt.Secrets, hub: newHub(rt.DB, rt.Logger(), nil)}
+	evaluationRoutes(rt, copy)
+	return evalWorld{db: rt.db, mux: rt.mux, rt: rt, core: rt.core, secrets: rt.secrets, logs: rt.logs, copy: copy}
 }
 
 // admin holds every evaluation permission; lead lacks writing code, as AI Lead does.
@@ -461,6 +470,29 @@ func with(body map[string]any, key string, value any) map[string]any {
 	return body
 }
 
+// TestMonitorCopyIsAtMostOneMebibyte: a monitor whose copy for observability-query is over 1 MiB once each evaluator's
+// settings are filled in is refused, when it is made and when it is changed, and nothing of it is kept.
+func TestMonitorCopyIsAtMostOneMebibyte(t *testing.T) {
+	w := newEvalWorld(t)
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, "/observability/evaluators", with(judgeBody("Big"), "configSchema",
+		[]map[string]any{{"key": "rubric", "type": "string", "description": "", "required": false, "default": strings.Repeat("a", 25<<10)}}), nil))
+	evals := make([]map[string]any, maxMonitorEvaluators)
+	for i := range evals {
+		evals[i] = eval("big", fmt.Sprintf("Big %d", i), nil)
+	}
+
+	rec := w.raw(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("huge", evals...))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "at most 1 MiB with each evaluator's settings filled in")
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodGet, monitorURL("huge", ""), nil, nil), "the transaction was rolled back")
+
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", evals[:2]...), &m), "a normal monitor")
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPatch, monitorURL("quality", ""), map[string]any{"evaluators": evals}, nil))
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	assert.Len(t, m.Evaluators, 2, "the refused change kept nothing")
+}
+
 func TestMonitorLifecycle(t *testing.T) {
 	w := newEvalWorld(t)
 	acc := eval("accuracy", "Accuracy", nil)
@@ -577,7 +609,7 @@ func monitorState(t *testing.T, db *gorm.DB, id string) (monitorRow, []monitorEv
 	return row, evals
 }
 
-// TestStartAndStopChangeOnlyTheStoredState: stop and start write only the monitor's started flag and change time.
+// TestStartAndStopChangeOnlyTheStoredState: stop and start write only the monitor's started flag and change time, and one message for the plane.
 func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 	w := newEvalWorld(t)
 	var m, other MonitorResponse
@@ -616,8 +648,41 @@ func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 		assert.Equal(t, evalsBefore, evalsAfter, "%s changed the evaluators", step.path)
 		otherAfter, _ := monitorState(t, w.db, other.ID)
 		assert.Equal(t, otherBefore, otherAfter, "%s changed another monitor", step.path)
-		assert.Equal(t, rows, counts(), "%s added or removed a row", step.path)
+		rows[planeMessage{}.TableName()]++
+		assert.Equal(t, rows, counts(), "%s added or removed a row besides its message for the plane", step.path)
 	}
+}
+
+// TestRerunAsksThePlane: a rerun queues one run.rerun message for the organization's plane and answers 202 with no
+// body; it needs monitor:execute, a run's ID and a monitor of the caller's organization.
+func TestRerunAsksThePlane(t *testing.T) {
+	w := newEvalWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	run := uuid.NewString()
+	rerun := func(monitor, runID string) string { return monitorURL(monitor, "/runs/"+runID+"/rerun") }
+	reruns := func() []planeMessage {
+		var rows []planeMessage
+		require.NoError(t, w.db.Where("kind = ?", obsproto.KindRunRerun).Find(&rows).Error)
+		return rows
+	}
+	noExecute := grants(slices.DeleteFunc(slices.Clone(evaluationGrants["Developer"]), func(p string) bool { return p == PermMonitorExecute })...)
+
+	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, noExecute, http.MethodPost, rerun("quality", run), nil, nil))
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, rerun("quality", "latest"), nil, nil))
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodPost, rerun("nosuch", run), nil, nil))
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodPost, rerun("quality", run), nil, nil), "another organization's monitor")
+	assert.Empty(t, reruns())
+
+	rec := w.raw(t, orgA, dev, http.MethodPost, rerun("quality", run), nil)
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Body.String())
+	sent := reruns()
+	require.Len(t, sent, 1)
+	assert.Equal(t, planeFor(orgA), sent[0].PlaneID)
+	var body obsproto.RunRerun
+	require.NoError(t, json.Unmarshal([]byte(sent[0].Body), &body))
+	assert.Equal(t, obsproto.RunRerun{OrgID: orgA, MonitorID: m.ID, RunID: run}, body)
 }
 
 // TestPastMonitorChange: a past monitor's change never starts or stops it, and its window is checked only when it changes.

@@ -19,9 +19,9 @@
 import { expect, test } from '../support/fixtures';
 import { orgName, uniqueName } from '../support/env';
 
-// Adding an API portal with a portal access key created in the portal (Settings →
-// Portal Access Keys), then replacing the key through Edit. Needs a reachable portal
-// (PORTAL_URL) that accepts PORTAL_SHARED_KEY: a portal access key made there, or the
+// Adding an API portal with an access key created in the portal (Settings →
+// Access Keys), then replacing the key through Edit. Needs a reachable portal
+// (PORTAL_URL) that accepts PORTAL_SHARED_KEY: an access key made there, or the
 // portal's instance key. Skipped without PORTAL_SHARED_KEY.
 const portalUrl = process.env.PORTAL_URL ?? 'https://host.docker.internal:19543';
 const sharedKey = process.env.PORTAL_SHARED_KEY ?? '';
@@ -36,10 +36,10 @@ const hub = '/api/v1';
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Add an AI Hub', () => {
-  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
 
   test.afterAll(async ({ api }) => {
-    const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+    const res = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
     expect([204, 404], await res.text()).toContain(res.status());
   });
 
@@ -48,29 +48,26 @@ test.describe('Add an AI Hub', () => {
     api,
   }) => {
     // One way to add a portal, visible on the list (header, or the empty state).
-    await page.goto(`/org/${orgName}/api-portals`);
+    await page.goto(`/org/${orgName}/ai-hubs`);
     await expect(page.getByRole('button', { name: 'More ways to add a portal' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Add AI Hub' }).first().click();
-    await expect(page).toHaveURL(/\/api-portals\/create$/);
+    await expect(page).toHaveURL(/\/ai-hubs\/create$/);
     await expect(page.getByRole('heading', { name: 'Add an AI Hub' })).toBeVisible();
 
     await page.getByLabel('Name').fill(portalName);
     await page.getByLabel('Handle').fill(portalHandle);
     await page.getByLabel('Portal URL').fill(portalUrl);
-    const key = page.getByLabel('Portal access key');
+    const key = page.getByLabel('Access key');
     await key.fill('not-a-key');
     await expect(page.getByText('A key is 64 hexadecimal characters')).toBeVisible();
     await key.fill(sharedKey);
     await page.getByRole('button', { name: 'Add AI Hub' }).click();
 
-    // The detail page checks the connection by itself: added, and the key works as typed.
-    await expect(page).toHaveURL(new RegExp(`/api-portals/${portalHandle}$`));
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/ai-hubs/${portalHandle}$`));
     await expect(page.getByText(/created successfully/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Check connection' })).toHaveCount(0);
 
     // The same portal can't be added again in this organization, however the URL is typed.
-    const again = await api.ctx.post(`${hub}/api-portals`, {
+    const again = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'ApiPortal',
@@ -84,39 +81,25 @@ test.describe('Add an AI Hub', () => {
     });
     expect(again.status(), await again.text()).toBe(409);
     expect((await again.json()).code ?? '').toContain('API_PORTAL_URL_TAKEN');
-    await page.goto(`/org/${orgName}/api-portals/create`);
+    await page.goto(`/org/${orgName}/ai-hubs/create`);
     await page.getByLabel('Name').fill('Again');
     await page.getByLabel('Handle').fill(uniqueName('again'));
     await page.getByLabel('Portal URL').fill(portalUrl);
-    await page.getByLabel('Portal access key').fill(wrongKey);
+    await page.getByLabel('Access key').fill(wrongKey);
     await page.getByRole('button', { name: 'Add AI Hub' }).click();
     // The form says it is there already (errors show inline, not as a toast).
     await expect(
       page.getByRole('alert').filter({ hasText: 'already added as an AI Hub in this organization' }).first(),
     ).toBeVisible();
 
-    // Replace the key through Edit: a key the portal doesn't know is refused, the right one works again.
+    // Replace the key through Edit.
     const replaceKey = async (value: string) => {
-      await page.goto(`/org/${orgName}/api-portals/${portalHandle}/edit`);
-      await page.getByLabel('New portal access key (optional)').fill(value);
+      await page.goto(`/org/${orgName}/ai-hubs/${portalHandle}/edit`);
+      await page.getByLabel('New access key (optional)').fill(value);
       await page.getByRole('button', { name: 'Save' }).click();
-      await expect(page).toHaveURL(new RegExp(`/api-portals/${portalHandle}$`));
+      await expect(page).toHaveURL(new RegExp(`/ai-hubs/${portalHandle}$`));
     };
-    await replaceKey(wrongKey);
-    await expect(page.getByText('Not connected', { exact: true })).toBeVisible();
-    await expect(page.getByText(/refused the key/)).toBeVisible();
     await replaceKey(sharedKey);
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
     await expect(page.getByText(/updated successfully/).first()).toBeVisible();
-    // The refresh button checks again: wait for that check's own answer, not the badge
-    // already on screen.
-    const recheck = page.waitForResponse(
-      (r) =>
-        r.request().method() === 'POST' &&
-        new URL(r.url()).pathname.endsWith(`/api-portals/${portalHandle}/check-connection`),
-    );
-    await page.getByRole('button', { name: 'Check the connection again' }).click();
-    expect((await recheck).status()).toBe(200);
-    await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   });
 });

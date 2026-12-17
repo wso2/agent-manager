@@ -34,9 +34,12 @@ type MonitorResponse struct {
 	TraceStart      *time.Time `json:"traceStart,omitempty"`
 	TraceEnd        *time.Time `json:"traceEnd,omitempty"`
 	SamplingRate    float64    `json:"samplingRate"`
-	// A future monitor is Active while started and Suspended while stopped. A past monitor is Active.
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
+	// A future monitor is Active while started and Suspended while stopped. A past monitor is Failed once the run over its window failed, and Active otherwise.
+	Status    string            `json:"status"`
+	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
+	// When a started future monitor runs next, as its plane last reported; left out while it is stopped, before its first run ends, and once that time has passed.
+	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // NewMonitorResponse instantiates a new MonitorResponse object
@@ -428,6 +431,70 @@ func (o *MonitorResponse) SetStatus(v string) {
 	o.Status = v
 }
 
+// GetLatestRun returns the LatestRun field value if set, zero value otherwise.
+func (o *MonitorResponse) GetLatestRun() MonitorLatestRun {
+	if o == nil || IsNil(o.LatestRun) {
+		var ret MonitorLatestRun
+		return ret
+	}
+	return *o.LatestRun
+}
+
+// GetLatestRunOk returns a tuple with the LatestRun field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MonitorResponse) GetLatestRunOk() (*MonitorLatestRun, bool) {
+	if o == nil || IsNil(o.LatestRun) {
+		return nil, false
+	}
+	return o.LatestRun, true
+}
+
+// HasLatestRun returns a boolean if a field has been set.
+func (o *MonitorResponse) HasLatestRun() bool {
+	if o != nil && !IsNil(o.LatestRun) {
+		return true
+	}
+
+	return false
+}
+
+// SetLatestRun gets a reference to the given MonitorLatestRun and assigns it to the LatestRun field.
+func (o *MonitorResponse) SetLatestRun(v MonitorLatestRun) {
+	o.LatestRun = &v
+}
+
+// GetNextRunTime returns the NextRunTime field value if set, zero value otherwise.
+func (o *MonitorResponse) GetNextRunTime() time.Time {
+	if o == nil || IsNil(o.NextRunTime) {
+		var ret time.Time
+		return ret
+	}
+	return *o.NextRunTime
+}
+
+// GetNextRunTimeOk returns a tuple with the NextRunTime field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MonitorResponse) GetNextRunTimeOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.NextRunTime) {
+		return nil, false
+	}
+	return o.NextRunTime, true
+}
+
+// HasNextRunTime returns a boolean if a field has been set.
+func (o *MonitorResponse) HasNextRunTime() bool {
+	if o != nil && !IsNil(o.NextRunTime) {
+		return true
+	}
+
+	return false
+}
+
+// SetNextRunTime gets a reference to the given time.Time and assigns it to the NextRunTime field.
+func (o *MonitorResponse) SetNextRunTime(v time.Time) {
+	o.NextRunTime = &v
+}
+
 // GetCreatedAt returns the CreatedAt field value
 func (o *MonitorResponse) GetCreatedAt() time.Time {
 	if o == nil {
@@ -482,6 +549,12 @@ func (o MonitorResponse) ToMap() (map[string]interface{}, error) {
 	}
 	toSerialize["samplingRate"] = o.SamplingRate
 	toSerialize["status"] = o.Status
+	if !IsNil(o.LatestRun) {
+		toSerialize["latestRun"] = o.LatestRun
+	}
+	if !IsNil(o.NextRunTime) {
+		toSerialize["nextRunTime"] = o.NextRunTime
+	}
 	toSerialize["createdAt"] = o.CreatedAt
 	return toSerialize, nil
 }

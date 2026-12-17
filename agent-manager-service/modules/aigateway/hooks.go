@@ -196,6 +196,29 @@ func fromThisModule(e modkit.Event) bool {
 // proxy that fronts the server wherever it is placed, so the gateways pull its
 // new upstream. A server is deleted only when no proxy fronts it, so its
 // deletion leaves nothing to tear down.
+// agentProxyRedeployer re-renders the MCP proxies an agent is connected to.
+type agentProxyRedeployer interface {
+	RedeployAgentMCPProxies(ctx context.Context, orgID, agentID string) error
+}
+
+// subscribeAgentIdentity redeploys an agent's MCP proxies when its identity changes: the renderer decides from the
+// connected agents' identities whether a proxy's external issuers can be served.
+func subscribeAgentIdentity(rt modkit.Runtime, proxies agentProxyRedeployer) {
+	rt.Subscribe(modkit.EventAgentUpdated, func(ctx context.Context, e modkit.Event) error {
+		var d struct {
+			ID              string `json:"id"`
+			IdentityChanged bool   `json:"identityChanged"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return fmt.Errorf("read the agent update event: %w", err)
+		}
+		if !d.IdentityChanged {
+			return nil
+		}
+		return proxies.RedeployAgentMCPProxies(ctx, e.OrgID, d.ID)
+	})
+}
+
 func subscribeMCPServers(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) {
 	rt.Subscribe(modkit.EventMCPServerUpdated, mcpServerUpdated(rt, proxies, issuers))
 }
@@ -285,6 +308,37 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 		}
 		return deployments.TeardownLLMProvider(ctx, id)
 	})
+}
+
+// subscribeLLMProviderTemplates has the llm_provider_template handlers tell the organization's gateways that one of
+// its templates was created, changed or deleted: a gateway fetches a created or changed one (and re-applies the
+// providers built from it), and drops a deleted one that nothing it serves uses. A failed send is retried with the
+// event, and a gateway that gets an event twice changes nothing the second time.
+func subscribeLLMProviderTemplates(rt modkit.Runtime, notifier templateNotifier) {
+	gatewayEvents := map[string]string{
+		modkit.EventLLMProviderTemplateCreated: gwsvc.LLMProviderTemplateCreatedEvent,
+		modkit.EventLLMProviderTemplateUpdated: gwsvc.LLMProviderTemplateUpdatedEvent,
+		modkit.EventLLMProviderTemplateDeleted: gwsvc.LLMProviderTemplateDeletedEvent,
+	}
+	for coreEvent, gatewayEvent := range gatewayEvents {
+		rt.Subscribe(coreEvent, func(ctx context.Context, e modkit.Event) error {
+			var d struct {
+				Handle string `json:"handle"`
+			}
+			if err := json.Unmarshal(e.Data, &d); err != nil {
+				return err
+			}
+			if d.Handle == "" {
+				return fmt.Errorf("%s event %s names no template", e.Type, e.ID)
+			}
+			return notifier.Notify(ctx, e.OrgID, gatewayEvent, d.Handle)
+		})
+	}
+}
+
+// templateNotifier is what the template handlers send through (gwsvc.LLMProviderTemplateNotifier).
+type templateNotifier interface {
+	Notify(ctx context.Context, ouID, eventType, handle string) error
 }
 
 // subscribeAgentTeardown has the agent.deleted handler revoke and undeploy

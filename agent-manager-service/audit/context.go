@@ -103,6 +103,8 @@ type RequestScope struct {
 	resource resourceRef
 	// environment is set by a module with modkit.AuditEnvironment.
 	environment string
+	// project is set by a module with modkit.AuditProject.
+	project string
 	// details are set by a module with modkit.AuditDetail.
 	details map[string]any
 }
@@ -143,6 +145,16 @@ func (s *RequestScope) SemanticEmitted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.semantic
+}
+
+// Project is the project a module named with modkit.AuditProject, or "".
+func (s *RequestScope) Project() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.project
 }
 
 // Suppressed reports whether the envelope event was explicitly suppressed.
@@ -254,6 +266,9 @@ func (s *RequestScope) applyTo(e *Event) {
 	if e.Environment == "" {
 		e.Environment = s.environment
 	}
+	if e.ProjectName == "" {
+		e.ProjectName = s.project
+	}
 	for k, v := range s.details {
 		if _, set := e.Details[k]; !set {
 			Detail(k, v)(e)
@@ -276,6 +291,13 @@ func (s *RequestScope) AuditEnvironment(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.environment = name
+}
+
+// AuditProject implements modkit.AuditScope.
+func (s *RequestScope) AuditProject(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.project = name
 }
 
 // AuditResource implements modkit.AuditScope.

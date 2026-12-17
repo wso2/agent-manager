@@ -170,7 +170,7 @@ def make_venv(python, work, requirements, log_path, *extra):
 
 def base_env():
     # Only what a process needs to run; never the caller's model or telemetry settings.
-    return {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "SYSTEMROOT") if k in os.environ}
+    return {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
 
 
 class _SpanSink(BaseHTTPRequestHandler):

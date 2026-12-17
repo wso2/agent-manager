@@ -87,6 +87,7 @@ type evalRoute struct {
 // TestObservabilityEvaluationRoutes: each route needs its permission, writes its audit record, and answers 501 while the module is off.
 func TestObservabilityEvaluationRoutes(t *testing.T) {
 	w := newObsWorld(t)
+	rerun := uuid.NewString()
 
 	routes := []evalRoute{
 		{http.MethodGet, "/api/v1/observability/evaluators", nil, http.StatusOK, ""},
@@ -102,6 +103,7 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 		{http.MethodPatch, evalMonitor(""), map[string]any{"intervalMinutes": 30}, http.StatusOK, observability.MonitorUpdate},
 		{http.MethodPost, evalMonitor("/stop"), nil, http.StatusOK, "observability:monitor:stop"},
 		{http.MethodPost, evalMonitor("/start"), nil, http.StatusOK, "observability:monitor:start"},
+		{http.MethodPost, evalMonitor("/runs/" + rerun + "/rerun"), nil, http.StatusAccepted, "observability:monitor:rerun"},
 		{http.MethodDelete, evalMonitor(""), nil, http.StatusNoContent, observability.MonitorDelete},
 		{http.MethodDelete, "/api/v1/observability/evaluators/polite", nil, http.StatusNoContent, observability.EvaluatorDelete},
 		{http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"}, http.StatusOK, "observability:judge:set"},
@@ -132,6 +134,11 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 			assert.Equal(t, w.a.id, last.OUID, "%s %s", r.method, r.path)
 			assert.NotEmpty(t, last.ResourceName, "%s %s names what it changed", r.method, r.path)
 		}
+	}
+
+	reruns := w.audit.outcomes("observability:monitor:rerun")
+	if assert.NotEmpty(t, reruns) {
+		assert.Equal(t, rerun, reruns[len(reruns)-1].Details["runId"], "the rerun's record names the run")
 	}
 
 	w = w.restart()
