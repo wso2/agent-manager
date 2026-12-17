@@ -55,7 +55,7 @@ export interface ModelFormValues {
   /** metadata.name; fixed after create. */
   identifier: string;
   /**
-   * What clients send in the model field. Not on the form: a new Model sends its
+   * What clients send in the model field. Optional on create, where empty sends the
    * identifier; an existing one keeps the name it was saved with.
    */
   modelName: string;
@@ -187,6 +187,9 @@ export function validateModelForm(
       errors.identifier =
         "Use lowercase letters, numbers and hyphens; start and end with a letter or number.";
     }
+  }
+  if (values.modelName.trim().length > MODEL_NAME_MAX) {
+    errors.modelName = `Use at most ${MODEL_NAME_MAX} characters.`;
   }
   if (!VERSION_PATTERN.test(values.version.trim())) {
     errors.version = "Use the form v1.0.";

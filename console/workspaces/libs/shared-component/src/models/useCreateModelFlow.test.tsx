@@ -89,9 +89,30 @@ describe("useCreateModelFlow", () => {
     expect(outcome).toEqual({ model: body, deployed: true });
     expect(result.current.notDeployed).toBeNull();
   });
+
+  it("does not count a save with warnings as deployed, and keeps the warnings", async () => {
+    calls.deploy.mockResolvedValueOnce({ ...config, warnings: ["edge"] });
+    const { result } = renderHook(() => useCreateModelFlow("acme"));
+    let outcome;
+    await act(async () => {
+      outcome = await result.current.submit(body, config);
+    });
+    expect(outcome).toEqual({ model: body, deployed: false });
+    expect(result.current.notDeployed?.warnings).toEqual(["edge"]);
+  });
 });
 
 describe("ModelNotDeployedAlert", () => {
+  it("names the gateways a saved config could not be deployed to", () => {
+    render(
+      <ModelNotDeployedAlert
+        notDeployed={{ model: body, config, error: undefined, warnings: ["edge", "eu"] }}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/these gateways could not be updated: edge, eu\./)).toBeTruthy();
+  });
+
   it("says the Model exists and offers a retry", () => {
     const onRetry = vi.fn();
     render(

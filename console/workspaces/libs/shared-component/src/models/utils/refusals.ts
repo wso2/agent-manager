@@ -65,12 +65,12 @@ export function isForceableEdit(refusal: Refusal): boolean {
 }
 
 /** Codes that point at the name fields of a create form. */
-export const NAME_TAKEN_CODES = ["MODEL_NAME_TAKEN", "MODEL_EXISTS", "MODEL_ENDPOINT_EXISTS"];
+export const NAME_TAKEN_CODES = ["MODEL_NAME_IN_USE", "MODEL_EXISTS", "MODEL_ENDPOINT_EXISTS"];
 
 /** A title for an alert that shows the server's message as its body. */
 export function refusalTitle(code: string, fallback: string): string {
   switch (code) {
-    case "MODEL_NAME_TAKEN":
+    case "MODEL_NAME_IN_USE":
       return "That model name is already used";
     case "MODEL_EXISTS":
       return "A model with this identifier already exists";
@@ -89,12 +89,14 @@ export function refusalTitle(code: string, fallback: string): string {
     case "ENDPOINT_KEY_UNCHECKABLE":
       return "This endpoint doesn't check API keys";
     case "PROVIDER_USED_BY_MODELS":
+    case "LLM_PROVIDER_USED_BY_MODELS":
       return "Models use this LLM provider";
     case "PROVIDER_MODELS_ONLY":
       return "That LLM provider serves Models only";
-    case "RESERVED_ENDPOINT":
-      return "That name or path is reserved";
+    case "RESERVED_CONTEXT":
+      return "That base path is reserved";
     case "CONTEXT_IN_USE":
+    case "MODEL_ENDPOINT_CONTEXT_TAKEN":
       return "That base path is already used on the gateway";
     case "MODEL_ENDPOINT_UNSERVABLE":
       return "The endpoint would stop serving its models";

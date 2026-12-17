@@ -143,3 +143,15 @@ export async function deleteModel(
   const res = await httpDELETE(`${MODELS}/${id}`, { token });
   if (!res.ok) throw await res.json();
 }
+
+/** Ends a module's management of the Model: it stays, as one users may change or delete. */
+export async function detachModel(
+  params: DeleteModelPathParams,
+  getToken?: () => Promise<string>,
+): Promise<ModelDocument> {
+  const id = encodeRequired(params.modelId, "modelId");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(`${MODELS}/${id}/detach`, {}, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}

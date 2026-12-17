@@ -93,7 +93,9 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   oauth2_key_token_manage: { anyOf: ['amp:oauth2_key:token_manage'] },
   // The core owns Models and model endpoints; the AI Gateway their gateway settings and keys.
   model_read: { anyOf: [...model.read.anyOf, ...modelEndpoint.read.anyOf] },
-  model_write: { anyOf: [...model.write.anyOf, ...modelEndpoint.write.anyOf] },
+  // Only Models are written from the console: an endpoint-only write scope would show Model
+  // actions the server refuses.
+  model_write: model.write,
   model_gateway_read: { anyOf: [gatewayScope('model_gateway', 'read')] },
   model_gateway_write: { anyOf: [gatewayScope('model_gateway', 'update')] },
   model_deploy: { anyOf: [gatewayScope('model_gateway', 'deploy')] },
