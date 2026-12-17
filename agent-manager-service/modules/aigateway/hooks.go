@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -326,6 +327,27 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 		}
 		return deployments.TeardownLLMProvider(ctx, id)
 	})
+}
+
+// subscribePlanDeletions has the subscription_plan.deleted handler tell the organization's gateways to drop the
+// plan. A plan is deleted only while nothing uses it, but a gateway may still hold it from subscriptions that have
+// since ended.
+func subscribePlanDeletions(rt modkit.Runtime, planGateways gwsvc.PlanGateways) {
+	rt.Subscribe(modkit.EventSubscriptionPlanDeleted, planDeleted(planGateways))
+}
+
+func planDeleted(planGateways gwsvc.PlanGateways) func(context.Context, modkit.Event) error {
+	return func(ctx context.Context, e modkit.Event) error {
+		var p modkit.SubscriptionPlan
+		if err := json.Unmarshal(e.Data, &p); err != nil {
+			return fmt.Errorf("decode deleted subscription plan event: %w", err)
+		}
+		if err := planGateways.PlanChanged(ctx, e.OrgID, subplanv1.Deleted,
+			subplanv1.Plan{ID: p.ID, Handle: p.Handle, Name: p.DisplayName}); err != nil {
+			return fmt.Errorf("tell gateways subscription plan %s was deleted: %w", p.ID, err)
+		}
+		return nil
+	}
 }
 
 // subscribeLLMProviderTemplates has the llm_provider_template handlers tell the organization's gateways that one of

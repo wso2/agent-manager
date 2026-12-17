@@ -327,7 +327,7 @@ card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
      [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
       ("condition_type", "request, tool-call or token count | custom")],
-     rel="Deprecated, never deleted.")
+     rel="Deprecated, or deleted if unused.")
 cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area

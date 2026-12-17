@@ -346,6 +346,9 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	// proxy contributes to any gateway; agent configurations that reference it deploy nothing and instead reuse
 	// them. An environment with no gateway yet is placed when one is mapped.
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, nil); err != nil {
+			return err
+		}
 		if auth := upstreamAuthOf(endpoints[0].config.Upstream); auth != nil {
 			if err := gwsecret.Seal(ctx, s.secrets.In(tx), orgUUID, secretPath, auth); err != nil {
 				return err
@@ -719,6 +722,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			// one this request keeps, so keeping it would add it back unchecked.
 			return fmt.Errorf("%w: subscription plan %q was removed from the MCP proxy while saving; reload it and save again",
 				httpx.ErrConflict, h)
+		}
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, proxy.Configuration.SubscriptionPlans); err != nil {
+			return err
 		}
 		proxy.Configuration = gwmodels.MCPProxyConfig{
 			Name:              name,

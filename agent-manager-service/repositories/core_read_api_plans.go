@@ -21,6 +21,8 @@ import (
 	"errors"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
@@ -100,10 +102,42 @@ func (c *coreReadAPI) ApplySubscriptionPlanSourceChange(ctx context.Context, ch 
 	return c.plans().ApplyFromSource(ctx, change)
 }
 
-// DeprecateSubscriptionPlanFromSource follows a plan deleted at its source by deprecating it.
-func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its source by deprecating it.
+func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
 	if foreign(ctx, orgID) {
 		return modkit.ErrNotFound
 	}
-	return c.plans().DeprecateFromSource(ctx, orgID, handle, occurredAt)
+	return c.plans().DeprecateFromSource(ctx, orgID, origin, handle, occurredAt)
+}
+
+// LockSubscriptionPlan locks a plan's row, by its handle, inside tx, and returns the plan.
+func (c *coreReadAPI) LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, handle string) (modkit.SubscriptionPlan, error) {
+	return c.lockPlan(ctx, tx, orgID, handle, false)
+}
+
+// LockSubscriptionPlanByID locks the plan with the id inside tx, and returns it.
+func (c *coreReadAPI) LockSubscriptionPlanByID(ctx context.Context, tx *gorm.DB, orgID, planID string) (modkit.SubscriptionPlan, error) {
+	return c.lockPlan(ctx, tx, orgID, planID, true)
+}
+
+func (c *coreReadAPI) lockPlan(ctx context.Context, tx *gorm.DB, orgID, key string, byID bool) (modkit.SubscriptionPlan, error) {
+	if tx == nil {
+		return modkit.SubscriptionPlan{}, errors.New("modkit: LockSubscriptionPlan needs a transaction")
+	}
+	if foreign(ctx, orgID) {
+		return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+	}
+	p, err := lockPlanTx(tx.WithContext(ctx), c.plans(), orgID, key, byID)
+	if err != nil {
+		return modkit.SubscriptionPlan{}, planErr(err)
+	}
+	return SubscriptionPlanObject(p), nil
+}
+
+// DeleteSubscriptionPlanFromSource follows a plan deleted at its source by deleting it here too.
+func (c *coreReadAPI) DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
+	if foreign(ctx, orgID) {
+		return modkit.ErrNotFound
+	}
+	return c.plans().DeleteFromSource(ctx, orgID, origin, handle, occurredAt)
 }

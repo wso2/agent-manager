@@ -145,6 +145,8 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 
 	t.Run("a deprecated plan stays offered where it was, beside other changes, and can't be offered again", func(t *testing.T) {
 		code, body := call(http.MethodDelete, plansPath+"/"+plan, nil)
+		require.Equal(t, http.StatusConflict, code, "an offered plan can't be deleted: "+string(body))
+		code, body = call(http.MethodPost, plansPath+"/deprecate", map[string]any{"id": plan})
 		require.Equal(t, http.StatusOK, code, string(body))
 		code, body = call(http.MethodGet, proxies+"/offers-"+suffix, nil)
 		require.Equal(t, http.StatusOK, code, string(body))

@@ -332,3 +332,80 @@ func TestDeletesWithItsServer(t *testing.T) {
 		Configuration: gwmodels.MCPProxyConfig{Source: &gwmodels.MCPProxySource{ComponentName: "agent"}},
 	}))
 }
+
+// applyMCPProxySource puts the source on the proxy row: a server's proxy names the server, a URL proxy takes what
+// its URL offers when it was fetched now, and keeps what it last fetched when its URL and credential did not change.
+func TestApplyMCPProxySource(t *testing.T) {
+	previous := &gwmodels.MCPProxyConfig{
+		SpecVersions: []string{"2025-06-18"},
+		Tools:        json.RawMessage(`[{"name":"old"}]`),
+		Prompts:      json.RawMessage(`[{"name":"p"}]`),
+		Resources:    json.RawMessage(`[{"uri":"r"}]`),
+	}
+	upstream := &gwmodels.UpstreamEndpoint{URL: "https://mcp.example.com/mcp"}
+
+	t.Run("fetched now", func(t *testing.T) {
+		proxy := &gwmodels.MCPProxy{}
+		applyMCPProxySource(proxy, mcpProxySource{upstream: upstream, info: &mcpprobev1.Offers{
+			SpecVersions: []string{"2026-07-28"}, Tools: json.RawMessage(`[{"name":"new"}]`),
+		}}, previous)
+		assert.Nil(t, proxy.MCPServerID)
+		assert.Equal(t, []string{"2026-07-28"}, proxy.Configuration.SpecVersions)
+		assert.JSONEq(t, `[{"name":"new"}]`, string(proxy.Configuration.Tools))
+		assert.Empty(t, proxy.Configuration.Prompts, "what the URL offers now replaces all of it")
+	})
+
+	t.Run("kept from the last fetch", func(t *testing.T) {
+		proxy := &gwmodels.MCPProxy{}
+		applyMCPProxySource(proxy, mcpProxySource{upstream: upstream}, previous)
+		assert.Equal(t, previous.SpecVersions, proxy.Configuration.SpecVersions)
+		assert.JSONEq(t, string(previous.Tools), string(proxy.Configuration.Tools))
+		assert.JSONEq(t, string(previous.Prompts), string(proxy.Configuration.Prompts))
+		assert.JSONEq(t, string(previous.Resources), string(proxy.Configuration.Resources))
+	})
+
+	t.Run("a server's proxy", func(t *testing.T) {
+		proxy := &gwmodels.MCPProxy{}
+		applyMCPProxySource(proxy, mcpProxySource{server: &modkit.MCPServer{ID: "srv-1", Handle: "weather"}}, previous)
+		require.NotNil(t, proxy.MCPServerID)
+		assert.Equal(t, "srv-1", *proxy.MCPServerID)
+		assert.Empty(t, proxy.Configuration.Tools, "a server's proxy takes its tools from the server")
+	})
+}
+
+// sameProject compares a request's project-id annotation with the proxy's project; none on both is the organization.
+func TestSameProject(t *testing.T) {
+	shop, billing, blank := "shop", "billing", "  "
+	for _, c := range []struct {
+		name              string
+		requested, stored *string
+		want              bool
+	}{
+		{"both the organization", nil, nil, true},
+		{"a blank annotation is the organization", &blank, nil, true},
+		{"the same project", &shop, &shop, true},
+		{"another project", &shop, &billing, false},
+		{"a project for an organization proxy", &shop, nil, false},
+		{"the organization for a project proxy", nil, &shop, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, sameProject(c.requested, c.stored))
+		})
+	}
+}
+
+// currentMCPEndpointEnvironments names the environments the proxy's one endpoint is bound to, so an update that
+// leaves the gateways out keeps them.
+func TestCurrentMCPEndpointEnvironments(t *testing.T) {
+	assert.Nil(t, currentMCPEndpointEnvironments(&gwmodels.MCPProxy{}), "a proxy with no endpoint has none")
+
+	dev, prod := uuid.New(), uuid.New()
+	proxy := &gwmodels.MCPProxy{Endpoints: []gwmodels.MCPProxyEndpoint{{
+		Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: dev}, {EnvironmentUUID: prod}},
+	}}}
+	got := currentMCPEndpointEnvironments(proxy)
+	require.Len(t, got, 2)
+	assert.Equal(t, dev.String(), got[0].EnvironmentUUID)
+	assert.Equal(t, prod.String(), got[1].EnvironmentUUID)
+	assert.Nil(t, got[0].GatewayID, "no gateway is named: each binding keeps the one it is placed on")
+}

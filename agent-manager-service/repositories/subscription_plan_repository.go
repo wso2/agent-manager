@@ -52,8 +52,10 @@ type SubscriptionPlanRepository interface {
 	Create(ctx context.Context, orgID, actor string, p *models.SubscriptionPlan) (*models.SubscriptionPlan, error)
 	Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error)
 	Deprecate(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
+	Delete(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
 	ApplyFromSource(ctx context.Context, c SubscriptionPlanSourceChange) error
-	DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	DeprecateFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
+	DeleteFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
 	// EnsureOrg makes sure the organization exists, as the core's other write routes do before they write.
 	EnsureOrg(ctx context.Context, orgID string) error
 }
@@ -66,11 +68,16 @@ type planService struct {
 	// subscriptions counts the subscriptions on a plan (subplanv1.Subscriptions, from the AI Hub); ok is false
 	// while the AI Hub is off.
 	subscriptions func() (subplanv1.SubscriptionCounter, bool)
+	// publications counts the developer portal listings, drafts and published, that offer a plan
+	// (subplanv1.Publications, from the AI Hub); ok is false while the AI Hub is off.
+	publications func() (subplanv1.PublicationCounter, bool)
 	// offers finds the AI Gateway's count of the MCP proxies that offer a plan (subplanv1.Offers); ok is false
 	// while the gateway is off.
 	offers func() (subplanv1.OfferCounter, bool)
-	log    *slog.Logger
-	now    func() time.Time
+	// offersInTx is the same count read in the caller's transaction (subplanv1.OffersInTx), for a deletion.
+	offersInTx func() (subplanv1.OfferCounterInTx, bool)
+	log        *slog.Logger
+	now        func() time.Time
 }
 
 // NewSubscriptionPlanRepo returns the plan service over the core database. It finds the counts of what uses a
@@ -81,8 +88,14 @@ func NewSubscriptionPlanRepo(db *gorm.DB) SubscriptionPlanRepository {
 		subscriptions: func() (subplanv1.SubscriptionCounter, bool) {
 			return coreext.Lookup[subplanv1.SubscriptionCounter](subplanv1.Subscriptions.ID())
 		},
+		publications: func() (subplanv1.PublicationCounter, bool) {
+			return coreext.Lookup[subplanv1.PublicationCounter](subplanv1.Publications.ID())
+		},
 		offers: func() (subplanv1.OfferCounter, bool) {
 			return coreext.Lookup[subplanv1.OfferCounter](subplanv1.Offers.ID())
+		},
+		offersInTx: func() (subplanv1.OfferCounterInTx, bool) {
+			return coreext.Lookup[subplanv1.OfferCounterInTx](subplanv1.OffersInTx.ID())
 		},
 		log: slog.Default().With("component", "subscription-plans"),
 		now: time.Now,
@@ -224,6 +237,45 @@ func (s *planService) GetByID(ctx context.Context, orgID, id string) (*models.Su
 		return nil
 	})
 	return p, err
+}
+
+// lockPlanTx locks a plan's row in tx, by its handle, or by its id when byID, and reads it there
+// (subscriptionplan.ErrNotFound when there is none). A plan locked by id is the plan with that id, never another
+// with its handle.
+func lockPlanTx(tx *gorm.DB, repo SubscriptionPlanRepository, orgID, key string, byID bool) (*models.SubscriptionPlan, error) {
+	s, ok := repo.(*planService)
+	if !ok {
+		return nil, errors.New("subscription plans: no plan service to lock with")
+	}
+	column := "handle"
+	if byID {
+		if _, err := uuid.Parse(key); err != nil {
+			return nil, subscriptionplan.ErrNotFound
+		}
+		column = "id"
+	}
+	if err := dbx.LockRow(tx, "subscription_plans", "id", "org_id = ? AND "+column+" = ?", orgID, key); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, subscriptionplan.ErrNotFound
+		}
+		return nil, fmt.Errorf("lock plan %s: %w", key, err)
+	}
+	if !byID {
+		return s.getTx(tx, orgID, key)
+	}
+	var rows []planRow
+	if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans WHERE org_id = ? AND id = ?`,
+		orgID, key).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("get plan %s: %w", key, err)
+	}
+	if len(rows) == 0 {
+		return nil, subscriptionplan.ErrNotFound
+	}
+	plans, err := s.withConditions(tx, orgID, rows)
+	if err != nil {
+		return nil, err
+	}
+	return plans[0], nil
 }
 
 func (s *planService) getTx(tx *gorm.DB, orgID, handle string) (*models.SubscriptionPlan, error) {
@@ -482,6 +534,12 @@ func (s *planService) Deprecate(ctx context.Context, orgID, handle, actor string
 // deprecation from the source older than the plan's last change there is out of date: the plan is left as it is.
 // That is checked under the plan's lock, so a change that lands meanwhile is never undone.
 func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor string, at *time.Time) (*models.SubscriptionPlan, error) {
+	return s.deprecatePlan(ctx, orgID, handle, "", actor, at)
+}
+
+// deprecatePlan is deprecateAt, for the plan with the id planUUID only when it is set: a plan with the handle made
+// again since is not found (subscriptionplan.ErrNotFound).
+func (s *planService) deprecatePlan(ctx context.Context, orgID, handle, planUUID, actor string, at *time.Time) (*models.SubscriptionPlan, error) {
 	var deprecated *models.SubscriptionPlan
 	changed, stale := false, false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -492,11 +550,17 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		if err != nil {
 			return err
 		}
+		if planUUID != "" && existing.UUID != planUUID {
+			return subscriptionplan.ErrNotFound
+		}
 		if existing.Deprecated() {
 			deprecated = existing
 			return nil
 		}
-		if at != nil && existing.SourceChangedAt != nil && at.Before(*existing.SourceChangedAt) {
+		if at != nil && (existing.CreatedAt.After(*at) ||
+			(existing.SourceChangedAt != nil && at.Before(*existing.SourceChangedAt))) {
+			// A plan created after its source deprecated or deleted it is a newer plan with the handle, and one
+			// changed at its source since is out of date: both are left as they are.
 			deprecated, stale = existing, true
 			return nil
 		}
@@ -525,7 +589,7 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		if deprecated != nil {
 			opts = append(opts, audit.Detail("origin", deprecated.Origin))
 		}
-		audit.Record(ctx, audit.ActionSubscriptionPlanDelete, opts...)
+		audit.Record(ctx, audit.ActionSubscriptionPlanDeprecate, opts...)
 	}
 	if err != nil {
 		return nil, err
@@ -541,8 +605,137 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 	return deprecated, nil
 }
 
-// resourceSubscriptionPlan names the plan's events' operation. Plans take no delete hooks: a plan is deprecated,
-// never deleted.
+// Delete deletes a plan, only while nothing uses it: no MCP proxy offers it, no developer portal listing (draft or
+// published) offers it and it has no subscriptions, all counted under the plan's lock (subscriptionplan.DeleteInUse otherwise, or while a count is unavailable; deprecate
+// such a plan instead). The deletion is raised as
+// subscription_plan.deleted, so the AI Gateway tells the organization's gateways.
+//
+// It returns the plan as it was when it was deleted.
+func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error) {
+	existing, err := s.Get(ctx, orgID, handle)
+	if err != nil {
+		return nil, err
+	}
+	deleted, _, err := s.deleteUnused(ctx, orgID, handle, actor, existing.UUID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if deleted == nil {
+		// A concurrent delete removed it first.
+		return nil, subscriptionplan.ErrNotFound
+	}
+	return deleted, nil
+}
+
+// deleteUnused deletes a plan under its lock, only when it is known that nothing uses it: the subscriptions on it,
+// and the listings and MCP proxies that offer it are counted inside the lock, so a subscription or an offer that takes the
+// plan's lock (rt.Core().LockSubscriptionPlan) either lands before the count or finds the plan gone. A count that
+// is unavailable (its module off) or fails refuses the delete (subscriptionplan.DeleteInUse or the error).
+//
+// planUUID is the plan the caller read: a plan with its handle made again since is left as it is. at, when set,
+// is when its source deleted it: a plan created after it, or changed at its source after it, is left as it is.
+// It returns the plan as it was when it was deleted, read under the lock, or nil when it left the plan; stale
+// reports an out-of-date deletion from the source.
+func (s *planService) deleteUnused(ctx context.Context, orgID, handle, actor, planUUID string, at *time.Time) (deleted *models.SubscriptionPlan, stale bool, err error) {
+	var existing *models.SubscriptionPlan
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPlan(tx, orgID, handle); err != nil {
+			return err
+		}
+		var err error
+		if existing, err = s.getTx(tx, orgID, handle); err != nil {
+			return err
+		}
+		if existing.UUID != planUUID {
+			existing = nil
+			return subscriptionplan.ErrNotFound
+		}
+		if at != nil && (existing.CreatedAt.After(*at) ||
+			(existing.SourceChangedAt != nil && at.Before(*existing.SourceChangedAt))) {
+			stale = true
+			return nil
+		}
+		if err := s.checkUnusedTx(ctx, tx, existing); err != nil {
+			return err
+		}
+		if err := tx.Exec(`DELETE FROM subscription_plans WHERE org_id = ? AND id = ?`, orgID, existing.UUID).Error; err != nil {
+			return fmt.Errorf("delete plan %s: %w", handle, err)
+		}
+		deleted = existing
+		return emitPlan(ctx, tx, modkit.EventSubscriptionPlanDeleted, existing)
+	})
+	if deleted != nil || (err != nil && !errors.Is(err, subscriptionplan.ErrNotFound)) {
+		opts := []audit.Option{
+			audit.Org(orgID), audit.ResourceNamed(audit.ResourceSubscriptionPlan, handle, handle),
+			audit.Detail("planHandle", handle), audit.Result(err),
+		}
+		if existing != nil {
+			opts = append(opts, audit.Detail("origin", existing.Origin))
+		}
+		audit.Record(ctx, audit.ActionSubscriptionPlanDelete, opts...)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if deleted != nil {
+		s.log.InfoContext(ctx, "subscription plan deleted", "orgId", orgID, "plan", handle, "planId", deleted.UUID,
+			"actor", actor)
+	}
+	return deleted, stale, nil
+}
+
+// checkUnusedTx refuses (subscriptionplan.DeleteInUse) a plan with subscriptions, offered by a developer portal
+// listing (a draft or a published one) or offered by an MCP proxy, counted in tx; a count whose module is off can't
+// show the plan unused, so it refuses too, and a count that fails is the error.
+func (s *planService) checkUnusedTx(ctx context.Context, tx *gorm.DB, p *models.SubscriptionPlan) error {
+	var subs subplanv1.SubscriptionCounter
+	if s.subscriptions != nil {
+		subs, _ = s.subscriptions()
+	}
+	var pubs subplanv1.PublicationCounter
+	if s.publications != nil {
+		pubs, _ = s.publications()
+	}
+	var offers subplanv1.OfferCounterInTx
+	if s.offersInTx != nil {
+		offers, _ = s.offersInTx()
+	}
+	if offers == nil && s.offers != nil {
+		// A gateway that counts only on its own: every write that adds an offer locks the plan first, so a
+		// count made once the lock is held still sees every offer committed before it.
+		if plain, ok := s.offers(); ok && plain != nil {
+			offers = func(ctx context.Context, _ *gorm.DB, orgID, handle string) (int, error) {
+				return plain(ctx, orgID, handle)
+			}
+		}
+	}
+	if subs == nil || pubs == nil || offers == nil {
+		return subscriptionplan.DeleteUnverifiable(p.Name)
+	}
+	n, err := subs(ctx, tx, p.OrgID, p.UUID)
+	if err != nil {
+		return fmt.Errorf("count subscriptions on plan %s: %w", p.Handle, err)
+	}
+	if n > 0 {
+		return subscriptionplan.DeleteInUse(p.Name)
+	}
+	if n, err = pubs(ctx, tx, p.OrgID, p.UUID); err != nil {
+		return fmt.Errorf("count the developer portal listings offering plan %s: %w", p.Handle, err)
+	}
+	if n > 0 {
+		return subscriptionplan.DeleteInUse(p.Name)
+	}
+	if n, err = offers(ctx, tx, p.OrgID, p.Handle); err != nil {
+		return fmt.Errorf("count the MCP proxies offering plan %s: %w", p.Handle, err)
+	}
+	if n > 0 {
+		return subscriptionplan.DeleteInUse(p.Name)
+	}
+	return nil
+}
+
+// resourceSubscriptionPlan names the plan's events' operation. Plans take no delete hooks: a plan is deleted only
+// while nothing uses it.
 const resourceSubscriptionPlan = "subscription_plan"
 
 // emitPlan raises a plan event in tx, carrying the plan as the core's read API gives it to modules.
