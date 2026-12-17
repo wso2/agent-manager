@@ -33,6 +33,7 @@ type SubscriptionPlanService interface {
 	Create(ctx context.Context, orgID, actor string, p *models.SubscriptionPlan) (*models.SubscriptionPlan, error)
 	Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error)
 	Deprecate(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
+	Delete(ctx context.Context, orgID, handle, actor string) error
 	EnsureOrg(ctx context.Context, orgID string) error
 }
 

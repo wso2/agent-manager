@@ -62,6 +62,11 @@ type InUseError struct{ msg string }
 
 func (e *InUseError) Error() string { return e.msg }
 
+// DeleteInUse is the InUseError refusing to delete the plan named name while something uses it.
+func DeleteInUse(name string) error {
+	return &InUseError{msg: fmt.Sprintf("The plan %s is in use and can't be deleted. Deprecate it instead.", name)}
+}
+
 // EditInUse is the InUseError for the plan named name.
 func EditInUse(name string) error {
 	return &InUseError{msg: fmt.Sprintf("The plan %s has subscriptions. To change its name, conditions or expiry, create a new plan.", name)}

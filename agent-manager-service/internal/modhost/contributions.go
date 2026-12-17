@@ -451,6 +451,10 @@ func (unimplementedCore) DeprecateSubscriptionPlanFromSource(context.Context, st
 	return modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) DeleteSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+	return modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
 	return "", modkit.ErrNotImplemented
 }

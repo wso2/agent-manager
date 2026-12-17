@@ -53,8 +53,8 @@ import (
 //   - the organization is the one whose secret signed the delivery, found by the secret_hash alone; a delivery
 //     with no secret_hash is refused. The envelope's org (org.ref_id) is not read: a portal may send any
 //     reference there. A secret of one organization never signs for another;
-//   - events subscription_plan.created / .updated (both upsert) and subscription_plan.deprecated (the developer
-//     portal deprecates plans) or subscription_plan.deleted (from portals that predate it), both deprecate;
+//   - events subscription_plan.created / .updated (both upsert), subscription_plan.deprecated (deprecates the plan)
+//     and subscription_plan.deleted (deletes it; one an MCP proxy here still offers is deprecated instead);
 //   - events subscription.created / .updated / .plan_changed / .token_regenerated / .deleted, for
 //     subscriptions to MCP servers (subscription_service.go); subscription.billing_updated is accepted
 //     and changes nothing.
@@ -76,8 +76,8 @@ const (
 	EventSubscriptionPlanUpdated = "subscription_plan.updated"
 	// EventSubscriptionPlanDeprecated is what the developer portal sends when it deprecates a plan.
 	EventSubscriptionPlanDeprecated = "subscription_plan.deprecated"
-	// EventSubscriptionPlanDeleted is sent by developer portals that predate deprecation. Plans are never
-	// deleted here, so it deprecates too.
+	// EventSubscriptionPlanDeleted is what the developer portal sends when it deletes a plan, which it does only
+	// while nothing uses the plan there. The plan is deleted here too.
 	EventSubscriptionPlanDeleted = "subscription_plan.deleted"
 )
 
@@ -562,12 +562,18 @@ func (r *webhookReceiver) dispatch(ctx context.Context, orgID, secret string, en
 		paid := d.Pricing != nil && string(*d.Pricing) != "null"
 		return r.plans.applyFromSource(ctx, orgID, r.cfg.SourceName, d, name, paid,
 			env.EventType == EventSubscriptionPlanCreated, env.occurredAt())
-	case EventSubscriptionPlanDeprecated, EventSubscriptionPlanDeleted:
+	case EventSubscriptionPlanDeprecated:
 		d, err := planData(env)
 		if err != nil {
 			return err
 		}
 		return r.plans.core().DeprecateSubscriptionPlanFromSource(ctx, orgID, d.Handle, env.occurredAt())
+	case EventSubscriptionPlanDeleted:
+		d, err := planData(env)
+		if err != nil {
+			return err
+		}
+		return r.plans.core().DeleteSubscriptionPlanFromSource(ctx, orgID, d.Handle, env.occurredAt())
 	default:
 		return fmt.Errorf("%w: %s", errUnsupportedEvent, env.EventType)
 	}

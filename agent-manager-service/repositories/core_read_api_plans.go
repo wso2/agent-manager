@@ -100,10 +100,18 @@ func (c *coreReadAPI) ApplySubscriptionPlanSourceChange(ctx context.Context, ch 
 	return c.plans().ApplyFromSource(ctx, change)
 }
 
-// DeprecateSubscriptionPlanFromSource follows a plan deleted at its source by deprecating it.
+// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its source by deprecating it.
 func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
 	if foreign(ctx, orgID) {
 		return modkit.ErrNotFound
 	}
 	return c.plans().DeprecateFromSource(ctx, orgID, handle, occurredAt)
+}
+
+// DeleteSubscriptionPlanFromSource follows a plan deleted at its source by deleting it here too.
+func (c *coreReadAPI) DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+	if foreign(ctx, orgID) {
+		return modkit.ErrNotFound
+	}
+	return c.plans().DeleteFromSource(ctx, orgID, handle, occurredAt)
 }

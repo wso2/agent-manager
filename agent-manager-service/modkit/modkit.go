@@ -371,9 +371,10 @@ const (
 	EventMCPServerDeleted   = "mcp_server.deleted"
 	// The subscription plan events carry the plan as CoreAPI returns it.
 	// They are raised in the transaction of the change; a deprecation is
-	// an update (a plan is never deleted).
+	// an update. A plan is deleted only while nothing uses it.
 	EventSubscriptionPlanCreated = "subscription_plan.created"
 	EventSubscriptionPlanUpdated = "subscription_plan.updated"
+	EventSubscriptionPlanDeleted = "subscription_plan.deleted"
 )
 
 // Event is an asynchronous notification.
@@ -677,10 +678,16 @@ type CoreAPI interface {
 	// Invalid conditions are refused with an error that says why
 	// (subscriptionplan.ValidationError).
 	ApplySubscriptionPlanSourceChange(ctx context.Context, change SubscriptionPlanSourceChange) error
-	// DeprecateSubscriptionPlanFromSource follows a plan deleted at its
+	// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its
 	// source, at occurredAt there, by deprecating it. A plan that is gone or
 	// deprecated, or created after occurredAt, is left as it is.
 	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	// DeleteSubscriptionPlanFromSource follows a plan deleted at its source,
+	// at occurredAt there, by deleting it here too. A plan that is gone, or
+	// created after occurredAt, is left as it is; a plan an MCP proxy here
+	// still offers or that has subscriptions here is deprecated instead, so
+	// nothing is left offering a plan that is gone.
+	DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

@@ -311,6 +311,10 @@ func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, stri
 	panic("gwtest.Core: DeprecateSubscriptionPlanFromSource")
 }
 
+func (c *Core) DeleteSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+	panic("gwtest.Core: DeleteSubscriptionPlanFromSource")
+}
+
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: LockAgent")
 }

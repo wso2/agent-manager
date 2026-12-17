@@ -52,8 +52,10 @@ type SubscriptionPlanRepository interface {
 	Create(ctx context.Context, orgID, actor string, p *models.SubscriptionPlan) (*models.SubscriptionPlan, error)
 	Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error)
 	Deprecate(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
+	Delete(ctx context.Context, orgID, handle, actor string) error
 	ApplyFromSource(ctx context.Context, c SubscriptionPlanSourceChange) error
 	DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	DeleteFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
 	// EnsureOrg makes sure the organization exists, as the core's other write routes do before they write.
 	EnsureOrg(ctx context.Context, orgID string) error
 }
@@ -525,7 +527,7 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		if deprecated != nil {
 			opts = append(opts, audit.Detail("origin", deprecated.Origin))
 		}
-		audit.Record(ctx, audit.ActionSubscriptionPlanDelete, opts...)
+		audit.Record(ctx, audit.ActionSubscriptionPlanDeprecate, opts...)
 	}
 	if err != nil {
 		return nil, err
@@ -541,8 +543,76 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 	return deprecated, nil
 }
 
-// resourceSubscriptionPlan names the plan's events' operation. Plans take no delete hooks: a plan is deprecated,
-// never deleted.
+// Delete deletes a plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions
+// (subscriptionplan.DeleteInUse otherwise; deprecate such a plan instead). The deletion is raised as
+// subscription_plan.deleted, so the AI Gateway tells the organization's gateways.
+func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) error {
+	existing, err := s.Get(ctx, orgID, handle)
+	if err != nil {
+		return err
+	}
+	usage, err := s.Usage(ctx, existing)
+	if err != nil {
+		return err
+	}
+	if usage.InUse() {
+		return subscriptionplan.DeleteInUse(existing.Name)
+	}
+	_, err = s.deleteUnused(ctx, orgID, handle, actor, nil)
+	return err
+}
+
+// deleteUnused deletes a plan, under its lock, unless subscriptions use it (subscriptionplan.DeleteInUse); at,
+// when set, is when its source deleted it, and a deletion older than the plan's last change there is out of date
+// (the plan is left as it is, and deleted is false). The plan's conditions go with it.
+func (s *planService) deleteUnused(ctx context.Context, orgID, handle, actor string, at *time.Time) (deleted bool, err error) {
+	var existing *models.SubscriptionPlan
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockPlan(tx, orgID, handle); err != nil {
+			return err
+		}
+		var err error
+		if existing, err = s.getTx(tx, orgID, handle); err != nil {
+			return err
+		}
+		if at != nil && existing.SourceChangedAt != nil && at.Before(*existing.SourceChangedAt) {
+			return nil
+		}
+		subs, err := s.countSubscriptions(ctx, tx, orgID, existing.UUID)
+		if err != nil {
+			return err
+		}
+		if subs > 0 {
+			return subscriptionplan.DeleteInUse(existing.Name)
+		}
+		if err := tx.Exec(`DELETE FROM subscription_plans WHERE org_id = ? AND id = ?`, orgID, existing.UUID).Error; err != nil {
+			return fmt.Errorf("delete plan %s: %w", handle, err)
+		}
+		deleted = true
+		return emitPlan(ctx, tx, modkit.EventSubscriptionPlanDeleted, existing)
+	})
+	if deleted || (err != nil && !errors.Is(err, subscriptionplan.ErrNotFound)) {
+		opts := []audit.Option{
+			audit.Org(orgID), audit.ResourceNamed(audit.ResourceSubscriptionPlan, handle, handle),
+			audit.Detail("planHandle", handle), audit.Result(err),
+		}
+		if existing != nil {
+			opts = append(opts, audit.Detail("origin", existing.Origin))
+		}
+		audit.Record(ctx, audit.ActionSubscriptionPlanDelete, opts...)
+	}
+	if err != nil {
+		return false, err
+	}
+	if deleted {
+		s.log.InfoContext(ctx, "subscription plan deleted", "orgId", orgID, "plan", handle, "planId", existing.UUID,
+			"actor", actor)
+	}
+	return deleted, nil
+}
+
+// resourceSubscriptionPlan names the plan's events' operation. Plans take no delete hooks: a plan is deleted only
+// while nothing uses it.
 const resourceSubscriptionPlan = "subscription_plan"
 
 // emitPlan raises a plan event in tx, carrying the plan as the core's read API gives it to modules.

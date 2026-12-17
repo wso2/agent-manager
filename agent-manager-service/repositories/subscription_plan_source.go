@@ -179,6 +179,49 @@ func (s *planService) DeprecateFromSource(ctx context.Context, orgID, handle str
 	return err
 }
 
+// DeleteFromSource follows a plan deleted at its source (subscription_plan.deleted) by deleting it here too. The
+// source deletes only a plan nothing uses there. A plan that is gone counts as deleted, so a repeated delivery
+// succeeds; a plan created after occurredAt is a newer plan with the same handle and is kept; a deletion older than
+// the plan's last change at its source is out of date. A plan an MCP proxy here still offers, or with subscriptions
+// here, is deprecated instead, so nothing is left offering a plan that is gone.
+func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+	at := occurredAt.UTC()
+	existing, err := s.Get(ctx, orgID, handle)
+	if errors.Is(err, subscriptionplan.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if existing.CreatedAt.After(at) {
+		s.log.InfoContext(ctx, "ignoring the deletion of an older subscription plan with the same handle",
+			"orgId", orgID, "plan", handle)
+		return nil
+	}
+	usage, err := s.Usage(ctx, existing)
+	if err != nil {
+		return err
+	}
+	if !usage.InUse() {
+		_, err = s.deleteUnused(ctx, orgID, handle, "", &at)
+		var inUse *subscriptionplan.InUseError
+		if err == nil || errors.Is(err, subscriptionplan.ErrNotFound) {
+			return nil
+		}
+		if !errors.As(err, &inUse) {
+			return err
+		}
+		// A subscription arrived since the count: keep the plan for it, deprecated.
+	}
+	s.log.InfoContext(ctx, "a subscription plan deleted at its source is in use here; deprecating it instead",
+		"orgId", orgID, "plan", handle, "mcpProxies", usage.MCPProxies, "subscriptions", usage.Subscriptions)
+	_, err = s.deprecateAt(ctx, orgID, handle, "", &at)
+	if errors.Is(err, subscriptionplan.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
 // sourceConditions returns the conditions an event gives the plan: the event's conditions, or,
 // from an older sender, the current ones with only the request-count condition replaced by its limits
 // (keeping onExceed, which that sender can't set).

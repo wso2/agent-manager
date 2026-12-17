@@ -130,9 +130,12 @@ const (
 	// RFC 7592 registration token. The writes that can do the same record it in their own events.
 	ActionOAuth2KeyRotateRegistrationToken Action = "oauth2_key:rotate_registration_token"
 
-	// ActionSubscriptionPlanDelete records that a plan was deprecated: the plan API's DELETE, or a deletion at the
-	// developer portal a plan was copied from. A plan is never removed, but nothing new can use it afterwards.
+	// ActionSubscriptionPlanDelete records that a plan nothing used was deleted: the plan API's DELETE, or a
+	// deletion at the developer portal a plan was copied from.
 	ActionSubscriptionPlanDelete Action = "subscription_plan:delete"
+	// ActionSubscriptionPlanDeprecate records that a plan was deprecated: POST /subscription-plans/deprecate, or a
+	// deprecation at the developer portal a plan was copied from. It stays, but nothing new can use it afterwards.
+	ActionSubscriptionPlanDeprecate Action = "subscription_plan:deprecate"
 
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
@@ -458,6 +461,11 @@ func init() {
 	})
 	Register(ActionSubscriptionPlanDelete, ClassConfig, SeverityWarning)
 	RegisterDetailSchema(ActionSubscriptionPlanDelete, map[string]FieldKind{
+		"planHandle": KindIdentifier,
+		"origin":     KindEnum,
+	})
+	Register(ActionSubscriptionPlanDeprecate, ClassConfig, SeverityWarning)
+	RegisterDetailSchema(ActionSubscriptionPlanDeprecate, map[string]FieldKind{
 		"planHandle": KindIdentifier,
 		"origin":     KindEnum,
 	})

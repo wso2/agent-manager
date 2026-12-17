@@ -77,7 +77,7 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
-			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventMCPServerUpdated, modkit.EventSubscriptionPlanDeleted, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Manages: []string{
@@ -158,6 +158,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribePlanDeletions(rt, broadcaster)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
 	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them

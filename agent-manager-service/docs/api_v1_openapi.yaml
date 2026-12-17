@@ -9882,12 +9882,32 @@ paths:
         default:
           $ref: "#/components/responses/SubscriptionPlanError"
     delete:
+      operationId: deleteSubscriptionPlan
+      summary: Delete a subscription plan
+      description: >-
+        Deletes the plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions.
+        Otherwise it is kept and the request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan
+        instead (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.
+      responses:
+        "204":
+          description: The plan was deleted
+        default:
+          $ref: "#/components/responses/SubscriptionPlanError"
+  /subscription-plans/deprecate:
+    post:
       operationId: deprecateSubscriptionPlan
       summary: Deprecate a subscription plan
       description: >-
-        Deprecates the plan (a soft delete), in use or not: it stays, read only, for the subscriptions on it, and
-        gateways still get it, but it can't be changed, offered or subscribed to again. Returns the deprecated plan.
-        Deprecating a deprecated plan changes nothing.
+        Deprecates the plan named by id in the body (its handle, as in GET and DELETE
+        /subscription-plans/{subscriptionPlanId}), in use or not: it stays, read only, for the subscriptions on it,
+        and gateways still get it, but it can't be changed, offered or subscribed to again. Returns the deprecated
+        plan. Deprecating a deprecated plan changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeprecateSubscriptionPlanRequest"
       responses:
         "200":
           description: The deprecated plan
@@ -13924,6 +13944,16 @@ components:
           schema:
             $ref: "#/components/schemas/ObservabilityErrorResponse"
   schemas:
+    DeprecateSubscriptionPlanRequest:
+      type: object
+      description: The plan to deprecate.
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: The plan's id (handle), as in GET and DELETE /subscription-plans/{subscriptionPlanId}.
+          example: gold
     ModuleDisabledResponse:
       type: object
       required: [code, module, message]
