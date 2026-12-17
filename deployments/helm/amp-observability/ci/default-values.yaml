@@ -1,0 +1,13 @@
+# What .github/scripts/helm-smoke-observability.sh installs: the bundled
+# ClickHouse, beside the amp chart's release amp in namespace amp, whose
+# internal server serves a certificate from the CA in the amp-ca Secret. The
+# smoke makes the credential Secret. The console's origin follows the smoke's
+# port-forward.
+agentManager:
+  internalUrl: https://amp.amp.svc:9243
+  caSecret: amp-ca
+  credential:
+    existingSecret: observability-query-credential
+config:
+  query.keys-url: http://amp.amp.svc:8080/auth/external/jwks.json
+  query.allowed-origins: http://localhost:9000

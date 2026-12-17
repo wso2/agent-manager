@@ -541,7 +541,7 @@ jobs:
         run: |
           image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           docker pull -q "$image"
-          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz')"
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name 'amp-observability-*')"
           IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
         env:
           VERSION: ${{ inputs.target_version }}
@@ -590,11 +590,13 @@ jobs:
 
       - uses: ./.github/actions/setup-helm-k3d
 
-      # The release commit's chart at the release version: the product's,
+      # The release commit's charts at the release version: the product's,
       # stamped with its name and modules and pinned to the images above, at
       # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
       # bundles the gateway chart; its mode gateway runs gateways of your own.
-      # A re-run pushes it again over the same version.
+      # Beside it the observability data plane's, at
+      # .../helm-charts/amp-observability:<version>, pinned the same way.
+      # A re-run pushes them again over the same version.
       - name: Package and push the Helm chart
         run: |
           bash .github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"

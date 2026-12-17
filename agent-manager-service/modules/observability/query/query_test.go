@@ -31,6 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
@@ -127,9 +128,12 @@ func TestReadsNeedAUserToken(t *testing.T) {
 				t.Errorf("%s, %s: %d, %q; want 401 with a bearer challenge", route, name, w.Code, w.Header().Get("WWW-Authenticate"))
 			}
 		}
-		w := get(srv, target, core.Sign(t, with(querytest.User("acme", testNow), "scope", "amp:agent:read")))
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("WWW-Authenticate"), "insufficient_scope") {
-			t.Errorf("%s, no permission: %d, %q; want 403", route, w.Code, w.Header().Get("WWW-Authenticate"))
+		// A token that may read monitors but not traces is refused too.
+		for _, scope := range []string{"amp:agent:read", obsproto.UserMonitorReadScope} {
+			w := get(srv, target, core.Sign(t, with(querytest.User("acme", testNow), "scope", scope)))
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("WWW-Authenticate"), "insufficient_scope") {
+				t.Errorf("%s, %s only: %d, %q; want 403", route, scope, w.Code, w.Header().Get("WWW-Authenticate"))
+			}
 		}
 		if w := get(srv, target, valid); w.Code != http.StatusOK {
 			t.Errorf("%s, a valid token: %d %s", route, w.Code, w.Body.String())

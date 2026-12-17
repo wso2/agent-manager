@@ -101,8 +101,9 @@ type Channel struct {
 	// copying is set between the first and the last message of a full copy; only serve uses it.
 	copying bool
 
-	// write serializes frames: the WebSocket takes one writer at a time.
-	write sync.Mutex
+	// write holds a token while a frame is written: the WebSocket takes one
+	// writer at a time, and a send waiting its turn can give up.
+	write chan struct{}
 
 	mu   sync.Mutex
 	conn *websocket.Conn
@@ -122,7 +123,7 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 	c := &Channel{
 		url: channelURL, credential: credential, instance: instance, version: version, log: log,
 		dialer:  &websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: dialTimeout},
-		workers: map[string]*worker{}, copies: map[string]CopyHandler{},
+		workers: map[string]*worker{}, copies: map[string]CopyHandler{}, write: make(chan struct{}, 1),
 		changed: make(chan struct{}, 1), handled: map[string]time.Time{},
 	}
 	c.retry, c.workRetry = c.retryWait, workBackoff
@@ -343,7 +344,7 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 		c.mu.Unlock()
 		if known {
 			if !done.IsZero() {
-				_ = c.send(obsproto.Message{ID: msg.ID, Kind: obsproto.KindConfirm})
+				_ = c.send(context.Background(), obsproto.Message{ID: msg.ID, Kind: obsproto.KindConfirm})
 			}
 			return true
 		}
@@ -408,7 +409,7 @@ func (c *Channel) finished(id string) {
 		}
 	}
 	c.mu.Unlock()
-	_ = c.send(obsproto.Message{ID: id, Kind: obsproto.KindConfirm})
+	_ = c.send(context.Background(), obsproto.Message{ID: id, Kind: obsproto.KindConfirm})
 }
 
 // forget drops a message's ID unconfirmed, so it is handled again when amp-api sends it again.
@@ -420,11 +421,16 @@ func (c *Channel) forget(id string) {
 
 // Send sends amp-api a message that asks for no confirmation.
 func (c *Channel) Send(kind string, body any) error {
+	return c.SendContext(context.Background(), kind, body)
+}
+
+// SendContext is Send, giving up if ctx ends while the message waits its turn.
+func (c *Channel) SendContext(ctx context.Context, kind string, body any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	return c.send(obsproto.Message{Kind: kind, Body: raw})
+	return c.send(ctx, obsproto.Message{Kind: kind, Body: raw})
 }
 
 // SendForConfirm sends amp-api a message it answers with a confirm of the same ID once it handled it.
@@ -433,11 +439,11 @@ func (c *Channel) SendForConfirm(id, kind string, body any) error {
 	if err != nil {
 		return err
 	}
-	return c.send(obsproto.Message{ID: id, Kind: kind, Body: raw})
+	return c.send(context.Background(), obsproto.Message{ID: id, Kind: kind, Body: raw})
 }
 
-// send writes one message on the open connection.
-func (c *Channel) send(msg obsproto.Message) error {
+// send writes one message on the open connection, unless ctx ends while it waits its turn.
+func (c *Channel) send(ctx context.Context, msg obsproto.Message) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
 		return err
@@ -448,8 +454,15 @@ func (c *Channel) send(msg obsproto.Message) error {
 	if ws == nil {
 		return errNotConnected
 	}
-	c.write.Lock()
-	defer c.write.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case c.write <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-c.write }()
 	_ = ws.SetWriteDeadline(time.Now().Add(writeWait))
 	if err := ws.WriteMessage(websocket.TextMessage, b); err != nil {
 		return fmt.Errorf("writing to amp-api: %w", redact(err))

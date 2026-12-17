@@ -5,7 +5,7 @@
 # with its agent key, and they are read back from observability-query with the
 # token of a signed-in user.
 #
-#   scripts/smoke-observability.sh [--key-checks]
+#   scripts/smoke-observability.sh [--key-checks | --kubernetes]
 #
 # Signs in as admin, creates a project and an external agent and gets the
 # agent's span key from amp-api, which observability-query signs. Then it
@@ -67,6 +67,19 @@
 # STORE_CONTAINER (your own ClickHouse's container), else inside the bundled
 # ClickHouse; with neither, they are skipped. They never use a store password.
 #
+# --kubernetes smokes the Helm charts instead: the data plane's chart
+# (deployments/helm/amp-observability) beside the amp chart, both reached
+# through port-forwards on the ports below (.github/scripts/
+# helm-smoke-observability.sh). It runs the checks that need no Compose: the
+# keys URL, the agent and its span read back, two organizations, health, the
+# refused keys and user tokens, the deleted agent's spans in the store, and no
+# secret in the logs of either namespace's pods. It needs AMP_ADMIN_PASSWORD;
+# KUBE_AMP, amp-api's pod as <namespace>/<resource> (amp/deploy/amp), for the
+# amp CLI and the key it signs user tokens with; and KUBE_OBS, the data
+# plane's namespace. KUBE_STORE, the bundled ClickHouse's pod the same way,
+# runs the store checks; without it they are skipped. CLICKHOUSE_DATABASE
+# (otel) names the store's database.
+#
 # Settings come from the environment, else from .env next to the compose
 # files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, GATEWAY_HOST,
 # GATEWAY_PORT and COMPOSE_PROJECT_NAME.
@@ -78,13 +91,16 @@
 # grep -f, and are never printed. Exits non-zero if any check fails.
 set -uo pipefail
 
-KEY_CHECKS=no
+KEY_CHECKS=no KUBERNETES=no
 case "${1:-}" in
   "") ;;
   --key-checks) KEY_CHECKS=yes ;;
-  *) echo "usage: $0 [--key-checks]" >&2; exit 2 ;;
+  --kubernetes) KUBERNETES=yes ;;
+  *) echo "usage: $0 [--key-checks | --kubernetes]" >&2; exit 2 ;;
 esac
-for tool in curl jq openssl docker; do
+RUNTIME=docker
+[ "$KUBERNETES" = yes ] && RUNTIME=kubectl
+for tool in curl jq openssl "$RUNTIME"; do
   command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
 done
 
@@ -103,47 +119,73 @@ QUERY_PORT=$(setting AMP_QUERY_PORT 9098)
 QUERY=http://localhost:$QUERY_PORT
 GW=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PROJECT=$(setting COMPOSE_PROJECT_NAME amp)
-container() { # SERVICE [-a]: its running container, or with -a its newest
-  docker ps -q ${2:+"$2"} --filter "label=com.docker.compose.project=$PROJECT" \
-    --filter "label=com.docker.compose.service=$1" | head -1
-}
-API_C=$(container amp-api)
-INIT_C=$(container amp-init -a)
-THUNDER_C=$(container thunder)
-COLLECTOR_C=$(container otel-collector)
-QUERY_C=$(container observability-query)
-MIGRATE_C=$(container observability-migrate -a)
-OBS_INIT_C=$(container observability-init -a)
-CREDENTIAL_C=$(container observability-credential -a)
-BUNDLED_C=$(container clickhouse)
-STORE_C=${STORE_CONTAINER:-$BUNDLED_C}
-if [ -z "$API_C" ] || [ -z "$COLLECTOR_C" ] || [ -z "$QUERY_C" ] ||
-  [ -z "$MIGRATE_C" ] || [ -z "$OBS_INIT_C" ] || [ -z "$CREDENTIAL_C" ]; then
-  echo "The observability data plane of Compose project $PROJECT is not running (COMPOSE_PROFILES=observability make up)" >&2
-  exit 2
+if [ "$KUBERNETES" = yes ]; then
+  if [ -z "${AMP_ADMIN_PASSWORD:-}" ] || [ -z "${KUBE_AMP:-}" ] || [ -z "${KUBE_OBS:-}" ]; then
+    echo "--kubernetes needs AMP_ADMIN_PASSWORD, KUBE_AMP (amp-api's pod, <namespace>/<resource>) and KUBE_OBS (the data plane's namespace)" >&2
+    exit 2
+  fi
+  # Runs a command in amp-api, with -i first to pass stdin: [-i] COMMAND...
+  in_api() {
+    local i=()
+    [ "$1" = -i ] && { i=(-i); shift; }
+    kubectl -n "${KUBE_AMP%%/*}" exec ${i[@]+"${i[@]}"} "${KUBE_AMP#*/}" -- "$@"
+  }
+  # Runs a command in the store: COMMAND...
+  in_store() { kubectl -n "${KUBE_STORE%%/*}" exec "${KUBE_STORE#*/}" -- "$@"; }
+  STORE_C=${KUBE_STORE:-}
+  SPAN_TABLE="${CLICKHOUSE_DATABASE:-otel}.otel_traces"
+  GATEWAY_C=
+else
+  container() { # SERVICE [-a]: its running container, or with -a its newest
+    docker ps -q ${2:+"$2"} --filter "label=com.docker.compose.project=$PROJECT" \
+      --filter "label=com.docker.compose.service=$1" | head -1
+  }
+  API_C=$(container amp-api)
+  INIT_C=$(container amp-init -a)
+  THUNDER_C=$(container thunder)
+  COLLECTOR_C=$(container otel-collector)
+  QUERY_C=$(container observability-query)
+  MIGRATE_C=$(container observability-migrate -a)
+  OBS_INIT_C=$(container observability-init -a)
+  CREDENTIAL_C=$(container observability-credential -a)
+  BUNDLED_C=$(container clickhouse)
+  STORE_C=${STORE_CONTAINER:-$BUNDLED_C}
+  if [ -z "$API_C" ] || [ -z "$COLLECTOR_C" ] || [ -z "$QUERY_C" ] ||
+    [ -z "$MIGRATE_C" ] || [ -z "$OBS_INIT_C" ] || [ -z "$CREDENTIAL_C" ]; then
+    echo "The observability data plane of Compose project $PROJECT is not running (COMPOSE_PROFILES=observability make up)" >&2
+    exit 2
+  fi
+  # Runs a command in amp-api, with -i first to pass stdin: [-i] COMMAND...
+  in_api() {
+    local i=()
+    [ "$1" = -i ] && { i=(-i); shift; }
+    docker exec ${i[@]+"${i[@]}"} "$API_C" "$@"
+  }
+  # Runs a command in the store: COMMAND...
+  in_store() { docker exec "$STORE_C" "$@"; }
+  OBS_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$QUERY_C")
+  # Reads files from CONTAINER's volumes as root, in a throwaway container of
+  # the data plane's image: CONTAINER COMMAND...
+  in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
+  # The schema step's settings, which observability-init writes.
+  MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml)
+  # The span table, in the database the store's settings name (clickhouse.database).
+  SPAN_TABLE="$(sed -n "s/^clickhouse.database: *[\"']*\([A-Za-z0-9_]*\).*/\1/p" <<<"$MIGRATE_SETTINGS").otel_traces"
+  # The compose command that started amp-api: its project, folder and files.
+  label() { docker inspect -f "{{index .Config.Labels \"com.docker.compose.project.$1\"}}" "$API_C"; }
+  COMPOSE=(docker compose -p "$PROJECT" --project-directory "$(label working_dir)")
+  IFS=, read -ra files <<<"$(label config_files)"
+  for f in "${files[@]}"; do COMPOSE+=(-f "$f"); done
+  # The module list amp-api runs with, so amp-api is recreated with it however
+  # the stack started.
+  MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" | sed -n 's/^AMP_MODULES=//p')
+  export AMP_MODULES=$MODULES
+  # The images the stack runs, so the services it runs or recreates use them
+  # whatever the environment says.
+  AMP_API_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$INIT_C")
+  AMP_OBSERVABILITY_IMAGE=$OBS_IMAGE
+  export AMP_API_IMAGE AMP_OBSERVABILITY_IMAGE
 fi
-OBS_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$QUERY_C")
-# Reads files from CONTAINER's volumes as root, in a throwaway container of
-# the data plane's image: CONTAINER COMMAND...
-in_volumes_of() { local c=$1; shift; docker run --rm --volumes-from "$c" --user 0:0 --network none --entrypoint "$1" "$OBS_IMAGE" "${@:2}"; }
-# The schema step's settings, which observability-init writes.
-MIGRATE_SETTINGS=$(in_volumes_of "$MIGRATE_C" cat /amp/migrate/settings.yaml)
-# The span table, in the database the store's settings name (clickhouse.database).
-SPAN_TABLE="$(sed -n "s/^clickhouse.database: *[\"']*\([A-Za-z0-9_]*\).*/\1/p" <<<"$MIGRATE_SETTINGS").otel_traces"
-# The compose command that started amp-api: its project, folder and files.
-label() { docker inspect -f "{{index .Config.Labels \"com.docker.compose.project.$1\"}}" "$API_C"; }
-COMPOSE=(docker compose -p "$PROJECT" --project-directory "$(label working_dir)")
-IFS=, read -ra files <<<"$(label config_files)"
-for f in "${files[@]}"; do COMPOSE+=(-f "$f"); done
-# The module list amp-api runs with, so amp-api is recreated with it however
-# the stack started.
-MODULES=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API_C" | sed -n 's/^AMP_MODULES=//p')
-export AMP_MODULES=$MODULES
-# The images the stack runs, so the services it runs or recreates use them
-# whatever the environment says.
-AMP_API_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$INIT_C")
-AMP_OBSERVABILITY_IMAGE=$OBS_IMAGE
-export AMP_API_IMAGE AMP_OBSERVABILITY_IMAGE
 
 umask 077
 DIR=$(mktemp -d)
@@ -180,7 +222,10 @@ healthy() { # CONTAINER: waits up to 2 minutes for it to be healthy
 }
 jwks_fetches() { docker logs "$API_C" 2>&1 | grep -c 'GetJWKS request received'; }
 # observability-query's keys URL, as the collector reads it.
-keys_url() { docker exec "$QUERY_C" wget -qO- http://127.0.0.1:8080/keys; }
+keys_url() {
+  if [ "$KUBERNETES" = yes ]; then curl -s "$QUERY/keys"
+  else docker exec "$QUERY_C" wget -qO- http://127.0.0.1:8080/keys; fi
+}
 keys_count() { keys_url | jq '.keys | length'; }
 # Restarts observability-query, which downloads amp-api's keys as it starts.
 restart_query() { docker restart "$QUERY_C" >/dev/null && healthy "$QUERY_C"; }
@@ -256,7 +301,7 @@ claims_of() { cut -d. -f2 "$1" | unb64url; }
 mint() {
   local input sig
   input="$(printf '%s' "$2" | b64url).$(printf '%s' "$3" | b64url)"
-  sig=$(printf '%s' "$input" | docker exec -i "$API_C" openssl dgst -sha256 -sign "$SIGNING_KEY" | b64url)
+  sig=$(printf '%s' "$input" | in_api -i openssl dgst -sha256 -sign "$SIGNING_KEY" | b64url)
   printf 'Authorization: Bearer %s.%s\n' "$input" "$sig" > "$1"
 }
 # Signs a token with a key Agent Manager doesn't have: OUT HEADER CLAIMS.
@@ -340,7 +385,7 @@ gateway_parents() {
 # The store's count of an agent's spans: ORG AGENT. Read as ClickHouse's
 # default user, which its image keeps to the container's own loopback.
 store_spans() {
-  docker exec "$STORE_C" clickhouse-client --param_org="$1" --param_agent="$2" \
+  in_store clickhouse-client --param_org="$1" --param_agent="$2" \
     -q "SELECT count() FROM $SPAN_TABLE WHERE org_id = {org:String} AND agent_id = {agent:String}" 2>/dev/null
 }
 # Whether the store holds none of an agent's spans, waiting up to 90 seconds: ORG AGENT.
@@ -355,8 +400,8 @@ spans_gone() {
 # amp-api's amp CLI: the release image's, and in dev the binary air builds,
 # run as the service's user.
 AMP_CLI=(amp)
-docker exec "$API_C" sh -c 'command -v amp' >/dev/null 2>&1 || AMP_CLI=(su-exec 1000:1000 ./tmp/agent-manager-service)
-module_health() { docker exec "$API_C" "${AMP_CLI[@]}" module health observability 2>/dev/null; }
+[ "$KUBERNETES" = yes ] || in_api sh -c 'command -v amp' >/dev/null 2>&1 || AMP_CLI=(su-exec 1000:1000 ./tmp/agent-manager-service)
+module_health() { in_api "${AMP_CLI[@]}" module health observability 2>/dev/null; }
 # The module's status, ok or degraded, waiting up to 60 seconds for WANT: WANT.
 status_becomes() {
   local _ got=
@@ -393,104 +438,112 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# --- Network ---------------------------------------------------------------------
-check otlp-port-published "127.0.0.1:$OTLP_PORT" "$(docker port "$COLLECTOR_C" 4318/tcp | tr '\n' ' ' | sed 's/ $//')"
-check query-port-published "127.0.0.1:$QUERY_PORT" "$(docker port "$QUERY_C" 8080/tcp | tr '\n' ' ' | sed 's/ $//')"
-if [ -n "$BUNDLED_C" ]; then
-  check store-not-published "" "$(docker port "$BUNDLED_C")"
-else
-  skip store-not-published "no bundled ClickHouse"
-fi
-networks() { docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sort; }
-check collector-shares-no-network-with-api "" "$(comm -12 <(networks "$COLLECTOR_C") <(networks "$API_C") | tr '\n' ' ')"
-members() { # NETWORK...: the containers on them
-  docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
-}
-SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
-check query-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
-for c in "$QUERY_C" "$COLLECTOR_C"; do
-  name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
-  check "$name-shares-no-network-with-thunder" "" "$(comm -12 <(networks "$c") <(networks "$THUNDER_C") | tr '\n' ' ')"
-done
-# observability-query reaches ThunderID's keys through this machine, as the docs set.
-THUNDER_OUT=$(docker port "$THUNDER_C" | head -1 | sed 's/.*://')
-check query-reaches-thunder-keys-through-host yes \
-  "$(yes_no docker exec "$QUERY_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
-# From inside the collector's network namespace, with a curl image.
-CURL_IMAGE=curlimages/curl:8.23.0
-API_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$API_C" | cut -d' ' -f1)
-in_collector() { docker run --rm --network "container:$COLLECTOR_C" "$CURL_IMAGE" -s -m 3 "$@"; }
-for target in amp-api:8080 "$API_IP:8080"; do
-  check "collector-cannot-reach-api ($target)" 000 "$(in_collector -o /dev/null -w '%{http_code}' "http://$target/healthz")"
-done
-# The collector reaches observability-query's keys URL on a network only the two share.
-check collector-reaches-keys-url 200 "$(in_collector -o /dev/null -w '%{http_code}' http://observability-query:8080/keys)"
-KEYS_NET=$(comm -12 <(networks "$COLLECTOR_C") <(networks "$QUERY_C"))
-check keys-network-holds-only-query-and-collector "$(printf '%s\n' "$COLLECTOR_C" "$QUERY_C" | sort | tr '\n' ' ')" \
-  "$(members $KEYS_NET | tr '\n' ' ')"
+# The Compose stack's networks, mounts, users and one-off services: Compose only.
+if [ "$KUBERNETES" = no ]; then
+  # --- Network ---------------------------------------------------------------------
+  check otlp-port-published "127.0.0.1:$OTLP_PORT" "$(docker port "$COLLECTOR_C" 4318/tcp | tr '\n' ' ' | sed 's/ $//')"
+  check query-port-published "127.0.0.1:$QUERY_PORT" "$(docker port "$QUERY_C" 8080/tcp | tr '\n' ' ' | sed 's/ $//')"
+  if [ -n "$BUNDLED_C" ]; then
+    check store-not-published "" "$(docker port "$BUNDLED_C")"
+  else
+    skip store-not-published "no bundled ClickHouse"
+  fi
+  networks() { docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sort; }
+  check collector-shares-no-network-with-api "" "$(comm -12 <(networks "$COLLECTOR_C") <(networks "$API_C") | tr '\n' ' ')"
+  members() { # NETWORK...: the containers on them
+    docker network inspect -f '{{range $id, $_ := .Containers}}{{$id}} {{end}}' "$@" | tr ' ' '\n' | sed '/^$/d' | cut -c1-12 | sort -u
+  }
+  SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
+  check query-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
+  for c in "$QUERY_C" "$COLLECTOR_C"; do
+    name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+    check "$name-shares-no-network-with-thunder" "" "$(comm -12 <(networks "$c") <(networks "$THUNDER_C") | tr '\n' ' ')"
+  done
+  # observability-query reaches ThunderID's keys through this machine, as the docs set.
+  THUNDER_OUT=$(docker port "$THUNDER_C" | head -1 | sed 's/.*://')
+  check query-reaches-thunder-keys-through-host yes \
+    "$(yes_no docker exec "$QUERY_C" wget -qO /dev/null -T 5 "http://host.docker.internal:$THUNDER_OUT/oauth2/jwks")"
+  # From inside the collector's network namespace, with a curl image.
+  CURL_IMAGE=curlimages/curl:8.23.0
+  API_IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$API_C" | cut -d' ' -f1)
+  in_collector() { docker run --rm --network "container:$COLLECTOR_C" "$CURL_IMAGE" -s -m 3 "$@"; }
+  for target in amp-api:8080 "$API_IP:8080"; do
+    check "collector-cannot-reach-api ($target)" 000 "$(in_collector -o /dev/null -w '%{http_code}' "http://$target/healthz")"
+  done
+  # The collector reaches observability-query's keys URL on a network only the two share.
+  check collector-reaches-keys-url 200 "$(in_collector -o /dev/null -w '%{http_code}' http://observability-query:8080/keys)"
+  KEYS_NET=$(comm -12 <(networks "$COLLECTOR_C") <(networks "$QUERY_C"))
+  check keys-network-holds-only-query-and-collector "$(printf '%s\n' "$COLLECTOR_C" "$QUERY_C" | sort | tr '\n' ' ')" \
+    "$(members $KEYS_NET | tr '\n' ' ')"
 
-# --- What amp holds ----------------------------------------------------------------
-# amp-api and amp-init mount no data-plane folder, and hold no store setting
-# or password.
-volumes_of() { docker inspect -f '{{range .Mounts}}{{if .Name}}{{.Name}} {{end}}{{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sed "s/^${PROJECT}_//" | sort; }
-for c in "$API_C" "$INIT_C"; do
-  name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
-  check "$name-mounts-no-data-plane-folder" "" "$(volumes_of "$c" | grep -E '^observability-' | tr '\n' ' ')"
-  check "$name-holds-no-store-setting" "" "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -E '^MODULE_OBSERVABILITY_CLICKHOUSE_' | cut -d= -f1 | tr '\n' ' ')"
-done
-# observability-query never mounts amp-api's data or secrets, runs as 1000
-# with a read-only root filesystem, and reads its credential, 0600 and owned
-# by 1000.
-check query-mounts-no-amp-data "" "$(volumes_of "$QUERY_C" | grep -E '^amp-(data|secrets|shared-secrets)$' | tr '\n' ' ')"
-check query-user 1000:1000 "$(docker inspect -f '{{.Config.User}}' "$QUERY_C")"
-check query-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$QUERY_C")"
-check credential-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/credential/observability-query)"
-check credential-step-done 0 "$(docker inspect -f '{{.State.ExitCode}}' "$CREDENTIAL_C")"
-# Run again, the credential step keeps the credential.
-credential_sum() { in_volumes_of "$QUERY_C" sha256sum /amp/credential/observability-query | cut -d' ' -f1; }
-before=$(credential_sum)
-"${COMPOSE[@]}" run --rm --no-deps observability-credential > "$DIR/credential.out" 2>&1
-check credential-rerun-keeps-it yes "$(yes_no grep -q 'kept the credential already in' "$DIR/credential.out")"
-check credential-unchanged "$before" "$(credential_sum)"
-# observability-query skips the check of amp-api's self-signed certificate
-# only because its setting says so, logged that warning once since it last
-# started, and connected without a restart.
-check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
-check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
-check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
-check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
-# observability-query alone mounts its signing folder, observability-init
-# included, and its key is its user's alone; the collector mounts no keys
-# file. The keys URL serves one public key and no private part.
-check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
-check obs-init-mounts-no-signing-folder "" "$(volumes_of "$OBS_INIT_C" | grep -x observability-signing || true)"
-check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
-check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
-check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
+  # --- What amp holds ----------------------------------------------------------------
+  # amp-api and amp-init mount no data-plane folder, and hold no store setting
+  # or password.
+  volumes_of() { docker inspect -f '{{range .Mounts}}{{if .Name}}{{.Name}} {{end}}{{end}}' "$1" | tr ' ' '\n' | sed '/^$/d' | sed "s/^${PROJECT}_//" | sort; }
+  for c in "$API_C" "$INIT_C"; do
+    name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+    check "$name-mounts-no-data-plane-folder" "" "$(volumes_of "$c" | grep -E '^observability-' | tr '\n' ' ')"
+    check "$name-holds-no-store-setting" "" "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | grep -E '^MODULE_OBSERVABILITY_CLICKHOUSE_' | cut -d= -f1 | tr '\n' ' ')"
+  done
+  # observability-query never mounts amp-api's data or secrets, runs as 1000
+  # with a read-only root filesystem, and reads its credential, 0600 and owned
+  # by 1000.
+  check query-mounts-no-amp-data "" "$(volumes_of "$QUERY_C" | grep -E '^amp-(data|secrets|shared-secrets)$' | tr '\n' ' ')"
+  check query-user 1000:1000 "$(docker inspect -f '{{.Config.User}}' "$QUERY_C")"
+  check query-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$QUERY_C")"
+  check credential-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/credential/observability-query)"
+  check credential-step-done 0 "$(docker inspect -f '{{.State.ExitCode}}' "$CREDENTIAL_C")"
+  # Run again, the credential step keeps the credential.
+  credential_sum() { in_volumes_of "$QUERY_C" sha256sum /amp/credential/observability-query | cut -d' ' -f1; }
+  before=$(credential_sum)
+  "${COMPOSE[@]}" run --rm --no-deps observability-credential > "$DIR/credential.out" 2>&1
+  check credential-rerun-keeps-it yes "$(yes_no grep -q 'kept the credential already in' "$DIR/credential.out")"
+  check credential-unchanged "$before" "$(credential_sum)"
+  # observability-query skips the check of amp-api's self-signed certificate
+  # only because its setting says so, logged that warning once since it last
+  # started, and connected without a restart.
+  check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" cat /amp/query/settings.yaml | sed -n 's/^query.core-insecure-skip-verify: "*\([a-z]*\)"*$/\1/p')"
+  check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
+  check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
+  check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
+  # observability-query alone mounts its signing folder, observability-init
+  # included, and its key is its user's alone; the collector mounts no keys
+  # file.
+  check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
+  check obs-init-mounts-no-signing-folder "" "$(volumes_of "$OBS_INIT_C" | grep -x observability-signing || true)"
+  check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
+  check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
+  check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
+  # With the bundled gateway, amp-api writes its key for itself and its group
+  # alone, which gateway-runtime joins.
+  GATEWAY_C=$(container gateway-runtime)
+  if [ -n "$GATEWAY_C" ]; then
+    check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
+    check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
+    check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
+  else
+    skip span-key-folder "no gateway-runtime"
+    skip span-key-file "no gateway-runtime"
+    skip gateway-runtime-reads-span-key "no gateway-runtime"
+  fi
+
+  # --- The schema step ------------------------------------------------------------------
+  # It applied the schema, reading only its own folder: no core volume, a
+  # read-only root filesystem, and no password in its environment or settings.
+  check schema-step-applied 0 "$(docker inspect -f '{{.State.ExitCode}}' "$MIGRATE_C")"
+  check schema-step-mounts-only-its-folder "/amp/migrate:false" "$(docker inspect -f '{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}' "$MIGRATE_C" | sed 's/ $//')"
+  check schema-step-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$MIGRATE_C")"
+  check schema-step-env-holds-no-password "" "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$MIGRATE_C" | grep -iE '^[^=]*(PASSWORD|SECRET|TOKEN)=' | cut -d= -f1 | tr '\n' ' ')"
+  check schema-step-settings-hold-no-password "" "$(grep -v '^#' <<<"$MIGRATE_SETTINGS" | cut -d: -f1 | grep -iE '(PASSWORD|SECRET|TOKEN)' | tr '\n' ' ')"
+  check schema-step-settings-name-store yes "$(yes_no grep -q '^clickhouse.url: ' <<<"$MIGRATE_SETTINGS")"
+else
+  skip compose-checks "the networks, mounts, users and one-off services of the Compose stack"
+fi
+
+# --- The keys URL ------------------------------------------------------------------
+# observability-query serves one public key and no private part.
 check keys-url-one-key "1 EC ES256" "$(keys_url | jq -r '"\(.keys | length) \(.keys[0].kty) \(.keys[0].alg)"')"
 check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
-# With the bundled gateway, amp-api writes its key for itself and its group
-# alone, which gateway-runtime joins.
-GATEWAY_C=$(container gateway-runtime)
-if [ -n "$GATEWAY_C" ]; then
-  check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
-  check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
-  check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
-else
-  skip span-key-folder "no gateway-runtime"
-  skip span-key-file "no gateway-runtime"
-  skip gateway-runtime-reads-span-key "no gateway-runtime"
-fi
-
-# --- The schema step ------------------------------------------------------------------
-# It applied the schema, reading only its own folder: no core volume, a
-# read-only root filesystem, and no password in its environment or settings.
-check schema-step-applied 0 "$(docker inspect -f '{{.State.ExitCode}}' "$MIGRATE_C")"
-check schema-step-mounts-only-its-folder "/amp/migrate:false" "$(docker inspect -f '{{range .Mounts}}{{.Destination}}:{{.RW}} {{end}}' "$MIGRATE_C" | sed 's/ $//')"
-check schema-step-read-only true "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$MIGRATE_C")"
-check schema-step-env-holds-no-password "" "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$MIGRATE_C" | grep -iE '^[^=]*(PASSWORD|SECRET|TOKEN)=' | cut -d= -f1 | tr '\n' ' ')"
-check schema-step-settings-hold-no-password "" "$(grep -v '^#' <<<"$MIGRATE_SETTINGS" | cut -d: -f1 | grep -iE '(PASSWORD|SECRET|TOKEN)' | tr '\n' ' ')"
-check schema-step-settings-name-store yes "$(yes_no grep -q '^clickhouse.url: ' <<<"$MIGRATE_SETTINGS")"
 
 # --- The agent ---------------------------------------------------------------------
 signin
@@ -647,143 +700,148 @@ LATER=$(openssl rand -hex 16)
 check later-span-accepted 200 "$(send "$DIR/agent.h" "$LATER" "" "spoofed-agent")"
 check later-span-stored yes "$(stored "$LATER")"
 
-# --- amp-api down: reads go on ------------------------------------------------------------
-echo "== stopping amp-api"
-docker stop "$API_C" >/dev/null && STOPPED=yes
-check read-while-api-down yes "$(stored "$LATER" 5)"
-docker start "$API_C" >/dev/null && STOPPED=no
-healthy "$API_C"
-signin
-
-# --- observability-query down: the module is degraded ---------------------------------------
-echo "== stopping observability-query"
-docker stop "$QUERY_C" >/dev/null && QUERY_STOPPED=yes
-check health-degraded-without-query degraded "$(status_becomes degraded)"
-docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
-healthy "$QUERY_C"
-check health-ok-with-query-back ok "$(status_becomes ok)"
-
-# --- The module off: the data plane refuses ---------------------------------------------
-# amp-api recreated without the module in its list: observability-query hears
-# it from its refused channel, so the collector refuses the agent key and
-# reads answer 503. Back on, both work again.
-echo "== turning the observability module off"
-MODULE_OFF=yes
-OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
-recreate_api "${OFF_MODULES:-none}"
-signin
-check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
-check off-span-key-not-served 501 "$(api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d '{}')"
-check off-keys-url-empty 0 "$(becomes 0 keys_count)"
-# The collector keeps the keys it read for 5 minutes; restarted, it reads none.
-docker restart "$COLLECTOR_C" >/dev/null
-check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
-echo "== turning the observability module on again"
-recreate_api "$MODULES" && MODULE_OFF=no
-signin
-BACK=$(openssl rand -hex 16)
-check on-again-agent-key-accepted 200 "$(becomes 200 send "$DIR/agent.h" "$BACK")"
-check on-again-span-read yes "$(stored "$BACK")"
-check on-again-health ok "$(status_becomes ok)"
-
-if [ "$KEY_CHECKS" = yes ]; then
-  # --- An unknown kid fetches nothing from amp-api ----------------------------------------
-  # observability-query fetches amp-api's keys every 5 minutes, and no sooner;
-  # the collector asks observability-query's keys URL, never amp-api.
-  before=$(jwks_fetches)
-  refused=0 started=$SECONDS
-  for i in $(seq 20); do
-    forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.alg = "RS256" | .kid = $k' <<<"$HEADER")" "$CLAIMS"
-    [ "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")" = 401 ] && refused=$((refused + 1))
-    forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.kid = $k' <<<"$USER_HEADER")" "$USER_CLAIMS"
-    [ "$(read_query "$DIR/kid.h" "$LIST")" = 401 ] && refused=$((refused + 1))
-  done
-  sleep 3
-  check unknown-kids-refused 40 "$refused"
-  fetched=$(($(jwks_fetches) - before)) most=$(((SECONDS - started) / 300 + 1))
-  check unknown-kids-fetch-no-more-keys yes "$(yes_no test "$fetched" -le "$most")"
-
-  # --- amp-api down: spans go on -------------------------------------------------------
-  # Half a minute with amp-api stopped, then observability-query and the
-  # collector restarted while it still is: span keys are observability-query's,
-  # so spans are accepted throughout. Reads wait for amp-api's keys, which
-  # observability-query downloads once amp-api is back, and it reconnects.
+# Stopping amp-api and observability-query, and the module off: Compose only.
+if [ "$KUBERNETES" = no ]; then
+  # --- amp-api down: reads go on ------------------------------------------------------------
   echo "== stopping amp-api"
   docker stop "$API_C" >/dev/null && STOPPED=yes
-  DOWN=()
-  accepted=0
-  for _ in 1 2 3; do
-    t=$(openssl rand -hex 16)
-    DOWN+=("$t")
-    [ "$(send "$DIR/agent.h" "$t")" = 200 ] && accepted=$((accepted + 1))
-    sleep 10
-  done
-  check spans-accepted-while-api-down 3 "$accepted"
-  echo "== restarting observability-query and the collector with amp-api down"
-  docker restart "$QUERY_C" "$COLLECTOR_C" >/dev/null
-  check query-healthy-with-api-down ok "$(healthy "$QUERY_C" && echo ok)"
-  t=$(openssl rand -hex 16)
-  DOWN+=("$t")
-  check collector-accepts-with-api-down yes "$(accepts_again "$t")"
-  check read-waits-for-api-keys 503 "$(read_query "$DIR/user.h" "$LIST")"
-  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  check read-while-api-down yes "$(stored "$LATER" 5)"
   docker start "$API_C" >/dev/null && STOPPED=no
   healthy "$API_C"
-  check query-reconnects yes "$(reconnected "$QUERY_C" "$since")"
-  check read-after-api-back 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
   signin
-  stored_down=0
-  for t in "${DOWN[@]}"; do [ "$(stored "$t")" = yes ] && stored_down=$((stored_down + 1)); done
-  check spans-from-downtime-stored 4 "$stored_down"
 
-  # --- Rotating amp-api's signing key, in the documented order -------------------------
-  # It signs user tokens with file login. 1. Add the new key to the public
-  # keys, restart amp-api, then observability-query, which downloads it.
-  echo "== rotating amp-api's signing key"
-  cp "$DIR/user.h" "$DIR/old-user.h"
-  docker exec "$API_C" sh -c "umask 077 && cp $JWT_DIR/public-keys-config.json $JWT_DIR/public-keys-config.json.smoke &&
-    openssl genrsa -out $JWT_DIR/private-key-2.pem 2048 2>/dev/null &&
-    openssl rsa -in $JWT_DIR/private-key-2.pem -pubout -out $JWT_DIR/public-key-2.pem 2>/dev/null" && ROTATING=yes
-  docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" |
-    jq '.keys += [{kid: "key-2", algorithm: "RS256", publicKeyPath: "public-key-2.pem", description: "smoke rotation"}]' |
-    docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
-  docker restart "$API_C" >/dev/null
-  healthy "$API_C"
-  restart_query
-  check rotate-jwks-has-new-key yes "$(yes_no grep -q '"key-2"' <(curl -s "$API/auth/external/jwks.json"))"
-  # 2. Sign new user tokens with it.
-  cat > "$DIR/signing.yml" <<EOF
+  # --- observability-query down: the module is degraded ---------------------------------------
+  echo "== stopping observability-query"
+  docker stop "$QUERY_C" >/dev/null && QUERY_STOPPED=yes
+  check health-degraded-without-query degraded "$(status_becomes degraded)"
+  docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
+  healthy "$QUERY_C"
+  check health-ok-with-query-back ok "$(status_becomes ok)"
+
+  # --- The module off: the data plane refuses ---------------------------------------------
+  # amp-api recreated without the module in its list: observability-query hears
+  # it from its refused channel, so the collector refuses the agent key and
+  # reads answer 503. Back on, both work again.
+  echo "== turning the observability module off"
+  MODULE_OFF=yes
+  OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observability | paste -sd, -)
+  recreate_api "${OFF_MODULES:-none}"
+  signin
+  check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
+  check off-span-key-not-served 501 "$(api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d '{}')"
+  check off-keys-url-empty 0 "$(becomes 0 keys_count)"
+  # The collector keeps the keys it read for 5 minutes; restarted, it reads none.
+  docker restart "$COLLECTOR_C" >/dev/null
+  check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
+  check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
+  echo "== turning the observability module on again"
+  recreate_api "$MODULES" && MODULE_OFF=no
+  signin
+  BACK=$(openssl rand -hex 16)
+  check on-again-agent-key-accepted 200 "$(becomes 200 send "$DIR/agent.h" "$BACK")"
+  check on-again-span-read yes "$(stored "$BACK")"
+  check on-again-health ok "$(status_becomes ok)"
+
+  if [ "$KEY_CHECKS" = yes ]; then
+    # --- An unknown kid fetches nothing from amp-api ----------------------------------------
+    # observability-query fetches amp-api's keys every 5 minutes, and no sooner;
+    # the collector asks observability-query's keys URL, never amp-api.
+    before=$(jwks_fetches)
+    refused=0 started=$SECONDS
+    for i in $(seq 20); do
+      forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.alg = "RS256" | .kid = $k' <<<"$HEADER")" "$CLAIMS"
+      [ "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")" = 401 ] && refused=$((refused + 1))
+      forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.kid = $k' <<<"$USER_HEADER")" "$USER_CLAIMS"
+      [ "$(read_query "$DIR/kid.h" "$LIST")" = 401 ] && refused=$((refused + 1))
+    done
+    sleep 3
+    check unknown-kids-refused 40 "$refused"
+    fetched=$(($(jwks_fetches) - before)) most=$(((SECONDS - started) / 300 + 1))
+    check unknown-kids-fetch-no-more-keys yes "$(yes_no test "$fetched" -le "$most")"
+
+    # --- amp-api down: spans go on -------------------------------------------------------
+    # Half a minute with amp-api stopped, then observability-query and the
+    # collector restarted while it still is: span keys are observability-query's,
+    # so spans are accepted throughout. Reads wait for amp-api's keys, which
+    # observability-query downloads once amp-api is back, and it reconnects.
+    echo "== stopping amp-api"
+    docker stop "$API_C" >/dev/null && STOPPED=yes
+    DOWN=()
+    accepted=0
+    for _ in 1 2 3; do
+      t=$(openssl rand -hex 16)
+      DOWN+=("$t")
+      [ "$(send "$DIR/agent.h" "$t")" = 200 ] && accepted=$((accepted + 1))
+      sleep 10
+    done
+    check spans-accepted-while-api-down 3 "$accepted"
+    echo "== restarting observability-query and the collector with amp-api down"
+    docker restart "$QUERY_C" "$COLLECTOR_C" >/dev/null
+    check query-healthy-with-api-down ok "$(healthy "$QUERY_C" && echo ok)"
+    t=$(openssl rand -hex 16)
+    DOWN+=("$t")
+    check collector-accepts-with-api-down yes "$(accepts_again "$t")"
+    check read-waits-for-api-keys 503 "$(read_query "$DIR/user.h" "$LIST")"
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    docker start "$API_C" >/dev/null && STOPPED=no
+    healthy "$API_C"
+    check query-reconnects yes "$(reconnected "$QUERY_C" "$since")"
+    check read-after-api-back 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+    signin
+    stored_down=0
+    for t in "${DOWN[@]}"; do [ "$(stored "$t")" = yes ] && stored_down=$((stored_down + 1)); done
+    check spans-from-downtime-stored 4 "$stored_down"
+
+    # --- Rotating amp-api's signing key, in the documented order -------------------------
+    # It signs user tokens with file login. 1. Add the new key to the public
+    # keys, restart amp-api, then observability-query, which downloads it.
+    echo "== rotating amp-api's signing key"
+    cp "$DIR/user.h" "$DIR/old-user.h"
+    docker exec "$API_C" sh -c "umask 077 && cp $JWT_DIR/public-keys-config.json $JWT_DIR/public-keys-config.json.smoke &&
+      openssl genrsa -out $JWT_DIR/private-key-2.pem 2048 2>/dev/null &&
+      openssl rsa -in $JWT_DIR/private-key-2.pem -pubout -out $JWT_DIR/public-key-2.pem 2>/dev/null" && ROTATING=yes
+    docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" |
+      jq '.keys += [{kid: "key-2", algorithm: "RS256", publicKeyPath: "public-key-2.pem", description: "smoke rotation"}]' |
+      docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
+    docker restart "$API_C" >/dev/null
+    healthy "$API_C"
+    restart_query
+    check rotate-jwks-has-new-key yes "$(yes_no grep -q '"key-2"' <(curl -s "$API/auth/external/jwks.json"))"
+    # 2. Sign new user tokens with it.
+    cat > "$DIR/signing.yml" <<EOF
 services:
   amp-api:
     environment:
       JWT_SIGNING_PRIVATE_KEY_PATH: $JWT_DIR/private-key-2.pem
       JWT_SIGNING_ACTIVE_KEY_ID: key-2
 EOF
-  "${COMPOSE[@]}" -f "$DIR/signing.yml" up -d --no-deps --wait amp-api >/dev/null 2>&1
-  API_C=$(container amp-api)
-  signin
-  check rotate-new-user-token-signed-by-new-key key-2 "$(header_of "$DIR/user.jwt" | jq -r .kid)"
-  check rotate-new-user-token-reads 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
-  check rotate-old-user-token-still-reads 200 "$(read_query "$DIR/old-user.h" "$LIST")"
-  check rotate-span-key-unchanged 200 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-  # 3. Remove the old key, restart amp-api and observability-query: user
-  #    tokens signed with it are refused.
-  docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" | jq '.keys |= map(select(.kid != "key-1"))' |
-    docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
-  docker restart "$API_C" >/dev/null
-  healthy "$API_C"
-  restart_query
-  check rotate-new-user-token-reads-after 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
-  check rotate-old-user-token-refused 401 "$(read_query "$DIR/old-user.h" "$LIST")"
-  signin
+    "${COMPOSE[@]}" -f "$DIR/signing.yml" up -d --no-deps --wait amp-api >/dev/null 2>&1
+    API_C=$(container amp-api)
+    signin
+    check rotate-new-user-token-signed-by-new-key key-2 "$(header_of "$DIR/user.jwt" | jq -r .kid)"
+    check rotate-new-user-token-reads 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+    check rotate-old-user-token-still-reads 200 "$(read_query "$DIR/old-user.h" "$LIST")"
+    check rotate-span-key-unchanged 200 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
+    # 3. Remove the old key, restart amp-api and observability-query: user
+    #    tokens signed with it are refused.
+    docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" | jq '.keys |= map(select(.kid != "key-1"))' |
+      docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
+    docker restart "$API_C" >/dev/null
+    healthy "$API_C"
+    restart_query
+    check rotate-new-user-token-reads-after 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+    check rotate-old-user-token-refused 401 "$(read_query "$DIR/old-user.h" "$LIST")"
+    signin
+  fi
+else
+  skip stop-and-module-off "stopping amp-api or observability-query, and the module off, need Compose"
 fi
 
 # --- Deleting the agent ------------------------------------------------------------
 # agent.deleted sends observability-query a message on its channel; it deletes
 # the spans with its cleaner login.
 ORG_ID=$(claim org_id)
-NO_STORE="no ClickHouse container to read: set STORE_CONTAINER to your own ClickHouse's"
+NO_STORE="no ClickHouse container to read: set STORE_CONTAINER to your own ClickHouse's (KUBE_STORE with --kubernetes)"
 if [ -n "$STORE_C" ]; then
   check agent-spans-in-store yes "$(yes_no test "$(store_spans "$ORG_ID" "$AGENT_ID")" -gt 0 2>/dev/null)"
 else
@@ -800,19 +858,52 @@ fi
 
 # --- No secret in any log -------------------------------------------------------------
 # The store's passwords, observability-query's credential, and every agent key
-# and user token, looked for as fixed strings in every container of the project.
-{
-  in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done'
-  in_volumes_of "$QUERY_C" cat /amp/credential/observability-query
-  cat "$DIR/tokens"
-  echo
-} | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
-check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
-leaks=""
-for c in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
-  docker logs "$c" 2>&1 | grep -qF -f "$DIR/secrets" &&
-    leaks="$leaks $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")"
-done
+# and user token, looked for as fixed strings in every container's logs.
+# Adds name to leaks when the logs COMMAND prints hold a secret, and to unread
+# when it fails; the logs are read in full before the search. COMMAND...
+logs_have_secret() {
+  if ! "$@" > "$DIR/logs" 2>&1; then unread="$unread $name"; return; fi
+  if grep -qF -f "$DIR/secrets" "$DIR/logs"; then leaks="$leaks $name"; fi
+}
+# FILE's lines that are not blank.
+nonblank() { sed '/^[[:space:]]*$/d' "$1" | wc -l | tr -d ' '; }
+# Each source's secrets, in a file of its own: emptied when the source fails.
+if [ "$KUBERNETES" = no ]; then
+  in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done' > "$DIR/passwords" ||
+    : > "$DIR/passwords"
+  in_volumes_of "$QUERY_C" cat /amp/credential/observability-query > "$DIR/credential" || : > "$DIR/credential"
+else
+  kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=amp-observability -o json |
+    jq -r '.items[].data // {} | to_entries[] | select(.key | endswith("-password")) | .value | @base64d' > "$DIR/passwords" ||
+    : > "$DIR/passwords"
+  query_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=amp-observability,app.kubernetes.io/component=query | head -1)
+  kubectl -n "$KUBE_OBS" exec "$query_pod" -- cat /amp/credential/credential > "$DIR/credential" || : > "$DIR/credential"
+fi
+check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" -ge 4)"
+check secrets-credential 1 "$(nonblank "$DIR/credential")"
+check secrets-tokens yes "$(yes_no test "$(nonblank "$DIR/tokens")" -gt 0)"
+cat "$DIR/passwords" "$DIR/credential" "$DIR/tokens" | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
+leaks="" unread=""
+if [ "$KUBERNETES" = no ]; then
+  if containers=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); then
+    for c in $containers; do
+      name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+      logs_have_secret docker logs "$c"
+    done
+  else
+    unread="$unread containers"
+  fi
+else
+  for ns in "${KUBE_AMP%%/*}" "$KUBE_OBS"; do
+    if ! pods=$(kubectl -n "$ns" get pods -o name); then unread="$unread $ns"; continue; fi
+    for pod in $pods; do
+      name="$ns/${pod#pod/}"
+      logs_have_secret kubectl -n "$ns" logs "$pod" --all-containers
+    done
+  done
+fi
+rm -f "$DIR/logs" "$DIR/passwords" "$DIR/credential"
+check logs-read "" "${unread# }"
 check no-secret-in-logs "" "${leaks# }"
 
 echo "== observability: $pass passed, $fail failed, $skipped skipped"

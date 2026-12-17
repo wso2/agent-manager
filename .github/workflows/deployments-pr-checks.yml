@@ -102,7 +102,7 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
-      - name: Test that a release stamps and packages both Helm charts
+      - name: Test that a release stamps and packages the Helm charts
         run: bash .github/scripts/test-stamp-release-charts.sh
         shell: bash
 
