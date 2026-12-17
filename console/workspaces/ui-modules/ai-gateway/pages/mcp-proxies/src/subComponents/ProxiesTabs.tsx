@@ -20,7 +20,7 @@ import { generatePath, Link, useParams } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { Box, Tab, Tabs } from "@wso2/oxygen-ui";
 
-export type ProxiesTab = "mcp" | "llm";
+export type ProxiesTab = "mcp" | "a2a";
 
 /** The Proxies page's tabs; each tab is its own URL. */
 export function ProxiesTabs({ active }: { active: ProxiesTab }) {
@@ -36,10 +36,10 @@ export function ProxiesTabs({ active }: { active: ProxiesTab }) {
           to={generatePath(org.mcpProxies.path, { orgId })}
         />
         <Tab
-          value="llm"
-          label="LLM proxies"
+          value="a2a"
+          label="A2A proxies"
           component={Link}
-          to={generatePath(org.llmProxies.path, { orgId })}
+          to={generatePath(org.a2aProxies.path, { orgId })}
         />
       </Tabs>
     </Box>

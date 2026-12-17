@@ -369,6 +369,25 @@ export interface LLMProviderTabProps {
   onSelectTab?: (tabId: string) => void;
 }
 
+/** What a panel at mcpServerRegister reports to the Register an MCP Server page. */
+export interface MCPServerRegisterExtension {
+  /** The panel's fields are complete; Register stays disabled until they are. */
+  ready: boolean;
+  /** Runs once the server is registered, before the page leaves. */
+  afterRegister: (server: { id: string; name: string; version?: string }) => Promise<void>;
+}
+
+/** Props for panels at PLUGIN_MOUNT_POINTS.mcpServerRegister. */
+export interface MCPServerRegisterPanelProps {
+  orgId: string;
+  /** The server's name as entered on the page. */
+  serverName: string;
+  /** Called with the panel's step, or null when it has nothing to run. */
+  onChange: (extension: MCPServerRegisterExtension | null) => void;
+  /** Registering is in progress; the panel locks its fields so they match what is sent. */
+  busy?: boolean;
+}
+
 /**
  * Mount points a plugin's `panel` can target, besides the shell's own layout
  * slots. Pages read panels with useExternalComponentModulesByMountPoint.
@@ -393,6 +412,12 @@ export const PLUGIN_MOUNT_POINTS = {
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */
   llmProviderOverview: "llm-provider-overview",
+  /**
+   * The Register an MCP Server page's details step, below the server's fields: what a
+   * module sets up along with the server (e.g. serving it through the gateway).
+   * Props: MCPServerRegisterPanelProps.
+   */
+  mcpServerRegister: "mcp-server-register",
   /** The side column of a project's overview. Props: ProjectOverviewPanelProps. */
   projectOverviewSide: "project-overview-side",
   /**

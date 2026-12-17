@@ -111,7 +111,7 @@ func (f failingPublishing) RemoveProxyListings(context.Context, string, string) 
 func TestPublishingRoutesReportServiceErrors(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterMCPRoutes(muxRouter{mux}, NewMCPController(failingPublishing{err: ErrCatalogUnavailable}))
-	const base = "/api-portals/partners/mcp-proxies/deepwiki"
+	const base = "/ai-hubs/partners/mcp-proxies/deepwiki"
 	for _, route := range []string{
 		"GET " + base + "/draft", "PUT " + base + "/draft",
 		"GET " + base + "/draft/definition", "PUT " + base + "/draft/definition",

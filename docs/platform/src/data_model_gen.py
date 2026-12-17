@@ -537,9 +537,9 @@ card("hportal", "hub", 740, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
-card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
-     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
-     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
+card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, publication_plan_mappings",
+     "An MCP proxy's or agent's draft or live listing on a portal, with what it holds and the plans it offers.",
+     [("item_id", "the MCP proxy or agent"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
