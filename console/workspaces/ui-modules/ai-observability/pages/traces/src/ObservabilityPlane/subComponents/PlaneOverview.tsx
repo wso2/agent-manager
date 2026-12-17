@@ -122,10 +122,12 @@ function planeRows(plane: ObservabilityPlane): PlaneDetailRow[] {
     ...addressRows(plane),
     { label: "Last seen", value: formatRelativeTime(plane.lastSeenAt, { fallback: "Never" }) },
     { label: "Health", value: health(plane) },
-    {
-      label: "Connected by",
-      value: `${plane.connectedBy || "Unknown"}, ${formatRelativeTime(plane.connectedAt)}`,
-    },
+    plane.connectedBy
+      ? {
+          label: "Connected by",
+          value: `${plane.connectedBy}, ${formatRelativeTime(plane.connectedAt)}`,
+        }
+      : { label: "Connected", value: formatRelativeTime(plane.connectedAt) },
   ];
 }
 

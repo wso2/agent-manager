@@ -445,7 +445,7 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	v := a.planeView(t, orgA)
 	assert.True(t, v.Serving)
 	assert.NotNil(t, v.FirstOpenedAt)
-	assert.Equal(t, []PlaneOrganization{{ID: orgA, Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
+	assert.Equal(t, []PlaneOrganization{{ID: orgA, Handle: "acme", Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
 	assert.NotContains(t, a.call(a.p.getPlane, orgA, "", "").body, made.Credential)
 
 	second := a.open(t, made.Credential, "q-1")
@@ -622,7 +622,10 @@ func TestJoinCodes(t *testing.T) {
 	owner := a.planeView(t, orgA)
 	require.Len(t, owner.Organizations, 3)
 	assert.Equal(t, []string{orgA, orgB, orgD}, []string{owner.Organizations[0].ID, owner.Organizations[1].ID, owner.Organizations[2].ID})
+	assert.Equal(t, "acme", owner.Organizations[0].Handle, "the owner shows its handle too")
 	assert.Equal(t, "globex", owner.Organizations[1].Handle)
+	assert.Equal(t, "admin-0a", owner.ConnectedBy)
+	assert.Empty(t, a.planeView(t, orgB).ConnectedBy, "a member doesn't see who connected the plane")
 	assert.NotContains(t, a.logs.String(), code.Code)
 }
 

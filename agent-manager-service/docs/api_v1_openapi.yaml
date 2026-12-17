@@ -20522,7 +20522,7 @@ components:
           description: The ID of the plane's credential. Only the organization that connected the plane sees it.
         connectedBy:
           type: string
-          description: The user who connected the plane.
+          description: The user who connected the plane. Only the organization that connected the plane sees it.
         connectedAt:
           type: string
           format: date-time

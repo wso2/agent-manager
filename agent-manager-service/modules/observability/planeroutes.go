@@ -234,7 +234,7 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 		ID: row.ID, Name: row.Name, Owner: owner, ConnectedAt: row.ConnectedAt.UTC(),
 		OTLPEndpoint: row.OTLPEndpoint, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint, QueryURL: row.QueryURL,
 	}
-	if row.ConnectedBy != nil {
+	if owner && row.ConnectedBy != nil {
 		v.ConnectedBy = *row.ConnectedBy
 	}
 	if row.FirstOpenedAt != nil {
@@ -277,8 +277,14 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 			continue
 		}
 		po := PlaneOrganization{ID: key, Owner: key == row.OwnerOrgID, JoinedAt: o.JoinedAt.UTC()}
-		if o.OrgHandle != nil {
+		switch {
+		case o.OrgHandle != nil:
 			po.Handle = *o.OrgHandle
+		case po.Owner:
+			// The owner moves on at the plane's first open, where no handle is looked up.
+			if got, err := p.core().GetOrg(ctx, key); err == nil && got.Handle != key {
+				po.Handle = got.Handle
+			}
 		}
 		v.Organizations = append(v.Organizations, po)
 	}
