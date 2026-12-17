@@ -12618,7 +12618,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TokenResponse"
         "400":
-          description: A body field other than expires_in, or a lifetime that isn't from a second to 10 years
+          description: A body field other than expires_in, a lifetime that isn't from a second to 10 years, or one that ran out before the key arrived
           content:
             application/json:
               schema:
