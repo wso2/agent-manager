@@ -257,6 +257,41 @@ describe("Endpoint · API keys tab", () => {
     expect(await screen.findByDisplayValue("sk-secret-value")).toBeInTheDocument();
   });
 
+  it("pages the keys, five at a time", () => {
+    provisioned();
+    api.keys = query({
+      keys: Array.from({ length: 7 }, (_, i) => ({
+        name: `key-${i + 1}`,
+        maskedApiKey: "****0000",
+        status: "active",
+        createdAt: "",
+      })),
+    }) as never;
+    render("openai", <EndpointAPIKeysTab {...at("openai")} />, { model_api_key_manage: true });
+    expect(screen.getByRole("button", { name: "Rotate key-5" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rotate key-6" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(screen.getByRole("button", { name: "Rotate key-7" })).toBeInTheDocument();
+  });
+
+  it("drops the shown key once a key is revoked", async () => {
+    provisioned();
+    api.keys = query({
+      keys: [{ name: "billing", maskedApiKey: "****3f9a", status: "active", createdAt: "" }],
+    }) as never;
+    api.createKey.mutateAsync.mockResolvedValue({ status: "ok", message: "", apiKey: "sk-new" });
+    render("openai", <EndpointAPIKeysTab {...at("openai")} />, { model_api_key_manage: true });
+    fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "other" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
+    expect(await screen.findByDisplayValue("sk-new")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke billing" }));
+    const confirm = await screen.findByRole("dialog");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(screen.queryByDisplayValue("sk-new")).not.toBeInTheDocument());
+  });
+
   it("has no keys where they'd do nothing", () => {
     // Not provisioned yet.
     builtIn();
