@@ -40,6 +40,15 @@ import (
 
 var perMinute = []portalclient.PlanLimit{{LimitType: "REQUEST_COUNT", LimitCount: 100, TimeUnit: "MINUTE", TimeAmount: 1}}
 
+// plansOf are the plans a listing holds, by handle.
+func plansOf(handles ...string) []PublicationPlan {
+	out := make([]PublicationPlan, 0, len(handles))
+	for _, h := range handles {
+		out = append(out, PublicationPlan{SubscriptionPlanID: "id-" + h, PlanHandle: h, DisplayName: h})
+	}
+	return out
+}
+
 // withPlans gives the fixture's proxy the plans it offers and the service a lookup over plans.
 func (f *fixture) withPlans(offered []string, plans ...ListingPlan) *publishingService {
 	f.catalog.proxy.SubscriptionPlans = offered
@@ -68,7 +77,7 @@ func TestNewDraftOffersNoPlansUnlessSent(t *testing.T) {
 	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	l, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
-	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, saved.PlanHandles())
 	assert.Empty(t, l.Plans)
 }
 
@@ -96,7 +105,7 @@ func TestNewDraftKeepsTheLiveListingsPlans(t *testing.T) {
 					return nil, gorm.ErrRecordNotFound
 				}
 				live := f.draft(twoTools)
-				live.IsDraft, live.SubscriptionPlans = false, tc.live
+				live.IsDraft, live.Plans = false, plansOf(tc.live...)
 				return live, nil
 			}
 			var saved *Publication
@@ -108,7 +117,7 @@ func TestNewDraftKeepsTheLiveListingsPlans(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.requested, saved.SubscriptionPlans)
+			assert.Equal(t, tc.requested, saved.PlanHandles())
 		})
 	}
 }
@@ -122,14 +131,14 @@ func TestNewDraftWithoutPlansIgnoresTheLiveListing(t *testing.T) {
 			return nil, gorm.ErrRecordNotFound
 		}
 		live := f.draft(twoTools)
-		live.IsDraft, live.SubscriptionPlans = false, []string{"gold"}
+		live.IsDraft, live.Plans = false, plansOf("gold")
 		return live, nil
 	}
 	var saved *Publication
 	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	_, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
-	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, saved.PlanHandles())
 }
 
 func TestSaveDraftPlans(t *testing.T) {
@@ -170,7 +179,7 @@ func TestSaveDraftPlans(t *testing.T) {
 			f := newFixture(t)
 			s := f.withPlans([]string{"gold", "silver", "old"}, plans...)
 			d := f.draft(twoTools)
-			d.SubscriptionPlans = tc.current
+			d.Plans = plansOf(tc.current...)
 			f.onlyDraft(d)
 			if tc.live != nil {
 				f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
@@ -178,7 +187,7 @@ func TestSaveDraftPlans(t *testing.T) {
 						return d, nil
 					}
 					live := f.draft(twoTools)
-					live.IsDraft, live.SubscriptionPlans = false, tc.live
+					live.IsDraft, live.Plans = false, plansOf(tc.live...)
 					return live, nil
 				}
 			}
@@ -192,7 +201,7 @@ func TestSaveDraftPlans(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, saved.SubscriptionPlans)
+			assert.Equal(t, tc.want, saved.PlanHandles())
 		})
 	}
 }
@@ -205,7 +214,7 @@ func publishFixture(t *testing.T) (*fixture, *publishingService, *Publication) {
 		ListingPlan{Handle: "gold", Name: "Gold", Usable: true, Limits: perMinute},
 		ListingPlan{Handle: "silver", Name: "Silver", Usable: true, Limits: []portalclient.PlanLimit{}})
 	d := f.draft(twoTools)
-	d.SubscriptionPlans = []string{"gold", "silver"}
+	d.Plans = plansOf("gold", "silver")
 	f.onlyDraft(d)
 	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
 		return false, nil
@@ -353,7 +362,7 @@ func TestDeprecateSendsTheListingsPlans(t *testing.T) {
 	f := newFixture(t)
 	s := f.withPlans([]string{"gold"}, ListingPlan{Handle: "gold", Name: "Gold", Usable: true})
 	live := f.draft(twoTools)
-	live.IsDraft, live.Status, live.SubscriptionPlans = false, ptr(StatusPublished), []string{"gold"}
+	live.IsDraft, live.Status, live.Plans = false, ptr(StatusPublished), plansOf("gold")
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
 	f.client.UpdateFunc = func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, l portalclient.Listing) error {
 		assert.Equal(t, []string{"gold"}, l.SubscriptionPlans, "a deprecated listing keeps offering its plans")
@@ -372,7 +381,7 @@ func TestListingWithoutPlanLookupOffersNone(t *testing.T) {
 	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
-	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, saved.PlanHandles())
 }
 
 func TestRequestLimits(t *testing.T) {
@@ -436,7 +445,7 @@ func TestListingPlansHaveNoLimit(t *testing.T) {
 	s := f.withPlans(offered, plans...)
 	chosen, err := s.draftPlans(context.Background(), testPortalOU, offered, nil, nil, offered, false)
 	require.NoError(t, err)
-	assert.Equal(t, offered, chosen)
+	assert.Equal(t, offered, (&Publication{Plans: chosen}).PlanHandles())
 }
 
 // A failing plan read fails the operation that needs the plans.
@@ -459,12 +468,12 @@ func TestExpiredPlanCantBeAdded(t *testing.T) {
 	f := newFixture(t)
 	s := f.withPlans([]string{"gold", "old"}, ListingPlan{Handle: "gold", Usable: true}, ListingPlan{Handle: "old", Usable: true, Expired: true})
 	ctx := context.Background()
-	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"gold"}, []string{"gold"}, []string{"gold", "old"}, false)
+	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, plansOf("gold"), []string{"gold"}, []string{"gold", "old"}, false)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "expired: old")
-	kept, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"old"}, []string{"old"}, []string{"old"}, false)
+	kept, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, plansOf("old"), []string{"old"}, []string{"old"}, false)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"old"}, kept)
+	assert.Equal(t, []PublicationPlan{{PlanHandle: "old"}}, kept)
 }
 
 // Every plan a listing can't offer is named at once, as on Platform API.
@@ -505,13 +514,13 @@ func TestPublishReadsTheLiveListingsPlans(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, _, d := publishFixture(t)
 			s := f.withPlans([]string{"gold"}, tc.plan)
-			d.SubscriptionPlans = []string{"gold"}
+			d.Plans = plansOf("gold")
 			f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
 				if isDraft {
 					return d, nil
 				}
 				live := f.draft(twoTools)
-				live.IsDraft, live.SubscriptionPlans = false, tc.live
+				live.IsDraft, live.Plans = false, plansOf(tc.live...)
 				return live, nil
 			}
 			f.client.FindPlansFunc = func(context.Context, portalclient.Target, []string) (map[string]portalclient.Plan, error) {
@@ -537,7 +546,7 @@ func TestDraftKeepsOnlyPlansTheProxyOffers(t *testing.T) {
 	ctx, kept := context.Background(), []string{"old", "gone", "gold"}
 	got, err := s.draftPlans(ctx, testPortalOU, []string{"old"}, nil, kept, []string{"old"}, false)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"old"}, got)
+	assert.Equal(t, []string{"old"}, (&Publication{Plans: got}).PlanHandles())
 	_, err = s.draftPlans(ctx, testPortalOU, []string{"old"}, nil, kept, []string{"gold"}, false)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	_, err = s.draftPlans(ctx, testPortalOU, []string{"old", "gone"}, nil, kept, []string{"gone"}, false)

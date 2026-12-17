@@ -94,7 +94,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		},
 	}, http.StatusCreated)
 
-	base := "/api-portals/" + portal + "/mcp-proxies/" + proxy
+	base := "/ai-hubs/" + portal + "/mcp-proxies/" + proxy
 	call(http.MethodPut, base+"/draft", map[string]any{"displayName": "Weather", "version": "v1.0"}, http.StatusOK)
 	call(http.MethodGet, base+"/draft/definition", nil, http.StatusNotFound)
 
@@ -126,7 +126,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 
 	listings := func() int64 {
 		var n int64
-		require.NoError(t, db.GetDB().Model(&aihub.Publication{}).Where("org_id = ? AND portal_ref = ?", org, proxy).Count(&n).Error)
+		require.NoError(t, db.GetDB().Model(&aihub.Publication{}).Where("org_id = ?", org).Count(&n).Error)
 		return n
 	}
 	require.EqualValues(t, 1, listings())
