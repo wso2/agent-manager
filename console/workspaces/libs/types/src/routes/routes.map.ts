@@ -50,11 +50,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                traces: {
-                    path: 'traces',
-                    index: true,
-                    children: {},
-                },
                 logs: {
                     path: 'logs',
                     index: true,
