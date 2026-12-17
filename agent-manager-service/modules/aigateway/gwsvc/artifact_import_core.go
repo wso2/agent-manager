@@ -51,18 +51,22 @@ func asItemError(err error) error {
 	return err
 }
 
-// unchanged is true when the module's row and this gateway's placement already hold this revision and status.
-func (c coreImport) unchanged(in importInput) bool {
+// unchanged is true when the module's row and this gateway's placement already hold this revision and status, with
+// the core row's id, which the item reports.
+func (c coreImport) unchanged(_ context.Context, in importInput) (string, bool) {
 	row, ok := in.Snapshot.Managed[coreKindName(c.managedKind)][in.Handle]
 	if !ok || row.Revision != in.Revision {
-		return false
+		return "", false
 	}
 	id, err := uuid.Parse(row.ID)
 	if err != nil {
-		return false
+		return "", false
 	}
 	placed, ok := in.Snapshot.Placed[id]
-	return ok && placed.Revision == in.Revision && placed.Status == in.Status
+	if !ok || placed.Revision != in.Revision || placed.Status != in.Status {
+		return "", false
+	}
+	return row.ID, true
 }
 
 func (c coreImport) placement(in importInput, artifactID uuid.UUID) gwmodels.Placement {

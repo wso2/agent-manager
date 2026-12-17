@@ -740,8 +740,16 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 		if err != nil {
 			return fmt.Errorf("failed to list proxies for provider %s: %w", providerUUID, err)
 		}
+		marks, err := proxyService.ImportMarks(ctx, ouID, proxies...)
+		if err != nil {
+			return fmt.Errorf("failed to read the import marks of the proxies for provider %s: %w", providerUUID, err)
+		}
 
 		for _, proxy := range proxies {
+			// An imported proxy's headers are its gateway's; a key minted for it would have no owner.
+			if _, imported := marks[proxy.UUID]; imported {
+				continue
+			}
 			changed, syncErr := s.syncProxyAuthHeader(
 				ctx, proxy, ouID, provider, upstreamHeader, proxyService, proxyDeploymentService,
 			)

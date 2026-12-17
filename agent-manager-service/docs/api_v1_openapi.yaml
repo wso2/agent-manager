@@ -6415,6 +6415,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway and only its description can be edited here (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Proxy not found
           content:
@@ -6448,6 +6454,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The proxy was created on a gateway that still runs it; remove it there first (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -6720,6 +6732,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway and only its description can be edited here (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -6779,7 +6797,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings, or it is a project proxy whose agent still exists
+          description: MCP proxy has agent mappings, it is a project proxy whose agent still exists, or it was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -6853,6 +6871,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -6912,6 +6936,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -6931,6 +6961,12 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Scope deleted
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -7625,6 +7661,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its deployments (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -20460,6 +20502,7 @@ components:
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
           example: v1.0
         modelName:
           type: string
@@ -20615,6 +20658,7 @@ components:
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
           example: v1.0
         context:
           type: string
@@ -21007,6 +21051,12 @@ components:
           items:
             type: string
           type: array
+        managed:
+          description: >-
+            Present when a module manages the resource. On an LLM or MCP proxy it means the proxy was created on a gateway:
+            only the description is editable, and a module proxy can be deleted once the gateway no longer runs it.
+          allOf:
+            - $ref: "#/components/schemas/ManagedStatus"
       readOnly: true
       type: object
     DeploymentSummary:

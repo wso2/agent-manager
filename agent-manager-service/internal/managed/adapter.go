@@ -288,8 +288,26 @@ func (a serverAdapter) create(ctx context.Context, tx *gorm.DB, orgID uuid.UUID,
 }
 
 func (a serverAdapter) update(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any, desc string) error {
-	_, err := a.svc.UpdateTx(ctx, tx, orgID, serverInput(spec, desc, ""))
+	in := serverInput(spec, desc, "")
+	// A list the module sends as nil keeps what the locked row holds.
+	if in.Tools == nil || in.Prompts == nil || in.Resources == nil {
+		held, err := a.repo.LockTx(ctx, tx, orgID, in.Handle)
+		if err != nil {
+			return lockErr(err, utils.ErrMCPServerNotFound)
+		}
+		in.Tools, in.Prompts, in.Resources = keptList(in.Tools, held.Tools), keptList(in.Prompts, held.Prompts),
+			keptList(in.Resources, held.Resources)
+	}
+	_, err := a.svc.UpdateTx(ctx, tx, orgID, in)
 	return err
+}
+
+// keptList is sent, or held when nothing was sent.
+func keptList(sent, held json.RawMessage) json.RawMessage {
+	if sent == nil {
+		return held
+	}
+	return sent
 }
 
 func (serverAdapter) exists(err error) bool { return errors.Is(err, utils.ErrMCPServerExists) }

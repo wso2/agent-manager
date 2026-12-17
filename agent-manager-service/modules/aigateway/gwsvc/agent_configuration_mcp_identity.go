@@ -109,7 +109,14 @@ func (s *agentConfigurationService) requireProxyWithoutIssuers(ctx context.Conte
 	if err != nil {
 		return fmt.Errorf("failed to check the MCP proxy's accepted issuers: %w", err)
 	}
-	if len(issuers) > 0 {
+	external := len(issuers) > 0
+	if !external {
+		// A proxy whose last issuer was removed stays external and does not render for platform identity tokens.
+		if external, err = s.mcpIssuerRepo.UsesExternalIssuers(ctx, ouID, proxy.UUID); err != nil {
+			return fmt.Errorf("failed to check the MCP proxy's accepted issuers: %w", err)
+		}
+	}
+	if external {
 		return fmt.Errorf("%w: %s accepts tokens only from external identity providers, so an agent that uses the platform identity cannot connect to it",
 			httpx.ErrConflict, mcpProxyHandle(proxy))
 	}
