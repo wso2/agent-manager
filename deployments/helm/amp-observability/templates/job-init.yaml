@@ -1,8 +1,8 @@
 {{- $s := include "obs.secretNames" . | fromYaml -}}
 {{- $f := include "obs.fullname" . -}}
 {{- $labels := printf "app.kubernetes.io/name=%s app.kubernetes.io/instance=%s" (include "obs.name" .) .Release.Name -}}
-# Writes each reader's files into a Secret of its own, before every install
-# and upgrade, as observability-init writes them into Compose volumes:
+# Writes each reader's files into a Secret of its own, before every install,
+# upgrade and rollback, as observability-init writes them into Compose volumes:
 # amp-observability init, from observability.yaml (the values' config), then
 # kubectl. Passwords are kept: init gets back the ones the Secrets hold, or
 # your ClickHouse's from clickhouse.existingSecret. Settings follow the values.
@@ -16,7 +16,7 @@ metadata:
     {{- include "obs.labels" . | nindent 4 }}
     app.kubernetes.io/component: init
   annotations:
-    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
     helm.sh/hook-weight: "0"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:

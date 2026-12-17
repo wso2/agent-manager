@@ -88,7 +88,9 @@ none "Helm renders no Secret: the init Job writes them" "$(names "$def")$(names 
 
 # --- the init Job --------------------------------------------------------------
 init="$(doc "$def" Job amp-observability-init)"
-check "init: a pre-install and pre-upgrade hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade' <<<"$init"
+check "init: a pre-install, pre-upgrade and pre-rollback hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$init"
+check "init: its account is there for each of its hooks" \
+	test "$(grep -c 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$def")" = 4
 for d in query migrate store collector; do
 	check "init: writes amp-observability-$d-files" grep -q "save amp-observability-$d-files $d\$" <<<"$init"
 done
@@ -203,6 +205,13 @@ refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$
 refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
 check "an identity provider needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com' >/dev/null
+check "an issuer with its keys address needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp' \
+	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys' >/dev/null
+refuses "an issuer that is no URL, with no keys" config.query.keys-url -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp'
+refuses "a keys address with file sign-in's issuer" config.query.key-manager-issuer -f "$defaults" \
+	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys'
 
 echo "== observability chart: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

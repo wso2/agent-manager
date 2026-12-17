@@ -192,8 +192,21 @@ value to set.
 {{- fail "clickhouse.existingSecret is required with clickhouse.bundled=false: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password and writer-password (README.md)." -}}
 {{- end -}}
 {{- end -}}
-{{- if not (or (get $set "query.keys-url") (get $set "query.core-host") (get $set "query.key-manager-issuer") (get $set "query.key-manager-jwks-url")) -}}
-{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, http://amp.amp.svc:8080/auth/external/jwks.json in the cluster or <public URL>/auth/external/jwks.json. With an identity provider, set config.query.key-manager-issuer instead." -}}
+{{- /* The keys that check users' tokens, as serve checks them. */ -}}
+{{- $issuers := list -}}
+{{- range splitList "," (toString (get $set "query.key-manager-issuer" | default "amp-file-auth")) -}}
+{{- $issuers = append $issuers (trim .) -}}
+{{- end -}}
+{{- $providers := 0 -}}
+{{- range $issuers -}}
+{{- if regexMatch `^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
+{{- end -}}
+{{- if get $set "query.key-manager-jwks-url" -}}
+{{- if has "amp-file-auth" $issuers -}}
+{{- fail "config.query.key-manager-jwks-url is set: set config.query.key-manager-issuer to the identity provider's issuer too." -}}
+{{- end -}}
+{{- else if and (eq $providers 0) (not (or (get $set "query.keys-url") (get $set "query.core-host"))) -}}
+{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, http://amp.amp.svc:8080/auth/external/jwks.json in the cluster or <public URL>/auth/external/jwks.json. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
 {{- end -}}
 {{- range $c := list "query" "collector" -}}
 {{- $ing := (index $.Values $c).ingress -}}

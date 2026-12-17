@@ -134,8 +134,8 @@ collector:
     limits:
       memory: 1Gi
 
-# Writes the data plane's Secrets before every install and upgrade: runs
-# amp-observability init (image), then kubectl (initJob.image).
+# Writes the data plane's Secrets before every install, upgrade and rollback:
+# runs amp-observability init (image), then kubectl (initJob.image).
 initJob:
   image:
     repository: docker.io/alpine/k8s

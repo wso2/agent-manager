@@ -198,7 +198,7 @@ On Kubernetes the data plane installs from a chart of its own, [`deployments/hel
 
 | In the Compose folder | In the chart |
 |---|---|
-| `observability-init`, which writes each reader's files into its own volume | An init Job before every install and upgrade, which writes them into a Secret per reader; passwords are kept |
+| `observability-init`, which writes each reader's files into its own volume | An init Job before every install, upgrade and rollback, which writes them into a Secret per reader; passwords are kept |
 | `observability-migrate` | A schema Job on every install and upgrade |
 | `observability-signing`, observability-query's key volume | One Secret, made once, that every copy of observability-query mounts |
 | `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |

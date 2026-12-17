@@ -116,7 +116,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 observability-query opens one WebSocket to Agent Manager's internal server, `agentManager.internalUrl`, and checks its certificate:
 
 - A publicly trusted certificate needs nothing more.
-- For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `agentManager.caSecret`. The chart adds it to the system's CAs in observability-query (`SSL_CERT_DIR`).
+- For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `agentManager.caSecret`. The chart adds it to the system's CAs in observability-query (`SSL_CERT_DIR`). observability-query reads the CA when it starts, so after changing the Secret, restart it: `kubectl -n observability rollout restart deployment/amp-observability-query`.
 - `agentManager.insecureSkipVerify: true` skips the check. observability-query logs a warning when it starts.
 
 Until it connects, observability-query signs no span key, so agents get none, and `amp module health observability` shows `degraded`.
@@ -161,7 +161,7 @@ The notes in [Your own ClickHouse](../../../docs/platform/observability.md#your-
 
 ## The data plane's Secrets
 
-The init Job runs before every install and upgrade. It runs `amp-observability init` with the settings from `config` and writes, in the release namespace:
+The init Job runs before every install, upgrade and rollback. It runs `amp-observability init` with the settings from `config` and writes, in the release namespace:
 
 - `<fullname>-query-files`, `-migrate-files`, `-collector-files` and `-store-files`: each reader's settings and its own passwords, and the store's user file and setup SQL. Only the pod that reads a Secret mounts it. With the bundled ClickHouse the passwords are made on the first install and kept: the Job reads them back from these Secrets each time. With your own, they come from `clickhouse.existingSecret`.
 - `<fullname>-signing-key`, the private key observability-query signs agents' span keys with, made once and never replaced. Back it up: a new key makes every span key signed before it fail.
@@ -177,7 +177,7 @@ kubectl -n observability delete pvc -l app.kubernetes.io/name=amp-observability,
 
 ## Upgrading
 
-`helm upgrade` runs the init Job again, then a new schema Job, `<fullname>-migrate-<revision>`, which applies the schema of the chart's image. A change to `config` restarts the pods that read it.
+`helm upgrade` runs the init Job again, then a new schema Job, `<fullname>-migrate-<revision>`, which applies the schema of the chart's image. A change to `config` restarts the pods that read it. `helm rollback` runs the init Job too, so the Secrets get back the earlier revision's settings.
 
 ## A new credential
 

@@ -859,6 +859,12 @@ fi
 # --- No secret in any log -------------------------------------------------------------
 # The store's passwords, observability-query's credential, and every agent key
 # and user token, looked for as fixed strings in every container's logs.
+# Adds name to leaks when the logs COMMAND prints hold a secret, and to unread
+# when it fails; the logs are read in full before the search. COMMAND...
+logs_have_secret() {
+  if ! "$@" > "$DIR/logs" 2>&1; then unread="$unread $name"; return; fi
+  if grep -qF -f "$DIR/secrets" "$DIR/logs"; then leaks="$leaks $name"; fi
+}
 if [ "$KUBERNETES" = no ]; then
   {
     in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done'
@@ -867,10 +873,10 @@ if [ "$KUBERNETES" = no ]; then
     echo
   } | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
   check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
-  leaks=""
+  leaks="" unread=""
   for c in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
-    docker logs "$c" 2>&1 | grep -qF -f "$DIR/secrets" &&
-      leaks="$leaks $(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")"
+    name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+    logs_have_secret docker logs "$c"
   done
 else
   {
@@ -883,13 +889,16 @@ else
     echo
   } | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
   check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
-  leaks=""
+  leaks="" unread=""
   for ns in "${KUBE_AMP%%/*}" "$KUBE_OBS"; do
     for pod in $(kubectl -n "$ns" get pods -o name); do
-      kubectl -n "$ns" logs "$pod" --all-containers 2>&1 | grep -qF -f "$DIR/secrets" && leaks="$leaks $ns/${pod#pod/}"
+      name="$ns/${pod#pod/}"
+      logs_have_secret kubectl -n "$ns" logs "$pod" --all-containers
     done
   done
 fi
+rm -f "$DIR/logs"
+check logs-read "" "${unread# }"
 check no-secret-in-logs "" "${leaks# }"
 
 echo "== observability: $pass passed, $fail failed, $skipped skipped"
