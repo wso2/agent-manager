@@ -47,7 +47,6 @@ async function projectSource(
       queryKey: ["observability-setup"],
       queryFn: () => getAgentSetup(getToken),
       ...CACHED,
-      staleTime: Infinity,
     }),
   ]);
   return { projectId: project.metadata.uid, queryUrl: setup.queryUrl };

@@ -30,12 +30,19 @@ import (
 type KeySigner struct {
 	channel *Channel
 	signer  *Signer
+	orgs    *Orgs
 	log     *slog.Logger
 }
 
 // NewKeySigner signs with signer and answers on channel.
 func NewKeySigner(channel *Channel, signer *Signer, log *slog.Logger) *KeySigner {
 	return &KeySigner{channel: channel, signer: signer, log: log}
+}
+
+// ServeOnly has k sign keys only for the organizations the plane serves; it cancels keys for any.
+func (k *KeySigner) ServeOnly(orgs *Orgs) *KeySigner {
+	k.orgs = orgs
+	return k
 }
 
 // Register has the channel hand k its key.sign and key.cancel messages on one worker, in the order they came, so a cancel never overtakes the sign of its key.
@@ -63,6 +70,10 @@ func (k *KeySigner) Sign(ctx context.Context, msg obsproto.Message) error {
 		return nil
 	}
 	log := k.log.With("request", msg.ID, "kind", ask.Kind, "org", ask.OrgID)
+	if k.orgs != nil && !k.orgs.Serves(ask.OrgID) {
+		log.Warn("observability-query: refused a key request for an organization this plane doesn't serve")
+		return nil
+	}
 	var key string
 	var err error
 	switch ask.Kind {
@@ -96,15 +107,17 @@ func (k *KeySigner) Sign(ctx context.Context, msg obsproto.Message) error {
 	return nil
 }
 
-// Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer verify; a failure has it tried again.
+// Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer
+// verify: a key, a gateway's, or all the organization's, as when it leaves the plane. It takes a cancel for any
+// organization, served or not. A failure has it tried again.
 func (k *KeySigner) Cancel(ctx context.Context, msg obsproto.Message) error {
 	var c obsproto.KeyCancel
 	if err := json.Unmarshal(msg.Body, &c); err != nil {
 		k.log.Warn("observability-query: skipped a gateway key cancel that is not readable", "message", msg.ID, "error", err)
 		return nil
 	}
-	if c.OrgID == "" || c.GatewayID == "" {
-		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization and gateway", "message", msg.ID)
+	if c.OrgID == "" || (c.GatewayID == "" && c.KeyID != "") {
+		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization, or a key and no gateway", "message", msg.ID)
 		return nil
 	}
 	n, err := k.signer.CancelGatewayKeys(ctx, c.OrgID, c.GatewayID, c.KeyID)

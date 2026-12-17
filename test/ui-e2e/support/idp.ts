@@ -38,6 +38,7 @@ const ampScopes = [
   'amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete',
   'amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production',
   'amp:observability:trace:read',
+  'amp:observability:plane:manage',
   'amp:observability:evaluator:read',
   'amp:observability:evaluator:create',
   'amp:observability:evaluator:update',

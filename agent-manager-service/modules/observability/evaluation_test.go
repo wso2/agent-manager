@@ -681,7 +681,7 @@ func TestRerunAsksThePlane(t *testing.T) {
 	assert.Empty(t, rec.Body.String())
 	sent := reruns()
 	require.Len(t, sent, 1)
-	assert.Equal(t, planeFor(orgA), sent[0].PlaneID)
+	assert.Equal(t, obsproto.SharedPlane, sent[0].PlaneID)
 	var body obsproto.RunRerun
 	require.NoError(t, json.Unmarshal([]byte(sent[0].Body), &body))
 	assert.Equal(t, obsproto.RunRerun{OrgID: orgA, MonitorID: m.ID, RunID: run}, body)

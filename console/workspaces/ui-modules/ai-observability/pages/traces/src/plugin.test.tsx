@@ -24,7 +24,7 @@ import {
   type PluginPanelContribution,
   type PluginRouteContribution,
 } from "@agent-management-platform/types";
-import { tracesPlugin } from "./plugin";
+import { observabilityPlanePlugin, tracesPlugin, useObservabilityModule } from "./plugin";
 import { ConfigureInstrumentationButton } from "./overview/ConfigureInstrumentationButton";
 
 describe("tracesPlugin", () => {
@@ -70,5 +70,22 @@ describe("tracesPlugin", () => {
     );
     expect(await screen.findByText("Traces is on its way. Check back in a later release."))
       .toBeInTheDocument();
+  });
+});
+
+describe("observabilityPlanePlugin", () => {
+  const byId = Object.fromEntries(observabilityPlanePlugin.contributions.map((c) => [c.id, c]));
+
+  it("puts the Observability plane page in the Infrastructure menu, beside Gateways, while the module is on", () => {
+    expect(byId.nav).toMatchObject({
+      type: "nav-item",
+      level: "org",
+      section: "infrastructure",
+      label: "Observability plane",
+      route: { path: "/org/:orgId/observability-plane" },
+    });
+    expect(byId.page).toMatchObject({ type: "route", level: "org", path: "/org/:orgId/observability-plane/*" });
+    expect(byId.nav.useActivation).toBe(useObservabilityModule);
+    expect(byId.page.useActivation).toBe(useObservabilityModule);
   });
 });

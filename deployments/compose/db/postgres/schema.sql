@@ -1351,6 +1351,38 @@ CREATE TABLE mod_observability_last_runs (
     CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (state IN ('success', 'failed'))
 );
+CREATE TABLE mod_observability_planes (
+    id UUID NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    owner_org_id UUID NOT NULL,
+    otlp_endpoint VARCHAR(2048) NOT NULL,
+    gateway_otlp_endpoint VARCHAR(2048) NOT NULL,
+    query_url VARCHAR(2048) NOT NULL,
+    credential_id UUID NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    connected_by VARCHAR(255),
+    connected_at TIMESTAMPTZ NOT NULL,
+    first_opened_at TIMESTAMPTZ,
+    join_code_hash VARCHAR(64),
+    join_code_expires_at TIMESTAMPTZ,
+    store VARCHAR(64),
+    store_reachable BOOLEAN,
+    newest_span TIMESTAMPTZ,
+    report_error VARCHAR(32),
+    reported_at TIMESTAMPTZ,
+    CONSTRAINT pk_mod_observability_planes PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_planes_owner_org_id UNIQUE (owner_org_id),
+    CONSTRAINT uq_mod_observability_planes_subject UNIQUE (subject)
+);
+CREATE TABLE mod_observability_plane_orgs (
+    org_id UUID NOT NULL,
+    plane_id UUID NOT NULL,
+    org_handle VARCHAR(255),
+    joined_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_orgs PRIMARY KEY (org_id),
+    CONSTRAINT fk_mod_observability_plane_orgs_plane_id FOREIGN KEY (plane_id) REFERENCES mod_observability_planes (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_observability_plane_orgs_plane_id ON mod_observability_plane_orgs (plane_id);
 
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1364,6 +1396,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd8afa4cc04753d0bd8d7c674cc0955c550a1aba7c78054aae72c3f2b197f54c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '06be71c33aa58324bac8b5e078a2b781fb0f1eb560d789542e18122537df0220', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'b4f7c7166a948ce9b28724554a0f6e266083f468b76f642eaaffa2225a89a9db', CURRENT_TIMESTAMP);
 
 COMMIT;

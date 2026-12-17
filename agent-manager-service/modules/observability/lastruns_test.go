@@ -68,7 +68,7 @@ func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
 	w := newEvalWorld(t)
 	core := &fakeCore{}
 	h := startHub(t, w.db, core, func(h *hub) {
-		h.on(obsproto.KindRunReport, lastRuns{db: w.rt.DB, log: w.rt.Logger()}.report)
+		h.on(obsproto.KindRunReport, lastRuns{db: w.rt.DB, hub: h, log: w.rt.Logger()}.report)
 	})
 	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
 	p.fullCopy()

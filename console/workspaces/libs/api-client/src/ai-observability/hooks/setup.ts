@@ -21,13 +21,19 @@ import type { AgentSetup } from "@agent-management-platform/types";
 import { useApiQuery } from "../../shared/react-query-notifications";
 import { getAgentSetup } from "../apis/setup";
 
-/** Where agents send traces; enable it only while the observability module is active. */
+/** How often the setup is read again while no plane serves the organization. */
+const NO_PLANE_POLL_MS = 15_000;
+
+/**
+ * Where agents send traces; enable it only while the observability module is active. Read again
+ * once stale, as the app's queries are, so a plane change made elsewhere shows here too.
+ */
 export function useAgentSetup(enabled: boolean) {
   const { getToken } = useAuthHooks();
   return useApiQuery<AgentSetup>({
     queryKey: ["observability-setup"],
     queryFn: () => getAgentSetup(getToken),
     enabled,
-    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.data?.plane === "none" ? NO_PLANE_POLL_MS : false),
   });
 }

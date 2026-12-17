@@ -326,7 +326,8 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
     <Popper
       open
       anchorEl={anchorEl}
-      placement="bottom-start"
+      // Filters sits at the bar's right end, so the panel opens leftwards from it.
+      placement="bottom-end"
       transition
       // Not a tooltip; the panel inside is the landmark.
       role="presentation"
@@ -337,7 +338,7 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
         <Grow
           {...TransitionProps}
           style={{
-            transformOrigin: placement.startsWith("top") ? "left bottom" : "left top",
+            transformOrigin: placement.startsWith("top") ? "right bottom" : "right top",
           }}
         >
           <Paper

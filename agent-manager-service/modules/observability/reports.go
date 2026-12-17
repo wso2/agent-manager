@@ -89,12 +89,16 @@ type reports struct {
 	log *slog.Logger
 }
 
-// report handles a plane's health.report: the instance's view of the trace store, kept until its next one.
+// report handles a plane's health.report: the instance's view of the trace store, kept until its next one. A
+// connected plane's newest report is kept on its row; the shared plane's, one per instance, in the reports table.
 func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Message) error {
 	var rep obsproto.Report
 	if err := json.Unmarshal(msg.Body, &rep); err != nil || !storeName.MatchString(rep.Store) ||
 		(rep.Error != "" && rep.Error != obsproto.ErrorUnreachable && rep.Error != obsproto.ErrorTimeout) {
 		return errors.New("not a health report")
+	}
+	if from.plane != obsproto.SharedPlane {
+		return h.planeReport(ctx, from.plane, rep)
 	}
 	row := healthReport{
 		Instance: from.instance, Store: rep.Store, StoreReachable: rep.StoreReachable,
@@ -130,11 +134,29 @@ func notBelowZero(v *int64) *int64 {
 	return v
 }
 
-// health is the newest report: the store, whether it answered, its newest
+// planeReport keeps a connected plane's newest report on its row.
+func (h reports) planeReport(ctx context.Context, planeID string, rep obsproto.Report) error {
+	now := dbx.Now()
+	var newest, failed any
+	if rep.NewestSpan != nil {
+		newest = rep.NewestSpan.UTC().Truncate(time.Microsecond)
+	}
+	if rep.Error != "" {
+		failed = rep.Error
+	}
+	err := h.db().WithContext(ctx).Model(&plane{}).Where("id = ?", planeID).Updates(map[string]any{
+		"store": rep.Store, "store_reachable": rep.StoreReachable, "newest_span": newest, "report_error": failed, "reported_at": now,
+	}).Error
+	if err != nil {
+		return fmt.Errorf("keeping the plane's report: %w", err)
+	}
+	return nil
+}
+
+// health is the shared plane's newest report: the store, whether it answered, its newest
 // span of the last day, how long ago the keys that check user tokens were
 // last fetched good, a line each for the collector and the keys, and notes for what looks wrong. The core adds the
-// workload registry: the module is degraded while no observability-query
-// instance is connected.
+// workload registry; neither workload is required, so a missing plane shows in the channel line, not the status.
 func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	var r healthReport
 	err := h.db().WithContext(ctx).Order("reported_at DESC").Take(&r).Error

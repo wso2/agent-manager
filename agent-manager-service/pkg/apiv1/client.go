@@ -116,6 +116,8 @@ type APIClient struct {
 
 	OAuth2KeysAPI *OAuth2KeysAPIService
 
+	PlaneAPI *PlaneAPIService
+
 	SettingsAPI *SettingsAPIService
 
 	SetupAPI *SetupAPIService
@@ -173,6 +175,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
 	c.MonitorsAPI = (*MonitorsAPIService)(&c.common)
 	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
+	c.PlaneAPI = (*PlaneAPIService)(&c.common)
 	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)

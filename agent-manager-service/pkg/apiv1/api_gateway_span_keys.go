@@ -348,7 +348,8 @@ Makes a gateway key: a signed pass the gateway sends with its spans, set as
 signs it, through the observability data plane, which keeps only its public key and serves
 it to the collector; the key never runs out and is returned only in this response. A
 gateway may have more than one, so it can move to a new key before the old one is
-cancelled. 501 names the observability module while it is off.
+cancelled. The plane that serves the organization signs it. 501 names the observability
+module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
@@ -447,6 +448,17 @@ func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKeyExecute(r ApiMakeGatewaySp
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
