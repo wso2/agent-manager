@@ -430,8 +430,8 @@ func (c *llmController) ListAvailableLLMPolicies(w http.ResponseWriter, r *http.
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// ListModelsOnlyLLMProviders handles GET /llm-providers/models-only: the handles of the providers with no route of
-// their own, so a list can mark them without reading each provider's gateway config.
+// ListModelsOnlyLLMProviders handles GET /llm-providers/models-only/handles: the handles of the providers with no
+// route of their own, so a list can mark them without reading each provider's gateway config.
 func (c *llmController) ListModelsOnlyLLMProviders(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	handles, err := c.providerService.ListModelsOnlyProviderHandles(ctx, modkit.OrgID(ctx))
