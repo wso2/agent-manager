@@ -25,30 +25,22 @@ import {
   useCanReadOrgEvents,
   useEventsEnabled,
 } from "@agent-management-platform/api-client";
-import { hasIdentityProvider } from "@agent-management-platform/auth";
-import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   type PluginManifest,
 } from "@agent-management-platform/types";
+import { useSettingsVisible } from "./settingsRoutes";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
 /**
- * Settings (its menu item and its pages) is there only when an identity
- * provider holds the users, groups and roles, and then only if RBAC grants
- * access to at least one of them.
+ * Settings (its menu item and its pages) is there when it has a page the user can open: users,
+ * groups or roles, which need an identity provider to hold them, or the LLM provider templates.
  */
-const useSettingsNav = () => {
-  const { hasAccess } = useFeatureManagement();
-  return (
-    hasIdentityProvider &&
-    (hasAccess("member_read") || hasAccess("role_read") || hasAccess("group_read"))
-  );
-};
+const useSettingsNav = useSettingsVisible;
 
 /** Events needs the service's event bus; /api/v1/config says whether it runs. */
 const useEventsNav = () => useEventsEnabled();

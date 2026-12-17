@@ -52,6 +52,7 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed 
 		meta.EndpointUrl = optionalString(m.EndpointURL)
 		meta.LogoUrl = optionalString(m.LogoURL)
 		meta.OpenapiSpecUrl = optionalString(m.OpenapiSpecURL)
+		meta.Openapi = optionalString(m.OpenAPISpec)
 		if a := m.Auth; a != nil {
 			meta.Auth = &apiv1.LLMProviderTemplateAuth{
 				Type: optionalString(a.Type), Header: optionalString(a.Header), ValuePrefix: optionalString(a.ValuePrefix),
@@ -74,7 +75,12 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed 
 func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.LLMProviderTemplateListResponse {
 	list := make([]apiv1.LlmProviderTemplateDocument, 0, len(templates))
 	for _, t := range templates {
-		list = append(list, llmProviderTemplateDocument(t, managed))
+		doc := llmProviderTemplateDocument(t, managed)
+		// A specification can be megabytes; a list leaves it out, and reading the one template returns it.
+		if m := doc.Spec.Metadata; m != nil {
+			m.Openapi = nil
+		}
+		list = append(list, doc)
 	}
 	count := int32(len(list))
 	return apiv1.LLMProviderTemplateListResponse{
@@ -113,6 +119,7 @@ func llmProviderTemplateFromDocument(body []byte) (repositories.LLMProviderTempl
 	if m := doc.Spec.Metadata; m != nil {
 		in.Metadata = &models.LLMProviderTemplateMetadata{
 			EndpointURL: m.GetEndpointUrl(), LogoURL: m.GetLogoUrl(), OpenapiSpecURL: m.GetOpenapiSpecUrl(),
+			OpenAPISpec: m.GetOpenapi(),
 		}
 		if a := m.Auth; a != nil {
 			in.Metadata.Auth = &models.LLMProviderTemplateAuth{Type: a.GetType(), Header: a.GetHeader(), ValuePrefix: a.GetValuePrefix()}

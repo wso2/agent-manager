@@ -19,16 +19,28 @@
 import React from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { IdentitiesOrganization } from "@agent-management-platform/identities";
+import { LLMProviderTemplates } from "./LLMProviderTemplates/LLMProviderTemplates";
 import { SettingsLayout } from "./SettingsLayout";
+import { useCanReadLLMProviderTemplates, useIdentityVisibility } from "./settingsRoutes";
 
-export const SettingsOrganization: React.FC = () => (
-  <SettingsLayout>
-    <Routes>
-      <Route index element={<Navigate to="identities/users" replace />} />
-      <Route path="identities/*" element={<IdentitiesOrganization />} />
-      <Route path="*" element={<Navigate to="identities/users" replace />} />
-    </Routes>
-  </SettingsLayout>
-);
+export const SettingsOrganization: React.FC = () => {
+  const identities = useIdentityVisibility();
+  const canReadTemplates = useCanReadLLMProviderTemplates();
+  const canReadIdentities = identities.users || identities.groups || identities.roles;
+  // Someone who may read only the templates opens on them rather than on a page they can't read.
+  const start = canReadTemplates && !canReadIdentities ? "llm-provider-templates" : "identities/users";
+  return (
+    <SettingsLayout>
+      <Routes>
+        <Route index element={<Navigate to={start} replace />} />
+        {canReadIdentities && <Route path="identities/*" element={<IdentitiesOrganization />} />}
+        {canReadTemplates && (
+          <Route path="llm-provider-templates/*" element={<LLMProviderTemplates />} />
+        )}
+        <Route path="*" element={<Navigate to={start} replace />} />
+      </Routes>
+    </SettingsLayout>
+  );
+};
 
 export default SettingsOrganization;

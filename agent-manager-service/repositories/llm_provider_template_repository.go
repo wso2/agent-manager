@@ -200,7 +200,14 @@ func (r *llmProviderTemplateRepo) CreateTx(ctx context.Context, tx *gorm.DB, org
 	if !inserted {
 		return nil, utils.ErrLLMProviderTemplateExists
 	}
-	return templateResponse(&t)
+	out, err := templateResponse(&t)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventLLMProviderTemplateCreated, orgID, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *llmProviderTemplateRepo) Update(ctx context.Context, ouID string, in LLMProviderTemplateInput) (*models.LLMProviderTemplateResponse, error) {
@@ -240,7 +247,32 @@ func (r *llmProviderTemplateRepo) UpdateTx(ctx context.Context, tx *gorm.DB, org
 	if err != nil {
 		return nil, err
 	}
-	return templateResponse(t)
+	out, err := templateResponse(t)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.emit(ctx, tx, modkit.EventLLMProviderTemplateUpdated, orgID, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// emit raises a template's created or updated event in tx: the template as CoreAPI returns it.
+func (r *llmProviderTemplateRepo) emit(
+	ctx context.Context, tx *gorm.DB, eventType string, orgID uuid.UUID, t *models.LLMProviderTemplateResponse,
+) error {
+	raw, err := json.Marshal(toLLMProviderTemplate(t))
+	if err != nil {
+		return err
+	}
+	var object map[string]any
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return err
+	}
+	if err := addManaged(ctx, tx, models.ManagedKindLLMProviderTemplate, t.UUID, object); err != nil {
+		return err
+	}
+	return emit(ctx, coreext.Begin(ctx, modkit.ResourceLLMProviderTemplate), tx, eventType, orgID.String(), t.Handle, object)
 }
 
 func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle string) error {
@@ -290,7 +322,10 @@ func (r *llmProviderTemplateRepo) Delete(ctx context.Context, ouID, handle strin
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
 			return err
 		}
-		return tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error
+		if err := tx.Delete(&models.LLMProviderTemplate{}, "id = ?", t.ID).Error; err != nil {
+			return err
+		}
+		return emit(ctx, op, tx, modkit.EventLLMProviderTemplateDeleted, t.OrgID.String(), t.Handle, req.Object)
 	})
 }
 

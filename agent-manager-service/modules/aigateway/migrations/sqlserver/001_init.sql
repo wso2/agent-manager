@@ -670,3 +670,84 @@ CREATE TABLE mod_ai_gateway_model_prices (
     CONSTRAINT ck_mod_ai_gateway_model_prices_5 CHECK (cached_input_per_million IS NULL OR LEN(CONCAT(CAST(cached_input_per_million AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32)
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
+
+CREATE TABLE mod_ai_gateway_gateway_span_keys (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    sent_seq BIGINT NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
+
+CREATE TABLE mod_ai_gateway_imported_artifacts (
+    artifact_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    core_kind NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NULL,
+    core_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NULL,
+    source_label NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
+    CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IS NULL OR LEN(CONCAT(CAST(core_kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_2 CHECK (LEN(CONCAT(CAST(source_label AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_3 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
+
+CREATE TABLE mod_ai_gateway_import_claims (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    kind NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    core_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    detached BIT NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY NONCLUSTERED (org_id, kind, handle),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_3 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
+
+CREATE TABLE mod_ai_gateway_import_refused_templates (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    template_handle NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY NONCLUSTERED (org_id, gateway_id, template_handle),
+    CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_import_refused_templates_1 CHECK (LEN(CONCAT(CAST(template_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    issuer NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    audience NVARCHAR(1024) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_issuers_1 CHECK (audience IS NULL OR LEN(CONCAT(CAST(audience AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 512)
+);
+
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_issuer_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name_length INT NOT NULL,
+    claims NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (LEN(CONCAT(CAST(tool_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_2 CHECK (ISJSON(claims, VALUE) = 1)
+);

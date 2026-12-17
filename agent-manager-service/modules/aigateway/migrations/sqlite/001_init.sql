@@ -601,3 +601,78 @@ CREATE TABLE mod_ai_gateway_model_prices (
     CONSTRAINT pk_mod_ai_gateway_model_prices PRIMARY KEY (org_id, model)
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
+
+CREATE TABLE mod_ai_gateway_gateway_span_keys (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    sent_seq INTEGER NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
+
+CREATE TABLE mod_ai_gateway_imported_artifacts (
+    artifact_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    core_kind TEXT,
+    core_id TEXT,
+    source_label TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
+    CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
+
+CREATE TABLE mod_ai_gateway_import_claims (
+    org_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    core_id TEXT NOT NULL,
+    detached INTEGER NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (detached IN (0, 1)),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_2 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
+
+CREATE TABLE mod_ai_gateway_import_refused_templates (
+    org_id TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    template_handle TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY (org_id, gateway_id, template_handle),
+    CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    mcp_proxy_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    audience TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    mcp_proxy_issuer_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    tool_name_length INTEGER NOT NULL,
+    claims TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (json_valid(claims))
+);

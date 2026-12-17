@@ -65,9 +65,9 @@ func newP256Key() (*ecdsa.PrivateKey, error) {
 	return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 }
 
-// isUUID reports whether id is a UUID in its canonical form, so it is safe
+// isCanonicalUUID reports whether id is a UUID in its canonical form, so it is safe
 // as a file name.
-func isUUID(id string) bool {
+func isCanonicalUUID(id string) bool {
 	u, err := uuid.Parse(id)
 	return err == nil && u.String() == id
 }
@@ -76,7 +76,7 @@ func isUUID(id string) bool {
 // saves its public half and drops the private half. Signing the same ID again
 // replaces the public half.
 func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
-	if !isUUID(k.ID) || k.OrgID == "" || k.GatewayID == "" {
+	if !isCanonicalUUID(k.ID) || k.OrgID == "" || k.GatewayID == "" {
 		return "", errors.New("a gateway key needs its ID, organization and gateway")
 	}
 	priv, err := s.newKey()
@@ -160,7 +160,7 @@ func (s *Signer) gatewayKeys() ([]gatewayKeyFile, error) {
 // gatewayKey reads the public half saved for id, if there is one that can be
 // read as one.
 func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool) {
-	if !isUUID(id) {
+	if !isCanonicalUUID(id) {
 		return gatewayKeyFile{}, false
 	}
 	b, err := os.ReadFile(filepath.Join(s.gatewayDir, id+".json"))

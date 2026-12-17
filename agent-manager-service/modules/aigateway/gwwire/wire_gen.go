@@ -81,7 +81,8 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	llmProviderTemplateConfigRepository := gwrepo.NewLLMProviderTemplateConfigRepo(db)
 	managedResources := ProvideManagedResources(coreAPI)
 	importGuard := ProvideImportGuard(db, gatewayImportRepository, deploymentRepository, managedResources)
-	llmProviderTemplateConfigService := ProvideLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI, importGuard)
+	llmProviderTemplateNotifier := gwsvc.NewLLMProviderTemplateNotifier(gatewayRepository, gatewayEventsService)
+	llmProviderTemplateConfigService := ProvideLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI, importGuard, llmProviderTemplateNotifier)
 	artifactRepository := ProvideArtifactRepository(db, store)
 	llmProviderService := ProvideLLMProviderService(db, llmProviderRepository, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService, importGuard)
 	llmProviderDeploymentService := ProvideLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core, importGuard)
@@ -117,7 +118,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	pricingService := gwsvc.NewPricingService(modelPriceRepository)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
 	artifactImportService := ProvideArtifactImportService(db, managedResources, deploymentRepository, gatewayImportRepository, llmProviderTemplateConfigRepository, llmProviderRepository, platformGatewayService, logger, llmProviderService, llmProxyService, llmProxyDeploymentService)
-	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, budgetGateways, pricingService, subscriptionPlans, subscriptionArtifacts, artifactImportService)
+	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, budgetGateways, pricingService, subscriptionPlans, subscriptionArtifacts, artifactImportService, llmProviderTemplateConfigService)
 	catalogRepository := ProvideCatalogRepository(db)
 	catalogService := gwsvc.NewCatalogService(logger, catalogRepository, coreAPI)
 	catalogController := gwctl.NewCatalogController(catalogService)
@@ -204,8 +205,7 @@ var repositoryProviderSet = wire.NewSet(
 var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardReconcilerService, gwsvc.NewConfiguredDeploymentTimeoutSweeper, gwsvc.NewA2AAgentCardService, ProvideTxRunner, gwsvc.NewAgentExposurePublisher, gwsvc.NewA2APublisher, gwsvc.NewA2AProxyService, ProvideA2AProxyHooks,
 	ProvidePlatformGatewayService,
 	ProvideImportGuard,
-	ProvideLLMProviderTemplateConfigService,
-	ProvideLLMProviderService, gwsvc.NewLLMProxyService, ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewProjectNamer, gwsvc.NewMCPProxyService, gwsvc.NewAgentCatalog, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), gwsvc.NewNotifications, wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, gwsvc.NewMCPProxyIssuerService, wire.Bind(new(gwsvc.MCPProxyIssuerProxies), new(*gwsvc.MCPProxyService)), gwrepo.NewMCPProxyIssuerRepository, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources,
+	ProvideLLMProviderTemplateConfigService, gwsvc.NewLLMProviderTemplateNotifier, ProvideLLMProviderService, gwsvc.NewLLMProxyService, ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewProjectNamer, gwsvc.NewMCPProxyService, gwsvc.NewAgentCatalog, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), gwsvc.NewNotifications, wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, gwsvc.NewMCPProxyIssuerService, wire.Bind(new(gwsvc.MCPProxyIssuerProxies), new(*gwsvc.MCPProxyService)), gwrepo.NewMCPProxyIssuerRepository, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources,
 	ProvideArtifactImportService, gwsvc.NewBudgetService, gwsvc.NewBudgetGateways, wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)), gwsvc.NewBudgetWarningService, gwsvc.NewCostService, wire.Bind(new(gwsvc.CostRecorder), new(gwsvc.CostService)), gwsvc.NewPricingService,
 )
 
@@ -335,8 +335,9 @@ func ProvideImportGuard(
 // ProvideLLMProviderTemplateConfigService builds the template settings service behind the import guard.
 func ProvideLLMProviderTemplateConfigService(
 	repo gwrepo.LLMProviderTemplateConfigRepository, core modkit.CoreAPI, guard *gwsvc.ImportGuard,
+	notifier *gwsvc.LLMProviderTemplateNotifier,
 ) *gwsvc.LLMProviderTemplateConfigService {
-	return gwsvc.NewLLMProviderTemplateConfigService(repo, core).WithImportGuard(guard)
+	return gwsvc.NewLLMProviderTemplateConfigService(repo, core).WithImportGuard(guard).WithNotifier(notifier)
 }
 
 // ProvideLLMProviderService builds the provider service behind the import guard.

@@ -169,6 +169,7 @@ func TestGatewayKeyWithNoPlaneLeavesNothing(t *testing.T) {
 	nothingLeft(t, db)
 
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn.fullCopy()
 	conn.quiet("no call waits for a gateway key")
 }
 
@@ -178,6 +179,7 @@ func TestGatewayKeyNotReadIsCancelled(t *testing.T) {
 	core := &fakeCore{}
 	k, h := keysOn(t, db, core, 300*time.Millisecond, slog.New(slog.DiscardHandler))
 	conn := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	conn.fullCopy()
 	require.Eventually(t, func() bool {
 		connected, err := seenConnected(context.Background(), h.db(), obsproto.SharedPlane, dbx.Now())
 		return connected && err == nil
@@ -230,6 +232,7 @@ func TestGatewayKeyCancelsWaitForAPlane(t *testing.T) {
 
 	credential := core.newCredential(QueryWorkload, "")
 	got := func(conn *testPlane) []obsproto.Message {
+		conn.fullCopy()
 		msgs := []obsproto.Message{conn.next(), conn.next()}
 		for i, msg := range msgs {
 			require.Equal(t, obsproto.KindKeyCancel, msg.Kind)
@@ -257,7 +260,9 @@ func TestGatewayKeyMessagesGoToTheGatewaysPlane(t *testing.T) {
 		h.planeOf = func(wl modkit.Workload) (string, bool) { return cmp.Or(wl.OrgID, obsproto.SharedPlane), true }
 	})
 	own := h.connect(t, core.newCredential(QueryWorkload, orgB), "q-0", true)
+	own.fullCopy()
 	shared := h.connect(t, core.newCredential(QueryWorkload, ""), "q-1", true)
+	shared.fullCopy()
 	require.Eventually(t, func() bool { return h.connected() == 2 }, 5*time.Second, 10*time.Millisecond)
 	require.Eventually(t, func() bool {
 		connected, err := seenConnected(context.Background(), h.db(), obsproto.SharedPlane, dbx.Now())

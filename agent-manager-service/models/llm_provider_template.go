@@ -62,6 +62,9 @@ type LLMProviderTemplateMetadata struct {
 	Auth           *LLMProviderTemplateAuth `json:"auth,omitempty"`
 	LogoURL        string                   `json:"logoUrl,omitempty"`
 	OpenapiSpecURL string                   `json:"openapiSpecUrl,omitempty"`
+	// OpenAPISpec is the provider API's OpenAPI document (YAML or JSON), stored inline so a template made from an
+	// uploaded file can hand its spec to the providers created from it. Authoring data only: never sent to gateways.
+	OpenAPISpec string `json:"openapi,omitempty"`
 }
 
 // LLMProviderTemplateAuth is how a provider on the template authenticates to

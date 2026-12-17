@@ -158,7 +158,9 @@ func TestAgentListingsShareTheGenericCalls(t *testing.T) {
 	ctx := context.Background()
 	_, err := c.Exists(ctx, target(srv), Agent, "finance-triage")
 	require.NoError(t, err)
-	require.NoError(t, c.Delete(ctx, target(srv), Agent, "finance-triage"))
+	existed, err := c.Delete(ctx, target(srv), Agent, "finance-triage")
+	require.NoError(t, err)
+	assert.True(t, existed)
 	require.NoError(t, c.PutContent(ctx, target(srv), Agent, "finance-triage", []byte("zip")))
 	assert.Equal(t, []string{
 		"GET /api-portal/api/v0.9/agents/finance-triage",

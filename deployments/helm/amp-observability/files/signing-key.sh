@@ -17,3 +17,9 @@ signing_key() {
   } > "$1"
   rm -f "$1.d"
 }
+
+# encryption_key FILE: writes a new key for the judge keys observability-query
+# stores to FILE: 32 random bytes in base64, the form it reads.
+encryption_key() {
+  head -c 32 /dev/urandom | base64 > "$1"
+}

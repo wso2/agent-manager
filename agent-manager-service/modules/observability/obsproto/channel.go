@@ -31,6 +31,9 @@ const (
 // SharedPlane is the ID of the plane every organization uses.
 const SharedPlane = "shared"
 
+// MaxPlaneMessageBytes is the largest message amp-api reads from a plane; a larger one closes the channel.
+const MaxPlaneMessageBytes = 64 << 10
+
 // Message is one JSON text frame on the channel; one with an ID is kept by its sender until confirmed.
 type Message struct {
 	ID   string `json:"id,omitempty"`
@@ -42,6 +45,8 @@ type Message struct {
 
 // Message kinds.
 const (
+	// KindCopy, from amp-api, is a piece of the full copy, which every connection starts with; its body is a Copy.
+	KindCopy = "copy"
 	// KindAgentDeleted, from amp-api, asks for an agent's spans to be deleted; its body is an AgentDeleted.
 	KindAgentDeleted = "agent.deleted"
 	// KindHealthReport, from the plane, is its view of the trace store; its body is a Report.
@@ -50,6 +55,10 @@ const (
 	KindKeySign = "key.sign"
 	// KindKeySigned, from the plane, answers a key.sign; its body is a KeySigned.
 	KindKeySigned = "key.signed"
+	// KindRunReport, from the plane, says how a monitor's run ended; its body is a RunReport and its ID the run's.
+	KindRunReport = "run.report"
+	// KindRunRerun, from amp-api, asks for a new run over an ended run's window; its body is a RunRerun.
+	KindRunRerun = "run.rerun"
 	// KindNamesLookup, from the plane, asks for a project's and an agent's IDs by name; its body is a NamesLookup.
 	KindNamesLookup = "names.lookup"
 	// KindNamesFound, from amp-api, answers a names.lookup on the same connection; its body is a NamesFound.
@@ -59,6 +68,19 @@ const (
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )
+
+// Copy is one message of the full copy of what a plane must hold, which replaces what it holds of each part. The full
+// copy is as many messages as it takes to keep each small; the last has More unset.
+type Copy struct {
+	// Plane is the ID of the plane the connection is.
+	Plane string `json:"plane"`
+	// Seq is the newest message made for the plane when the copy was read.
+	Seq int64 `json:"seq"`
+	// Parts is a piece of the copy, by part name.
+	Parts map[string]json.RawMessage `json:"parts,omitempty"`
+	// More is set when the full copy goes on in the next message.
+	More bool `json:"more,omitempty"`
+}
 
 // AgentDeleted names a deleted agent.
 type AgentDeleted struct {

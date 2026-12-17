@@ -120,6 +120,10 @@ func (s *llmProviderService) check(in *repositories.LLMProviderInput, create boo
 	// The defaults go into copies of the endpoints, so the caller's input stays as it sent it.
 	in.Upstream.Main, in.Upstream.Sandbox = copyEndpoint(in.Upstream.Main), copyEndpoint(in.Upstream.Sandbox)
 	applyTemplateDefaults(&in.Upstream, t.Metadata, create)
+	// A new provider that brings no specification starts with its template's, as AI Workspace does.
+	if create && in.OpenAPI == "" && t.Metadata != nil {
+		in.OpenAPI = t.Metadata.OpenAPISpec
+	}
 	if in.Upstream.Main == nil || (in.Upstream.Main.URL == "" && in.Upstream.Main.Ref == "") {
 		return httpx.NewInvalidInputError("Missing upstream", "spec.upstream.main needs a url or a ref (or a template that supplies one)")
 	}

@@ -64,6 +64,14 @@ var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 // mounts that folder.
 const SigningKeyFile = "/amp/signing/signing-key.pem"
 
+// EncryptionKeyFile is where observability-query keeps the key that encrypts the secrets in its own database, unless
+// configured: beside the signing key, in the folder only it mounts.
+const EncryptionKeyFile = "/amp/signing/encryption-key"
+
+// DatabaseFile is observability-query's own SQLite database, unless configured: in a folder its image makes for its
+// user, where Compose mounts a volume only it has.
+const DatabaseFile = "/amp/data/observability.db"
+
 // DefaultKeysURL is where the collector reads observability-query's public
 // keys unless configured: its service name in Compose.
 const DefaultKeysURL = "http://observability-query:8080" + obsproto.PathKeys
