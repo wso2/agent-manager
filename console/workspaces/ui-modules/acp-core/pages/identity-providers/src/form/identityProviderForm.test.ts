@@ -19,6 +19,7 @@
 import { describe, expect, it } from "vitest";
 import type { IdentityProvider, IdentityProviderConfiguration } from "@agent-management-platform/types";
 import {
+  agentIdClaimsError,
   defaultType,
   discoveredEndpoints,
   initialValues,
@@ -190,6 +191,23 @@ describe("toCreateRequest", () => {
     expect(bare.jwksSkipTlsVerify).toBeUndefined();
   });
 
+  it("sends agentId only when enabled, whoever manages its clients", () => {
+    const agentId = {
+      agentIdEnabled: true,
+      agentIdClaims: ["oid", "tid"],
+      issuer: "https://login.example.com/t/v2.0",
+    };
+    for (const managedBy of ["platform-managed", "externally-managed"] as const) {
+      expect(toCreateRequest(newForm({ managedBy, ...agentId })).agentId).toEqual({
+        enabled: true,
+        claims: ["oid", "tid"],
+      });
+    }
+    // Claims typed and then switched off are not sent, so the provider is not used for agents.
+    expect(toCreateRequest(newForm({ ...agentId, agentIdEnabled: false })).agentId).toBeUndefined();
+    expect(toCreateRequest(newForm()).agentId).toBeUndefined();
+  });
+
   it("allows every grant when none is ticked", () => {
     expect(toCreateRequest(newForm()).provisioning?.supportedGrantTypes).toBeUndefined();
   });
@@ -265,6 +283,57 @@ describe("toUpdateRequest", () => {
       type: "provision",
       tokenEndpoint: "https://idp.example.com/oauth2/token",
     });
+  });
+});
+
+describe("agent identity", () => {
+  const entra: IdentityProvider = {
+    ...provisionIdentityProvider,
+    issuer: "https://login.example.com/t/v2.0",
+    agentId: { enabled: true, claims: ["oid", "tid"] },
+  };
+
+  it("starts off, and fills an edit form from what is stored", () => {
+    expect(initialValues(TYPES)).toMatchObject({ agentIdEnabled: false, agentIdClaims: [] });
+    expect(initialValues(TYPES, provisionIdentityProvider)).toMatchObject({
+      agentIdEnabled: false,
+      agentIdClaims: [],
+    });
+    expect(initialValues(TYPES, entra)).toMatchObject({
+      agentIdEnabled: true,
+      agentIdClaims: ["oid", "tid"],
+    });
+  });
+
+  it("round-trips through an update, and turns off by leaving agentId out", () => {
+    const form = initialValues(TYPES, entra);
+    expect(toUpdateRequest(form, entra).agentId).toEqual({ enabled: true, claims: ["oid", "tid"] });
+    expect(toUpdateRequest({ ...form, agentIdEnabled: false }, entra).agentId).toBeUndefined();
+  });
+
+  it("needs an issuer and valid claim names once enabled", () => {
+    const external = newForm({ managedBy: "externally-managed" });
+    expect(validateIdentityProviderForm({ ...external, agentIdClaims: [] })).toEqual({});
+    const enabled = { ...external, agentIdEnabled: true };
+    expect(validateIdentityProviderForm({ ...enabled, agentIdClaims: ["oid"] })).toEqual({
+      issuer: "Issuer is required to use this identity provider for agent identity",
+    });
+    const withIssuer = { ...enabled, issuer: "https://login.example.com/t/v2.0" };
+    expect(validateIdentityProviderForm({ ...withIssuer, agentIdClaims: ["oid", "tid"] })).toEqual({});
+    expect(validateIdentityProviderForm({ ...withIssuer, agentIdClaims: [] })).toEqual({
+      agentIdClaims: "Add at least one claim that identifies an agent, such as oid",
+    });
+  });
+
+  it("checks claim names as the service does", () => {
+    expect(agentIdClaimsError(["oid", "tid"])).toBeUndefined();
+    expect(agentIdClaimsError(["https://x/claim", "a.b:c_d-e"])).toBeUndefined();
+    expect(agentIdClaimsError([])).toMatch(/at least one/);
+    expect(agentIdClaimsError(Array.from({ length: 11 }, (_, i) => `c${i}`))).toMatch(/at most 10/);
+    expect(agentIdClaimsError(["oid tid"])).toMatch(/not a valid claim name/);
+    expect(agentIdClaimsError(["x".repeat(101)])).toMatch(/not a valid claim name/);
+    expect(agentIdClaimsError(["Scope"])).toMatch(/Scope claim cannot identify an agent/);
+    expect(agentIdClaimsError(["exp"])).toMatch(/exp claim cannot identify an agent/);
   });
 });
 

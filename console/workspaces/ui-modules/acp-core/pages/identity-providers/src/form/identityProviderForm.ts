@@ -22,6 +22,8 @@ import {
   validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
 import {
+  AGENT_IDENTITY_FORBIDDEN_CLAIMS,
+  AGENT_IDENTITY_LIMITS,
   INPUT_LIMITS,
   type IdentityProvider,
   type IdentityProviderAuthMethod,
@@ -67,6 +69,10 @@ const formShape = z.object({
   issuer: z.string(),
   jwksUri: z.string(),
   jwksSkipTlsVerify: z.boolean(),
+  /** Whether agents take their identity from this identity provider. */
+  agentIdEnabled: z.boolean(),
+  /** The claim names that identify an agent in its tokens; each agent gives a value for each. */
+  agentIdClaims: z.array(z.string()),
   supportedGrantTypes: z.array(z.string()),
   /** "Only these" grant types rather than all the type offers. */
   restrictGrantTypes: z.boolean(),
@@ -159,6 +165,8 @@ export function initialValues(
     issuer: stored?.issuer ?? "",
     jwksUri: stored?.jwksUri ?? "",
     jwksSkipTlsVerify: stored?.jwksSkipTlsVerify ?? false,
+    agentIdEnabled: stored?.agentId?.enabled ?? false,
+    agentIdClaims: stored?.agentId?.enabled ? (stored.agentId.claims ?? []) : [],
     supportedGrantTypes: p?.supportedGrantTypes ?? [],
     restrictGrantTypes: (p?.supportedGrantTypes.length ?? 0) > 0,
     authMethod: p?.authMethod ?? "client_credentials",
@@ -226,6 +234,23 @@ export function isSecretHeld(
   }
 }
 
+/** What is wrong with the claim names agents are identified by, as the service checks them. */
+export function agentIdClaimsError(claims: string[]): string | undefined {
+  if (claims.length === 0) return "Add at least one claim that identifies an agent, such as oid";
+  if (claims.length > AGENT_IDENTITY_LIMITS.claims) {
+    return `Add at most ${AGENT_IDENTITY_LIMITS.claims} claims`;
+  }
+  const bad = claims.find(
+    (claim) => !/^[A-Za-z0-9_.:/-]+$/.test(claim) || claim.length > AGENT_IDENTITY_LIMITS.claimName,
+  );
+  if (bad) return `"${bad}" is not a valid claim name: use letters, digits and _ . : / -`;
+  const access = claims.find((claim) =>
+    AGENT_IDENTITY_FORBIDDEN_CLAIMS.some((key) => key === claim.toLowerCase()),
+  );
+  if (access) return `The ${access} claim cannot identify an agent; use a claim such as oid or sub`;
+  return undefined;
+}
+
 /**
  * Field errors for the values. `stored` is the provisioning of the identity provider being
  * edited, whose secrets may be left blank.
@@ -260,6 +285,13 @@ export function validateIdentityProviderForm(
     errors.issuer = `Issuer must be at most ${IDENTITY_PROVIDER_LIMITS.url} characters`;
   }
   url("jwksUri", "JWKS URI", true);
+  if (values.agentIdEnabled) {
+    if (!values.issuer.trim()) {
+      errors.issuer = "Issuer is required to use this identity provider for agent identity";
+    }
+    const claimsError = agentIdClaimsError(values.agentIdClaims);
+    if (claimsError) errors.agentIdClaims = claimsError;
+  }
   if (values.managedBy === "externally-managed") return errors;
 
   url("authorizationEndpoint", "Authorization endpoint", true);
@@ -381,6 +413,7 @@ function toSpec(values: IdentityProviderFormValues): IdentityProviderUpdateReque
     jwksUri: optional(values.jwksUri),
     // Only with a JWKS URI, the fetch it is about.
     jwksSkipTlsVerify: values.jwksUri.trim() ? values.jwksSkipTlsVerify : undefined,
+    agentId: values.agentIdEnabled ? { enabled: true, claims: values.agentIdClaims } : undefined,
     provisioning: platform ? toProvisioningRequest(values) : undefined,
   };
 }

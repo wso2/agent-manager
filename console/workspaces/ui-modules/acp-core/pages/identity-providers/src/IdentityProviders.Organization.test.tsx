@@ -46,6 +46,19 @@ describe("the identity providers list", () => {
     expect(within(row("Partner")).getByText("Identity server managed")).toBeInTheDocument();
   });
 
+  it("marks the identity providers agents take their identity from", () => {
+    api.list.data = {
+      count: 2,
+      list: [
+        { ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid", "tid"] } },
+        provisionIdentityProvider,
+      ],
+    };
+    renderAt(<IdentityProvidersOrganization />, LIST);
+    expect(within(row("Production")).getByText("AgentID")).toBeInTheDocument();
+    expect(within(row("Partner")).queryByText("AgentID")).not.toBeInTheDocument();
+  });
+
   it("searches by name, endpoint and type", () => {
     renderAt(<IdentityProvidersOrganization />, LIST);
     const search = screen.getByPlaceholderText("Search identity providers");
@@ -125,6 +138,15 @@ describe("an identity provider's page", () => {
     expect(screen.getByText("Client credentials · amp-provisioner")).toBeInTheDocument();
     expect(screen.getByText("dcr")).toBeInTheDocument();
     expect(screen.getByText("https://idp.example.com/api")).toBeInTheDocument();
+  });
+
+  it("shows the claims that identify an agent when used for agent identity", () => {
+    renderAt(<IdentityProvidersOrganization />, VIEW);
+    expect(screen.queryByText("Claims That Identify an Agent")).not.toBeInTheDocument();
+    api.get.data = { ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid", "tid"] } };
+    renderAt(<IdentityProvidersOrganization />, VIEW);
+    expect(screen.getByText("Claims That Identify an Agent")).toBeInTheDocument();
+    expect(screen.getByText("oid, tid")).toBeInTheDocument();
   });
 
   it("shows the description when there is one", () => {
