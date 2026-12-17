@@ -256,9 +256,9 @@ func ScopesForRoles(roles []string) []string {
 	return out
 }
 
-// loadPrivateKey reads the same RSA private key the service signs agent tokens
-// with. One key is enough: login tokens are told apart from agent tokens by
-// their issuer and audience, not by which key signed them.
+// loadPrivateKey reads the same RSA private key the service signs workload
+// tokens with. One key is enough: login tokens are told apart from workload
+// tokens by their issuer and audience, not by which key signed them.
 func loadPrivateKey(path string) (*rsa.PrivateKey, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {

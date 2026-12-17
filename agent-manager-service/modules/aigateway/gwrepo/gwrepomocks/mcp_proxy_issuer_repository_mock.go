@@ -42,6 +42,9 @@ import (
 //			ReplaceFunc: func(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error {
 //				panic("mock out the Replace method")
 //			},
+//			UsesExternalIssuersFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error) {
+//				panic("mock out the UsesExternalIssuers method")
+//			},
 //			WithProxyLockFunc: func(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error {
 //				panic("mock out the WithProxyLock method")
 //			},
@@ -75,6 +78,9 @@ type MCPProxyIssuerRepositoryMock struct {
 
 	// ReplaceFunc mocks the Replace method.
 	ReplaceFunc func(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error
+
+	// UsesExternalIssuersFunc mocks the UsesExternalIssuers method.
+	UsesExternalIssuersFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error)
 
 	// WithProxyLockFunc mocks the WithProxyLock method.
 	WithProxyLockFunc func(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error
@@ -159,6 +165,15 @@ type MCPProxyIssuerRepositoryMock struct {
 			// Issuer is the issuer argument value.
 			Issuer *gwmodels.MCPProxyIssuer
 		}
+		// UsesExternalIssuers holds details about calls to the UsesExternalIssuers method.
+		UsesExternalIssuers []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+		}
 		// WithProxyLock holds details about calls to the WithProxyLock method.
 		WithProxyLock []struct {
 			// Ctx is the ctx argument value.
@@ -179,6 +194,7 @@ type MCPProxyIssuerRepositoryMock struct {
 	lockListByProxy         sync.RWMutex
 	lockPruneRulesForServer sync.RWMutex
 	lockReplace             sync.RWMutex
+	lockUsesExternalIssuers sync.RWMutex
 	lockWithProxyLock       sync.RWMutex
 }
 
@@ -511,6 +527,46 @@ func (mock *MCPProxyIssuerRepositoryMock) ReplaceCalls() []struct {
 	mock.lockReplace.RLock()
 	calls = mock.calls.Replace
 	mock.lockReplace.RUnlock()
+	return calls
+}
+
+// UsesExternalIssuers calls UsesExternalIssuersFunc.
+func (mock *MCPProxyIssuerRepositoryMock) UsesExternalIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error) {
+	if mock.UsesExternalIssuersFunc == nil {
+		panic("MCPProxyIssuerRepositoryMock.UsesExternalIssuersFunc: method is nil but MCPProxyIssuerRepository.UsesExternalIssuers was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+	}{
+		Ctx:       ctx,
+		OrgID:     orgID,
+		ProxyUUID: proxyUUID,
+	}
+	mock.lockUsesExternalIssuers.Lock()
+	mock.calls.UsesExternalIssuers = append(mock.calls.UsesExternalIssuers, callInfo)
+	mock.lockUsesExternalIssuers.Unlock()
+	return mock.UsesExternalIssuersFunc(ctx, orgID, proxyUUID)
+}
+
+// UsesExternalIssuersCalls gets all the calls that were made to UsesExternalIssuers.
+// Check the length with:
+//
+//	len(mockedMCPProxyIssuerRepository.UsesExternalIssuersCalls())
+func (mock *MCPProxyIssuerRepositoryMock) UsesExternalIssuersCalls() []struct {
+	Ctx       context.Context
+	OrgID     string
+	ProxyUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OrgID     string
+		ProxyUUID uuid.UUID
+	}
+	mock.lockUsesExternalIssuers.RLock()
+	calls = mock.calls.UsesExternalIssuers
+	mock.lockUsesExternalIssuers.RUnlock()
 	return calls
 }
 

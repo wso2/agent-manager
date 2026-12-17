@@ -28,7 +28,9 @@ import type {
   LLMProviderResponse,
   LLMRateLimitingConfig,
 } from "@agent-management-platform/types";
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import {
+  managedByGateway,
   makeProvider,
   makeSpec,
   renderWithProviders,
@@ -289,5 +291,35 @@ describe("LLMProviderRateLimitingTab", () => {
     );
     expect(screen.queryByRole("tab", { name: "Provider Level" })).not.toBeInTheDocument();
     expect(container).not.toBeEmptyDOMElement();
+  });
+});
+
+describe("LLMProviderRateLimitingTab of a managed provider", () => {
+  const limits: LLMRateLimitingConfig = {
+    providerLevel: {
+      global: { request: { enabled: true, count: 100, reset: { duration: 2, unit: "minute" } } },
+    },
+  };
+
+  it("disables the fields, hides Save and Discard, and says why", () => {
+    renderTab({ ...withLimits(limits), managed: managedByGateway });
+    expect(screen.getByLabelText("Quota (requests)")).toBeDisabled();
+    expect(switches()[0]).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(withLimits(limits));
+    expect(screen.getByLabelText("Quota (requests)")).toBeEnabled();
+    expect(save()).toBeDisabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+
+  it("shows no reason to a read-only user of an unmanaged provider", () => {
+    renderTab(withLimits(limits), { access: { llm_provider_gateway_write: false } });
+    expect(screen.getByLabelText("Quota (requests)")).toBeDisabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

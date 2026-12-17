@@ -50,6 +50,9 @@ type MCPProxyIssuerRepository interface {
 	Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error
 	// IssuerConfigured reports whether the proxy accepts tokens from the exact issuer.
 	IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error)
+	// UsesExternalIssuers reports whether the proxy was ever set up for external issuers. The mark outlives its last
+	// issuer, so the proxy never falls back to platform identity tokens without its owner.
+	UsesExternalIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
 	// and returns how many it deleted. A rule saved at or after notAfter is kept: it may name a tool the caller's
 	// tool list predates. Tool names are compared without trailing spaces, as SQL Server does.
@@ -222,6 +225,15 @@ func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, pro
 		_, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: orgID, MCPProxyUUID: proxyUUID})
 		return err
 	})
+}
+
+func (r *mcpProxyIssuerRepository) UsesExternalIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error) {
+	var count int64
+	if err := r.conn(ctx).WithContext(ctx).Model(&gwmodels.MCPProxyExternalAuth{}).
+		Where("org_id = ? AND mcp_proxy_id = ?", orgID, proxyUUID).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("failed to read the mcp proxy authorization mode: %w", err)
+	}
+	return count > 0, nil
 }
 
 func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error) {

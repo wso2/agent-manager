@@ -42,7 +42,9 @@ export function LLMProviderResilienceSection({
   onUpdate,
   isUpdating,
 }: LLMProviderResilienceSectionProps) {
-  const { canWrite } = useResourceAccess("llm_provider_gateway");
+  const access = useResourceAccess("llm_provider_gateway");
+  // A provider an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !providerData?.managed;
   const savedTimeout = providerData?.resilience?.timeout ?? "";
   const savedIdle = providerData?.resilience?.idleTimeout ?? "";
   const [timeout, setTimeoutValue] = useState(savedTimeout);

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentAudit, DocumentMetadata, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
+import type { DocumentMetadata, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -463,7 +463,7 @@ export interface LlmProxyDocument {
   kind: "LlmProxy";
   metadata: DocumentMetadata;
   spec: LlmProxySpec;
-  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
+  status?: ManagedDocumentStatus & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {

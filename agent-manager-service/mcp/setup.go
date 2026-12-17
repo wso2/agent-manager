@@ -28,12 +28,11 @@ import (
 
 // Dependencies holds the core services the MCP toolsets use.
 type Dependencies struct {
-	InfraResourceManager     services.InfraResourceManager
-	AgentManagerService      services.AgentManagerService
-	AgentTokenManagerService services.AgentTokenManagerService
-	EnvironmentService       services.EnvironmentService
-	LLMProviderService       services.LLMProviderService
-	MCPServerService         services.MCPServerService
+	InfraResourceManager services.InfraResourceManager
+	AgentManagerService  services.AgentManagerService
+	EnvironmentService   services.EnvironmentService
+	LLMProviderService   services.LLMProviderService
+	MCPServerService     services.MCPServerService
 	// ModuleTools, if set, lists the active modules' tools.
 	ModuleTools tools.ModuleToolSource
 }
@@ -46,7 +45,7 @@ type Dependencies struct {
 func RegisterRoute(mux *http.ServeMux, deps Dependencies, authMiddleware func(http.Handler) http.Handler) {
 	toolsets := &tools.Toolsets{
 		ProjectToolset:     handlers.NewProjectHandler(deps.InfraResourceManager),
-		AgentToolset:       handlers.NewAgentHandler(deps.AgentManagerService, deps.AgentTokenManagerService),
+		AgentToolset:       handlers.NewAgentHandler(deps.AgentManagerService),
 		EnvironmentToolset: handlers.NewEnvironmentHandler(deps.EnvironmentService),
 		LLMProviderToolset: handlers.NewLLMProviderHandler(deps.LLMProviderService),
 		MCPServerToolset:   handlers.NewMCPServerHandler(deps.MCPServerService),

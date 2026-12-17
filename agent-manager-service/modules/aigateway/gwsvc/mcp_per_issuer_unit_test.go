@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"gopkg.in/yaml.v3"
 )
@@ -59,6 +60,23 @@ func TestPerIssuerAudienceAndOpenTools(t *testing.T) {
 	assert.Contains(t, *policies[1].ExecutionCondition, "https://idp.example.com/")
 	assert.Contains(t, *policies[1].ExecutionCondition, "size(")
 	assert.Contains(t, *policies[2].ExecutionCondition, "!(")
+}
+
+// A user mcp-auth entry with a padded name is dropped like an exact one, so the generated authenticator still runs
+// after the user's header transforms.
+func TestPerIssuerDropsPaddedUserAuthenticator(t *testing.T) {
+	user := []gwmodels.MCPPolicy{{Name: " " + mcpAuthPolicyName + " ", Version: "v1"}, {Name: "set-headers", Version: "v1"}}
+	policies, err := appendMCPPerIssuerPolicies(user, "ledger", nil, []mcpRenderIssuer{renderIssuerFixture()})
+	require.NoError(t, err)
+	assert.Equal(t, "set-headers", policies[0].Name)
+	auths := 0
+	for i, p := range policies {
+		if strings.TrimSpace(p.Name) == mcpAuthPolicyName {
+			auths++
+			assert.Positive(t, i, "the authenticator comes after the user's transform")
+		}
+	}
+	assert.Equal(t, 1, auths)
 }
 
 func TestPerIssuerUnsupportedCasesFailClosed(t *testing.T) {
@@ -129,9 +147,24 @@ func TestPerIssuerStrictVersions(t *testing.T) {
 		ok          bool
 	}{{"v1.4.0", "v1.3.0", true}, {"1.4.0", "1.3.0", true}, {"v1", "v1", false}, {"v1.4.0", "v1.2.9", false}, {"v1.3.9", "v1.3.0", false}, {"v1.4.0", "v1.3.0-rc.1", false}, {"v2.0.0", "v2.0.0", false}, {"", "", false}} {
 		g := &gwmodels.Gateway{UUID: uuid.New(), Manifest: policyManifest("mcp-auth", tc.auth, "mcp-authz", tc.authz)}
-		assert.Equal(t, tc.ok, gatewayHasPerIssuerPolicies(g), tc)
+		ok, err := gatewayHasPerIssuerPolicies(context.Background(), g)
+		require.NoError(t, err)
+		assert.Equal(t, tc.ok, ok, tc)
 	}
-	assert.False(t, gatewayHasPerIssuerPolicies(&gwmodels.Gateway{UUID: uuid.New()}))
+	ok, err := gatewayHasPerIssuerPolicies(context.Background(), &gwmodels.Gateway{UUID: uuid.New()})
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// A failed manifest cache read is an error to retry, not "policies not reported", which would withdraw the proxy.
+func TestPerIssuerManifestReadErrorIsReturned(t *testing.T) {
+	original := gatewayManifestCache
+	t.Cleanup(func() { gatewayManifestCache = original })
+	gatewayManifestCache = &failingManifestCacheBackend{}
+	g := &gwmodels.Gateway{UUID: uuid.New(), Manifest: policyManifest("mcp-auth", "v1.4.0", "mcp-authz", "v1.3.0")}
+	ok, err := gatewayHasPerIssuerPolicies(context.Background(), g)
+	require.ErrorIs(t, err, errCacheUnavailable)
+	assert.False(t, ok)
 }
 
 func TestPerIssuerLegacyGoldens(t *testing.T) {
@@ -177,11 +210,18 @@ func TestConfiguredIssuerCannotFallBackToLegacy(t *testing.T) {
 	a := newMCPArtifact(proxy, ep, &ep.Environments[0], scopes)
 	a.issuers = []gwmodels.MCPProxyIssuer{{Issuer: "https://idp.example"}}
 	dbFailure := errors.New("read unavailable")
-	k := &MCPProxyKind{load: func(context.Context, gwmodels.ArtifactRef) (*mcpArtifact, error) { return a, nil }, gatewayRepo: &gwrepomocks.GatewayRepositoryMock{GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) { return nil, dbFailure }}}
+	k := &MCPProxyKind{load: func(context.Context, gwmodels.ArtifactRef) (*mcpArtifact, error) { return a, nil }, gatewayRepo: failingGateways(dbFailure)}
 	rendered, err := k.RenderOn(context.Background(), gwmodels.ArtifactRef{OUID: "org"}, uuid.New())
 	require.ErrorIs(t, err, dbFailure)
 	assert.Empty(t, rendered.Content)
 	assert.False(t, strings.Contains(string(rendered.Content), mcpIdentityIssuerKeyManager))
+}
+
+// failingGateways is a gateway repository whose reads fail with err, bound to any context.
+func failingGateways(err error) *gwrepomocks.GatewayRepositoryMock {
+	repo := &gwrepomocks.GatewayRepositoryMock{GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) { return nil, err }}
+	repo.WithContextFunc = func(context.Context) gwrepo.GatewayRepository { return repo }
+	return repo
 }
 
 // Scope rows use permission semantics; each row must pass, alongside custom claim rows.
