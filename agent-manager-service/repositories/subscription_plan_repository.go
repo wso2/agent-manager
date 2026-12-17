@@ -68,6 +68,9 @@ type planService struct {
 	// subscriptions counts the subscriptions on a plan (subplanv1.Subscriptions, from the AI Hub); ok is false
 	// while the AI Hub is off.
 	subscriptions func() (subplanv1.SubscriptionCounter, bool)
+	// publications counts the developer portal listings, drafts and published, that offer a plan
+	// (subplanv1.Publications, from the AI Hub); ok is false while the AI Hub is off.
+	publications func() (subplanv1.PublicationCounter, bool)
 	// offers finds the AI Gateway's count of the MCP proxies that offer a plan (subplanv1.Offers); ok is false
 	// while the gateway is off.
 	offers func() (subplanv1.OfferCounter, bool)
@@ -84,6 +87,9 @@ func NewSubscriptionPlanRepo(db *gorm.DB) SubscriptionPlanRepository {
 		db: db,
 		subscriptions: func() (subplanv1.SubscriptionCounter, bool) {
 			return coreext.Lookup[subplanv1.SubscriptionCounter](subplanv1.Subscriptions.ID())
+		},
+		publications: func() (subplanv1.PublicationCounter, bool) {
+			return coreext.Lookup[subplanv1.PublicationCounter](subplanv1.Publications.ID())
 		},
 		offers: func() (subplanv1.OfferCounter, bool) {
 			return coreext.Lookup[subplanv1.OfferCounter](subplanv1.Offers.ID())
@@ -599,8 +605,8 @@ func (s *planService) deprecatePlan(ctx context.Context, orgID, handle, planUUID
 	return deprecated, nil
 }
 
-// Delete deletes a plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions, both
-// counted under the plan's lock (subscriptionplan.DeleteInUse otherwise, or while a count is unavailable; deprecate
+// Delete deletes a plan, only while nothing uses it: no MCP proxy offers it, no developer portal listing (draft or
+// published) offers it and it has no subscriptions, all counted under the plan's lock (subscriptionplan.DeleteInUse otherwise, or while a count is unavailable; deprecate
 // such a plan instead). The deletion is raised as
 // subscription_plan.deleted, so the AI Gateway tells the organization's gateways.
 //
@@ -621,8 +627,8 @@ func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) (
 	return deleted, nil
 }
 
-// deleteUnused deletes a plan under its lock, only when it is known that nothing uses it: the subscriptions on it
-// and the MCP proxies that offer it are counted inside the lock, so a subscription or an offer that takes the
+// deleteUnused deletes a plan under its lock, only when it is known that nothing uses it: the subscriptions on it,
+// and the listings and MCP proxies that offer it are counted inside the lock, so a subscription or an offer that takes the
 // plan's lock (rt.Core().LockSubscriptionPlan) either lands before the count or finds the plan gone. A count that
 // is unavailable (its module off) or fails refuses the delete (subscriptionplan.DeleteInUse or the error).
 //
@@ -655,11 +661,6 @@ func (s *planService) deleteUnused(ctx context.Context, orgID, handle, actor, pl
 		if err := tx.Exec(`DELETE FROM subscription_plans WHERE org_id = ? AND id = ?`, orgID, existing.UUID).Error; err != nil {
 			return fmt.Errorf("delete plan %s: %w", handle, err)
 		}
-		if at != nil {
-			if err := recordSourceDeletionTx(tx, orgID, handle, *at); err != nil {
-				return err
-			}
-		}
 		deleted = existing
 		return emitPlan(ctx, tx, modkit.EventSubscriptionPlanDeleted, existing)
 	})
@@ -683,13 +684,17 @@ func (s *planService) deleteUnused(ctx context.Context, orgID, handle, actor, pl
 	return deleted, stale, nil
 }
 
-// checkUnusedTx refuses (subscriptionplan.DeleteInUse) a plan with subscriptions or offered by an MCP proxy, counted
-// in tx; a count whose module is off can't show the plan unused, so it refuses too, and a count that fails is the
-// error.
+// checkUnusedTx refuses (subscriptionplan.DeleteInUse) a plan with subscriptions, offered by a developer portal
+// listing (a draft or a published one) or offered by an MCP proxy, counted in tx; a count whose module is off can't
+// show the plan unused, so it refuses too, and a count that fails is the error.
 func (s *planService) checkUnusedTx(ctx context.Context, tx *gorm.DB, p *models.SubscriptionPlan) error {
 	var subs subplanv1.SubscriptionCounter
 	if s.subscriptions != nil {
 		subs, _ = s.subscriptions()
+	}
+	var pubs subplanv1.PublicationCounter
+	if s.publications != nil {
+		pubs, _ = s.publications()
 	}
 	var offers subplanv1.OfferCounterInTx
 	if s.offersInTx != nil {
@@ -704,12 +709,18 @@ func (s *planService) checkUnusedTx(ctx context.Context, tx *gorm.DB, p *models.
 			}
 		}
 	}
-	if subs == nil || offers == nil {
+	if subs == nil || pubs == nil || offers == nil {
 		return subscriptionplan.DeleteUnverifiable(p.Name)
 	}
 	n, err := subs(ctx, tx, p.OrgID, p.UUID)
 	if err != nil {
 		return fmt.Errorf("count subscriptions on plan %s: %w", p.Handle, err)
+	}
+	if n > 0 {
+		return subscriptionplan.DeleteInUse(p.Name)
+	}
+	if n, err = pubs(ctx, tx, p.OrgID, p.UUID); err != nil {
+		return fmt.Errorf("count the developer portal listings offering plan %s: %w", p.Handle, err)
 	}
 	if n > 0 {
 		return subscriptionplan.DeleteInUse(p.Name)

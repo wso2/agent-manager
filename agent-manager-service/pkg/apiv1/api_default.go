@@ -1515,7 +1515,7 @@ func (r ApiDeleteSubscriptionPlanRequest) Execute() (*http.Response, error) {
 /*
 DeleteSubscriptionPlan Delete a subscription plan
 
-Deletes the plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions. Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.
+Deletes the plan, only while nothing uses it: it has no subscriptions, and no developer portal listing (draft or published) and no MCP proxy offers it. Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param subscriptionPlanId The plan's id (its handle).

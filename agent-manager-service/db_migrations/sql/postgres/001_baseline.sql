@@ -191,13 +191,6 @@ CREATE TABLE subscription_plan_conditions (
     CONSTRAINT fk_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES subscription_plans (org_id, id) ON DELETE CASCADE
 );
 
-CREATE TABLE subscription_plan_source_deletions (
-    org_id UUID NOT NULL,
-    handle VARCHAR(40) NOT NULL,
-    deleted_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_subscription_plan_source_deletions PRIMARY KEY (org_id, handle)
-);
-
 CREATE TABLE managed_resources (
     kind VARCHAR(64) NOT NULL,
     resource_id UUID NOT NULL,

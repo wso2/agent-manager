@@ -10114,7 +10114,8 @@ paths:
       operationId: deleteSubscriptionPlan
       summary: Delete a subscription plan
       description: >-
-        Deletes the plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions.
+        Deletes the plan, only while nothing uses it: it has no subscriptions, and no developer portal listing
+        (draft or published) and no MCP proxy offers it.
         Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the
         request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead
         (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.

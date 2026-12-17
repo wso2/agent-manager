@@ -32,11 +32,14 @@ import (
 	"strconv"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/agentcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // Audit actions of routes whose permission gates more than one operation.
@@ -128,7 +131,17 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 	registry := NewRegistryService(portals, rt.Secrets(), settings.allowPrivate, rt.Logger())
 	// A deleted portal's webhook secrets go with it, as in Platform API.
 	registry.(*registryService).webhooks = portalWebhookSecrets{webhooks}
-	publishing := NewPublishingService(portals, NewPublicationRepository(rt.DB()),
+	// A draft locks each plan it starts to offer, so a plan isn't deleted under it.
+	publications := NewPublicationRepository(rt.DB(), withPlanLock(func(ctx context.Context, tx *gorm.DB, orgID, planID string) error {
+		if _, err := rt.Core().LockSubscriptionPlanByID(ctx, tx, orgID, planID); err != nil {
+			if errors.Is(err, modkit.ErrNotFound) {
+				return fmt.Errorf("%w: a subscription plan the listing offers was deleted; read it again and retry", httpx.ErrConflict)
+			}
+			return fmt.Errorf("lock subscription plan %s: %w", planID, err)
+		}
+		return nil
+	}))
+	publishing := NewPublishingService(portals, publications,
 		func() (mcpcatalogv1.Catalog, bool) { return modkit.Lookup(rt, mcpcatalogv1.ID) },
 		registry, client, rt.Logger())
 	// Listings offer the organization's subscription plans, read from the core.

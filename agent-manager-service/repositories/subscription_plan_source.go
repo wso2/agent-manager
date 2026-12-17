@@ -24,8 +24,6 @@ import (
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
@@ -95,15 +93,6 @@ func (s *planService) applyFromSource(ctx context.Context, orgID, origin, handle
 		return nil, err
 	}
 	if existing == nil {
-		deletedAt, deleted, err := sourceDeletedAt(s.db.WithContext(ctx), orgID, handle)
-		if err != nil {
-			return nil, err
-		}
-		if deleted && !at.After(deletedAt) {
-			// The source deleted this plan, and the deletion is newer than this event: a late or repeated
-			// delivery doesn't make it again.
-			return nil, subscriptionplan.ErrStaleEvent
-		}
 		planConditions, err := sourceConditions(nil, conditions, requestWindows)
 		if err != nil {
 			return nil, err
@@ -269,32 +258,4 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
-}
-
-// recordSourceDeletionTx records, in tx, that the source deleted the plan with the handle at at (by its clock), so a
-// webhook delivery that happened before then doesn't make the plan again (sourceDeletedAt). A later deletion of a
-// plan made again with the handle replaces the record.
-func recordSourceDeletionTx(tx *gorm.DB, orgID, handle string, at time.Time) error {
-	if err := tx.Exec(`DELETE FROM subscription_plan_source_deletions WHERE org_id = ? AND handle = ?`,
-		orgID, handle).Error; err != nil {
-		return fmt.Errorf("record the source deletion of plan %s: %w", handle, err)
-	}
-	if err := tx.Exec(`INSERT INTO subscription_plan_source_deletions (org_id, handle, deleted_at) VALUES (?, ?, ?)`,
-		orgID, handle, at.UTC()).Error; err != nil {
-		return fmt.Errorf("record the source deletion of plan %s: %w", handle, err)
-	}
-	return nil
-}
-
-// sourceDeletedAt returns when the source last deleted the plan with the handle; found is false when it never did.
-func sourceDeletedAt(db *gorm.DB, orgID, handle string) (at time.Time, found bool, err error) {
-	var rows []struct{ DeletedAt time.Time }
-	if err := db.Raw(`SELECT deleted_at FROM subscription_plan_source_deletions WHERE org_id = ? AND handle = ?`,
-		orgID, handle).Scan(&rows).Error; err != nil {
-		return time.Time{}, false, fmt.Errorf("read the source deletion of plan %s: %w", handle, err)
-	}
-	if len(rows) == 0 {
-		return time.Time{}, false, nil
-	}
-	return rows[0].DeletedAt.UTC(), true, nil
 }

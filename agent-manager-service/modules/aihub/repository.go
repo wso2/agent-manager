@@ -305,11 +305,47 @@ type PublicationRepository interface {
 	) (time.Time, error)
 }
 
-type publicationRepository struct{ db *gorm.DB }
+type publicationRepository struct {
+	db *gorm.DB
+	// lockPlan locks, in tx, a subscription plan a draft starts to offer (the core's plan lock, by id), so a
+	// deletion of the plan either counts the draft or has already removed the plan. Nil locks nothing.
+	lockPlan planLocker
+}
+
+// planLocker locks the subscription plan with this id in tx; an error when it is gone.
+type planLocker func(ctx context.Context, tx *gorm.DB, orgID, planID string) error
+
+// PublicationOption configures a PublicationRepository.
+type PublicationOption func(*publicationRepository)
+
+// withPlanLock makes the repository lock each subscription plan a draft starts to offer.
+func withPlanLock(lock planLocker) PublicationOption {
+	return func(r *publicationRepository) { r.lockPlan = lock }
+}
 
 // NewPublicationRepository creates a PublicationRepository.
-func NewPublicationRepository(db *gorm.DB) PublicationRepository {
-	return &publicationRepository{db: db}
+func NewPublicationRepository(db *gorm.DB, opts ...PublicationOption) PublicationRepository {
+	r := &publicationRepository{db: db}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
+
+// countListingsOnPlan counts the listings, drafts and published, that offer the subscription plan with this id.
+// The module provides it to the core as subplanv1.Publications, so a plan a listing offers isn't deleted.
+func countListingsOnPlan(db *gorm.DB) func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error) {
+	return func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error) {
+		if tx == nil {
+			tx = db
+		}
+		var n int64
+		if err := tx.WithContext(ctx).Raw(`SELECT COUNT(*) FROM mod_ai_hub_publication_plan_mappings `+
+			`WHERE org_id = ? AND subscription_plan_id = ?`, orgID, planID).Scan(&n).Error; err != nil {
+			return 0, fmt.Errorf("count the listings offering plan %s: %w", planID, err)
+		}
+		return int(n), nil
+	}
 }
 
 func (r *publicationRepository) Get(
@@ -382,7 +418,7 @@ func sortPlans(plans []PublicationPlan) {
 
 // saveParts stores what p keeps in tables of its own where it differs from was, the listing as stored.
 // The caller marks the listing as changed in the same transaction.
-func saveParts(tx *gorm.DB, p, was *Publication, now time.Time) error {
+func saveParts(ctx context.Context, tx *gorm.DB, p, was *Publication, now time.Time, lock planLocker) error {
 	before := textParts(was)
 	for i, part := range textParts(p) {
 		value := *part.value
@@ -397,13 +433,29 @@ func saveParts(tx *gorm.DB, p, was *Publication, now time.Time) error {
 			return err
 		}
 	}
-	return savePlans(tx, p, was.Plans, now)
+	return savePlans(ctx, tx, p, was.Plans, now, lock)
 }
 
-// savePlans replaces a listing's plans. One it offered already keeps who added it and when.
-func savePlans(tx *gorm.DB, p *Publication, was []PublicationPlan, now time.Time) error {
+// savePlans replaces a listing's plans. One it offered already keeps who added it and when. Each plan it starts to
+// offer is locked first (lock, in id order so two saves can't deadlock), so a deletion of the plan either counts
+// the listing or has already removed the plan.
+func savePlans(ctx context.Context, tx *gorm.DB, p *Publication, was []PublicationPlan, now time.Time, lock planLocker) error {
 	if len(p.Plans) == 0 && len(was) == 0 {
 		return nil
+	}
+	if lock != nil {
+		var added []string
+		for _, plan := range p.Plans {
+			if !slices.ContainsFunc(was, func(old PublicationPlan) bool { return old.SubscriptionPlanID == plan.SubscriptionPlanID }) {
+				added = append(added, plan.SubscriptionPlanID)
+			}
+		}
+		slices.Sort(added)
+		for _, id := range slices.Compact(added) {
+			if err := lock(ctx, tx, p.OrgID, id); err != nil {
+				return err
+			}
+		}
 	}
 	plans := make([]PublicationPlan, 0, len(p.Plans))
 	for _, plan := range p.Plans {
@@ -509,7 +561,7 @@ func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication,
 		if err := tx.Create(p).Error; err != nil {
 			return err
 		}
-		if err := saveParts(tx, p, &Publication{}, now); err != nil {
+		if err := saveParts(ctx, tx, p, &Publication{}, now, r.lockPlan); err != nil {
 			return err
 		}
 		if !match.isSet() {
@@ -559,7 +611,7 @@ func (r *publicationRepository) UpdateDraft(ctx context.Context, p *Publication,
 		if err := loadParts(tx, &current); err != nil {
 			return err
 		}
-		if err := saveParts(tx, p, &current, now); err != nil {
+		if err := saveParts(ctx, tx, p, &current, now, r.lockPlan); err != nil {
 			return err
 		}
 		if err := tx.Model(&Publication{}).Where(where, p.OrgID, p.ID, true).Updates(map[string]any{

@@ -323,12 +323,11 @@ card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resource
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
      rel="Locks the row for users until it is detached.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
-card("cplan", "providers", 420, 0, 220, "Subscription plan",
-     "subscription_plans, subscription_plan_conditions, subscription_plan_source_deletions",
+card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans, subscription_plan_conditions",
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
      [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
       ("condition_type", "request, tool-call or token count | custom")],
-     rel="Deleted only while unused, else deprecated. A portal's deletions are remembered.")
+     rel="Deleted only while unused, else deprecated.")
 cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area

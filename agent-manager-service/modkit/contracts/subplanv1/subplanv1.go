@@ -27,6 +27,9 @@
 //   - "subscription.plan-subscriptions/v1" (Subscriptions), provided by the subscriptions module: how many
 //     subscriptions are on a plan, which the core reports as the plan's usage and which keep a plan's name,
 //     conditions and expiry from changing.
+//   - "subscription.plan-publications/v1" (Publications), provided by the subscriptions module: how many developer
+//     portal listings, drafts and published, offer a plan. A plan that any of these counts finds in use isn't
+//     deleted (deprecate it instead).
 //
 // Each side looks the other up when it needs it, and carries on without it when that module is off.
 package subplanv1
@@ -53,6 +56,10 @@ var OffersInTx = modkit.Cap[OfferCounterInTx]("subscription.plan-offers-tx/v1")
 
 // Subscriptions is the subscriptions module's capability that counts the subscriptions on a plan.
 var Subscriptions = modkit.Cap[SubscriptionCounter]("subscription.plan-subscriptions/v1")
+
+// Publications is the subscriptions module's capability that counts the developer portal listings, drafts and
+// published, that offer a plan.
+var Publications = modkit.Cap[PublicationCounter]("subscription.plan-publications/v1")
 
 // SubscriptionChanged is the event the subscriptions module (ai-hub) declares and publishes, with a SubscriptionChange,
 // whenever a subscription is created, changed or deleted.
@@ -156,3 +163,7 @@ type OfferCounterInTx func(ctx context.Context, tx *gorm.DB, orgID, handle strin
 // transaction to read in, so a count made while the plan is locked sees what the lock holds still; nil reads on
 // its own.
 type SubscriptionCounter func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error)
+
+// PublicationCounter counts the developer portal listings, drafts and published, that offer the plan with this id.
+// tx is the caller's transaction to read in, as for SubscriptionCounter; nil reads on its own.
+type PublicationCounter func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error)

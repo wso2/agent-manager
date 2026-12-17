@@ -244,13 +244,6 @@ CREATE TABLE subscription_plan_conditions (
     CONSTRAINT ck_subscription_plan_conditions_1 CHECK (LEN(CONCAT(CAST(condition_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63),
     CONSTRAINT ck_subscription_plan_conditions_2 CHECK (LEN(CONCAT(CAST(condition_type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)
 );
-CREATE TABLE subscription_plan_source_deletions (
-    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    handle NVARCHAR(80) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    deleted_at DATETIMEOFFSET(6) NOT NULL,
-    CONSTRAINT pk_subscription_plan_source_deletions PRIMARY KEY (org_id, handle),
-    CONSTRAINT ck_subscription_plan_source_deletions_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)
-);
 CREATE TABLE managed_resources (
     kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     resource_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1698,7 +1691,7 @@ CREATE TABLE schema_migrations (
     applied_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'309fcde483d6d36ad0cfb8490d09cc99bd17bfd900b016e0411bc2b80e5abc75', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'b5dbb21e1ed9688a754d357cef7e1fcc7b13137c74d896febf0ab7b35e5969a1', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'66d6b4dd3ab188e819cc6b96c11daa2d40fa8df98083f3c03cbe793abd581bb2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
