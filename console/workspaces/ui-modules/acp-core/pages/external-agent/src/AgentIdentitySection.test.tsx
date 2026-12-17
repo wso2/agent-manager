@@ -20,9 +20,11 @@ import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentExternalIdentity } from "@agent-management-platform/types";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { AgentIdentitySection } from "./AgentIdentitySection";
 const state = vi.hoisted(() => ({
   options: [] as unknown[],
+  canCreate: true,
   query: {
     data: {
       list: [] as unknown[],
@@ -33,8 +35,12 @@ const state = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
 }));
-vi.mock("react-router-dom", () => ({
+vi.mock("react-router-dom", async (original) => ({
+  ...(await original<typeof import("react-router-dom")>()),
   useParams: () => ({ orgId: "example" }),
+}));
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useIdentityProviderFeatures: () => ({ canCreate: state.canCreate }),
 }));
 vi.mock("@agent-management-platform/api-client", () => ({
   useListIdentityProviders: (_params: unknown, options: unknown) => {
@@ -47,6 +53,7 @@ vi.mock("@agent-management-platform/views", () => ({
     open ? <div>{children}</div> : null,
   DrawerHeader: () => null,
   DrawerContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  returnToState: () => ({ returnTo: "/back" }),
   StateNotice: ({
     title,
     description,
@@ -136,16 +143,26 @@ function Harness({
 }) {
   const [value, onChange] = useState(initial);
   return (
-    <AgentIdentitySection
-      value={value}
-      onChange={onChange}
-      onValidityChange={validity}
-      disabled={disabled}
-    />
+    <MemoryRouter initialEntries={["/org/example/agent-id"]}>
+      <Routes>
+        <Route
+          path="*"
+          element={
+            <AgentIdentitySection
+              value={value}
+              onChange={onChange}
+              onValidityChange={validity}
+              disabled={disabled}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>
   );
 }
 beforeEach(() => {
   state.options = [];
+  state.canCreate = true;
   state.query.isLoading = false;
   state.query.isFetching = false;
   state.query.error = null;
@@ -239,16 +256,34 @@ describe("AgentIdentitySection", () => {
       render(<Harness initial={identity} validity={validity} />);
       expect(validity).toHaveBeenLastCalledWith(false);
       expect(screen.queryByLabelText("oid")).not.toBeInTheDocument();
-      if (["error", "none", "not configured"].includes(mode)) {
+      if (mode === "error") {
         fireEvent.click(screen.getByRole("button", { name: "Retry" }));
         expect(state.query.refetch).toHaveBeenCalledOnce();
       }
+      // Nothing to retry when no provider is configured: the way forward is to add one.
+      if (mode === "none" || mode === "not configured")
+        expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
       if (mode === "none" || mode === "not configured")
         expect(screen.getByText("No identity provider is configured for AgentID")).toBeInTheDocument();
       if (mode === "loading")
         expect(screen.getByLabelText("Loading identity providers")).toBeInTheDocument();
     },
   );
+  it("links to adding an identity provider, and back, when none is configured", () => {
+    state.query.data.list = [];
+    render(<Harness />);
+    expect(screen.getByRole("link", { name: "Add identity provider" })).toHaveAttribute(
+      "href",
+      "/org/example/identity-providers/add",
+    );
+  });
+  it("only points to an administrator when the user cannot add one", () => {
+    state.query.data.list = [];
+    state.canCreate = false;
+    render(<Harness />);
+    expect(screen.queryByRole("link", { name: "Add identity provider" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Ask an administrator/)).toBeInTheDocument();
+  });
   it("guards the value length without a native cap, counting characters", () => {
     render(<Harness initial={identity} />);
     const input = screen.getByLabelText("oid");
@@ -261,12 +296,14 @@ describe("AgentIdentitySection", () => {
   });
   it("respects disabled and shows a server error", () => {
     render(
-      <AgentIdentitySection
-        value={identity}
-        onChange={vi.fn()}
-        disabled
-        error="Another agent already uses this identity"
-      />,
+      <MemoryRouter>
+        <AgentIdentitySection
+          value={identity}
+          onChange={vi.fn()}
+          disabled
+          error="Another agent already uses this identity"
+        />
+      </MemoryRouter>,
     );
     expect(screen.getByLabelText("oid")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Fill from token" })).toBeDisabled();

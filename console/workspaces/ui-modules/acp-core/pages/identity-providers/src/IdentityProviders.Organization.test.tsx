@@ -119,6 +119,19 @@ describe("the identity providers list", () => {
     expect(screen.getByText("Production")).toBeInTheDocument();
   });
 
+  it("warns, before deleting, that an identity provider configured for AgentID is locked while agents use it", async () => {
+    api.list.data = {
+      count: 1,
+      list: [{ ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid"] } }],
+    };
+    renderAt(<IdentityProvidersOrganization />, LIST);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Production" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/configured for AgentID, so it cannot be deleted while agents/),
+    ).toBeInTheDocument();
+  });
+
   it("offers no delete without delete access", () => {
     renderAt(<IdentityProvidersOrganization />, LIST, { identity_provider_delete: false });
     expect(screen.queryByRole("button", { name: "Delete Partner" })).not.toBeInTheDocument();

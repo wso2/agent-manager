@@ -17,14 +17,16 @@
  */
 
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, generatePath, useLocation, useParams } from "react-router-dom";
 import { Alert, Button, CircularProgress, Grid, Stack, Typography } from "@wso2/oxygen-ui";
 import { Info } from "@wso2/oxygen-ui-icons-react";
-import { StateNotice, TextInput } from "@agent-management-platform/views";
+import { StateNotice, TextInput, returnToState } from "@agent-management-platform/views";
+import { useIdentityProviderFeatures } from "@agent-management-platform/feature-management";
 import { useListIdentityProviders } from "@agent-management-platform/api-client";
 import { isAgentIdentityIssuer } from "@agent-management-platform/shared-component";
 import {
   AGENT_IDENTITY_LIMITS,
+  absoluteRouteMap,
   type AgentExternalIdentity,
 } from "@agent-management-platform/types";
 import { FillFromTokenDrawer } from "./FillFromTokenDrawer";
@@ -51,6 +53,8 @@ export function AgentIdentitySection({
   onValidityChange,
 }: AgentIdentitySectionProps) {
   const { orgId } = useParams();
+  const location = useLocation();
+  const { canCreate } = useIdentityProviderFeatures();
   const {
     data,
     isLoading,
@@ -130,8 +134,25 @@ export function AgentIdentitySection({
         compact
         icon={Info}
         title="No identity provider is configured for AgentID"
-        description="Ask an administrator to configure one in the identity provider's settings, then retry."
-        actions={retry}
+        description={
+          canCreate
+            ? "Add an identity provider and tick “Use this identity provider for agent identity”, then come back."
+            : "Ask an administrator to configure one in the identity provider's settings."
+        }
+        actions={
+          canCreate ? (
+            <Button
+              component={Link}
+              variant="contained"
+              to={generatePath(absoluteRouteMap.children.org.children.idps.children.add.path, {
+                orgId: orgId ?? "",
+              })}
+              state={returnToState(location)}
+            >
+              Add identity provider
+            </Button>
+          ) : undefined
+        }
       />
     );
   return (
