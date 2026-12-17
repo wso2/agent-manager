@@ -544,10 +544,10 @@ When one side is down:
 A monitor can tell people when a run goes wrong. Each of its evaluators can have an alert rule: alert when the run's mean score is under a value. Alerts go to the organization's notification channels, the same channels AI Gateway budget warnings use.
 
 - **A mean under its rule.** When a run's mean score for an evaluator is under that evaluator's rule, one notification goes to the monitor's channels. A mean at or over the rule sends nothing, and so does an evaluator that scored nothing in the run. There is no minimum number of scored traces.
-- **A failed run.** A run that ends as `failed` sends one notification with its error, if the monitor has a rule on any evaluator. A run that failed because its monitor was stopped, before or while it ran, sends none. A run no runner started within 30 minutes still sends one: the monitor is on and nothing scores it. The monitor's runs waiting behind it fail with it and send none, so one runner outage sends one notification.
+- **A failed run.** A run that ends as `failed` sends one notification with its error, if the monitor has a rule on any evaluator. A run that failed because its monitor was stopped, before or while it ran, sends none. A run no runner started within 30 minutes still sends one: the monitor is on and nothing scores it. The monitor's runs waiting behind it fail with it and send none, so a runner outage sends a monitor at most one notification each 30 minutes, not one per waiting run.
 - **No rule, no notification.** A monitor with no rule sends nothing, also when it has channels.
 - **Once per run.** Each notification has an ID made from the monitor, the run and the evaluator, and a channel gets an ID once. A report sent again, or taken by two `amp-api` copies at once, alerts once. A rerun is a new run: if it still breaks the rule, it sends a new notification.
-- **As long as it lasts.** A monitor sends one notification per run and evaluator for as long as a mean stays under its rule, and one per waiting run after an outage.
+- **As long as it lasts.** A monitor sends one notification per run and evaluator for as long as a mean stays under its rule, and at most one each 30 minutes while no runner scores its runs.
 
 **Where it is decided.** In `amp-api`, when a [run report](#monitor-runs) arrives. `amp-api` compares each evaluator's mean with its rule and queues the notifications in the same transaction that keeps the report. observability-query decides and sends nothing: its copy of a monitor holds no rule and no channel.
 

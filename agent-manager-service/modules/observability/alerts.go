@@ -191,8 +191,7 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 	return out
 }
 
-// stoppedRun is a run its monitor's stop failed, which is the user's doing, or one failed with an older run no runner
-// started, whose own alert says so; neither raises an alert.
+// stoppedRun is a run failed by its monitor's stop or with an older run that found no runner; neither raises an alert.
 func stoppedRun(rep lastRunRow) bool {
 	if rep.Error == nil {
 		return false

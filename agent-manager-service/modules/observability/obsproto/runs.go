@@ -24,8 +24,7 @@ const (
 	RunFailed  = "failed"
 )
 
-// The errors amp-api raises no alert for: a run its monitor's stop failed, or one failed with an older run no runner
-// started, which alerts itself.
+// The errors amp-api raises no alert for: a stop, or an older run that found no runner and alerts itself.
 const (
 	RunErrorStoppedBeforeStart  = "the monitor was stopped before the run started"
 	RunErrorStoppedWhileRunning = "the monitor was stopped while the run was running"
