@@ -207,6 +207,12 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A gateway sending its model price file: the models it listed and the ones added.
 		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
 		"budget:delete":        {"budgetName": "name"},
+		// A Model's or model endpoint's gateway settings: the placement it changed, and an endpoint's API-key check.
+		"model_gateway:update": {"gateways": "name-list", "placedGateways": "name-list", "removedGateways": "name-list"},
+		"model_gateway:update_endpoint": {
+			"gateways": "name-list", "placedGateways": "name-list", "removedGateways": "name-list",
+			"apiKeyCheck": "flag", "apiKeyCheckChanged": "flag",
+		},
 		// An import: the budgets it created and the ones it updated.
 		"budget:import": {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",

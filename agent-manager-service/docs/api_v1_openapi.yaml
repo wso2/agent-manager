@@ -6129,7 +6129,7 @@ paths:
           description: >-
             The settings clash with another artifact on a gateway; exposure none was asked for while LLM proxies use
             the provider's route (PROVIDER_ROUTE_IN_USE); the change would take the provider off a gateway its Models
-            are placed on (PROVIDER_USED_BY_MODELS)
+            are placed on (LLM_PROVIDER_USED_BY_MODELS, the code a provider delete blocked by Models answers)
           content:
             application/json:
               schema:

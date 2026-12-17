@@ -533,7 +533,7 @@ func writeProviderModelRuleError(w http.ResponseWriter, err error) bool {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest,
 			"The context /openai/v1 is reserved for the default model endpoint", "", "RESERVED_CONTEXT")
 	case errors.Is(err, gwerr.ErrLLMProviderUsedByModels):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_USED_BY_MODELS")
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "LLM_PROVIDER_USED_BY_MODELS")
 	case errors.Is(err, gwerr.ErrLLMProviderExposureInUse):
 		// LLM proxies use the provider's route, so it can't become Models only yet.
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", "PROVIDER_ROUTE_IN_USE")

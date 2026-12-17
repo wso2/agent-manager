@@ -90,9 +90,16 @@ func TestModelRoutesResolveGatewayHandles(t *testing.T) {
 		assert.Equal(t, []string{prod.UUID.String(), dev.UUID.String()}, *got)
 	})
 
-	t.Run("the same placement needs no deploy permission", func(t *testing.T) {
+	t.Run("the same placement needs no deploy permission, and changes no placement", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		got, ok := modelGatewayController(gateways, false).gateways(rec, ctx, "op", []string{"dev"}, []string{"dev"})
+		require.True(t, ok)
+		assert.Nil(t, got, "an echoed list from a caller who can't deploy is dropped, so it can't put back a moved placement")
+	})
+
+	t.Run("the same placement from a caller who can deploy is kept", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		got, ok := modelGatewayController(gateways, true).gateways(rec, ctx, "op", []string{"dev"}, []string{"dev"})
 		require.True(t, ok)
 		assert.Equal(t, []string{dev.UUID.String()}, *got)
 	})

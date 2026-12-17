@@ -134,12 +134,17 @@ func (c *modelController) gateways(w http.ResponseWriter, ctx context.Context, o
 		writeModelGatewayError(w, ctx, op, err)
 		return nil, false
 	}
-	// Only a list that differs from the placement needs the deploy permission.
-	if !sameGateways(resolved, placedIDs) && !c.permissions.Can(ctx, "model_gateway:deploy") {
-		modkit.AuditDetail(ctx, "reason", "missing-deploy-scope")
-		modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(gwperm.ModelGatewayDeploy))
-		httpx.WriteErrorResponse(w, http.StatusForbidden, gwperm.Scope(gwperm.ModelGatewayDeploy)+" is required to change gateways")
-		return nil, false
+	// Only a list that differs from the placement needs the deploy permission. A caller without it that echoes the
+	// placement back changes no placement: its list is dropped, so a placement that moves before the save is not
+	// put back by a caller who could not have moved it.
+	if !c.permissions.Can(ctx, "model_gateway:deploy") {
+		if !sameGateways(resolved, placedIDs) {
+			modkit.AuditDetail(ctx, "reason", "missing-deploy-scope")
+			modkit.AuditDetail(ctx, "missingScope", gwperm.Scope(gwperm.ModelGatewayDeploy))
+			httpx.WriteErrorResponse(w, http.StatusForbidden, gwperm.Scope(gwperm.ModelGatewayDeploy)+" is required to change gateways")
+			return nil, false
+		}
+		return nil, true
 	}
 	return &resolved, true
 }
@@ -257,6 +262,7 @@ func (c *modelController) UpdateModelGatewayConfig(w http.ResponseWriter, r *htt
 		writeModelGatewayError(w, ctx, op, err)
 		return
 	}
+	auditPlacement(ctx, v.Gateways, outcome)
 	httpx.WriteSuccessResponse(w, http.StatusOK, modelGatewayConfig(v, placementWarnings(c, outcome)))
 }
 
@@ -345,7 +351,36 @@ func (c *modelController) UpdateModelEndpointGatewayConfig(w http.ResponseWriter
 		writeModelGatewayError(w, ctx, op, err)
 		return
 	}
+	auditPlacement(ctx, v.Gateways, outcome)
+	if before, after := existing.Endpoint.Gateway, v.Endpoint.Gateway; after != nil &&
+		(before == nil || before.Security.Enabled != after.Security.Enabled) {
+		modkit.AuditDetail(ctx, "apiKeyCheck", after.Security.Enabled)
+		modkit.AuditDetail(ctx, "apiKeyCheckChanged", true)
+	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, modelEndpointGatewayConfig(v, placementWarnings(c, outcome)))
+}
+
+// auditPlacement records a placement change on the request's audit record: the gateways the artifact is on now,
+// and the ones it was put on or taken off. A save that moved nothing records nothing.
+func auditPlacement(ctx context.Context, now []string, outcome *gwsvc.PlacementOutcome) {
+	if outcome == nil {
+		return
+	}
+	var placed, removed []string
+	for _, r := range outcome.Results {
+		switch {
+		case r.Placed && r.Err == nil:
+			placed = append(placed, r.GatewayID)
+		case r.Removed && r.Err == nil:
+			removed = append(removed, r.GatewayID)
+		}
+	}
+	if len(placed) == 0 && len(removed) == 0 {
+		return
+	}
+	modkit.AuditDetail(ctx, "gateways", now)
+	modkit.AuditDetail(ctx, "placedGateways", placed)
+	modkit.AuditDetail(ctx, "removedGateways", removed)
 }
 
 func deref(s *string) string {

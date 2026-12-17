@@ -252,7 +252,11 @@ func (s *ModelDeploymentService) PlaceModel(ctx context.Context, ouID string, mo
 	if err := s.refuseBoundRemoval(ctx, ouID, m.UUID, current, gateways); err != nil {
 		return nil, err
 	}
-	results, err := s.place(ctx, current, gateways,
+	retry, err := s.failedRemovals(ctx, ouID, m.UUID)
+	if err != nil {
+		return nil, err
+	}
+	results, err := s.place(ctx, current, retry, gateways,
 		func(g *gwmodels.Gateway) error { return s.deployModelOn(ctx, ouID, m, g) },
 		func(g uuid.UUID) error { return s.undeployFrom(ctx, modelPlacement(m, ouID, g)) })
 	if slices.ContainsFunc(results, func(r PlacementResult) bool { return r.Removed && r.Err == nil }) {
@@ -282,7 +286,11 @@ func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID st
 	if len(gateways) > 0 && !e.HasGatewayConfig() {
 		return nil, invalidModel("save the model endpoint's gateway config before deploying it")
 	}
-	return s.place(ctx, current, gateways,
+	retry, err := s.failedRemovals(ctx, ouID, e.UUID)
+	if err != nil {
+		return nil, err
+	}
+	return s.place(ctx, current, retry, gateways,
 		func(g *gwmodels.Gateway) error {
 			return s.tx(ctx, func(tx *gorm.DB) error {
 				_, err := s.core.Deploy(ctx, tx, endpointPlacement(e, ouID, g.UUID))
@@ -297,10 +305,27 @@ func (s *ModelDeploymentService) PlaceModelEndpoint(ctx context.Context, ouID st
 		})
 }
 
-// place runs the deploys and undeploys of a placement change. A caller error (4xx) on every requested gateway is
-// returned as the call's error; otherwise per-gateway failures are reported in the results.
+// failedRemovals are the gateways that refused the artifact's last undeploy: a placement that leaves them out sends
+// the undeploy again.
+func (s *ModelDeploymentService) failedRemovals(ctx context.Context, ouID string, artifact uuid.UUID) ([]string, error) {
+	records, err := s.deploymentRepo.StatusRecords(ctx, ouID, artifact)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the placement: %w", err)
+	}
+	var out []string
+	for _, r := range records {
+		if r.StatusDesired == gwmodels.DeploymentStatusUndeployed && r.Status == gwmodels.DeploymentStatusFailed {
+			out = append(out, r.GatewayUUID.String())
+		}
+	}
+	return out, nil
+}
+
+// place runs the deploys and undeploys of a placement change: it undeploys from the current gateways it leaves, and
+// from the retry gateways whose last undeploy failed. A caller error (4xx) on every requested gateway is returned
+// as the call's error; otherwise per-gateway failures are reported in the results.
 func (s *ModelDeploymentService) place(
-	ctx context.Context, current []string, gateways []*gwmodels.Gateway,
+	ctx context.Context, current, retry []string, gateways []*gwmodels.Gateway,
 	deploy func(*gwmodels.Gateway) error, undeploy func(uuid.UUID) error,
 ) ([]PlacementResult, error) {
 	wanted := map[string]bool{}
@@ -326,7 +351,13 @@ func (s *ModelDeploymentService) place(
 	if len(gateways) > 0 && failed == len(gateways) {
 		return results, firstErr
 	}
-	for _, id := range current {
+	leaving := slices.Clone(current)
+	for _, id := range retry {
+		if !was[id] {
+			leaving = append(leaving, id)
+		}
+	}
+	for _, id := range leaving {
 		if wanted[id] {
 			continue
 		}
@@ -431,6 +462,43 @@ func (s *ModelDeploymentService) prerequisites(
 			gwerr.ErrModelNotOnGateway, strings.Join(missing, ", "), gateway.Name)
 	}
 	return providers, nil
+}
+
+// prerequisitesOnAny refuses with the first gateway's error when none of the gateways has what the Model needs. No
+// gateways, or one that has it, is no error.
+func (s *ModelDeploymentService) prerequisitesOnAny(
+	ctx context.Context, ouID string, endpoints []string, providerIDs []uuid.UUID, gateways []*gwmodels.Gateway,
+) error {
+	var first error
+	for _, g := range gateways {
+		_, err := s.prerequisites(ctx, ouID, endpoints, providerIDs, g)
+		if err == nil {
+			return nil
+		}
+		if first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// endpointFreeOnLeaving refuses a placement that takes the endpoint off a gateway where a Model is served on it.
+func (s *ModelDeploymentService) endpointFreeOnLeaving(
+	ctx context.Context, ouID string, e *gwmodels.ModelEndpoint, current []string, chosen []*gwmodels.Gateway,
+) error {
+	kept := make(map[string]bool, len(chosen))
+	for _, g := range chosen {
+		kept[g.UUID.String()] = true
+	}
+	for _, id := range current {
+		if kept[id] {
+			continue
+		}
+		if err := s.endpointFreeOn(ctx, ouID, e, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deployModelOn deploys a Model's current configuration to a gateway. Its endpoints and routed providers must be on

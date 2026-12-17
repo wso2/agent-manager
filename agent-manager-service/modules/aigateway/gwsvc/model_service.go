@@ -224,6 +224,11 @@ func (s *ModelGatewayService) SaveModelGateway(
 		if err := s.deployments.refuseBoundRemoval(ctx, ouID, m.UUID, current, chosen); err != nil {
 			return nil, nil, err
 		}
+		// The placement fails as a whole when no chosen gateway has what the Model needs: refused here, before
+		// the policies are saved. A gateway that lacks it while others have it is reported in the results.
+		if err := s.deployments.prerequisitesOnAny(ctx, ouID, m.Endpoints(), m.ProviderIDs(), chosen); err != nil {
+			return nil, nil, err
+		}
 	}
 	if m.Gateway != nil {
 		cfg.CreatedBy = m.Gateway.CreatedBy
@@ -399,7 +404,13 @@ func (s *ModelGatewayService) SaveEndpointGateway(
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to list placed gateways: %w", err)
 		}
-		if _, err := s.deployments.checkGateways(ouID, *gateways, current); err != nil {
+		chosen, err := s.deployments.checkGateways(ouID, *gateways, current)
+		if err != nil {
+			return nil, nil, err
+		}
+		// A gateway the endpoint leaves must not still run a Model served on it: refused here, before the new
+		// config is saved, so a refused placement changes neither.
+		if err := s.deployments.endpointFreeOnLeaving(ctx, ouID, e, current, chosen); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -630,6 +641,12 @@ func (s *ModelGatewayService) RedeployModelsOf(ctx context.Context, ouID, provid
 		if !m.HasGatewayConfig() || !slices.ContainsFunc(m.Core.Targets, func(t modkit.ModelTarget) bool { return t.ProviderID == providerID }) {
 			continue
 		}
+		// A provider that now checks API keys needs the Model's key before the Model is sent with a reference to it.
+		if s.targetKeys != nil {
+			if err := s.targetKeys.Ensure(ctx, ouID, m); err != nil {
+				return err
+			}
+		}
 		if err := s.redeploy(ctx, gwmodels.KindModel, ouID, m.UUID, "an LLM provider it targets changed"); err != nil {
 			return err
 		}
@@ -707,16 +724,17 @@ func (s *ModelGatewayService) Teardown(ctx context.Context, id string) error {
 	return nil
 }
 
-// RevokeModelKeys revokes the provider keys a deleted Model was issued.
-func (s *ModelGatewayService) RevokeModelKeys(ctx context.Context, ouID string, m modkit.Model) {
+// RevokeModelKeys revokes the provider keys a deleted Model was issued. An error is returned for the event to be
+// retried: what was revoked stays revoked.
+func (s *ModelGatewayService) RevokeModelKeys(ctx context.Context, ouID string, m modkit.Model) error {
 	if s.targetKeys == nil {
-		return
+		return nil
 	}
 	id, err := uuid.Parse(m.ID)
 	if err != nil {
-		return
+		return nil
 	}
-	s.targetKeys.Revoke(ctx, ouID, &gwmodels.Model{UUID: id, OrgID: ouID, Core: m}, nil)
+	return s.targetKeys.Revoke(ctx, ouID, &gwmodels.Model{UUID: id, OrgID: ouID, Core: m}, nil)
 }
 
 // SetBindingLookup sets how the agent model configurations bound to Models are found.
