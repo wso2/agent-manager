@@ -12810,7 +12810,7 @@ paths:
         "403":
           $ref: "#/components/responses/ObservabilityForbidden"
         "409":
-          description: The organization already connected a plane
+          description: The organization already connected a plane, or is on another organization's plane
           content:
             application/json:
               schema:
@@ -20693,7 +20693,7 @@ components:
           description: The ID of the plane's credential. Only the organization that connected the plane sees it.
         connectedBy:
           type: string
-          description: The user who connected the plane.
+          description: The user who connected the plane. Only the organization that connected the plane sees it.
         connectedAt:
           type: string
           format: date-time

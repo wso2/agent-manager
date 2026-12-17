@@ -6972,7 +6972,7 @@ type ObservabilityPlane struct {
 	Connected   bool      `json:"connected"`
 	ConnectedAt time.Time `json:"connectedAt"`
 
-	// ConnectedBy The user who connected the plane.
+	// ConnectedBy The user who connected the plane. Only the organization that connected the plane sees it.
 	ConnectedBy *string `json:"connectedBy,omitempty"`
 
 	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.

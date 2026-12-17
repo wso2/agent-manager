@@ -255,8 +255,15 @@ describe("ObservabilityPlane", () => {
   it("gives a member Leave, confirmed, and none of the owner's actions", async () => {
     state.scopes = ADMIN;
     state.setup = { plane: "own" };
-    state.plane = plane({ owner: false, organizations: undefined, credentialId: undefined });
+    state.plane = plane({
+      owner: false,
+      organizations: undefined,
+      credentialId: undefined,
+      connectedBy: undefined,
+    });
     render(page());
+    expect(screen.queryByText("Connected by")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Unknown/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add an organization" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New credential" })).not.toBeInTheDocument();
     expect(await confirmVia("Leave", "Leave")).toContain("goes back to the shared plane");
