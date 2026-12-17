@@ -131,7 +131,17 @@ test.describe('A2A agent listing', () => {
       data: { url: cardUrl },
     });
     expect(src.status(), await src.text()).toBeLessThan(300);
-    const proxy = await api.ctx.put(`${hub}/agents/${agentName}/a2a-proxy${q()}`, { data: {} });
+    const proxy = await api.ctx.post(`${hub}/a2a-proxies`, {
+      data: {
+        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        kind: 'A2aProxy',
+        metadata: {
+          name: agentName,
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+        },
+        spec: { agent: agentName },
+      },
+    });
     expect(proxy.status(), await proxy.text()).toBeLessThan(300);
     await expect
       .poll(async () => (await api.get(`${hub}/agents/${agentName}/publications${q()}`)).body?.cardStatus, {
