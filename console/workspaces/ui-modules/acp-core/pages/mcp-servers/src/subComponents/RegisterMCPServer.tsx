@@ -389,6 +389,7 @@ export function RegisterMCPServer() {
               orgId={orgId}
               serverName={name}
               onChange={panelChange[panel.moduleName]}
+              busy={registering}
             />
           );
         })}

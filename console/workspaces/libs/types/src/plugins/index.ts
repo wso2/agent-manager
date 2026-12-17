@@ -384,6 +384,8 @@ export interface MCPServerRegisterPanelProps {
   serverName: string;
   /** Called with the panel's step, or null when it has nothing to run. */
   onChange: (extension: MCPServerRegisterExtension | null) => void;
+  /** Registering is in progress; the panel locks its fields so they match what is sent. */
+  busy?: boolean;
 }
 
 /**

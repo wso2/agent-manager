@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useCreateMCPProxy,
   useListAllMCPProxies,
@@ -29,10 +29,13 @@ import {
 } from "@agent-management-platform/types";
 import { TextInput } from "@agent-management-platform/views";
 import {
+  Alert,
   alpha,
   Box,
+  Button,
   Card,
   CardContent,
+  CircularProgress,
   Divider,
   IconButton,
   Stack,
@@ -64,7 +67,8 @@ export function proxyIdentity(serverName: string, taken: Set<string>) {
   if (!taken.has(base)) return { name, id: base };
   for (let n = 1; ; n++) {
     const suffix = n === 1 ? "proxy" : `proxy-${n}`;
-    const id = `${base.slice(0, MAX_HANDLE_LENGTH - suffix.length - 1)}-${suffix}`;
+    const prefix = base.slice(0, MAX_HANDLE_LENGTH - suffix.length - 1).replace(/-+$/, "");
+    const id = `${prefix}-${suffix}`;
     if (!taken.has(id)) return { name: n === 1 ? `${name} Proxy` : `${name} Proxy ${n}`, id };
   }
 }
@@ -83,6 +87,7 @@ export function RouteThroughGatewayPanel({
   orgId,
   serverName,
   onChange,
+  busy = false,
 }: MCPServerRegisterPanelProps) {
   const [enabled, setEnabled] = useState(false);
   // The proxy's display name: the server's until the user renames it.
@@ -92,17 +97,20 @@ export function RouteThroughGatewayPanel({
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const { data: environments = [] } = useListEnvironments({ orgName: orgId });
-  const { data: proxies } = useListAllMCPProxies({ orgName: enabled ? orgId : "" });
-  const createProxy = useCreateMCPProxy();
+  const {
+    data: proxies,
+    isSuccess: proxiesLoaded,
+    isError: proxiesFailed,
+    refetch: refetchProxies,
+  } = useListAllMCPProxies({ orgName: enabled ? orgId : "" });
+  // mutateAsync is stable across renders, unlike the mutation object.
+  const { mutateAsync: createProxy } = useCreateMCPProxy();
 
   const proxyName = (customName ?? serverName).trim();
   const proxyHandle = toHandle(proxyName);
 
-  // afterRegister reads the latest values, so the page needn't re-subscribe on every edit.
-  const latest = useRef({ endpoints, proxies, createProxy, orgId, proxyName });
-  latest.current = { endpoints, proxies, createProxy, orgId, proxyName };
-
   const ready =
+    proxiesLoaded &&
     Boolean(proxyHandle) &&
     nameDraft === null &&
     endpoints.length > 0 &&
@@ -115,16 +123,10 @@ export function RouteThroughGatewayPanel({
     }
     onChange({
       ready,
+      // Captures this configuration: the page keeps the one offered when Register was clicked.
       afterRegister: async (server) => {
-        const {
-          endpoints: drafts,
-          proxies: list,
-          createProxy: create,
-          orgId: org,
-          proxyName: wanted,
-        } = latest.current;
-        const taken = new Set((list?.list ?? []).flatMap((p) => (p.id ? [p.id] : [])));
-        const { name, id } = proxyIdentity(wanted || server.name, taken);
+        const taken = new Set((proxies?.list ?? []).flatMap((p) => (p.id ? [p.id] : [])));
+        const { name, id } = proxyIdentity(proxyName || server.name, taken);
         const usedHandles = new Set<string>();
         const body: MCPProxy = {
           id,
@@ -132,12 +134,12 @@ export function RouteThroughGatewayPanel({
           version: proxyVersion(server.version),
           context: `/default/${id}`,
           mcpServer: server.id,
-          endpoints: drafts.map((d, i) => draftToEndpoint(d, i, undefined, usedHandles)),
+          endpoints: endpoints.map((d, i) => draftToEndpoint(d, i, undefined, usedHandles)),
         };
-        await create.mutateAsync({ params: { orgName: org }, body });
+        await createProxy({ params: { orgName: orgId }, body });
       },
     });
-  }, [enabled, ready, onChange]);
+  }, [enabled, ready, onChange, proxies, proxyName, endpoints, createProxy, orgId]);
 
   useEffect(() => () => onChange(null), [onChange]);
 
@@ -182,6 +184,7 @@ export function RouteThroughGatewayPanel({
             </Typography>
           </Box>
           <Switch
+            disabled={busy}
             checked={enabled}
             onChange={(_, on) => setEnabled(on)}
             id="route-through-gateway"
@@ -220,6 +223,7 @@ export function RouteThroughGatewayPanel({
                           size="small"
                           color="primary"
                           aria-label="Edit MCP proxy name"
+                          disabled={busy}
                           onClick={() => setNameDraft(proxyName)}
                         >
                           <Pencil size={16} />
@@ -251,7 +255,7 @@ export function RouteThroughGatewayPanel({
                         <IconButton
                           color="primary"
                           aria-label="Save MCP proxy name"
-                          disabled={!toHandle(nameDraft)}
+                          disabled={busy || !toHandle(nameDraft)}
                           onClick={saveName}
                         >
                           <Check size={18} />
@@ -269,6 +273,27 @@ export function RouteThroughGatewayPanel({
                       </>
                     )}
                   </Typography>
+                  {proxiesFailed ? (
+                    <Alert
+                      severity="error"
+                      action={
+                        <Button color="inherit" size="small" onClick={() => void refetchProxies()}>
+                          Retry
+                        </Button>
+                      }
+                    >
+                      Couldn&apos;t check existing MCP proxies, so the name can&apos;t be confirmed.
+                    </Alert>
+                  ) : (
+                    !proxiesLoaded && (
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <CircularProgress size={12} />
+                        <Typography variant="caption" color="text.secondary">
+                          Checking existing MCP proxies…
+                        </Typography>
+                      </Stack>
+                    )
+                  )}
                 </Stack>
               </CardContent>
             </Card>
@@ -289,6 +314,7 @@ export function RouteThroughGatewayPanel({
                 editingId={editingId}
                 onEditingIdChange={setEditingId}
                 emptyStateText="No endpoints added yet."
+                disabled={busy}
               />
             </Stack>
           </Stack>
