@@ -17,6 +17,7 @@
 package query
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -108,6 +109,12 @@ func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse
 	return out
 }
 
+// mayReadTotals reports whether the request's token may read runs' totals: their means are scores.
+func mayReadTotals(ctx context.Context) bool {
+	g, _ := ctx.Value(grantKey{}).(tokenGrant)
+	return g.has(readTraces.scope) && g.has(readScores.scope)
+}
+
 // totalsOf is the totals of an organization's runs, by run.
 func totalsOf(db *gorm.DB, orgID string, runIDs []string) (map[string][]runTotalRow, error) {
 	return runTotals(db.Where("org_id = ?", orgID), runIDs)
@@ -191,10 +198,13 @@ func (h runRoutes) list(w http.ResponseWriter, r *http.Request) {
 	for i, row := range rows {
 		ids[i] = row.ID
 	}
-	totals, err := totalsOf(db, mon.OrgID, ids)
-	if err != nil {
-		h.fail(w, r, "listing runs", err)
-		return
+	totals := map[string][]runTotalRow{}
+	if mayReadTotals(r.Context()) {
+		var err error
+		if totals, err = totalsOf(db, mon.OrgID, ids); err != nil {
+			h.fail(w, r, "listing runs", err)
+			return
+		}
 	}
 	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total)}
 	for _, row := range rows {
@@ -222,10 +232,13 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "run not found")
 		return
 	}
-	totals, err := totalsOf(db, mon.OrgID, []string{id})
-	if err != nil {
-		h.fail(w, r, "reading the run", err)
-		return
+	totals := map[string][]runTotalRow{}
+	if mayReadTotals(r.Context()) {
+		var err error
+		if totals, err = totalsOf(db, mon.OrgID, []string{id}); err != nil {
+			h.fail(w, r, "reading the run", err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
 }

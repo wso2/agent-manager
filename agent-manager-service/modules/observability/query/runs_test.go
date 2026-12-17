@@ -167,13 +167,47 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	require.Equal(t, run, mine.Runs[0].ID)
 }
 
+// TestRunTotalsNeedScoreAndTraceRead: a run's totals show only to a token that may also read scores and traces; any
+// other token that may read monitors gets the run without them.
+func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
+	db := planeDB(t)
+	srv, core := runServer(t, db)
+	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
+	run := addRun(t, db, mon, testNow.Add(-time.Hour))
+	mean := 500_000
+	require.NoError(t, db.Create(&runTotalRow{
+		OrgID: orgOne, RunID: run, DisplayName: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
+		Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &mean,
+	}).Error)
+	paths := runPaths(mon, run)
+	for _, c := range []struct {
+		name   string
+		scopes []string
+		totals bool
+	}{
+		{"monitor read only", []string{obsproto.UserMonitorReadScope}, false},
+		{"no trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserScoresScope}, false},
+		{"no score read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope}, false},
+		{"score and trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope, obsproto.UserScoresScope}, true},
+	} {
+		token := tokenWith(t, core, orgOne, c.scopes...)
+		list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
+		require.Len(t, list.Runs, 1, c.name)
+		one := decode[RunResponse](t, send(srv, http.MethodGet, paths["get"][1], token), http.StatusOK)
+		for _, got := range []RunResponse{list.Runs[0], one} {
+			require.Equal(t, run, got.ID, c.name)
+			require.Equal(t, c.totals, len(got.Scores) == 1, "%s: %+v", c.name, got.Scores)
+		}
+	}
+}
+
 // TestRerunMakesANewRunOverTheSameWindow: a rerun adds a pending run with the first run's window and evaluators, even
 // after the monitor's evaluators changed; the sixth run waiting is refused.
 func TestRerunMakesANewRunOverTheSameWindow(t *testing.T) { eachDB(t, rerunMakesANewRun) }
 
 func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	srv, core := runServer(t, db)
-	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
+	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope, obsproto.UserTracesScope, obsproto.UserScoresScope)
 	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
 	first := addRun(t, db, mon, testNow.Add(-time.Hour))
 	done, half, most := testNow.Add(-30*time.Minute), 500_000, 875_000

@@ -1401,7 +1401,7 @@ components:
         scores:
           type: array
           maxItems: 50
-          description: The run's totals for each evaluator, once it has them
+          description: The run's totals for each evaluator, once it has them; left out for a token without `amp:observability:score:read` and `amp:observability:trace:read`.
           items:
             $ref: "#/components/schemas/ScoreSummary"
 
