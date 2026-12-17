@@ -103,7 +103,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	// Scores are kept as long as the store keeps their traces.
+	// Scores are kept as long as the store keeps their traces, and runs at least as long.
 	var retention time.Duration
 	if b.Retention != nil {
 		if retention, err = b.Retention(config); err != nil {
@@ -217,7 +217,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
 	go channel.Run(ctx)
-	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).ExpireScores(retention).Run(ctx) })
+	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).ExpireOld(retention).Run(ctx) })
 	scheduling.Go(func() { runReports.Run(ctx) })
 	scheduling.Go(func() { worker.Run(ctx) })
 	go runners.Sweep(ctx)

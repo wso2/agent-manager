@@ -41,15 +41,17 @@ const (
 	minMaxWindow = 24 * time.Hour
 	// safetyShare is the share of a future monitor's interval its window ends before now, so spans that arrive late are in it.
 	safetyShare = 0.05
-	// scoreExpiryEvery is how often the scheduler deletes the scores whose traces expired.
-	scoreExpiryEvery = time.Hour
+	// expiryEvery is how often the scheduler deletes expired scores and old runs.
+	expiryEvery = time.Hour
+	// runRetention is how long an ended run and its totals are kept, unless the traces are kept longer.
+	runRetention = 400 * 24 * time.Hour
 )
 
 // errNotDue is a monitor that was stopped, started, changed or scheduled since the tick read it.
 var errNotDue = errors.New("the monitor is no longer due")
 
 // Scheduler adds a pending run for each due monitor of the plane's copy, ends runs whose lease or deadline passed,
-// and once an hour deletes the scores whose traces expired. It needs no amp-api. Of several observability-query
+// and once an hour deletes the scores whose traces expired and old runs. It needs no amp-api. Of several observability-query
 // copies on one database, the one holding the scheduler lock does it.
 type Scheduler struct {
 	db    *gorm.DB
@@ -59,9 +61,9 @@ type Scheduler struct {
 	log   *slog.Logger
 	owner string
 	now   func() time.Time
-	// retention is how long the trace store keeps traces, and the score table their scores; zero keeps them.
+	// retention is how long the trace store keeps traces, and the score table their scores; zero keeps them, and the runs.
 	retention time.Duration
-	// expiredAt is when this scheduler last deleted expired scores.
+	// expiredAt is when this scheduler last deleted expired scores and old runs.
 	expiredAt time.Time
 }
 
@@ -70,8 +72,9 @@ func NewScheduler(db *gorm.DB, off func() bool, log *slog.Logger) *Scheduler {
 	return &Scheduler{db: db, queue: runQueue{db: db, now: dbx.Now}, off: off, log: log, owner: "query-" + uuid.NewString(), now: dbx.Now}
 }
 
-// ExpireScores has the scheduler delete, once an hour, the scores of traces that started more than retention ago.
-func (s *Scheduler) ExpireScores(retention time.Duration) *Scheduler {
+// ExpireOld has the scheduler delete, once an hour, the scores of traces that started more than retention ago, and
+// the ended runs amp-api confirmed that were made more than runRetention ago, or retention if longer.
+func (s *Scheduler) ExpireOld(retention time.Duration) *Scheduler {
 	s.retention = retention
 	return s
 }
@@ -102,7 +105,7 @@ func (s *Scheduler) unlock(ctx context.Context) {
 	}
 }
 
-// Tick ends expired runs, makes the due ones now and, once an hour, deletes expired scores, if this
+// Tick ends expired runs, makes the due ones now and, once an hour, deletes expired scores and old runs, if this
 // observability-query holds the scheduler lock; Run calls it every minute.
 func (s *Scheduler) Tick(ctx context.Context) error {
 	if s.off() {
@@ -116,24 +119,29 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 	if err := s.queue.expire(ctx, now); err != nil {
 		return err
 	}
-	if err := s.expireScores(ctx, now); err != nil {
+	if err := s.expireOld(ctx, now); err != nil {
 		return err
 	}
 	return s.schedule(ctx, now)
 }
 
-// expireScores deletes the scores whose traces started more than the retention before now, at most once an hour.
-func (s *Scheduler) expireScores(ctx context.Context, now time.Time) error {
-	if s.retention <= 0 || now.Sub(s.expiredAt) < scoreExpiryEvery {
+// expireOld deletes the scores whose traces started more than the retention before now, and the old runs with their
+// totals, at most once an hour.
+func (s *Scheduler) expireOld(ctx context.Context, now time.Time) error {
+	if s.retention <= 0 || now.Sub(s.expiredAt) < expiryEvery {
 		return nil
 	}
-	n, err := expireScores(ctx, s.db, now.Add(-s.retention))
+	scores, err := expireScores(ctx, s.db, now.Add(-s.retention))
+	if err != nil {
+		return err
+	}
+	runs, err := expireRuns(ctx, s.db, now.Add(-max(runRetention, s.retention)))
 	if err != nil {
 		return err
 	}
 	s.expiredAt = now
-	if n > 0 {
-		s.log.InfoContext(ctx, "observability-query: deleted the scores of expired traces", "scores", n)
+	if scores > 0 || runs > 0 {
+		s.log.InfoContext(ctx, "observability-query: deleted the scores of expired traces and old runs", "scores", scores, "runs", runs)
 	}
 	return nil
 }

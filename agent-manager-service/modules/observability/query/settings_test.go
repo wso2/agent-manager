@@ -549,3 +549,36 @@ func twoPlanesOnOneDatabase(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, int64(12), stored())
 	assert.Zero(t, a.resyncs.Load()+b.resyncs.Load(), "no change failed")
 }
+
+// TestChangeLeftToABrokenCopyComesWithTheNextCopy: a change at or before a full copy in progress is skipped, so it is
+// confirmed; when that copy breaks, the stored number stays below the change and the next full copy brings it.
+func TestChangeLeftToABrokenCopyComesWithTheNextCopy(t *testing.T) { eachDB(t, changeLeftToBrokenCopy) }
+
+func changeLeftToBrokenCopy(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	ts := newTestSettings(t, db)
+	stored := func() int64 {
+		t.Helper()
+		var state copyStateRow
+		require.NoError(t, db.Take(&state).Error)
+		return state.Seq
+	}
+	m := futureMonitor(orgOne, 60)
+	stopped := m
+	stopped.Started = false
+	require.NoError(t, ts.copy(t, 1, obsproto.Settings{Monitors: []obsproto.Monitor{m}}))
+
+	require.NoError(t, ts.BeginCopy(ctx, 5))
+	require.NoError(t, ts.change(t, 3, monitorChange(stopped)), "a stop from the earlier connection is left to the copy read at 5")
+	raw, err := json.Marshal(obsproto.Settings{Monitors: []obsproto.Monitor{stopped}})
+	require.NoError(t, err)
+	require.NoError(t, ts.CopyPiece(ctx, raw), "the organization's first piece, not yet whole")
+	// The connection drops here, before the copy ends.
+	assert.True(t, ts.monitor(t, m.ID).Started, "nothing of the broken copy was kept")
+	assert.Equal(t, int64(1), stored(), "the stored number is still below the stop")
+
+	require.NoError(t, ts.copy(t, 5, obsproto.Settings{Monitors: []obsproto.Monitor{stopped}}), "the next connection's full copy is kept")
+	assert.False(t, ts.monitor(t, m.ID).Started, "the monitor ends stopped")
+	assert.Equal(t, int64(5), stored())
+	assert.Zero(t, ts.resyncs.Load(), "no change failed")
+}

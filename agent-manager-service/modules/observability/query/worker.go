@@ -103,6 +103,8 @@ type RunWorker struct {
 	now func() time.Time
 	// starting counts the runs taken that have no batch ready yet.
 	starting atomic.Int32
+	// pastRuns counts the past monitors' runs in hand.
+	pastRuns atomic.Int32
 	// idle, keepEvery and saveWaits are settable in tests.
 	idle      time.Duration
 	keepEvery time.Duration
@@ -151,23 +153,30 @@ func (w *RunWorker) Run(ctx context.Context) {
 		}
 		working.Go(func() {
 			defer func() { <-slots }()
+			if run.Past {
+				defer w.pastRuns.Add(-1)
+			}
 			w.work(ctx, *run)
 		})
 	}
 }
 
-// take takes the next waiting run, when a runner waits for work and amp-api doesn't refuse this plane; nil when none.
+// take takes the next waiting run, when a runner waits for work and amp-api doesn't refuse this plane; a past
+// monitor's run only while fewer than maxPastRuns are in hand. nil when none.
 func (w *RunWorker) take(ctx context.Context) *runRow {
 	// A runner that waits is first given the batch of a run already taken.
 	if w.off() || w.runners.idle() <= int(w.starting.Load()) {
 		return nil
 	}
-	run, err := w.queue.claim(ctx)
+	run, err := w.queue.claim(ctx, w.pastRuns.Load() < maxPastRuns)
 	if err != nil && ctx.Err() == nil {
 		w.log.ErrorContext(ctx, "observability-query: taking a run failed", "error", err)
 	}
 	if run != nil {
 		w.starting.Add(1)
+		if run.Past {
+			w.pastRuns.Add(1)
+		}
 	}
 	return run
 }
@@ -182,6 +191,8 @@ type runWork struct {
 	// judge is the judge connection, when an evaluator needs one; key is its key, never written anywhere.
 	judge *runnerJudge
 	key   string
+	// customCode says an evaluator runs custom code, which a runner may have turned off.
+	customCode bool
 	// outcomes is how each of the run's batches ended; it holds as many as are out at once, so a send never waits.
 	outcomes chan outcome
 }
@@ -277,6 +288,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 			return nil, runFailure(fmt.Sprintf("the evaluator %q has no known level", ev.Identifier))
 		}
 		names[e.Name] = true
+		rw.customCode = rw.customCode || (!e.Builtin && e.Kind != kindLLMJudge)
 		if e.Kind == kindLLMJudge {
 			if rw.judge == nil {
 				conn, err := w.settings.Judge(ctx, run.OrgID)
@@ -329,7 +341,7 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 
 	tally := newRunTally(rw)
 	// The deadline counts from the run's first start, which claim sets.
-	workCtx, cancel := context.WithDeadline(runCtx, run.StartedAt.Add(runDeadline-reportMargin))
+	workCtx, cancel := context.WithDeadline(runCtx, run.StartedAt.Add(run.timeToRun()-reportMargin))
 	err = w.score(workCtx, rw, tally, started, log)
 	if err != nil && workCtx.Err() != nil {
 		switch {

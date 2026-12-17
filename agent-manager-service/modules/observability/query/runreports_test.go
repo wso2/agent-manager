@@ -87,7 +87,7 @@ func runReportWaits(t *testing.T, db *gorm.DB) {
 	require.NoError(t, reports.Send(ctx))
 	require.Empty(t, api.got, "no run has ended")
 
-	run, err := q.claim(ctx)
+	run, err := q.claim(ctx, true)
 	require.NoError(t, err)
 	require.Equal(t, scored, run.ID)
 	mean := 750_000
