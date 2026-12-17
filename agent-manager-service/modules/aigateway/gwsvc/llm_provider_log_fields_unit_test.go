@@ -27,12 +27,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
-	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
 // splitOrg carries a line break, so a log line built from it unchanged would read as two entries.
@@ -169,7 +170,7 @@ func TestLLMProviderServiceUpdateCatalogStatus_MissingProviderLogsCleanIDs(t *te
 			repo := &gwrepomocks.LLMProviderRepositoryMock{
 				GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return nil, tc.repoErr },
 			}
-			svc := &LLMProviderService{db: db.GetDB(), providerRepo: repo}
+			svc := &LLMProviderService{db: memoryDB(t), providerRepo: repo}
 
 			_, err := svc.UpdateCatalogStatus(context.Background(), uuid.NewString(), splitOrg, true)
 
@@ -231,4 +232,15 @@ func TestDeployLLMProvider_FailuresLogCleanIDs(t *testing.T) {
 		require.ErrorContains(t, err, "failed to create deployment")
 		requireLogged(t, buf, "LLMProviderDeploymentService.DeployLLMProvider: failed to deploy", "providerID")
 	})
+}
+
+// memoryDB opens a private in-memory SQLite database, so code that only needs to open a transaction runs without a server.
+func memoryDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	g, err := gorm.Open(sqlitedialect.Open("file:"+t.Name()+"?mode=memory"), &gorm.Config{Logger: logger.Discard})
+	require.NoError(t, err)
+	sqlDB, err := g.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return g
 }
