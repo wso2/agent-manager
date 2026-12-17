@@ -814,7 +814,7 @@ func TestShadowScannerReclaimedTaskStopsTheOlderRun(t *testing.T) {
 	conn := shadowTestConnection(t, "reclaimed")
 	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, ConnectionIDs: []string{conn.ID.String()}}
 	h := newShadowScannerHarness(scan, conn)
-	olderRunning := make(chan struct{})
+	olderRunning, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	var olderCause error
 	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
@@ -827,8 +827,10 @@ func TestShadowScannerReclaimedTaskStopsTheOlderRun(t *testing.T) {
 					olderCause = context.Cause(ctx)
 				case <-time.After(5 * time.Second):
 				}
+				<-release
 				return &sa.Result{}
 			}
+			<-release
 			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
 		},
 	}}
@@ -844,6 +846,7 @@ func TestShadowScannerReclaimedTaskStopsTheOlderRun(t *testing.T) {
 	<-olderRunning
 	s.start(ctx, &newer)
 	assert.Equal(t, 2, s.runningCount(), "both runs hold a slot until they end")
+	close(release)
 	s.tasks.Wait()
 
 	require.ErrorIs(t, olderCause, errShadowScanCancelled, "the older run stops when its task is taken over")
