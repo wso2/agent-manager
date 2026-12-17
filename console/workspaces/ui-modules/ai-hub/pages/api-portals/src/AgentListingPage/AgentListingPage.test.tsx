@@ -876,7 +876,25 @@ describe("AgentListingPage", () => {
       expect(state.save.mock.calls[1][0].body.cardUrl).toBe(current);
     });
 
-    it("sends the agent's current card URL when a new draft is made from the live listing", async () => {
+    it("keeps the published card URL with the published card, until the current card is loaded", async () => {
+      const current = "https://gw.example.com/a2a/triage-v2/.well-known/agent-card.json";
+      state.agentNow = { ...state.agentNow, cardUrl: current };
+      state.live = published;
+      state.liveCard = { name: "Invoice triage", version: "1.0.0-published" };
+      renderPage();
+      fireEvent.click(button("Draft"));
+      openTab("Details");
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
+      expect(state.save.mock.calls[0][0].body.cardUrl).toBe(gatewayCardUrl);
+      fireEvent.click(button("Load the current Agent Card"));
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));
+      expect(state.save.mock.calls[1][0].body.cardUrl).toBe(current);
+    });
+
+    it("takes the agent's current card URL for a new draft when only the URL changed", async () => {
       const current = "https://gw.example.com/a2a/triage-v2/.well-known/agent-card.json";
       state.agentNow = { ...state.agentNow, cardUrl: current };
       state.live = published;
