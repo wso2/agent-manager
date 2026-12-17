@@ -4,9 +4,9 @@ import { expect, test } from '../support/fixtures';
 
 // Subscription plans are core resources, there whichever modules are on. An MCP proxy (the AI
 // Gateway's) offers them on its Subscription Plans tab, with or without the AI Hub module. A plan
-// is never removed, only deprecated: it
-// stays, read only, for the subscriptions on it, so these journeys leave their
-// plans behind, deprecated.
+// is deleted only while nothing uses it, and can't be while that can't be checked (a module off);
+// otherwise it is deprecated, and stays, read only, for the subscriptions on it. So these journeys
+// delete their plans, or leave them behind, deprecated.
 test.describe.serial('Subscription plans', () => {
   const plan = uniqueName('plan');
   const retired = uniqueName('plan');
@@ -18,7 +18,11 @@ test.describe.serial('Subscription plans', () => {
     // The proxy fronts a server of the same handle, which can go only after it.
     await api.delete(`/api/v1/mcp-proxies/${proxy}`);
     await api.delete(`/api/v1/mcp-servers/${proxy}`);
-    for (const handle of [plan, retired, other]) await api.delete(`${api.plans}/${handle}`);
+    for (const handle of [plan, retired, other]) {
+      if ((await api.delete(`${api.plans}/${handle}`)) === 409) {
+        await api.post(`${api.plans}/deprecate`, { id: handle });
+      }
+    }
   });
 
   test('create a plan with a tool-call limit', async ({ page, api }) => {
@@ -78,7 +82,7 @@ test.describe.serial('Subscription plans', () => {
     const target = await api.activeGateway();
     test.skip(!target, 'no active gateway serves the default environment');
     await api.createPlan(retired, { displayName: retired });
-    expect(await api.delete(`${api.plans}/${retired}`)).toBe(200);
+    expect((await api.post(`${api.plans}/deprecate`, { id: retired })).status).toBe(200);
     await api.createMcpProxy(proxy, target!, [plan]);
     proxyCreated = true;
 
