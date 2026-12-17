@@ -364,6 +364,7 @@ func TestMCPProxyDelete_CleansThunderResourceServers(t *testing.T) {
 		resolver:          resolver,
 		logger:            discardLogger(),
 		tx:                inlineTx,
+		secrets:           gwtest.NewSecrets(),
 	}
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy")
@@ -411,6 +412,7 @@ func TestMCPProxyDelete_CleanupSurvivesResolverError(t *testing.T) {
 		resolver:          resolver,
 		logger:            discardLogger(),
 		tx:                inlineTx,
+		secrets:           gwtest.NewSecrets(),
 	}
 
 	err := svc.Delete(context.Background(), "org-uuid", "gh-proxy")
@@ -1058,10 +1060,12 @@ func TestMCPCreate_PrivateUpstreamOnManagedGatewayStillRejected(t *testing.T) {
 	managed.OUID = "org1"
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
 	svc.coreAPI = mcpServerCore(modkit.MCPServer{ID: uuid.NewString(), Handle: "weather", Upstream: modkit.Upstream{URL: privateMCPUpstream}})
+	svc.repo = &gwrepomocks.MCPProxyRepositoryMock{
+		ExistsForServerFunc: func(context.Context, string, string) (bool, error) { return false, nil },
+	}
 
 	_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{
-		ID: "weather", Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"),
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(managed.Name)},
+		ID: "weather", Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"), Gateways: []string{managed.Name},
 	})
 
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
@@ -1073,10 +1077,9 @@ func TestMCPCreate_NeedsAKnownMCPServer(t *testing.T) {
 	managed.OUID = "org1"
 	svc := placementService(gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{managed}), nil)
 	svc.coreAPI = mcpServerCore()
-	for name, server := range map[string]*string{"none": nil, "blank": strPtr(" "), "unknown": strPtr("ghost")} {
+	for name, server := range map[string]*string{"none": nil, "blank": strPtr(" "), "unknown": strPtr("weather")} {
 		_, err := svc.Create(context.Background(), "org1", "user", &gwmodels.MCPProxyDTO{
-			ID: "weather", Name: "Weather", Version: "v1.0", McpServer: server,
-			Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(managed.Name)},
+			ID: "weather", Name: "Weather", Version: "v1.0", McpServer: server, Gateways: []string{managed.Name},
 		})
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput, name)
 	}

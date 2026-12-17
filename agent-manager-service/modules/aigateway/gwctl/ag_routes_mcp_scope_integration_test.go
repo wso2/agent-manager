@@ -36,8 +36,7 @@ func agCreateToolProxy(t *testing.T, a *routeAPI, handle string, identity bool, 
 	agCreateServer(t, a, handle, tools...)
 	body := agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))
 	if identity {
-		ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
-		ep["security"] = map[string]any{"enabled": true, "identity": map[string]any{"enabled": true}}
+		body["spec"].(map[string]any)["security"] = map[string]any{"enabled": true, "identity": map[string]any{"enabled": true}}
 	}
 	expect(t, a.do(http.MethodPost, "/mcp-proxies", body), http.StatusCreated)
 }

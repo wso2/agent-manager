@@ -41,7 +41,8 @@ import (
 // the module still uses, the environment's and the LLM provider template's
 // remove the module's rows of them, the LLM provider's refuse while LLM
 // proxies or budgets use it and otherwise record the teardown that drops it
-// from its gateways, the MCP server's refuse while MCP proxies front it, and
+// from its gateways, the MCP server's refuse while agents use its proxy (the
+// mcp_server.deleted handler then deletes the proxy), and
 // the notification channel's refuse while budgets send warnings to it.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
@@ -86,15 +87,14 @@ func (module) DeleteHooks(h modkit.Hooks) {
 		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
 	})
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		return refuseServerInUse(h.DB().WithContext(ctx), req)
+		return refuseServerProxyInUse(h.DB().WithContext(ctx), req)
 	})
 	h.OnDelete(modkit.ResourceEventDestination, modkit.Validate, channelInUse(h.DB))
-	// Checked again in the delete's transaction: a proxy may have been created since Validate.
-	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
-		if err := refuseServerInUse(req.Tx, req); err != nil {
-			return err
-		}
-		return imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindMCPServer, req.ID)
+	// Checked again in the delete's transaction: an agent may have taken up the proxy since Validate. The proxy
+	// itself is deleted by the mcp_server.deleted handler, which the delete's event starts; that handler also
+	// forgets a gateway's claim on the server, which tells it which gateways to send the proxy's delete to.
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return refuseServerProxyInUse(req.Tx, req)
 	})
 }
 
@@ -146,9 +146,9 @@ func refuseProviderUsedByBudgets(ctx context.Context, db *gorm.DB, req modkit.Ho
 	}
 }
 
-// refuseServerInUse refuses, with 409, to delete an MCP server that MCP
-// proxies front, naming them.
-func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
+// refuseServerProxyInUse refuses, with 409, to delete an MCP server while agents use its proxy: the delete takes the
+// proxy with it, and an agent's MCP connection cannot lose its proxy.
+func refuseServerProxyInUse(db *gorm.DB, req modkit.HookRequest) error {
 	proxies, total, err := gwrepo.MCPProxiesFronting(db, req.OrgID, req.ID, providerProxiesNamed)
 	if err != nil {
 		return fmt.Errorf("list the MCP proxies of MCP server %s: %w", req.ID, err)
@@ -156,20 +156,29 @@ func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
 	if total == 0 {
 		return nil
 	}
-	named := strings.Join(proxies, ", ")
-	if more := total - int64(len(proxies)); more > 0 {
-		named += fmt.Sprintf(" and %d more", more)
+	var used int64
+	err = db.Raw(`SELECT COUNT(*) FROM mod_ai_gateway_agent_model_config_mcp c
+		JOIN mod_ai_gateway_mcp_proxies p ON p.id = c.mcp_proxy_id
+		WHERE p.org_id = ? AND p.mcp_server_id = ?`, req.OrgID, req.ID).Scan(&used).Error
+	if err != nil {
+		return fmt.Errorf("count the agents using the proxy of MCP server %s: %w", req.ID, err)
+	}
+	if used == 0 {
+		return nil
 	}
 	handle, _ := req.Object["handle"].(string)
 	return &modkit.Error{
-		Status:  http.StatusConflict,
-		Message: fmt.Sprintf("MCP server %q is fronted by %d MCP proxy(ies): %s; delete them first", handle, total, named),
+		Status: http.StatusConflict,
+		Message: fmt.Sprintf("MCP server %q has a proxy (%s) that %d agent MCP connection(s) use; remove them first",
+			handle, strings.Join(proxies, ", "), used),
 	}
 }
 
 // proxyRedeployer redeploys the MCP proxies fronting an MCP server.
 type proxyRedeployer interface {
 	RedeployProxiesOn(ctx context.Context, orgID, serverID string) error
+	// DeleteServerProxies deletes the proxies of a deleted MCP server.
+	DeleteServerProxies(ctx context.Context, orgID, serverID string) error
 }
 
 // providerDeployer redeploys an LLM provider and drops a deleted one from its gateways.
@@ -192,10 +201,6 @@ func fromThisModule(e modkit.Event) bool {
 	return d.Managed.Manager == Name
 }
 
-// subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
-// proxy that fronts the server wherever it is placed, so the gateways pull its
-// new upstream. A server is deleted only when no proxy fronts it, so its
-// deletion leaves nothing to tear down.
 // agentProxyRedeployer re-renders the MCP proxies an agent is connected to.
 type agentProxyRedeployer interface {
 	RedeployAgentMCPProxies(ctx context.Context, orgID, agentID string) error
@@ -219,8 +224,21 @@ func subscribeAgentIdentity(rt modkit.Runtime, proxies agentProxyRedeployer) {
 	})
 }
 
+// subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
+// proxy that fronts the server wherever it is placed, so the gateways pull its
+// new upstream, and the mcp_server.deleted handler delete the server's proxy,
+// which goes with it. A failed delete is retried with the event.
 func subscribeMCPServers(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) {
 	rt.Subscribe(modkit.EventMCPServerUpdated, mcpServerUpdated(rt, proxies, issuers))
+	rt.Subscribe(modkit.EventMCPServerDeleted, func(ctx context.Context, e modkit.Event) error {
+		var d struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return err
+		}
+		return proxies.DeleteServerProxies(ctx, e.OrgID, d.ID)
+	})
 }
 
 func mcpServerUpdated(rt modkit.Runtime, proxies proxyRedeployer, issuers gwrepo.MCPProxyIssuerRepository) func(context.Context, modkit.Event) error {

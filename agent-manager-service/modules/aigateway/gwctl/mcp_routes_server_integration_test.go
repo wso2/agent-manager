@@ -115,15 +115,16 @@ func (a *intAPI) deploymentsOf(artifact string) int {
 	return int(n)
 }
 
-// mcpFrontingProxyDoc is an MCP proxy document fronting server, with one endpoint placed on gateways.
-func mcpFrontingProxyDoc(handle, server string, gateways ...string) map[string]any {
+// mcpFrontingProxyDoc is the document of server's proxy, named after it, placed on gateways.
+func mcpFrontingProxyDoc(server string, gateways ...string) map[string]any {
+	handle := server
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "McpProxy",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "MCP " + handle, "version": "v1.0", "context": "/" + handle, "mcpServer": server,
-			"endpoints": []any{map[string]any{"id": "primary", "gateways": gateways}},
+			"gateways": gateways,
 		},
 	}
 }
@@ -132,10 +133,11 @@ func mcpFrontingProxyDoc(handle, server string, gateways ...string) map[string]a
 // versions and credential, and the proxy's document names the server and carries no upstream of its own.
 func TestMCPProxyTakesItsServersUpstream(t *testing.T) {
 	a := newINTAPI(t)
-	server, proxy := unique("srv"), unique("mcp")
+	server := unique("srv")
+	proxy := server // a server's proxy is named after it
 	expect(t, a.do(http.MethodPost, "/mcp-servers", coreMCPServerDoc(server, "https://1.1.1.1/mcp", "forecast")), http.StatusCreated)
 	created := expectInto[apiv1.McpProxyDocument](t, a.do(http.MethodPost, "/mcp-proxies",
-		mcpFrontingProxyDoc(proxy, server, a.gateway.Name)), http.StatusCreated)
+		mcpFrontingProxyDoc(server, a.gateway.Name)), http.StatusCreated)
 	require.NotNil(t, created.Spec.McpServer)
 	assert.Equal(t, server, *created.Spec.McpServer)
 
@@ -145,7 +147,7 @@ func TestMCPProxyTakesItsServersUpstream(t *testing.T) {
 	assert.Equal(t, "upstream-secret", a.pullSecret(pulled.upstreamHeaders()["X-Upstream-Key"], a.token))
 
 	// The server it fronts must exist.
-	rec := a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(unique("mcp"), unique("ghost"), a.gateway.Name))
+	rec := a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(unique("ghost"), a.gateway.Name))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "MCP server")
 }
@@ -154,10 +156,11 @@ func TestMCPProxyTakesItsServersUpstream(t *testing.T) {
 // has the new upstream.
 func TestServerUpdateRedeploysItsProxies(t *testing.T) {
 	a := newINTAPI(t)
-	server, proxy := unique("srv"), unique("mcp")
+	server := unique("srv")
+	proxy := server // a server's proxy is named after it
 	doc := coreMCPServerDoc(server, "https://1.1.1.1/mcp", "forecast")
 	expect(t, a.do(http.MethodPost, "/mcp-servers", doc), http.StatusCreated)
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(proxy, server, a.gateway.Name)), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(server, a.gateway.Name)), http.StatusCreated)
 	artifact := a.mcpProxyArtifact(proxy)
 	before := a.deploymentsOf(artifact)
 	require.Positive(t, before)
@@ -177,10 +180,11 @@ func TestServerUpdateRedeploysItsProxies(t *testing.T) {
 // A scope may name only the tools of the server the proxy fronts.
 func TestScopeToolsComeFromTheServer(t *testing.T) {
 	a := newINTAPI(t)
-	server, proxy := unique("srv"), unique("mcp")
+	server := unique("srv")
+	proxy := server // a server's proxy is named after it
 	expect(t, a.do(http.MethodPost, "/mcp-servers", coreMCPServerDoc(server, "https://1.1.1.1/mcp", "get_forecast")),
 		http.StatusCreated)
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(proxy, server, a.gateway.Name)), http.StatusCreated)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", mcpFrontingProxyDoc(server, a.gateway.Name)), http.StatusCreated)
 	scopes := "/mcp-proxies/" + proxy + "/scopes"
 
 	rec := a.do(http.MethodPost, scopes, agScopeDoc("write", map[string]any{"tools": []string{"drop_db"}}))

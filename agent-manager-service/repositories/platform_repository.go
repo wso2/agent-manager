@@ -285,6 +285,13 @@ func (r *platformRepo) DeleteProject(ctx context.Context, ouID, projectName stri
 		if agents > 0 {
 			return fmt.Errorf("%w: project %q still has %d agent(s)", httpx.ErrConflict, projectName, agents)
 		}
+		var servers int64
+		if err := tx.Model(&models.MCPServer{}).Where("org_id = ? AND project_id = ?", org.ID, p.ID).Count(&servers).Error; err != nil {
+			return fmt.Errorf("counting project MCP servers: %w", err)
+		}
+		if servers > 0 {
+			return fmt.Errorf("%w: project %q still has %d MCP server(s); delete them first", httpx.ErrConflict, projectName, servers)
+		}
 		// Modules clean up their rows of the project, or refuse the delete
 		// while they still hold some, as a foreign key would.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {

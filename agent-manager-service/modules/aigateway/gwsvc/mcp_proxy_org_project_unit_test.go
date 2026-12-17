@@ -44,13 +44,16 @@ func orgPickerOrgProxy() *gwmodels.MCPProxy {
 	return &gwmodels.MCPProxy{UUID: uuid.New(), Artifact: &gwmodels.Artifact{Handle: "org-mcp", Name: "Org MCP", Version: "v1"}}
 }
 
+// orgPickerProjectProxy is a proxy published from a project's agent, left over from before project proxies were
+// made like any other: read and delete only.
 func orgPickerProjectProxy() *gwmodels.MCPProxy {
 	projUUID, projName := "proj-uuid", "p1"
 	return &gwmodels.MCPProxy{
-		UUID:        uuid.New(),
-		ProjectUUID: &projUUID,
-		ProjectName: &projName,
-		Artifact:    &gwmodels.Artifact{Handle: "p1-mcp", Name: "P1 MCP", Version: "v1"},
+		UUID:          uuid.New(),
+		ProjectUUID:   &projUUID,
+		ProjectName:   &projName,
+		Configuration: gwmodels.MCPProxyConfig{Source: &gwmodels.MCPProxySource{ComponentName: "agent", EndpointName: "mcp"}},
+		Artifact:      &gwmodels.Artifact{Handle: "p1-mcp", Name: "P1 MCP", Version: "v1"},
 		Endpoints: []gwmodels.MCPProxyEndpoint{{
 			UUID:   uuid.New(),
 			Handle: "primary",
@@ -99,7 +102,7 @@ func TestOrgListWithoutProjectExcludesProjectProxies(t *testing.T) {
 	var f gwrepo.MCPProxyListFilter
 	svc := orgPickerSvc(&f, orgPickerOrgProxy(), orgPickerProjectProxy())
 
-	resp, err := svc.List(context.Background(), "org", nil, 20, 0)
+	resp, err := svc.List(context.Background(), "org", nil, false, 20, 0)
 	require.NoError(t, err)
 	assert.Nil(t, f.ProjectUUID)
 	assert.False(t, f.AllProjects)
@@ -113,7 +116,7 @@ func TestOrgListWithProjectIncludesBoth(t *testing.T) {
 	svc := orgPickerSvc(&f, orgPickerOrgProxy(), orgPickerProjectProxy())
 
 	proj := "proj-uuid"
-	resp, err := svc.List(context.Background(), "org", &proj, 20, 0)
+	resp, err := svc.List(context.Background(), "org", &proj, false, 20, 0)
 	require.NoError(t, err)
 	require.NotNil(t, f.ProjectUUID)
 	assert.Equal(t, "proj-uuid", *f.ProjectUUID)
@@ -131,6 +134,16 @@ func TestOrgListWithProjectIncludesBoth(t *testing.T) {
 	assert.Equal(t, "p1", *byID["p1-mcp"].ProjectName)
 }
 
+func TestOrgListAllProjectsIncludesEveryProject(t *testing.T) {
+	var f gwrepo.MCPProxyListFilter
+	svc := orgPickerSvc(&f, orgPickerOrgProxy(), orgPickerProjectProxy())
+
+	_, err := svc.List(context.Background(), "org", nil, true, 20, 0)
+	require.NoError(t, err)
+	assert.True(t, f.AllProjects)
+	assert.Nil(t, f.ProjectUUID)
+}
+
 func TestOrgGetProjectProxyIsReadOnlyNoEndpoints(t *testing.T) {
 	svc := orgPickerSvc(nil, orgPickerProjectProxy())
 
@@ -138,7 +151,7 @@ func TestOrgGetProjectProxyIsReadOnlyNoEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp.ProjectName)
 	assert.Equal(t, "p1", *resp.ProjectName)
-	assert.Empty(t, resp.Endpoints, "a project proxy's bindings are internal; they are not reported as endpoints")
+	assert.Nil(t, resp.Upstream, "an agent's in-cluster address is not reported")
 	raw, err := json.Marshal(resp)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), `"endpoints"`, "the field is omitted, not an empty list")
@@ -156,8 +169,8 @@ func TestOrgGetOrgProxyKeepsUpstreamAndHasNoProjectName(t *testing.T) {
 	resp, err := svc.Get(context.Background(), "org", "org-mcp")
 	require.NoError(t, err)
 	assert.Nil(t, resp.ProjectName)
-	require.Len(t, resp.Endpoints, 1, "an org proxy still reports its endpoints")
-	assert.Equal(t, "primary", resp.Endpoints[0].ID)
+	require.NotNil(t, resp.Upstream, "a URL proxy reports its upstream")
+	assert.Equal(t, orgPickerUpstream, resp.Upstream.URL)
 }
 
 func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {
@@ -190,11 +203,14 @@ func deletableProjectProxySvc(proxy *gwmodels.MCPProxy, mappings []gwmodels.EnvA
 		return nil
 	}
 	svc.tx = inlineTx
+	svc.secrets = gwtest.NewSecrets()
 	svc.coreAPI = &gwtest.Core{
 		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
 			return &modkit.Project{ID: *proxy.ProjectUUID, Name: name}, nil
 		},
 		ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) { return []*modkit.Environment{}, nil },
+		// The agent the proxy was published from is gone.
+		GetAgentFunc: func(context.Context, string, string, string) (*modkit.Agent, error) { return nil, modkit.ErrNotFound },
 	}
 	svc.endpointRepo = &gwrepomocks.MCPProxyEndpointRepositoryMock{
 		ListEndpointEnvironmentsByProxyFunc: func(context.Context, uuid.UUID) ([]gwmodels.MCPProxyEndpointEnvironment, error) {
