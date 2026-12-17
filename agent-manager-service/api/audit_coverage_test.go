@@ -61,7 +61,6 @@ var controllerConstructors = []any{
 var gatewayControllerConstructors = []any{
 	gwctl.NewGatewayController,
 	gwctl.NewLLMController,
-	gwctl.NewModelController,
 	gwctl.NewLLMDeploymentController,
 	gwctl.NewLLMProviderAPIKeyController,
 	gwctl.NewLLMProxyAPIKeyController,
