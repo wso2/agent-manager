@@ -22,21 +22,29 @@ import { z } from "zod";
 // schema accepts.
 export const MONITOR_DISPLAY_NAME_MAX_LENGTH = 120;
 export const MONITOR_DESCRIPTION_MAX_LENGTH = 512;
+export const MAX_ALERT_CHANNELS = 20;
 
 import type {
   MonitorEvaluator,
-  MonitorLLMProviderRef,
   MonitorType,
 } from "@agent-management-platform/types";
+
+/** Why an alert rule's percent is refused; undefined when it is valid or empty. */
+export function alertBelowError(text: string | undefined): string | undefined {
+  const trimmed = text?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value > 0 && value <= 100
+    ? undefined
+    : "Enter a percent above 0 and at most 100";
+}
 
 const evaluatorSchema: z.ZodType<MonitorEvaluator> = z.object({
   identifier: z.string().trim().min(1, "Evaluator identifier is required"),
   displayName: z.string().trim().min(1, "Evaluator display name is required"),
   config: z.record(z.string(), z.unknown()).optional(),
-});
-
-const monitorLLMProviderRefSchema: z.ZodType<MonitorLLMProviderRef> = z.object({
-  providerName: z.string().trim().min(1, "Provider name is required"),
 });
 
 export const createMonitorSchema = z
@@ -59,7 +67,6 @@ export const createMonitorSchema = z
       .trim()
       .max(MONITOR_DESCRIPTION_MAX_LENGTH, `Description cannot exceed ${MONITOR_DESCRIPTION_MAX_LENGTH} characters`)
       .optional(),
-    environmentName: z.string().trim().min(1, "Environment is required"),
     type: z.enum(["past", "future"]) as z.ZodType<MonitorType>,
     traceStart: z.date().nullable().optional(),
     traceEnd: z.date().nullable().optional(),
@@ -99,9 +106,49 @@ export const createMonitorSchema = z
     evaluators: z
       .array(evaluatorSchema)
       .min(1, "Select at least one evaluator"),
-    llmProvider: monitorLLMProviderRefSchema.optional(),
+    alertChannels: z
+      .array(z.string())
+      .max(MAX_ALERT_CHANNELS, `Choose at most ${MAX_ALERT_CHANNELS} notification channels`),
+    // Each selected evaluator's alert rule, as the percent typed, by display name.
+    alertBelow: z.record(z.string(), z.string()),
   })
   .superRefine((value, ctx) => {
+    // Scores and alert rules go by display name, so a monitor's evaluators need different ones.
+    const names = new Set<string>();
+    for (const ev of value.evaluators) {
+      const name = ev.displayName.trim();
+      if (names.has(name)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["evaluators"],
+          message: `More than one selected evaluator is named "${name}": choose only one of them`,
+        });
+        break;
+      }
+      names.add(name);
+    }
+
+    let hasRule = false;
+    for (const ev of value.evaluators) {
+      const text = value.alertBelow[ev.displayName];
+      const error = alertBelowError(text);
+      if (error) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["alertBelow", ev.displayName],
+          message: `Alert below for ${ev.displayName}: ${error.toLowerCase()}`,
+        });
+      }
+      hasRule ||= Boolean(text?.trim());
+    }
+    if (hasRule && value.alertChannels.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["alertChannels"],
+        message: "Choose a notification channel for the alert rules",
+      });
+    }
+
     if (value.type !== "past") {
       return;
     }

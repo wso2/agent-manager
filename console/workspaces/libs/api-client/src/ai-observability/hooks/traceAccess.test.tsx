@@ -30,7 +30,7 @@ import { useGetProject } from "../../acp-core/hooks/projects";
 import { getAgentSetup } from "../apis/setup";
 import type { TraceReader, TraceScope } from "../apis/traceAccess";
 import { useAgentSetup } from "./setup";
-import { useTraceReader } from "./traceAccess";
+import { useTraceReader, useTraceReadersById } from "./traceAccess";
 
 // The signed-in session useAuthHooks reports.
 const auth = vi.hoisted(() => ({ getToken: vi.fn<() => Promise<string>>() }));
@@ -203,5 +203,40 @@ describe("useTraceReader", () => {
     expect(mockProject).not.toHaveBeenCalled();
     expect(mockAgent).not.toHaveBeenCalled();
     expect(mockSetup).not.toHaveBeenCalled();
+  });
+});
+
+describe("useTraceReadersById", () => {
+  /** A reader for the agent with this ID, in SCOPE's project. */
+  function readerById(agentId: string): TraceReader {
+    let readerFor: ReturnType<typeof useTraceReadersById> | undefined;
+    render(undefined, () => {
+      readerFor = useTraceReadersById();
+    });
+    return readerFor!({ organization: "org", project: "proj", agentId });
+  }
+
+  it("takes the agent's ID as given, looking only the project and the query URL up", async () => {
+    const byId = readerById("a-9");
+    await expect(byId()).resolves.toEqual({ ...ACCESS, agentId: "a-9", token: "user-token" });
+    await byId();
+    expect(mockAgent).not.toHaveBeenCalled();
+    expect(mockProject).toHaveBeenCalledTimes(1);
+    expect(mockProject).toHaveBeenCalledWith({ orgName: "org", projName: "proj" }, auth.getToken);
+    expect(mockSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails with the project lookup's own error", async () => {
+    const err = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
+    mockProject.mockRejectedValueOnce(err);
+    await expect(readerById("a-1")()).rejects.toBe(err);
+  });
+
+  it.each([
+    ["the project's ID", "a-1", () => mockProject.mockResolvedValue({ ...PROJECT, metadata: { name: "proj" } })],
+    ["the agent's ID", "", () => {}],
+  ])("fails without %s", async (_what, agentId, omit) => {
+    omit();
+    await expect(readerById(agentId)()).rejects.toThrow("gave no query URL");
   });
 });

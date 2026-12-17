@@ -50,6 +50,57 @@ export interface TraceOverview {
   tools?: string[];
   failedTools?: string[];
   mcpServers?: string[];
+  /** Sent only when the list asks for scores. */
+  scores?: TraceScoreSummary;
+}
+
+/** The level a score was given at. */
+export type ScoreLevel = "trace" | "agent" | "llm";
+
+/** One evaluator's result: a score and explanation, or a skip reason. */
+export interface ScoreValue {
+  evaluatorName: string;
+  level: ScoreLevel;
+  score?: number;
+  explanation?: string;
+  skipReason?: string;
+  runId: string;
+  createdAt: string;
+}
+
+export interface SpanScores {
+  spanId: string;
+  spanLabel?: string;
+  evaluators: ScoreValue[];
+}
+
+export interface TraceMonitorScores {
+  monitorId: string;
+  evaluators: ScoreValue[];
+  spans: SpanScores[];
+}
+
+/** A trace's scores, by monitor. */
+export interface TraceScoresResponse {
+  traceId: string;
+  monitors: TraceMonitorScores[];
+}
+
+export interface TraceEvaluation {
+  monitorId: string;
+  evaluatorName: string;
+  level: ScoreLevel;
+  mean: number | null;
+  count: number;
+  skippedCount: number;
+}
+
+/** A trace's scores in the list. */
+export interface TraceScoreSummary {
+  mean: number | null;
+  count: number;
+  skippedCount: number;
+  evaluators: TraceEvaluation[];
 }
 
 export interface TraceListResponse {
@@ -79,7 +130,18 @@ export interface TraceFilters {
   mcpServer?: string;
   /** Only traces without these fields. Can't be combined with the same field's value filter. */
   missing?: TraceMissingField[];
+  /** Only traces with a score at or above this, from 0 to 1; a skipped score never matches. */
+  minScore?: number;
+  /** Only traces with a score at or below this, from 0 to 1. */
+  maxScore?: number;
+  /** The score bounds apply to this evaluator's scores only. */
+  evaluator?: string;
+  /** trace compares the trace's own scores; span, any span's. */
+  scoreLevel?: TraceScoreLevel;
 }
+
+/** Which scores a trace score filter compares. */
+export type TraceScoreLevel = "trace" | "span";
 
 // Keep Trace as an alias for backward compatibility
 export type Trace = TraceOverview;
@@ -205,6 +267,8 @@ export interface TraceSpanSummary {
 export interface TraceSpanSummaryListResponse {
   spans: TraceSpanSummary[];
   totalCount: number;
+  /** Sent only when the span list asks for scores. */
+  scores?: TraceScoresResponse;
 }
 
 export interface GetTracePathParams {

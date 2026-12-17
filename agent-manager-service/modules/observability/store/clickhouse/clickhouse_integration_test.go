@@ -48,8 +48,8 @@ import (
 // with users.xml mounted and its passwords set (see the service's CI
 // workflow), and skip when it is unset. They own its otel database.
 type testEnv struct {
-	url                                      string
-	admin, migrator, writer, reader, cleaner *client
+	url                                              string
+	admin, migrator, writer, reader, cleaner, scorer *client
 }
 
 func clickhouseEnv(tb testing.TB) testEnv {
@@ -72,10 +72,13 @@ func clickhouseEnv(tb testing.TB) testEnv {
 		writer:   mk("amp_writer", os.Getenv("AMP_CLICKHOUSE_WRITER_PASSWORD")),
 		reader:   mk("amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")),
 		cleaner:  mk("amp_cleaner", os.Getenv("AMP_CLICKHOUSE_CLEANER_PASSWORD")),
+		scorer:   mk("amp_scorer", os.Getenv("AMP_CLICKHOUSE_SCORER_PASSWORD")),
 	}
 	e.applySchema(tb)
-	if err := e.admin.exec(context.Background(), "TRUNCATE TABLE "+Table, nil); err != nil {
-		tb.Fatal(err)
+	for _, table := range []string{Table, ScoresTable} {
+		if err := e.admin.exec(context.Background(), "TRUNCATE TABLE "+table, nil); err != nil {
+			tb.Fatal(err)
+		}
 	}
 	return e
 }
@@ -130,6 +133,7 @@ type spanRecord struct {
 	Duration           int64             `json:"Duration"`
 	StatusCode         string            `json:"StatusCode"`
 	StatusMessage      string            `json:"StatusMessage"`
+	ScopeName          string            `json:"ScopeName,omitempty"`
 }
 
 func records(seeds []storetest.Seed) []spanRecord {
@@ -184,6 +188,21 @@ func TestStoreSuite(t *testing.T) {
 	})
 }
 
+// TestScoreSuite runs the score suite with each login doing its own part: the
+// reader reads, the scorer writes and the cleaner deletes.
+func TestScoreSuite(t *testing.T) {
+	storetest.RunScores(t, func(t *testing.T, seeds []storetest.Seed) storetest.ScoreBackend {
+		e := clickhouseEnv(t)
+		e.insert(t, records(seeds))
+		reader := e.readerStore(t)
+		return storetest.ScoreBackend{
+			Traces: reader, Reads: reader,
+			Writes:  e.store(t, "amp_scorer", os.Getenv("AMP_CLICKHOUSE_SCORER_PASSWORD")),
+			Deletes: e.store(t, "amp_cleaner", os.Getenv("AMP_CLICKHOUSE_CLEANER_PASSWORD")),
+		}
+	})
+}
+
 func TestUserGrants(t *testing.T) {
 	e := clickhouseEnv(t)
 	ctx := context.Background()
@@ -227,6 +246,34 @@ func TestUserGrants(t *testing.T) {
 	historyInsert := "INSERT INTO " + HistoryTable + " (version, checksum) VALUES ('999_x', 'x')"
 	refused("reader", e.reader, historyInsert)
 	refused("reader", e.reader, "DROP TABLE "+HistoryTable)
+
+	// Only the scorer inserts scores, and it may do nothing else.
+	scoreInsert := "INSERT INTO " + ScoresTable + " (org_id, trace_id) VALUES ('org-a', 'x')"
+	for who, c := range map[string]*client{"reader": e.reader, "writer": e.writer, "cleaner": e.cleaner, "migrator": e.migrator} {
+		refused(who, c, scoreInsert)
+	}
+	for _, sql := range []string{
+		"SELECT count() FROM " + ScoresTable,
+		"SELECT count() FROM " + Table,
+		"DELETE FROM " + ScoresTable + " WHERE 1",
+		"ALTER TABLE " + ScoresTable + " DELETE WHERE 1",
+		"ALTER TABLE " + ScoresTable + " UPDATE explanation = 'x' WHERE 1",
+		"TRUNCATE TABLE " + ScoresTable,
+		"DROP TABLE " + ScoresTable,
+		insert,
+		historyInsert,
+	} {
+		refused("scorer", e.scorer, sql)
+	}
+	for _, sql := range []string{"SELECT count() FROM " + ScoresTable, "DROP TABLE " + ScoresTable, "ALTER TABLE " + ScoresTable + " UPDATE explanation = 'x' WHERE 1"} {
+		refused("cleaner", e.cleaner, sql)
+	}
+	for _, sql := range []string{"DELETE FROM " + ScoresTable + " WHERE 1", "TRUNCATE TABLE " + ScoresTable, "DROP TABLE " + ScoresTable} {
+		refused("reader", e.reader, sql)
+	}
+	if err := e.scorer.exec(ctx, scoreInsert, nil); err != nil {
+		t.Errorf("scorer: %q = %v, want it inserted", scoreInsert, err)
+	}
 
 	page, err := e.readerStore(t).QueryTraces(ctx, seed("org-a", "agent-1", "").Scope, store.TraceQuery{})
 	if err != nil || totalOf(page) != 1 {
@@ -320,6 +367,31 @@ func TestQueryTracesSummarisesTheWholeTrace(t *testing.T) {
 	}
 }
 
+// A span an agent sends with the evaluation library's scope name is an
+// ordinary span: the list counts it and the span list holds it.
+func TestASpanOfAnyScopeIsTheAgents(t *testing.T) {
+	e := clickhouseEnv(t)
+	sd := seed("org-a", "agent-1", "trace-a")
+	root := sd.Spans[0].StartTime
+	sd.Spans = append(sd.Spans, store.SpanDetails{
+		SpanID: "judged", ParentSpanID: "root", SpanName: "gen_ai.evaluation.result", StartTime: root.Add(time.Millisecond), DurationNs: int64(time.Millisecond),
+	})
+	rows := records([]storetest.Seed{sd})
+	rows[1].ScopeName = "amp.evaluation"
+	e.insert(t, rows)
+	s := e.readerStore(t)
+	ctx := context.Background()
+
+	page, err := s.QueryTraces(ctx, sd.Scope, store.TraceQuery{StartTime: root.Add(-time.Minute), EndTime: root.Add(time.Minute)})
+	if err != nil || len(page.Traces) != 1 || page.Traces[0].SpanCount != 2 {
+		t.Fatalf("QueryTraces = %+v, %v; want trace-a with both spans", page, err)
+	}
+	spans, err := s.QueryTraceSpans(ctx, sd.Scope, "trace-a", store.SpanQuery{SortOrder: "asc"})
+	if err != nil || len(spans.Spans) != 2 || spans.Spans[1].SpanID != "judged" {
+		t.Errorf("QueryTraceSpans = %+v, %v; want root and judged", spans, err)
+	}
+}
+
 func TestDeleteAgent(t *testing.T) {
 	e := clickhouseEnv(t)
 	ctx := context.Background()
@@ -364,20 +436,20 @@ func TestSchemaHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := want["001_otel_traces"]; !ok {
-		t.Fatalf("migrator Applied = %v, want 001_otel_traces recorded", want)
+	if _, ok := want["001_init"]; !ok {
+		t.Fatalf("migrator Applied = %v, want 001_init recorded", want)
 	}
 	got, err := e.schema(t, "amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD"), 0).Applied(ctx)
-	if err != nil || len(got) != len(want) || got["001_otel_traces"] != want["001_otel_traces"] {
+	if err != nil || len(got) != len(want) || got["001_init"] != want["001_init"] {
 		t.Errorf("reader Applied = %v, %v; want %v", got, err, want)
 	}
 
 	// Applying a file again is safe, and its record is not duplicated.
-	body, err := fs.ReadFile(Migrations(), "001_otel_traces.sql")
+	body, err := fs.ReadFile(Migrations(), "001_init.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.migratorSchema(t, 0).Apply(ctx, "001_otel_traces", want["001_otel_traces"], body); err != nil {
+	if err := e.migratorSchema(t, 0).Apply(ctx, "001_init", want["001_init"], body); err != nil {
 		t.Fatalf("re-applying 001: %v", err)
 	}
 	again, err := e.migratorSchema(t, 0).Applied(ctx)
@@ -413,7 +485,7 @@ func TestMigrateTwiceThenAnEditedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Migrate(ctx, s); err == nil || !strings.Contains(err.Error(), "clickhouse schema 001_otel_traces changed after it was applied") {
+	if _, err := store.Migrate(ctx, s); err == nil || !strings.Contains(err.Error(), "clickhouse schema 001_init changed after it was applied") {
 		t.Fatalf("Migrate with an edited file = %v, want it refused", err)
 	}
 }
@@ -425,7 +497,7 @@ func TestApplyingEveryFileTwice(t *testing.T) {
 	e := clickhouseEnv(t)
 	ctx := context.Background()
 	t.Cleanup(func() { e.restoreSchema(t) })
-	for _, q := range []string{"DROP TABLE IF EXISTS " + Table, "TRUNCATE TABLE " + HistoryTable} {
+	for _, q := range []string{"DROP TABLE IF EXISTS " + Table, "DROP TABLE IF EXISTS " + ScoresTable, "TRUNCATE TABLE " + HistoryTable} {
 		if err := e.admin.exec(ctx, q, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -485,17 +557,17 @@ func TestApplyRefusesAForeignSpanTable(t *testing.T) {
 	for _, q := range []string{
 		"DROP TABLE " + Table,
 		"CREATE TABLE " + Table + " (Timestamp DateTime64(9), TraceId String) ENGINE = MergeTree ORDER BY Timestamp",
-		"DELETE FROM " + HistoryTable + " WHERE version = '001_otel_traces'",
+		"DELETE FROM " + HistoryTable + " WHERE version = '001_init'",
 	} {
 		if err := e.admin.exec(ctx, q, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	body, err := fs.ReadFile(Migrations(), "001_otel_traces.sql")
+	body, err := fs.ReadFile(Migrations(), "001_init.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = e.migratorSchema(t, 0).Apply(ctx, "001_otel_traces", "sum", body)
+	err = e.migratorSchema(t, 0).Apply(ctx, "001_init", "sum", body)
 	if err == nil || !strings.Contains(err.Error(), "drop or rename that table") || strings.Contains(err.Error(), "clickhouse.database") {
 		t.Fatalf("Apply over a foreign table = %v, want a refusal saying to drop or rename it", err)
 	}
@@ -503,18 +575,19 @@ func TestApplyRefusesAForeignSpanTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := applied["001_otel_traces"]; ok {
-		t.Errorf("Applied = %v, want 001_otel_traces not recorded", applied)
+	if _, ok := applied["001_init"]; ok {
+		t.Errorf("Applied = %v, want 001_init not recorded", applied)
 	}
 }
 
-// restoreSchema drops the span table and its record, whatever state a test
-// left them in, and applies the schema again.
+// restoreSchema drops the span and score tables and their record, whatever
+// state a test left them in, and applies the schema again.
 func (e testEnv) restoreSchema(tb testing.TB) {
 	tb.Helper()
 	for _, q := range []string{
 		"DROP TABLE IF EXISTS " + Table,
-		"DELETE FROM " + HistoryTable + " WHERE version = '001_otel_traces'",
+		"DROP TABLE IF EXISTS " + ScoresTable,
+		"DELETE FROM " + HistoryTable + " WHERE version = '001_init'",
 	} {
 		if err := e.admin.exec(context.Background(), q, nil); err != nil {
 			tb.Fatal(err)
@@ -523,27 +596,30 @@ func (e testEnv) restoreSchema(tb testing.TB) {
 	e.applySchema(tb)
 }
 
-// Without the span table the reader sees nothing applied, though the
-// history still records it, so the module is not ready.
+// Without the span table or the score table the reader sees nothing
+// applied, though the history still records it, so the module is not ready.
 func TestAppliedWithoutTheSpanTable(t *testing.T) {
 	e := clickhouseEnv(t)
 	ctx := context.Background()
 	t.Cleanup(func() { e.restoreSchema(t) })
-	if err := e.admin.exec(ctx, "DROP TABLE "+Table, nil); err != nil {
-		t.Fatal(err)
-	}
-	applied, err := e.schema(t, "amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD"), 0).Applied(ctx)
-	if err != nil || len(applied) != 0 {
-		t.Errorf("reader Applied = %v, %v; want nothing applied", applied, err)
+	for _, table := range []string{Table, ScoresTable} {
+		if err := e.admin.exec(ctx, "DROP TABLE "+table, nil); err != nil {
+			t.Fatal(err)
+		}
+		applied, err := e.schema(t, "amp_reader", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD"), 0).Applied(ctx)
+		if err != nil || len(applied) != 0 {
+			t.Errorf("without %s, reader Applied = %v, %v; want nothing applied", table, applied, err)
+		}
+		e.restoreSchema(t)
 	}
 }
 
 func TestSettleSetsTheTTL(t *testing.T) {
 	e := clickhouseEnv(t)
 	ctx := context.Background()
-	engine := func() string {
+	engineOf := func(table string) string {
 		var out string
-		if err := e.admin.query(ctx, "SELECT engine_full FROM system.tables WHERE database = 'otel' AND name = '"+Table+"'", nil,
+		if err := e.admin.query(ctx, "SELECT engine_full FROM system.tables WHERE database = 'otel' AND name = '"+table+"'", nil,
 			func(line []byte) error {
 				var r struct {
 					E string `json:"engine_full"`
@@ -556,13 +632,17 @@ func TestSettleSetsTheTTL(t *testing.T) {
 		}
 		return out
 	}
-	// Far-off TTLs, so the other tests' November 2026 spans never expire.
+	engine := func() string { return engineOf(Table) }
+	// Far-off TTLs, so the other tests' November 2026 spans and scores never expire.
 	for _, days := range []int{3651, 3650, 3650} {
 		if err := e.migratorSchema(t, days).Settle(ctx); err != nil {
 			t.Fatalf("Settle(%d): %v", days, err)
 		}
 		if want := fmt.Sprintf("TTL toDateTime(Timestamp) + toIntervalDay(%d) ", days); !strings.Contains(engine(), want) {
 			t.Errorf("after Settle(%d) the table is %q, want %q", days, engine(), want)
+		}
+		if want := fmt.Sprintf("TTL toDateTime(trace_start) + toIntervalDay(%d) ", days); !strings.Contains(engineOf(ScoresTable), want) {
+			t.Errorf("after Settle(%d) the score table is %q, want %q", days, engineOf(ScoresTable), want)
 		}
 	}
 	// Zero leaves it as it is.

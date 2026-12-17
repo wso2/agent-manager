@@ -28,6 +28,8 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -46,6 +48,10 @@ const (
 
 type handlers struct {
 	traces store.TraceStore
+	// db is the plane's own database, which says which monitors exist, and scores keeps the scores; either nil
+	// serves no score.
+	db     *gorm.DB
+	scores store.ScoreStore
 	log    *slog.Logger
 }
 
@@ -65,36 +71,66 @@ func notFound(what string) error {
 	return &statusError{status: http.StatusNotFound, msg: what + " not found"}
 }
 
-// traceQuery parses a trace list or export request: its token's scope, the
+// traceList is a trace list or export request: its token's scope, the
 // window, and the filters and paging as a store query.
-func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, store.TraceQuery, error) {
+type traceList struct {
+	scope  store.Scope
+	window window
+	query  store.TraceQuery
+}
+
+// traceQuery parses a trace list or export request.
+func (h handlers) traceQuery(r *http.Request, limit int) (traceList, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, badRequest("invalid query: %v", err)
+		return traceList{}, badRequest("invalid query: %v", err)
 	}
 	win, err := parseWindow(query, "desc", limit)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, err
+		return traceList{}, err
 	}
 	filters, err := parseTraceFilters(query)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, err
+		return traceList{}, err
 	}
-	q := store.TraceQuery{
-		StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
-		Filters: filters, Cursor: query.Get("cursor"),
+	scores, err := parseScoreFilter(query)
+	if err != nil {
+		return traceList{}, err
 	}
-	return scopeFrom(r.Context()), win, q, nil
+	// Which traces a score filter keeps says what their scores are, so it needs the permission and counts only the
+	// monitors that exist.
+	if scores != nil {
+		if err := h.mayReadScores(r); err != nil {
+			return traceList{}, err
+		}
+		if scores.Monitors, err = h.monitorIDs(r); err != nil {
+			return traceList{}, err
+		}
+		filters.Score = scores
+	}
+	return traceList{
+		scope: scopeFrom(r.Context()), window: win,
+		query: store.TraceQuery{
+			StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
+			Filters: filters, Cursor: query.Get("cursor"),
+		},
+	}, nil
 }
 
-// listTraces serves GET /traces.
+// listTraces serves GET /traces; with includeScores, each trace has its scores.
 func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, q, err := h.traceQuery(r, defaultLimit)
+	l, err := h.traceQuery(r, defaultLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	page, err := h.traces.QueryTraces(r.Context(), s, q)
+	window := l.window
+	withScores, err := h.wantsScores(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	page, err := h.traces.QueryTraces(r.Context(), l.scope, l.query)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -106,23 +142,38 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 	for _, t := range page.Traces {
 		resp.Traces = append(resp.Traces, overview(t))
 	}
+	if withScores {
+		ids := make([]string, len(page.Traces))
+		for i, t := range page.Traces {
+			ids[i] = t.TraceID
+		}
+		sums, err := h.traceSummaries(r, ids, window)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for i := range resp.Traces {
+			resp.Traces[i].Scores = sums[resp.Traces[i].TraceID]
+		}
+	}
 	h.ok(w, r, resp)
 }
 
 // exportTraces serves GET /traces/export: the window's traces, each
 // with its spans and their attributes.
 func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, q, err := h.traceQuery(r, defaultExportLimit)
+	l, err := h.traceQuery(r, defaultExportLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	if q.Cursor != "" {
+	s, window := l.scope, l.window
+	if l.query.Cursor != "" {
 		h.fail(w, r, badRequest("cursor is not supported by the trace export"))
 		return
 	}
 	ctx := r.Context()
-	page, err := h.traces.QueryTraces(ctx, s, q)
+	page, err := h.traces.QueryTraces(ctx, s, l.query)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -167,7 +218,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, resp)
 }
 
-// listSpans serves GET /traces/{traceId}/spans.
+// listSpans serves GET /traces/{traceId}/spans; with includeScores, the trace's scores come with them.
 func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -175,6 +226,11 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	window, err := parseWindow(query, "asc", defaultLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	withScores, err := h.wantsScores(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -205,6 +261,12 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		resp.Spans = append(resp.Spans, sum)
+	}
+	if withScores {
+		if resp.Scores, err = h.scoresOfTrace(r, r.PathValue("traceId"), window.start, window.end); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	h.ok(w, r, resp)
 }
@@ -302,6 +364,9 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var se *statusError
 	switch {
 	case errors.As(err, &se):
+		if se.status == http.StatusForbidden {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+		}
 		writeError(w, se.status, se.msg)
 	case errors.Is(err, store.ErrCursorFilters):
 		writeError(w, http.StatusBadRequest, "this cursor was issued for other filters")
@@ -313,9 +378,9 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, "the token names no organization")
 	default:
 		s := scopeFrom(r.Context())
-		h.log.ErrorContext(r.Context(), "observability-query: trace read failed",
+		h.log.ErrorContext(r.Context(), "observability-query: read failed",
 			"route", r.Pattern, "org", s.OrgID, "agent", s.AgentID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read traces")
+		writeError(w, http.StatusInternalServerError, "failed to read traces or scores")
 	}
 }
 

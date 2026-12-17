@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -154,7 +155,7 @@ func TestTraceBounds(t *testing.T) {
 	params := map[string]string{}
 	far := time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC)
 	f, e := store.TraceBounds(from, far)
-	if where, empty := timeFilter(f, e, "trace_from", "trace_to", params); empty || len(params) != 1 ||
+	if where, empty := timeFilter("Timestamp", f, e, "trace_from", "trace_to", params); empty || len(params) != 1 ||
 		params["trace_from"] != strconv.FormatInt(f.UnixNano(), 10) || where != " AND Timestamp >= fromUnixTimestamp64Nano({trace_from:Int64})" {
 		t.Errorf("timeFilter of a far end = %q, %v, %v; want only the start bound, as trace_from", where, empty, params)
 	}
@@ -293,5 +294,27 @@ func TestNewestSpan(t *testing.T) {
 		if !strings.Contains(b, "WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64})") || bounds[i] != wantBounds {
 			t.Errorf("query %q with bounds %q; want it bounded by %q", b, bounds[i], wantBounds)
 		}
+	}
+}
+
+// TestSchemaFileStatements: the first schema file is the span table and the score table, applied one statement at a
+// time.
+func TestSchemaFileStatements(t *testing.T) {
+	body, err := fs.ReadFile(Migrations(), "001_init.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := statements(string(body))
+	if len(got) != 2 || !strings.Contains(got[0], "CREATE TABLE IF NOT EXISTS "+Table+"\n") ||
+		!strings.Contains(got[1], "CREATE TABLE IF NOT EXISTS "+ScoresTable+"\n") {
+		t.Fatalf("statements = %q, want the span table's, then the score table's", got)
+	}
+	for _, s := range got {
+		if strings.HasSuffix(s, ";") {
+			t.Errorf("a statement keeps its semicolon: %q", s[len(s)-20:])
+		}
+	}
+	if got := statements("SELECT 1;\r\n\n  ;\nSELECT 2"); !slices.Equal(got, []string{"SELECT 1", "SELECT 2"}) {
+		t.Errorf("statements = %q, want SELECT 1 and SELECT 2", got)
 	}
 }

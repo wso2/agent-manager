@@ -23,7 +23,9 @@ import {
   exportTraces,
   getSpanDetail,
   getTraceList,
+  isQueryUnreachable,
   listTraceSpans,
+  queryGET,
   toSpanList,
   toTraceExport,
   toTraceList,
@@ -130,6 +132,33 @@ describe("observability-query calls", () => {
     });
   });
 
+  it("tell a missing answer from observability-query apart from a refusal", async () => {
+    /** getTraceList's error once observability-query answers status. */
+    const failure = (status: number) => {
+      mockFetch.mockResolvedValueOnce(new Response(null, { status }));
+      return getTraceList(BASE, reader).catch((e: unknown) => e);
+    };
+    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const noAnswer = await getTraceList(BASE, reader).catch((e: unknown) => e);
+    expect(isQueryUnreachable(noAnswer)).toBe(true);
+    for (const status of [502, 503, 504]) {
+      expect(isQueryUnreachable(await failure(status))).toBe(true);
+    }
+    for (const status of [400, 403, 404, 500, 501]) {
+      expect(isQueryUnreachable(await failure(status))).toBe(false);
+    }
+    expect(isQueryUnreachable(new Error("boom"))).toBe(false);
+    expect(isQueryUnreachable(undefined)).toBe(false);
+  });
+
+  it("not take an Agent Manager lookup's gateway status for observability-query's", async () => {
+    const lookup = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
+    const err = await getTraceList(BASE, () => Promise.reject(lookup)).catch((e: unknown) => e);
+    expect(err).toBe(lookup);
+    expect(isQueryUnreachable(err)).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it("reject a cancelled request with its AbortError", async () => {
     const abort = new DOMException("The operation was aborted.", "AbortError");
     mockFetch.mockRejectedValueOnce(abort);
@@ -144,6 +173,24 @@ describe("observability-query calls", () => {
       status: 403,
       message: "the permission to read traces is required",
     });
+  });
+
+  it("GET a path at the query URL with the project, the agent and the user token", async () => {
+    await queryGET("/monitors/m-1/runs", { limit: "5" }, reader);
+    const get = sent();
+    expect(get.init.method).toBe("GET");
+    expect(get.init.credentials).toBe("omit");
+    expect(new Headers(get.init.headers).get("Authorization")).toBe("Bearer user-token");
+    expect(`${get.url.origin}${get.url.pathname}`).toBe(`${QUERY_URL}/monitors/m-1/runs`);
+    expect(Object.fromEntries(get.url.searchParams)).toEqual({
+      projectId: "p-1", agentId: "a-1", limit: "5",
+    });
+  });
+
+  it("send a list's key once per value, a comma in a value included", async () => {
+    await queryGET("/monitors/m-1/scores/timeseries", { evaluator: ["Tone, formal", "Help"] }, reader);
+    expect(sent().url.searchParams.getAll("evaluator")).toEqual(["Tone, formal", "Help"]);
+    expect(sent().url.search).toBe("?projectId=p-1&agentId=a-1&evaluator=Tone%2C+formal&evaluator=Help");
   });
 
   it("read a trace's spans and one span at the query URL", async () => {
@@ -348,5 +395,57 @@ describe("module list responses", () => {
       spans: [span],
       totalCount: 4,
     });
+  });
+});
+
+describe("score filter and scores", () => {
+  const SCORE_FILTERS: TraceFilters = {
+    minScore: 0.5,
+    maxScore: 0.9,
+    evaluator: "Helpfulness",
+    scoreLevel: "span",
+  };
+
+  it("sends the score filter and asks for scores on the list", async () => {
+    expect(await sentQuery({ ...BASE, filters: SCORE_FILTERS, includeScores: true })).toEqual({
+      ...BASE_QUERY,
+      minScore: "0.5",
+      maxScore: "0.9",
+      evaluator: "Helpfulness",
+      scoreLevel: "span",
+      includeScores: "true",
+    });
+  });
+
+  it("keeps a zero bound and doesn't ask for scores unless told to", async () => {
+    expect(await sentQuery({ ...BASE, filters: { minScore: 0 } })).toEqual({
+      ...BASE_QUERY,
+      minScore: "0",
+    });
+  });
+
+  it("exports with the same score filter, without scores", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ traces: [] })));
+    await exportTraces({ ...BASE, filters: SCORE_FILTERS }, reader);
+    const { url } = sent();
+    expect(url.pathname).toBe("/traces/export");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ...BASE_QUERY,
+      minScore: "0.5",
+      maxScore: "0.9",
+      evaluator: "Helpfulness",
+      scoreLevel: "span",
+    });
+  });
+
+  it("asks for a trace's scores with its spans and keeps them", async () => {
+    const scores = { traceId: "t", monitors: [] };
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ spans: [], scores })));
+    const got = await listTraceSpans(
+      { traceId: "t", startTime: BASE.startTime, endTime: BASE.endTime, includeScores: true },
+      reader,
+    );
+    expect(sent().url.searchParams.get("includeScores")).toBe("true");
+    expect(got.scores).toEqual(scores);
   });
 });

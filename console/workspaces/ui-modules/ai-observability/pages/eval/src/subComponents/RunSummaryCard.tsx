@@ -45,9 +45,11 @@ import {
 import { useListMonitorRuns } from "@agent-management-platform/api-client";
 import {
   type EvaluatorScoreSummary,
+  type MonitorReadParams,
   type MonitorRunResponse,
   absoluteRouteMap,
 } from "@agent-management-platform/types";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import ScoreChip from "./ScoreChip";
 
 const getRunScoreDisplay = (scores?: EvaluatorScoreSummary[]) => {
@@ -81,7 +83,12 @@ const getRunScoreDisplay = (scores?: EvaluatorScoreSummary[]) => {
   };
 };
 
-export default function RunSummaryCard() {
+interface RunSummaryCardProps {
+  /** The monitor, by the IDs its runs are read with. */
+  monitor: MonitorReadParams;
+}
+
+export default function RunSummaryCard({ monitor }: RunSummaryCardProps) {
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
     orgId: string;
     projectId: string;
@@ -90,16 +97,12 @@ export default function RunSummaryCard() {
     monitorId: string;
   }>();
   const theme = useTheme();
+  // A run's means are scores, shown only to users who may read them.
+  const canReadScores = useScoreAccess();
 
-  const { data, isLoading, error } = useListMonitorRuns(
-    {
-      monitorName: monitorId ?? "",
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-    },
-    { limit: 3, includeScores: true },
-  );
+  const { data, isLoading: isRunsLoading, error } = useListMonitorRuns(monitor, { limit: 3 });
+  // Until the page has the monitor, its runs can't be asked for yet.
+  const isLoading = isRunsLoading || !monitor.monitorId;
 
   const latestRuns: MonitorRunResponse[] = useMemo(
     () => data?.runs ?? [],
@@ -210,9 +213,11 @@ export default function RunSummaryCard() {
                 <TableCell>
                   <Typography variant="caption">Window Start</Typography>
                 </TableCell>
-                <TableCell>
-                  <Typography variant="caption">Run Score</Typography>
-                </TableCell>
+                {canReadScores && (
+                  <TableCell>
+                    <Typography variant="caption">Run Score</Typography>
+                  </TableCell>
+                )}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -244,25 +249,27 @@ export default function RunSummaryCard() {
                         {traceStart}
                       </Typography>
                     </TableCell>
-                    <TableCell>
-                      {isInProgress ? (
-                        "--"
-                      ) : averageScore == null ? (
-                        <Typography variant="caption" color="text.secondary">
-                          N/A
-                        </Typography>
-                      ) : (
-                        <Tooltip title={tooltipContent}>
-                          <span>
-                            <ScoreChip
-                              score={averageScore / 100}
-                              variant="text"
-                              decimals={2}
-                            />
-                          </span>
-                        </Tooltip>
-                      )}
-                    </TableCell>
+                    {canReadScores && (
+                      <TableCell>
+                        {isInProgress ? (
+                          "--"
+                        ) : averageScore == null ? (
+                          <Typography variant="caption" color="text.secondary">
+                            N/A
+                          </Typography>
+                        ) : (
+                          <Tooltip title={tooltipContent}>
+                            <span>
+                              <ScoreChip
+                                score={averageScore / 100}
+                                variant="text"
+                                decimals={2}
+                              />
+                            </span>
+                          </Tooltip>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })}

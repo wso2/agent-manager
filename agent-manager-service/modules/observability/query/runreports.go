@@ -139,7 +139,7 @@ func nextRuns(db *gorm.DB, runs []runRow) (map[string]*time.Time, error) {
 func (row runRow) report(totals []runTotalRow, next *time.Time) obsproto.RunReport {
 	out := obsproto.RunReport{
 		RunID: row.ID, OrgID: row.OrgID, MonitorID: row.MonitorID, State: row.State, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),
-		StartedAt: row.StartedAt, Totals: make([]obsproto.RunTotal, 0, len(totals)), NextRunAt: next,
+		StartedAt: row.StartedAt, Totals: []obsproto.RunTotal{}, NextRunAt: next,
 	}
 	if row.CompletedAt != nil {
 		out.CompletedAt = row.CompletedAt.UTC()
@@ -147,13 +147,10 @@ func (row runRow) report(totals []runTotalRow, next *time.Time) obsproto.RunRepo
 	if row.Error != nil {
 		out.Error = *row.Error
 	}
-	for _, t := range totals {
-		total := obsproto.RunTotal{Evaluator: t.DisplayName, Identifier: t.Identifier, Level: t.Level, Total: t.Total, Skipped: t.Skipped, Failed: t.Failed}
-		if t.MeanPPM != nil {
-			mean := float64(*t.MeanPPM) / 1e6
-			total.Mean = &mean
-		}
-		out.Totals = append(out.Totals, total)
+	for _, t := range byEvaluator(totals) {
+		out.Totals = append(out.Totals, obsproto.RunTotal{
+			Evaluator: t.DisplayName, Identifier: t.Identifier, Level: t.Level, Total: t.Total, Skipped: t.Skipped, Failed: t.Failed, Mean: t.Mean,
+		})
 	}
 	if raw, _ := json.Marshal(out); len(raw) > maxRunReportBytes {
 		out.Totals = []obsproto.RunTotal{}

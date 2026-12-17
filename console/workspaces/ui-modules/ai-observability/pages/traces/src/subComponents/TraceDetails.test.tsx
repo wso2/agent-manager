@@ -74,7 +74,7 @@ function mockTrace() {
   );
 }
 
-const renderDetails = () =>
+const renderDetails = (includeScores?: boolean) =>
   render(
     <ThemeProvider theme={createTheme()}>
       <TraceDetails
@@ -85,9 +85,41 @@ const renderDetails = () =>
         environment="dev"
         startTime="2026-11-01T00:00:00Z"
         endTime="2026-11-02T00:00:00Z"
+        includeScores={includeScores}
       />
     </ThemeProvider>,
   );
+
+/** One evaluator's score of the trace or of a span. */
+const value = (evaluatorName: string, score: number) => ({
+  evaluatorName,
+  level: "trace" as const,
+  score,
+  runId: "r-1",
+  createdAt: "2026-11-01T12:00:00Z",
+});
+
+/** The trace has a trace score and a score on its gateway span. */
+function mockScoredTrace() {
+  vi.mocked(useTrace).mockReturnValue({
+    data: {
+      spans: SPANS,
+      totalCount: SPANS.length,
+      scores: {
+        traceId: "t",
+        monitors: [
+          {
+            monitorId: "m-1",
+            evaluators: [value("Helpfulness", 0.8)],
+            spans: [{ spanId: "gw", evaluators: [value("Latency", 0.4)] }],
+          },
+        ],
+      },
+    },
+    isPending: false,
+    isError: false,
+  } as unknown as ReturnType<typeof useTrace>);
+}
 
 /** The span tree's row for a span name. */
 const treeRow = (name: string) => {
@@ -115,5 +147,24 @@ describe("TraceDetails", () => {
     fireEvent.click(treeRow("external_processing.process"));
     const heading = screen.getByRole("heading", { name: "external_processing.process" });
     expect(within(heading.parentElement as HTMLElement).getByText("Gateway")).toBeInTheDocument();
+  });
+
+  it("shows the trace's scores, then the selected span's, when asked for scores", () => {
+    mockScoredTrace();
+    renderDetails(true);
+    expect(vi.mocked(useTrace).mock.calls[0][7]).toBe(true);
+    expect(screen.getByText("Trace scores")).toBeInTheDocument();
+    expect(screen.getByText("Helpfulness")).toBeInTheDocument();
+    expect(screen.queryByText("Latency")).not.toBeInTheDocument();
+    fireEvent.click(treeRow("external_processing.process"));
+    expect(screen.getByText("Span scores")).toBeInTheDocument();
+    expect(screen.getByText("Latency")).toBeInTheDocument();
+  });
+
+  it("neither asks for nor shows scores without the permission to read them", () => {
+    mockScoredTrace();
+    renderDetails();
+    expect(vi.mocked(useTrace).mock.calls[0][7]).toBe(false);
+    expect(screen.queryByText("Trace scores")).not.toBeInTheDocument();
   });
 });

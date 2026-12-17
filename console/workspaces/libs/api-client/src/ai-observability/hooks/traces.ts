@@ -52,6 +52,8 @@ export interface TraceListOptions {
   filters?: TraceFilters;
   /** Turns off focus and reconnect refetches, which would drop pages loaded with loadMore. */
   paged?: boolean;
+  /** Sends each trace's scores; needs the permission to read scores. */
+  includeScores?: boolean;
 }
 
 /** Trace list for the window and filters, with cursor paging and newer-trace polling. */
@@ -78,6 +80,7 @@ export function useTraceList(
   // Keyed by value so a caller passing a fresh object each render doesn't reset the list.
   const filtersKey = JSON.stringify(normalizeTraceFilters(options?.filters));
   const filters = useMemo<TraceFilters>(() => JSON.parse(filtersKey), [filtersKey]);
+  const includeScores = options?.includeScores ?? false;
 
   // Non-time params — stable across refetches while org/project/etc don't change.
   const scopeParams = useMemo(() => {
@@ -87,8 +90,9 @@ export function useTraceList(
       limit: pageSize,
       sortOrder,
       filters,
+      includeScores,
     };
-  }, [organization, project, component, environment, pageSize, sortOrder, filters]);
+  }, [organization, project, component, environment, pageSize, sortOrder, filters, includeScores]);
 
   // Tracks the time range used in the most recent successful fetch so that
   // loadMore / loadNewer paginate against the same window.
@@ -120,6 +124,7 @@ export function useTraceList(
       customStartTime,
       customEndTime,
       filters,
+      includeScores,
     ],
     queryFn: async () => {
       if (!scopeParams) {
@@ -330,6 +335,7 @@ export function useTrace(
   traceId: string,
   startTime: string | undefined,
   endTime: string | undefined,
+  includeScores = false,
 ) {
   const reader = useTraceReader({ organization, project, agent: component });
   const query = useApiQuery({
@@ -342,6 +348,7 @@ export function useTrace(
       traceId,
       startTime,
       endTime,
+      includeScores,
     ],
     queryFn: () =>
       listTraceSpans(
@@ -351,6 +358,7 @@ export function useTrace(
           endTime: endTime!,
           limit: TRACE_SPANS_FETCH_LIMIT,
           sortOrder: "asc",
+          includeScores,
         },
         reader,
       ),

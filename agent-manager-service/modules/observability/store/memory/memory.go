@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package memory is an in-process store.TraceStore.
+// Package memory is an in-process store.TraceStore and store.ScoreStore.
 package memory
 
 import (
@@ -32,10 +32,11 @@ type entry struct {
 	spans []store.SpanDetails
 }
 
-// Store holds traces in memory and filters them on the Scope.
+// Store holds traces and scores in memory and filters them on the Scope.
 type Store struct {
 	mu      sync.Mutex
 	entries []entry
+	scores  map[store.ScoreKey]scoreEntry
 	queries int
 }
 
@@ -128,6 +129,9 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 	matched := []entry{}
 	for _, e := range m.entries {
 		if !inScope(e.scope, s) || !inWindow(e.trace.StartTime, q.StartTime, q.EndTime) {
+			continue
+		}
+		if q.Filters.Score != nil && !m.hasScore(s, e, q.Filters.Score, from, to) {
 			continue
 		}
 		if len(e.spans) > 0 {

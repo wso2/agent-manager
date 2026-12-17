@@ -44,6 +44,7 @@ import {
   useGetAgent,
   useGetOrganization,
   useListEnvironments,
+  useListMonitors,
   type TraceListWithRange,
   ConsoleAction,
   useTrack,
@@ -54,6 +55,7 @@ import {
   TraceFilterBar,
   TracesView,
 } from "./subComponents";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { parseTraceFilters, withTraceFilters } from "./traceFilters";
 import { type TraceTime, sameTraceTime, withTraceTime } from "./traceTime";
 import { type TraceColumn, parseTraceColumns, withTraceColumns } from "./traceColumns";
@@ -164,11 +166,31 @@ export const TracesComponent: React.FC = () => {
     return (raw === "asc" || raw === "desc") ? raw : "desc" as GetTraceListPathParams["sortOrder"];
   }, [searchParams]);
 
-  const filters = useMemo(() => parseTraceFilters(searchParams), [searchParams]);
+  // Scores show only to users who may read them; the list asks for them only then.
+  const canReadScores = useFeatureAccess("score_read");
+  const filters = useMemo(
+    () => parseTraceFilters(searchParams, canReadScores),
+    [searchParams, canReadScores],
+  );
   const hasActiveFilters = Object.keys(filters).length > 0;
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const visibleColumns = useMemo(() => parseTraceColumns(searchParams), [searchParams]);
+  // The score filter offers the evaluators of the agent's monitors.
+  const canReadMonitors = useFeatureAccess("monitor_read");
+  const { data: monitorList } = useListMonitors({
+    orgName: canReadScores && canReadMonitors ? organization : undefined,
+    projName: projectId,
+    agentName: agentId,
+  });
+  const scoreEvaluators = useMemo(
+    () =>
+      canReadScores
+        ? [...new Set((monitorList?.monitors ?? []).flatMap((m) =>
+            (m.evaluators ?? []).map((e) => e.displayName)))].sort()
+        : undefined,
+    [canReadScores, monitorList],
+  );
 
   const {
     data: traceData,
@@ -189,7 +211,7 @@ export const TracesComponent: React.FC = () => {
     sortOrder,
     customStartTime,
     customEndTime,
-    { filters, paged: true },
+    { filters, paged: true, includeScores: canReadScores },
   );
 
   // Resolved time range used by the TraceDetails drawer.
@@ -242,11 +264,13 @@ export const TracesComponent: React.FC = () => {
       const timeChanged = !sameTraceTime(nextTime, time);
       let next = withTraceFilters(searchParams, nextFilters);
       if (timeChanged) next = withTraceTime(next, nextTime);
-      else if (JSON.stringify(parseTraceFilters(next)) === JSON.stringify(filters)) return;
+      else if (JSON.stringify(parseTraceFilters(next, canReadScores)) === JSON.stringify(filters)) {
+        return;
+      }
       selectionCheckRef.current = selectedTrace ? { staleData: traceData } : null;
       setSearchParams(next);
     },
-    [searchParams, setSearchParams, filters, time, selectedTrace, traceData],
+    [searchParams, setSearchParams, filters, time, selectedTrace, traceData, canReadScores],
   );
 
   /** Filters the list to one conversation; closes the filters panel, whose draft lacks it. */
@@ -403,6 +427,7 @@ export const TracesComponent: React.FC = () => {
           open={filtersOpen && !selectedTrace}
           onOpenChange={setFiltersOpen}
           onTraceSearch={handleTraceSelect}
+          scoreEvaluators={scoreEvaluators}
           actions={
             <>
               <TraceColumnsMenu visibleColumns={visibleColumns} onChange={handleColumnsChange} />
@@ -452,6 +477,7 @@ export const TracesComponent: React.FC = () => {
             onConversationSelect={handleConversationSelect}
             sortOrder={sortOrder}
             onSortOrderChange={handleSortOrderChange}
+            showScores={canReadScores}
           />
         </TraceFilterBar>
         <DrawerWrapper
@@ -483,6 +509,7 @@ export const TracesComponent: React.FC = () => {
                 environment={environmentName!}
                 startTime={resolvedTimeRange.startTime}
                 endTime={resolvedTimeRange.endTime}
+                includeScores={canReadScores}
               />
             ) : null}
           </DrawerContent>

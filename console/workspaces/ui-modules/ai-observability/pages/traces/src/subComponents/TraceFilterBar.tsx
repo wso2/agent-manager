@@ -48,6 +48,8 @@ export interface TraceFilterBarProps {
   actions?: React.ReactNode;
   /** The list below the bar. */
   children?: React.ReactNode;
+  /** Evaluators the score filter offers; without it there is no score filter. */
+  scoreEvaluators?: string[];
 }
 
 export interface FilterChipProps {
@@ -103,6 +105,7 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
   onTraceSearch,
   actions,
   children,
+  scoreEvaluators,
 }) => {
   const [draft, setDraft] = useState<TraceFilterDraft>(() => draftFrom(filters, time));
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null);
@@ -201,6 +204,7 @@ export const TraceFilterBar: React.FC<TraceFilterBarProps> = ({
           onDraftChange={setDraft}
           onApply={apply}
           onClose={close}
+          scoreEvaluators={scoreEvaluators}
         />
       )}
     </>

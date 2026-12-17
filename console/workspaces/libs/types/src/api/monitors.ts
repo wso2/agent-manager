@@ -19,6 +19,7 @@
 import { type AgentPathParams } from "./common";
 
 export type EvaluationLevel = "trace" | "agent" | "llm";
+/** A chart point: one trace, or the traces that start in a minute, an hour, a day or a week. */
 export type MonitorScoreGranularity = "trace" | "minute" | "hour" | "day" | "week";
 
 export type MonitorType = "future" | "past";
@@ -29,18 +30,8 @@ export interface MonitorEvaluator {
   identifier: string;
   displayName: string;
   config?: Record<string, unknown>;
-}
-
-/** References an org-level LLM provider by name. Used in create/update requests. */
-export interface MonitorLLMProviderRef {
-  providerName: string;
-}
-
-/** Describes an LLM provider configured for a monitor (read from API response). */
-export interface MonitorLLMProviderInfo {
-  providerName: string;
-  displayName: string;
-  templateHandle?: string;
+  /** The alert rule: a run whose mean is under it alerts. Above 0 and at most 1. */
+  alertBelow?: number;
 }
 
 export interface MonitorRunResponse {
@@ -62,20 +53,33 @@ export interface MonitorResponse {
   displayName: string;
   description?: string;
   type: MonitorType;
-  orgName: string;
   projectName: string;
   agentName: string;
-  environmentName: string;
+  agentId: string;
   evaluators: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderInfo;
   intervalMinutes?: number;
-  nextRunTime?: string;
   traceStart?: string;
   traceEnd?: string;
   samplingRate: number;
+  /** The notification channels, by handle, the monitor's alerts go to. */
+  alertChannels: string[];
   status: MonitorStatus;
-  latestRun?: MonitorRunResponse;
+  latestRun?: MonitorLatestRun;
+  /** When a started future monitor runs next. */
+  nextRunTime?: string;
   createdAt: string;
+}
+
+/** The last ended run observability-query reported to Agent Manager, with its totals. */
+export interface MonitorLatestRun {
+  id: string;
+  traceStart: string;
+  traceEnd: string;
+  startedAt?: string;
+  completedAt: string;
+  status: "success" | "failed";
+  errorMessage?: string;
+  scores: EvaluatorScoreSummary[];
 }
 
 export interface MonitorListResponse {
@@ -88,41 +92,32 @@ export interface MonitorRunListResponse {
   total: number;
 }
 
-export interface MonitorRunScoresResponse {
-  runId: string;
-  monitorName: string;
-  evaluators: EvaluatorScoreSummary[];
-}
-
 export interface CreateMonitorRequest {
   name: string;
   displayName: string;
   description?: string;
-  environmentName: string;
   evaluators: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderRef;
   type: MonitorType;
   intervalMinutes?: number;
   traceStart?: string;
   traceEnd?: string;
   samplingRate?: number;
+  alertChannels?: string[];
 }
 
 export interface UpdateMonitorRequest {
   displayName?: string;
+  description?: string;
   evaluators?: MonitorEvaluator[];
-  llmProvider?: MonitorLLMProviderRef | null;
   intervalMinutes?: number;
   traceStart?: string;
   traceEnd?: string;
   samplingRate?: number;
+  /** Replaces the monitor's notification channels; an empty list removes them. */
+  alertChannels?: string[];
 }
 
 export type ListMonitorsPathParams = AgentPathParams;
-export interface ListMonitorsQueryParams {
-  /** When set, only monitors for this environment are returned (server `?environment=`). */
-  environmentName?: string;
-}
 export type CreateMonitorPathParams = AgentPathParams;
 
 export interface MonitorPathParams extends AgentPathParams {
@@ -134,22 +129,30 @@ export type UpdateMonitorPathParams = MonitorPathParams;
 export type DeleteMonitorPathParams = MonitorPathParams;
 export type StopMonitorPathParams = MonitorPathParams;
 export type StartMonitorPathParams = MonitorPathParams;
-export type ListMonitorRunsPathParams = MonitorPathParams;
+
+export interface RerunMonitorPathParams extends MonitorPathParams {
+  runId: string | undefined;
+}
+
+/** A monitor whose runs and scores observability-query serves, by the IDs Agent Manager gives. */
+export interface MonitorReadParams {
+  orgName: string;
+  projName: string;
+  /** The monitor's agentId. */
+  agentId: string | undefined;
+  /** The monitor's id. */
+  monitorId: string | undefined;
+}
+
+/** One run of such a monitor. */
+export interface MonitorRunReadParams extends MonitorReadParams {
+  runId: string | undefined;
+}
 
 export interface ListMonitorRunsQueryParams {
   limit?: number;
   offset?: number;
-  includeScores?: boolean;
 }
-export type MonitorScoresPathParams = MonitorPathParams;
-export type MonitorScoresTimeSeriesPathParams = MonitorPathParams;
-
-export interface MonitorRunPathParams extends MonitorPathParams {
-  runId: string | undefined;
-}
-
-export type RerunMonitorPathParams = MonitorRunPathParams;
-export type MonitorRunLogsPathParams = MonitorRunPathParams;
 
 export interface MonitorScoresQueryParams {
   startTime?: string;
@@ -174,27 +177,23 @@ export interface EvaluatorScoreSummary {
   level: EvaluationLevel;
   count: number;
   skippedCount: number;
+  failedCount?: number;
   aggregations: Record<string, unknown>;
 }
 
 export interface MonitorScoresResponse {
-  monitorName: string;
+  monitorId: string;
   timeRange: TimeRange;
   evaluators: EvaluatorScoreSummary[];
 }
 
 export interface TimeSeriesPoint {
   timestamp: string;
+  /** The trace's, at trace granularity only. */
+  traceId?: string;
   count: number;
   skippedCount: number;
   aggregations: Record<string, unknown>;
-}
-
-export interface TimeSeriesResponse {
-  monitorName: string;
-  evaluatorName: string;
-  granularity: MonitorScoreGranularity;
-  points: TimeSeriesPoint[];
 }
 
 export interface BatchTimeSeriesEvaluatorSeries {
@@ -203,14 +202,16 @@ export interface BatchTimeSeriesEvaluatorSeries {
 }
 
 export interface BatchTimeSeriesResponse {
-  monitorName: string;
+  monitorId: string;
   granularity: MonitorScoreGranularity;
+  timeRange: TimeRange;
   evaluators: BatchTimeSeriesEvaluatorSeries[];
+  truncated?: boolean;
 }
 
 export interface LabelEvaluatorSummary {
   evaluatorName: string;
-  mean: number;
+  mean: number | null;
   count: number;
   skippedCount: number;
 }
@@ -220,9 +221,12 @@ export interface ScoreLabelGroup {
   evaluators: LabelEvaluatorSummary[];
 }
 
+/** Span scores break down by agent or by model. */
+export type BreakdownLevel = "agent" | "llm";
+
 export interface GroupedScoresResponse {
-  monitorName: string;
-  level: EvaluationLevel;
+  monitorId: string;
+  level: BreakdownLevel;
   timeRange: TimeRange;
   groups: ScoreLabelGroup[];
 }
@@ -230,7 +234,21 @@ export interface GroupedScoresResponse {
 export interface GroupedScoresQueryParams {
   startTime?: string;
   endTime?: string;
-  level: EvaluationLevel;
+  level: BreakdownLevel;
 }
 
-export type GroupedScoresPathParams = MonitorPathParams;
+/** The address and model LLM judges call; the key is never returned. */
+export interface JudgeConnectionResponse {
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** Sets the judge connection; without apiKey the stored key is kept. */
+export interface JudgeConnectionRequest {
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+}

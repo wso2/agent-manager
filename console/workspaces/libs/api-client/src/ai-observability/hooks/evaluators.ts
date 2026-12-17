@@ -31,31 +31,33 @@ import type {
 import {
   createCustomEvaluator,
   deleteCustomEvaluator,
-  getCustomEvaluator,
   getEvaluator,
   listEvaluators,
   updateCustomEvaluator,
 } from "../apis/evaluators";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
 export function useListEvaluators(
   params: ListEvaluatorsPathParams,
   query?: EvaluatorListQuery
 ) {
   const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
   return useApiQuery<EvaluatorListResponse>({
     queryKey: ["evaluators", params, query],
     queryFn: () => listEvaluators(params, query, getToken),
-    enabled: !!params.orgName,
+    enabled: present && !!params.orgName,
   });
 }
 
 export function useGetEvaluator(params: GetEvaluatorPathParams) {
   const { getToken } = useAuthHooks();
+  const present = useUIModulePresent("ai-observability");
   return useApiQuery<EvaluatorResponse>({
     queryKey: ["evaluator", params],
     queryFn: () => getEvaluator(params, getToken),
-    enabled: !!params.orgName && !!params.evaluatorId,
+    enabled: present && !!params.orgName && !!params.evaluatorId,
   });
 }
 
@@ -71,15 +73,6 @@ export function useCreateCustomEvaluator(params: ListEvaluatorsPathParams) {
   });
 }
 
-export function useGetCustomEvaluator(params: CustomEvaluatorPathParams) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<EvaluatorResponse>({
-    queryKey: ["custom-evaluator", params],
-    queryFn: () => getCustomEvaluator(params, getToken),
-    enabled: !!params.orgName && !!params.identifier,
-  });
-}
-
 export function useUpdateCustomEvaluator(params: CustomEvaluatorPathParams) {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
@@ -88,7 +81,7 @@ export function useUpdateCustomEvaluator(params: CustomEvaluatorPathParams) {
     mutationFn: (body) => updateCustomEvaluator(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["evaluators"] });
-      queryClient.invalidateQueries({ queryKey: ["custom-evaluator"] });
+      queryClient.invalidateQueries({ queryKey: ["evaluator"] });
     },
   });
 }
