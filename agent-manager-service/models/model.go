@@ -49,9 +49,9 @@ type Model struct {
 	Version     string    `gorm:"column:version"`
 	ModelName   string    `gorm:"column:model_name"`
 	// Endpoints is the JSON list of the endpoint handles that serve the Model.
-	Endpoints json.RawMessage `gorm:"column:endpoints"`
+	Endpoints json.RawMessage `gorm:"column:endpoints;serializer:json"`
 	// Routing is the JSON ModelRouting, or nil.
-	Routing   json.RawMessage `gorm:"column:routing"`
+	Routing   json.RawMessage `gorm:"column:routing;serializer:json"`
 	CreatedBy *string         `gorm:"column:created_by"`
 	CreatedAt time.Time       `gorm:"column:created_at"`
 	UpdatedAt time.Time       `gorm:"column:updated_at"`
