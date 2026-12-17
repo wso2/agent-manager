@@ -163,8 +163,10 @@ type shadowAgentScanner struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
-	// running are the tasks this worker runs, by task ID.
-	running map[uuid.UUID]*shadowTaskRun
+	// running are the tasks this worker runs, by task and attempt: a task
+	// this worker claims again after its lease ran out is a second run, and
+	// both count against the slots until they end.
+	running map[repositories.ShadowScanTaskRef]*shadowTaskRun
 	// ended gets a value when a task ends, so its slot is filled at once.
 	ended chan struct{}
 	tasks sync.WaitGroup
@@ -250,7 +252,7 @@ func NewShadowAgentScanner(
 			bedrock:    positiveOr(cfg.AgentDiscoveryAIPlatformBedrockSourceTimeLimit, defaultShadowBedrockConnectionTimeLimit),
 			scan:       positiveOr(cfg.AgentDiscoveryAIPlatformScanTimeLimit, defaultShadowScanTimeLimit),
 		},
-		running: map[uuid.UUID]*shadowTaskRun{},
+		running: map[repositories.ShadowScanTaskRef]*shadowTaskRun{},
 		ended:   make(chan struct{}, 1),
 	}
 }
@@ -325,7 +327,13 @@ func (s *shadowAgentScanner) RunOnce(ctx context.Context) {
 		s.watch(runCtx)
 	}()
 loop:
-	for s.fill(runCtx) > 0 || s.runningCount() > 0 {
+	for {
+		// Read before the claim: a task that ends between the claim and the
+		// read could leave a waiting connection unclaimed.
+		busy := s.runningCount() > 0
+		if s.fill(runCtx) == 0 && !busy {
+			break
+		}
 		select {
 		case <-ctx.Done():
 			break loop
@@ -430,8 +438,8 @@ func (s *shadowAgentScanner) start(ctx context.Context, claim *repositories.Shad
 	run.leave = func() {
 		left.Do(func() {
 			s.mu.Lock()
-			if s.running[t.ID] == run {
-				delete(s.running, t.ID)
+			if s.running[run.ref] == run {
+				delete(s.running, run.ref)
 			}
 			s.mu.Unlock()
 			s.tasks.Done()
@@ -443,7 +451,15 @@ func (s *shadowAgentScanner) start(ctx context.Context, claim *repositories.Shad
 	}
 
 	s.mu.Lock()
-	s.running[t.ID] = run
+	for ref, older := range s.running {
+		if ref.ID == t.ID {
+			// This worker ran the task before its lease ran out and the claim
+			// took it over: the older run's writes are fenced, so it stops,
+			// and it stays tracked until it ends.
+			older.cancel(errShadowScanCancelled)
+		}
+	}
+	s.running[run.ref] = run
 	s.mu.Unlock()
 	s.tasks.Add(1)
 	go func() {
@@ -823,8 +839,13 @@ func (p *shadowTaskProgress) applyFinal(
 // flush writes the progress when it changed. A failed write is retried by
 // the next one and never fails the connection; a task that no longer runs
 // under its claim was cancelled or taken over, so its context is cancelled.
+// It does not wait while the final result is being written, so a slow write
+// never holds up the renewal of the other leases; the progress stays to be
+// written by a later flush.
 func (p *shadowTaskProgress) flush(ctx context.Context) {
-	p.writeMu.Lock()
+	if !p.writeMu.TryLock() {
+		return
+	}
 	defer p.writeMu.Unlock()
 	p.mu.Lock()
 	if !p.dirty || p.final {
@@ -912,6 +933,12 @@ func (s *shadowAgentScanner) scanConnection(
 	if scanDeadline := s.scanDeadline(run); scanDeadline.Before(deadline) {
 		deadline, limitText = scanDeadline, "the scan reached its "+shadowLimitText(s.timeLimits.scan)+" time limit"
 	}
+	if !s.now().Before(s.scanDeadline(run)) {
+		// The scan ran out of time while the connection was being prepared.
+		log.Info("Shadow agent scan of a connection skipped: the scan reached its time limit")
+		return s.endedWithoutRunning(record, run, fmt.Sprintf("Not scanned: the scan reached its %s time limit.",
+			shadowLimitText(s.timeLimits.scan))), nil
+	}
 	cctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	cctx = sa.WithCallObserver(cctx, func(calls []models.ShadowScanCallResult) { run.progress.calls(calls) })
@@ -935,8 +962,9 @@ func (s *shadowAgentScanner) scanConnection(
 	res.Outcome, res.Message = connectionOutcome(res.Calls)
 	// A listing is complete only when every call succeeded (or was skipped
 	// on purpose) and the scan was not cut short.
-	complete := res.Outcome == shadowConnectionOK && cctx.Err() == nil
-	if cctx.Err() != nil {
+	timeLimited := cctx.Err() != nil
+	complete := res.Outcome == shadowConnectionOK && !timeLimited
+	if timeLimited {
 		// Cut by a time limit: what was found is kept, and nothing is marked
 		// gone.
 		res.Outcome, res.Message = shadowConnectionPartial, "Stopped: "+limitText+"; the results are partial."

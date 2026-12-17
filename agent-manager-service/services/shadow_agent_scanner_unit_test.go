@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -363,6 +364,7 @@ func TestShadowScannerStopsWhenLeaseIsLost(t *testing.T) {
 	for _, call := range h.repo.RenewScanTaskLeasesCalls() {
 		assert.True(t, call.Until.After(time.Now()), "a lease taken over is not released")
 	}
+	assert.Empty(t, h.repo.ReleaseScanTaskLeaseCalls(), "a lease taken over is not released")
 }
 
 // Stopping the worker stops its running connections without saving
@@ -771,6 +773,84 @@ func TestShadowScannerScanTimeLimitSkipsConnectionsNotStarted(t *testing.T) {
 	assert.NotNil(t, skipped.FinishedAt)
 	assert.Empty(t, h.applied[late.ID.String()].Findings)
 	assert.False(t, h.applied[late.ID.String()].Complete, "a connection not scanned marks nothing gone")
+}
+
+// A connection whose preparation outlasts the scan's time limit is not
+// scanned: its connector is never called.
+func TestShadowScannerScanTimeLimitReachedWhilePreparing(t *testing.T) {
+	conn := shadowTestConnection(t, "slow")
+	started := time.Now().UTC().Add(-time.Hour + 100*time.Millisecond)
+	scan := models.ShadowScan{
+		ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, StartedAt: &started,
+		ConnectionIDs: []string{conn.ID.String()},
+	}
+	h := newShadowScannerHarness(scan, conn)
+	get := h.repo.GetConnectionFunc
+	h.repo.GetConnectionFunc = func(ctx context.Context, ou string, id uuid.UUID) (*models.ShadowConnection, error) {
+		time.Sleep(300 * time.Millisecond)
+		return get(ctx, ou, id)
+	}
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scan: func(sa.Connection) *sa.Result {
+			t.Error("a connection prepared after the scan's time limit is not scanned")
+			return &sa.Result{}
+		},
+	}}
+	limits := shadowScanTimeLimits{connection: time.Minute, google: time.Minute, bedrock: time.Minute, scan: time.Hour}
+	timeLimitedScanner(h, connectors, limits).RunOnce(context.Background())
+
+	require.NotNil(t, h.finished)
+	skipped := h.finished.Results[0]
+	assert.Equal(t, shadowConnectionFailed, skipped.Outcome)
+	assert.Equal(t, "Not scanned: the scan reached its 60 minute time limit.", skipped.Message)
+	assert.False(t, h.applied[conn.ID.String()].Complete, "a connection not scanned marks nothing gone")
+}
+
+// A task this worker still runs when its lease ran out and a claim gave it
+// back as a new attempt: the older run stops, both count against the slots
+// until they end, and only the new attempt's result is saved.
+func TestShadowScannerReclaimedTaskStopsTheOlderRun(t *testing.T) {
+	conn := shadowTestConnection(t, "reclaimed")
+	scan := models.ShadowScan{ID: uuid.New(), OUID: shadowTestOU, Attempts: 1, ConnectionIDs: []string{conn.ID.String()}}
+	h := newShadowScannerHarness(scan, conn)
+	olderRunning := make(chan struct{})
+	var calls atomic.Int32
+	var olderCause error
+	connectors := ShadowConnectors{models.ShadowProviderOpenAI: &fakeShadowConnector{
+		provider: models.ShadowProviderOpenAI,
+		scanCtx: func(ctx context.Context, _ sa.Connection) *sa.Result {
+			if calls.Add(1) == 1 {
+				close(olderRunning)
+				select {
+				case <-ctx.Done():
+					olderCause = context.Cause(ctx)
+				case <-time.After(5 * time.Second):
+				}
+				return &sa.Result{}
+			}
+			return agentResult("agent_1", models.ShadowScanCallResult{Call: "a", Outcome: models.ShadowCallOK})
+		},
+	}}
+	s := fastShadowScanner(h, connectors).(*shadowAgentScanner)
+	ctx := context.Background()
+	claims, err := h.repo.ClaimScanTasks(ctx, time.Now(), shadowScanLease, repositories.ShadowScanClaimLimits{Slots: 1})
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	older, newer := claims[0], claims[0]
+	newer.Task.Attempts++
+
+	s.start(ctx, &older)
+	<-olderRunning
+	s.start(ctx, &newer)
+	assert.Equal(t, 2, s.runningCount(), "both runs hold a slot until they end")
+	s.tasks.Wait()
+
+	require.ErrorIs(t, olderCause, errShadowScanCancelled, "the older run stops when its task is taken over")
+	assert.Equal(t, int32(2), calls.Load())
+	require.Len(t, h.repo.FinishScanTaskCalls(), 1, "only the new attempt saves its result")
+	assert.Equal(t, 2, h.repo.FinishScanTaskCalls()[0].In.Task.Attempt)
+	assert.Zero(t, s.runningCount())
 }
 
 // A connection cut by a time limit that finds, when it saves, the scan's

@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -347,9 +348,12 @@ func loadEnvs() {
 	config.ShadowAgentsScansPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_PER_HOUR", 10))
 	config.ShadowAgentsScansKeptPerSource = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", 50))
 	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
-	config.AgentDiscoveryAIPlatformScanSlots = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", 4))
-	config.AgentDiscoveryAIPlatformScanSourcesPerOrg = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", 2))
-	config.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", 1))
+	config.AgentDiscoveryAIPlatformScanSlots = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", 4)
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrg = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", 2)
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", 1)
 	config.AgentDiscoveryAIPlatformAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,
 		"AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT", 30*time.Second)
 	config.AgentDiscoveryAIPlatformSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
@@ -852,6 +856,19 @@ func validateShadowAgentsScanLimits(cfg *Config, r *configReader) {
 			"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY (%d) must not be above AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG (%d)",
 			cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy, cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg))
 	}
+}
+
+// readShadowCount reads a Shadow Agent Discovery count. A value that is not
+// a whole number is a startup error while the features are on; otherwise it
+// falls back to def.
+func readShadowCount(r *configReader, enabled bool, name string, def int) int {
+	if enabled {
+		return int(r.readOptionalInt64(name, int64(def)))
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(r.readOptionalString(name, ""))); err == nil {
+		return n
+	}
+	return def
 }
 
 // readShadowDuration reads a Shadow Agent Discovery time limit as a Go

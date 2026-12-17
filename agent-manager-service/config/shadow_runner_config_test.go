@@ -676,6 +676,29 @@ func TestLoadEnvs_ShadowAgentsTimeLimits(t *testing.T) {
 	}
 }
 
+func TestReadShadowCount(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		enabled bool
+		want    int
+		wantErr bool
+	}{
+		{"", true, 4, false},
+		{"3", true, 3, false},
+		{"abc", true, 0, true},
+		{"", false, 4, false},
+		{"3", false, 3, false},
+		{"abc", false, 4, false},
+	} {
+		t.Setenv("AGENT_DISCOVERY_TEST_COUNT", tc.value)
+		r := &configReader{}
+		got := readShadowCount(r, tc.enabled, "AGENT_DISCOVERY_TEST_COUNT", 4)
+		if got != tc.want || (len(r.errors) > 0) != tc.wantErr {
+			t.Errorf("%q (enabled %v) = %v, errors %v; want %v, error %v", tc.value, tc.enabled, got, r.errors, tc.want, tc.wantErr)
+		}
+	}
+}
+
 func TestReadShadowDuration(t *testing.T) {
 	for _, tc := range []struct {
 		value   string

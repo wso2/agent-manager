@@ -205,7 +205,8 @@ type Config struct {
 	// AgentDiscoveryAIPlatformScanSlots is how many AI platform sources one
 	// server process scans at once in platform scans, across organizations
 	// (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS, default 4). Each holds what its
-	// platform returns in memory until it is saved, up to about 128 MiB.
+	// platform returns in memory until it is saved, an estimated 128 MiB for
+	// a large source (not a hard limit).
 	AgentDiscoveryAIPlatformScanSlots int
 	// AgentDiscoveryAIPlatformScanSourcesPerOrg is how many sources of one
 	// organization's platform scan are scanned at once, on all server
