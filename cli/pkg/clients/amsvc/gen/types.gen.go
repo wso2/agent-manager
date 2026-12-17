@@ -3857,7 +3857,7 @@ type BudgetUsageListResponse struct {
 
 // BudgetWarnings Warnings the control plane sends to the named notification channels. Control plane only; not sent to gateways.
 type BudgetWarnings struct {
-	// Channels Names of notification channels (event destinations, unique in the organization) available to the budget
+	// Channels Handles of notification channels (event destinations, unique in the organization) available to the budget
 	Channels []string `json:"channels"`
 
 	// Thresholds Whole percentages of the amount, 1-1000; each once per usage per period
@@ -4681,6 +4681,9 @@ type EventDestinationRequest struct {
 	Config      map[string]interface{} `json:"config"`
 	Description *string                `json:"description,omitempty"`
 
+	// Handle Names the destination for good, unique in the organization. Made from the name when left out on create. On update it may be left out or sent as stored; another value is refused.
+	Handle *string `json:"handle,omitempty"`
+
 	// Kind webhook or notify. Cannot change on update.
 	Kind string `json:"kind"`
 
@@ -4708,6 +4711,9 @@ type EventDestinationResponse struct {
 	CreatedAt           time.Time `json:"createdAt"`
 	CreatedBy           string    `json:"createdBy"`
 	Description         string    `json:"description"`
+
+	// Handle Names the destination for good; modules that name channels, such as budgets, use it.
+	Handle string `json:"handle"`
 
 	// Health healthy: the latest delivery succeeded. failing: deliveries failed,
 	// or are being retried, since the latest success. idle: nothing was
@@ -4748,6 +4754,7 @@ type EventDestinationSecretResponse struct {
 
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
 type EventDestinationSummary struct {
+	Handle  string                        `json:"handle"`
 	Health  EventDestinationSummaryHealth `json:"health"`
 	Id      string                        `json:"id"`
 	Kind    string                        `json:"kind"`
@@ -5289,6 +5296,24 @@ type HealthStatusResponse struct {
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
 
+// IdentityProviderAgentID Whether agents take their identity from this identity provider, and which claims name an agent
+// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+// identity provider's `issuer` and exactly these claims, each with a value. The identity
+// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+// Only one identity provider of an organization can have it enabled: enabling another is refused
+// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+// `enabled` cannot change.
+type IdentityProviderAgentID struct {
+	// Claims Names of the claims that identify an agent in this identity provider's tokens, for example
+	// `oid` and `tid` for Microsoft Entra ID. Required when `enabled`, and left out otherwise.
+	// Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups,
+	// permissions) cannot be used, and a claim can appear once.
+	Claims *[]string `json:"claims,omitempty"`
+
+	// Enabled Whether agents take their identity from this identity provider.
+	Enabled bool `json:"enabled"`
+}
+
 // IdentityProviderConfiguration An identity server product the platform can register applications on.
 type IdentityProviderConfiguration struct {
 	DisplayName string `json:"displayName"`
@@ -5441,6 +5466,15 @@ type IdentityProviderProvisioningAuthMethod string
 // `provision` identity provider has its applications created in the identity server, and only
 // their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
 type IdentityProviderSpec struct {
+	// AgentId Whether agents take their identity from this identity provider, and which claims name an agent
+	// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+	// identity provider's `issuer` and exactly these claims, each with a value. The identity
+	// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+	// Only one identity provider of an organization can have it enabled: enabling another is refused
+	// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+	// `enabled` cannot change.
+	AgentId *IdentityProviderAgentID `json:"agentId,omitempty"`
+
 	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
 	// never calls it.
 	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
@@ -6460,7 +6494,7 @@ type McpProxySpec struct {
 	// InCatalog Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts; a UUID is refused. An unknown server is refused with 400. A server has at most one proxy, named after it: metadata.name must equal this handle, and a second proxy of the server is refused with 409. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy, which can't be deleted on its own.
+	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown server is refused with 400. A server has at most one proxy, named after it: on create, metadata.name must equal this handle, and a second proxy of the server is refused with 409. A proxy created before that rule keeps its own name. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy, which can't be deleted on its own unless it was created before proxies were named after their server.
 	McpServer *string `json:"mcpServer,omitempty"`
 
 	// McpSpecVersions MCP specification versions the upstream of a URL proxy reported, when the proxy last fetched them. Absent for a proxy that fronts an MCP server, whose versions are the server's.

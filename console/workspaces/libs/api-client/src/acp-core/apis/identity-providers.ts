@@ -67,6 +67,7 @@ export function identityProviderFromDocument({
     issuer: spec.issuer,
     jwksUri: spec.jwksUri,
     jwksSkipTlsVerify: spec.jwksSkipTlsVerify,
+    agentId: spec.agentId,
     keyProperties: status?.keyProperties ?? [],
     provisioning: p && {
       registrationEndpoint: p.registrationEndpoint,

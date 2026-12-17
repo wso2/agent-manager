@@ -239,16 +239,19 @@ func projectNames(ctx context.Context, db *gorm.DB, orgID uuid.UUID, servers ...
 	for id := range ids {
 		list = append(list, id)
 	}
-	var rows []struct {
-		ID   uuid.UUID
-		Name string
-	}
-	if err := db.WithContext(ctx).Table("projects").Select("id, name").Where("org_id = ? AND id IN ?", orgID, list).
-		Scan(&rows).Error; err != nil {
-		return nil, fmt.Errorf("failed to read the projects of MCP servers: %w", err)
-	}
-	for _, p := range rows {
-		out[p.ID.String()] = p.Name
+	// Chunked: an all-projects listing may name more projects than one statement may bind.
+	for _, chunk := range dbx.Chunks(list) {
+		var rows []struct {
+			ID   uuid.UUID
+			Name string
+		}
+		if err := db.WithContext(ctx).Table("projects").Select("id, name").Where("org_id = ? AND id IN ?", orgID, chunk).
+			Scan(&rows).Error; err != nil {
+			return nil, fmt.Errorf("failed to read the projects of MCP servers: %w", err)
+		}
+		for _, p := range rows {
+			out[p.ID.String()] = p.Name
+		}
 	}
 	return out, nil
 }

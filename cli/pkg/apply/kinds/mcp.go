@@ -18,6 +18,7 @@ package kinds
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -176,11 +177,32 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if resp.JSON200 == nil {
 		return apply.Change{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 	}
+	// The project is fixed at create: checked here, since a file that matches the proxy otherwise is not sent.
+	if have := projectOf(resp.JSON200.Metadata.Annotations); have != d.Project {
+		return apply.Change{}, fmt.Errorf("McpProxy %q is in %s, not %s; a proxy's project can't change, so delete it and apply again",
+			d.Name, levelOf(have), levelOf(d.Project))
+	}
 	have, err := toMap(resp.JSON200.Spec)
 	if err != nil {
 		return apply.Change{}, err
 	}
 	return planSpec(proxySpec(specOf(d)), proxySpec(have), resend), nil
+}
+
+// projectOf is the project a document's annotations name; "" for one at the organization.
+func projectOf(annotations *map[string]string) string {
+	if annotations == nil {
+		return ""
+	}
+	return (*annotations)[apply.AnnotationProject]
+}
+
+// levelOf names where a resource of project lives, for a message.
+func levelOf(project string) string {
+	if project == "" {
+		return "the organization"
+	}
+	return fmt.Sprintf("project %q", project)
 }
 
 func (h *mcpProxyHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (apply.Result, error) {

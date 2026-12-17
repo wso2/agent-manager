@@ -17,13 +17,7 @@
  */
 
 import { useEffect } from "react";
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within, cleanup } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -73,22 +67,21 @@ vi.mock("./AgentIdentitySection", () => ({
   AgentIdentitySection: ({
     value,
     onChange,
-    locked,
     onValidityChange,
   }: {
-    value?: AgentExternalIdentity;
-    locked?: boolean;
-    onChange: (v: AgentExternalIdentity | undefined) => void;
+    value: AgentExternalIdentity;
+    onChange: (v: AgentExternalIdentity) => void;
     onValidityChange: (v: boolean) => void;
   }) => {
     useEffect(() => onValidityChange(true), [onValidityChange]);
     return (
       <>
-        <span>{locked ? "removal locked" : "removal allowed"}</span>
+        <span>{value.issuer ? `issuer ${value.issuer}` : "no issuer yet"}</span>
         <button
           onClick={() =>
             onChange({
-              ...value!,
+              ...value,
+              issuer: value.issuer || "https://configured.example.com",
               claims: [{ claim: "sub", value: " updated " }],
             })
           }
@@ -168,6 +161,14 @@ describe("External identity view and edit", () => {
     expect(
       within(card).queryByRole("link", { name: "Edit identity" }),
     ).not.toBeInTheDocument();
+  });
+  it("keeps Edit identity the primary header action and Configure identity secondary", () => {
+    page();
+    expect(screen.getByRole("link", { name: "Edit identity" })).toHaveClass("MuiButton-contained");
+    cleanup();
+    h.agent!.identity = undefined;
+    page();
+    expect(screen.getByRole("link", { name: "Configure identity" })).toHaveClass("MuiButton-outlined");
   });
   it("allows read-only viewing and denies the edit route", () => {
     h.canWrite = false;
@@ -257,9 +258,33 @@ describe("External identity view and edit", () => {
     });
     expect(h.guard).toHaveBeenLastCalledWith(true);
   });
-  it("does not allow removing a saved identity", () => {
+  it("sets an agent without an identity up from an empty one, and saves it", async () => {
+    h.agent!.identity = undefined;
     page(true);
-    expect(screen.getByText("removal locked")).toBeInTheDocument();
+    expect(screen.getByText("Configure agent identity")).toBeInTheDocument();
+    expect(screen.getByText("no issuer yet")).toBeInTheDocument();
+    // Nothing typed yet: nothing to save, and nothing lost by leaving.
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "Change identity" }));
+    expect(h.guard).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
+    expect(h.save.mock.calls[0][0].body.identity).toEqual({
+      source: "trusted_idp",
+      issuer: "https://configured.example.com",
+      claims: [{ claim: "sub", value: "updated" }],
+    });
+  });
+  it("does not count an untouched setup as a change when the agent is read again", () => {
+    h.agent!.identity = undefined;
+    const { rerender } = page(true);
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    // Another session saved an identity: the read has one, the draft is still the untouched setup.
+    h.agent = { ...h.agent!, identity } as AgentResponse;
+    rerender(pageElement(true));
+    expect(h.guard).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   });
   it("cancels without a write", () => {
     page(true);

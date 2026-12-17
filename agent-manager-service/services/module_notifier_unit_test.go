@@ -57,8 +57,11 @@ func notifierOver(channels []models.EventDestination, listErr error) (notifyv1.N
 		func(*gorm.DB) events.Outbox { return out }, nil), out
 }
 
-func channel(name, availability string, projects ...string) models.EventDestination {
-	return models.EventDestination{ID: uuid.New(), OUID: "ou-1", Name: name, Availability: availability, Projects: projects}
+// channel is a destination whose name differs from its handle, so a lookup by name finds nothing.
+func channel(handle, availability string, projects ...string) models.EventDestination {
+	return models.EventDestination{
+		ID: uuid.New(), OUID: "ou-1", Handle: handle, Name: "Channel " + handle, Availability: availability, Projects: projects,
+	}
 }
 
 // A notification goes to the channels it names that its project may use, and to nobody else.
@@ -153,5 +156,9 @@ func TestModuleNotifier_UnusableNamesWhatToRefuse(t *testing.T) {
 
 	got, err := n.Unusable(ctx, "ou-1", "payments", []string{"finance-slack", "shop-only", "missing"})
 	require.NoError(t, err)
-	assert.Equal(t, []notifyv1.Unusable{{Name: "shop-only"}, {Name: "missing", Missing: true}}, got)
+	assert.Equal(t, []notifyv1.Unusable{{Handle: "shop-only"}, {Handle: "missing", Missing: true}}, got)
+
+	byName, err := n.Unusable(ctx, "ou-1", "", []string{"Channel finance-slack"})
+	require.NoError(t, err)
+	assert.Equal(t, []notifyv1.Unusable{{Handle: "Channel finance-slack", Missing: true}}, byName, "a name is not a handle")
 }

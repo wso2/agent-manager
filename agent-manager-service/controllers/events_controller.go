@@ -447,6 +447,9 @@ func decodeDestinationRequest(w http.ResponseWriter, r *http.Request) (services.
 	if req.Description != nil {
 		in.Description = *req.Description
 	}
+	if req.Handle != nil {
+		in.Handle = *req.Handle
+	}
 	if in.Projects == nil {
 		in.Projects = []string{}
 	}
@@ -534,6 +537,8 @@ func writeEventsError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrEventDestinationNameTaken):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "An event destination with this name already exists")
+	case errors.Is(err, utils.ErrEventDestinationHandleTaken):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "An event destination with this handle already exists")
 	case errors.Is(err, httpx.ErrInvalidInput):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, audit.ErrRecorderUnavailable):
@@ -563,6 +568,7 @@ func (c *eventsController) toDestinationResponse(
 	_ = json.Unmarshal(raw, &cfg)
 	resp := apiv1.EventDestinationResponse{
 		Id:                  d.ID.String(),
+		Handle:              d.Handle,
 		Name:                d.Name,
 		Description:         d.Description,
 		Kind:                d.Kind,
@@ -589,6 +595,7 @@ func (c *eventsController) toDestinationSummary(
 ) apiv1.EventDestinationSummary {
 	return apiv1.EventDestinationSummary{
 		Id:      d.ID.String(),
+		Handle:  d.Handle,
 		Name:    d.Name,
 		Kind:    d.Kind,
 		Service: optionalString(c.destinations.Service(d)),

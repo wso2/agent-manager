@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -192,23 +193,43 @@ func runShow(ctx context.Context, o *Options) error {
 	return nil
 }
 
-// proxiesUsing names the proxy that fronts the server, if it has one. A server
-// has at most one, named after it, so it is read by that name.
+// proxiesUsing names the proxies that front the server. A server's proxy is named after it, so that name is read
+// first; a proxy made before that rule has a name of its own, so when there is none by the server's name, every
+// proxy is listed, across projects, and those fronting the server are kept, sorted.
 func proxiesUsing(ctx context.Context, c *amsvc.ClientWithResponses, name string) ([]string, error) {
 	resp, err := c.GetMCPProxyWithResponse(ctx, name)
 	if err != nil {
 		return nil, clierr.Newf(clierr.Transport, "%v", err)
 	}
-	if resp.StatusCode() == http.StatusNotFound {
-		return []string{}, nil
-	}
-	if resp.JSON200 == nil {
+	if resp.JSON200 != nil {
+		if s := resp.JSON200.Spec.McpServer; s != nil && *s == name {
+			return []string{name}, nil
+		}
+	} else if resp.StatusCode() != http.StatusNotFound {
 		return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON500))
 	}
-	if s := resp.JSON200.Spec.McpServer; s == nil || *s != name {
-		return []string{}, nil
+	out := []string{}
+	limit, all := int32(pageSize), true
+	for offset := int32(0); ; offset += limit {
+		off := offset
+		list, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{AllProjects: &all, Limit: &limit, Offset: &off})
+		if err != nil {
+			return nil, clierr.Newf(clierr.Transport, "%v", err)
+		}
+		if list.JSON200 == nil {
+			return nil, cmdutil.ErrorFromServer(list.HTTPResponse, cmdutil.FirstNonNil(list.JSON400, list.JSON401, list.JSON404, list.JSON500))
+		}
+		for _, p := range list.JSON200.List {
+			if p.Spec.McpServer != nil && *p.Spec.McpServer == name {
+				out = append(out, p.Metadata.Name)
+			}
+		}
+		if int32(len(list.JSON200.List)) < limit {
+			break
+		}
 	}
-	return []string{name}, nil
+	sort.Strings(out)
+	return out, nil
 }
 
 func printShow(ios *iostreams.IOStreams, r ShowResult) {

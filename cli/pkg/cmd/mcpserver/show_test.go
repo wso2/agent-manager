@@ -130,9 +130,23 @@ func TestShowWithoutProxy(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
 		"GET /mcp-proxies/github": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}},
+		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("other", "slack")}}},
 	}
 	out, _, err := run(t, routes, false, runShow)
 	if err != nil || !strings.Contains(out, "proxy:          none") {
+		t.Fatalf("err=%v out=%q", err, out)
+	}
+}
+
+// A proxy made before proxies were named after their server has a name of its own: it is found by listing.
+func TestShowFindsALegacyProxyByListing(t *testing.T) {
+	routes := map[string]stubResp{
+		"GET /mcp-servers/github": {200, serverDoc("github")},
+		"GET /mcp-proxies/github": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}},
+		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("beta", "github"), proxyDoc("other", "slack")}}},
+	}
+	out, _, err := run(t, routes, false, runShow)
+	if err != nil || !strings.Contains(out, "proxy:          beta") {
 		t.Fatalf("err=%v out=%q", err, out)
 	}
 }

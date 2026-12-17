@@ -71,6 +71,9 @@ type MCPProxyIssuerService interface {
 type MCPProxyIssuerProxies interface {
 	RedeployMCPProxy(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error
 	MCPResourceServerIdentifier(ctx context.Context, ouID string, envID uuid.UUID, proxy *gwmodels.MCPProxy) (string, error)
+	// RequireIssuersEditable refuses issuer writes to a proxy owned outside the API: one a gateway created in a
+	// project.
+	RequireIssuersEditable(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) error
 }
 
 type mcpProxyIssuerService struct {
@@ -102,6 +105,11 @@ func (s *mcpProxyIssuerService) resolveProxy(ctx context.Context, ouID, handle s
 	}
 	if forWrite && proxy.PublishedFromAgent() {
 		return nil, gwerr.ErrMCPProxyProjectOwned
+	}
+	if forWrite && s.proxies != nil {
+		if err := s.proxies.RequireIssuersEditable(ctx, ouID, proxy); err != nil {
+			return nil, err
+		}
 	}
 	return proxy, nil
 }

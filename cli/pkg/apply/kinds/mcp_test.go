@@ -198,6 +198,34 @@ func TestMcpProxyUpdateIgnoresGatewayOrderAndFetchedKeys(t *testing.T) {
 	}
 }
 
+// A proxy's project is fixed at create. A file that names another project, or none for a project proxy, is refused
+// at plan, even when its spec matches, rather than reported unchanged.
+func TestMcpProxyPlanRefusesAnotherProject(t *testing.T) {
+	inAlpha := mcpProxyBody(mcpProxySpec())
+	inAlpha["metadata"] = map[string]any{"name": "github-mcp",
+		"annotations": map[string]any{apply.AnnotationProject: "alpha"}}
+	for name, project := range map[string]string{"another project": "beta", "the organization": ""} {
+		t.Run(name, func(t *testing.T) {
+			c, s := newServer(t, map[string]route{mcpPxGet: {status: 200, body: inAlpha, noProject: true}})
+			d := mcpProxyDoc(mcpProxySpec())
+			d.Project = project
+			_, err := NewMcpProxy(c).Plan(context.Background(), d, false)
+			if err == nil || !strings.Contains(err.Error(), `in project "alpha"`) || !strings.Contains(err.Error(), "can't change") {
+				t.Fatalf("err = %v", err)
+			}
+			if len(s.writes()) != 0 {
+				t.Errorf("writes = %v", s.writes())
+			}
+		})
+	}
+	c, _ := newServer(t, map[string]route{mcpPxGet: {status: 200, body: inAlpha, noProject: true}})
+	d := mcpProxyDoc(mcpProxySpec())
+	d.Project = "alpha"
+	if ch, err := NewMcpProxy(c).Plan(context.Background(), d, false); err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("same project: change = %+v, err = %v", ch, err)
+	}
+}
+
 func mkGw(name, status string) map[string]any {
 	return map[string]any{"gatewayId": blueUID, "gatewayName": name, "status": status}
 }

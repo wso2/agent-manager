@@ -64,6 +64,29 @@ func validIdentity() *apiv1.AgentIdentity {
 	}
 }
 
+// agentIDProviders serves the organization's identity providers, as the agent identity check reads them.
+func agentIDProviders(idps ...models.IdentityProvider) *repomocks.IdentityProviderRepositoryMock {
+	return &repomocks.IdentityProviderRepositoryMock{
+		ListFunc: func(context.Context, string, repositories.Page) ([]models.IdentityProvider, int64, error) {
+			return idps, int64(len(idps)), nil
+		},
+	}
+}
+
+// agentIDProvider is an identity provider enabled for agent identity with the given claim names.
+func agentIDProvider(issuer string, claims ...string) models.IdentityProvider {
+	return models.IdentityProvider{
+		Handle: "entra", Config: models.IdentityProviderConfig{
+			Issuer: issuer, AgentID: &models.IdentityProviderAgentID{Enabled: true, Claims: claims},
+		},
+	}
+}
+
+// validIdentityProviders enables the issuer and claims validIdentity uses.
+func validIdentityProviders() *repomocks.IdentityProviderRepositoryMock {
+	return agentIDProviders(agentIDProvider("https://login.example.com/tenant/v2.0", "sub", "tid"))
+}
+
 func storedIdentity() *models.AgentIdentity {
 	return &models.AgentIdentity{
 		Source: models.AgentIdentitySourceTrustedIdP, Issuer: "https://idp.example.com/",
@@ -215,7 +238,7 @@ func TestCreateAgent_WithIdentitySkipsThunderProvisioning(t *testing.T) {
 	// provisionForAgent nil: calling it panics.
 	prov := &lifecycleProvisioning{stubAgentThunderProvisioning: &stubAgentThunderProvisioning{}}
 	log, buf := captureLogger()
-	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: log}
+	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, idps: validIdentityProviders(), logger: log}
 	rec := &recordingAuditor{}
 
 	req := externalAgentRequest("bot")
@@ -225,8 +248,6 @@ func TestCreateAgent_WithIdentitySkipsThunderProvisioning(t *testing.T) {
 	require.NotNil(t, stored.Identity)
 	assert.Equal(t, models.AgentIdentitySourceTrustedIdP, stored.Identity.Source)
 	assert.Len(t, stored.Identity.Claims, 2)
-	assert.Contains(t, buf.String(), "Thunder provisioning skipped")
-	assert.Contains(t, buf.String(), "claimCount=2")
 	assert.NotContains(t, buf.String(), secretClaimValue, "claim values are never logged")
 	assert.NotContains(t, buf.String(), "72f")
 
@@ -263,7 +284,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		}
 		rec := &recordingAuditor{}
 		log, buf := captureLogger()
-		svc := &agentManagerService{platform: platform, logger: log}
+		svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: log}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
 			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 		require.NoError(t, err)
@@ -310,7 +331,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 			return false, nil
 		}
 		rec := &recordingAuditor{}
-		svc := &agentManagerService{platform: platform, logger: discardLogger()}
+		svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: discardLogger()}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
 			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 		require.NoError(t, err)
@@ -333,7 +354,7 @@ func TestUpdateAgent_Identity(t *testing.T) {
 					return false, refusal
 				},
 			}
-			svc := &agentManagerService{platform: platform, logger: discardLogger()}
+			svc := &agentManagerService{platform: platform, idps: validIdentityProviders(), logger: discardLogger()}
 			_, err := svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "bot",
 				&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true, Identity: validIdentity()})
 			require.ErrorIs(t, err, refusal)
@@ -379,4 +400,94 @@ func TestAMPCredentialRoutesWithExternalIdentity(t *testing.T) {
 	require.ErrorIs(t, err, errDB)
 	_, err = broken.RetryAgentIdentityProvisioning(ctx, "ou", "p", "a", "default")
 	require.ErrorIs(t, err, errDB)
+}
+
+// An identity must come from an identity provider the organization enabled for agent identity, with that
+// provider's claim names, whatever the caller sends.
+func TestRequireAgentIDProvider(t *testing.T) {
+	const issuer = "https://login.example.com/tenant/v2.0"
+	identity := func(claims ...string) *models.AgentIdentity {
+		out := &models.AgentIdentity{Source: models.AgentIdentitySourceTrustedIdP, Issuer: issuer}
+		for _, c := range claims {
+			out.Claims = append(out.Claims, models.AgentIdentityClaim{Claim: c, Value: secretClaimValue})
+		}
+		return out
+	}
+	disabled := agentIDProvider(issuer, "oid", "tid")
+	disabled.Config.AgentID.Enabled = false
+	noBlock := models.IdentityProvider{Config: models.IdentityProviderConfig{Issuer: issuer}}
+
+	cases := []struct {
+		name  string
+		idps  *repomocks.IdentityProviderRepositoryMock
+		given *models.AgentIdentity
+		field string // the field a refusal names; empty accepts
+	}{
+		{"exact claims", agentIDProviders(agentIDProvider(issuer, "oid", "tid")), identity("tid", "oid"), ""},
+		{"another provider with the same issuer matches", agentIDProviders(
+			agentIDProvider(issuer, "sub"), agentIDProvider(issuer, "oid", "tid")), identity("oid", "tid"), ""},
+		{"no identity providers", agentIDProviders(), identity("oid", "tid"), "identity.issuer"},
+		{"no repository wired", nil, identity("oid", "tid"), "identity.issuer"},
+		{"provider not enabled", agentIDProviders(disabled), identity("oid", "tid"), "identity.issuer"},
+		{"provider without the block", agentIDProviders(noBlock), identity("oid", "tid"), "identity.issuer"},
+		{
+			"another issuer", agentIDProviders(agentIDProvider("https://other.example.com", "oid", "tid")),
+			identity("oid", "tid"), "identity.issuer",
+		},
+		{"a claim missing", agentIDProviders(agentIDProvider(issuer, "oid", "tid")), identity("oid"), "identity.claims"},
+		{"an extra claim", agentIDProviders(agentIDProvider(issuer, "oid", "tid")), identity("oid", "tid", "sub"), "identity.claims"},
+		{"another claim", agentIDProviders(agentIDProvider(issuer, "oid", "tid")), identity("sub", "tid"), "identity.claims"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &agentManagerService{logger: discardLogger()}
+			if tc.idps != nil {
+				svc.idps = tc.idps
+			}
+			err := svc.requireAgentIDProvider(context.Background(), "ou-1", tc.given)
+			if tc.field == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, httpx.ErrInvalidInput)
+			assert.Equal(t, tc.field, identityFieldOf(err))
+			assert.NotContains(t, err.Error(), secretClaimValue, "a claim value is never in the message")
+		})
+	}
+
+	t.Run("reads the caller's organization", func(t *testing.T) {
+		idps := agentIDProviders(agentIDProvider(issuer, "oid"))
+		svc := &agentManagerService{idps: idps, logger: discardLogger()}
+		require.NoError(t, svc.requireAgentIDProvider(context.Background(), "ou-7", identity("oid")))
+		require.Len(t, idps.ListCalls(), 1)
+		assert.Equal(t, "ou-7", idps.ListCalls()[0].OuID)
+	})
+
+	t.Run("the claims message names the expected claims", func(t *testing.T) {
+		svc := &agentManagerService{idps: agentIDProviders(agentIDProvider(issuer, "oid", "tid")), logger: discardLogger()}
+		err := svc.requireAgentIDProvider(context.Background(), "ou-1", identity("sub"))
+		require.NotNil(t, httpx.IsValidationError(err))
+		assert.Contains(t, httpx.IsValidationError(err).Message, "oid, tid")
+	})
+
+	t.Run("a failed read is not a refusal", func(t *testing.T) {
+		boom := errors.New("db down")
+		svc := &agentManagerService{logger: discardLogger(), idps: &repomocks.IdentityProviderRepositoryMock{
+			ListFunc: func(context.Context, string, repositories.Page) ([]models.IdentityProvider, int64, error) {
+				return nil, 0, boom
+			},
+		}}
+		err := svc.requireAgentIDProvider(context.Background(), "ou-1", identity("oid"))
+		require.ErrorIs(t, err, boom)
+		assert.NotErrorIs(t, err, httpx.ErrInvalidInput)
+	})
+}
+
+func TestCreateAgent_IdentityFromAnUnenabledProviderStoresNothing(t *testing.T) {
+	// CreateAgentFunc nil: the agent must not be stored.
+	svc := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{}, idps: agentIDProviders(), logger: discardLogger()}
+	req := externalAgentRequest("bot")
+	req.Identity.Set(validIdentity())
+	err := svc.CreateAgent(context.Background(), "ou-1", "p", req)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 }

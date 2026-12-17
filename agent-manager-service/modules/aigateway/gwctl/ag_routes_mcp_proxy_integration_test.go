@@ -442,9 +442,9 @@ func TestAGRoutesDeletedServerTakesEveryProxy(t *testing.T) {
 	require.NoError(t, a.db.Exec(`UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ?
 		WHERE id = (SELECT id FROM mod_ai_gateway_artifacts WHERE org_id = ? AND handle = 'beta')`, serverID, a.org).Error)
 
+	// The batches are run by hand, with the server left in place: deleting it would raise the event that the test
+	// host delivers on its own, and that delivery could take a batch before these calls do.
 	defer gwsvc.SetMaxServerProxies(1)()
-	rec := a.do(http.MethodDelete, "/mcp-servers/alpha", nil)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	svc := aigateway.Current().MCPProxyService
 	err := svc.DeleteServerProxies(context.Background(), a.org, serverID)
 	require.ErrorContains(t, err, "1 more MCP proxies to delete", "a batch that leaves one fails, to be retried")

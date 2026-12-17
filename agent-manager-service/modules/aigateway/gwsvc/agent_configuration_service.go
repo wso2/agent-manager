@@ -1168,6 +1168,9 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 		if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
 			return nil, err
 		}
+		if err := s.requireProxyServerExists(ctx, proxy, ouID); err != nil {
+			return nil, err
+		}
 		proxiesByEnv[envName] = proxy
 	}
 	if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
@@ -1938,6 +1941,9 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 				return nil, fmt.Errorf("failed to validate MCP proxy for environment %s: %w", envName, err)
 			}
 			if err := s.requireProjectProxyInProject(ctx, proxy, ouID, projectName); err != nil {
+				return nil, err
+			}
+			if err := s.requireProxyServerExists(ctx, proxy, ouID); err != nil {
 				return nil, err
 			}
 			proxiesByEnv[envName] = proxy
@@ -4547,6 +4553,21 @@ func mcpProxyBindableFromProject(proxy *gwmodels.MCPProxy, agentProjectUUID stri
 	}
 	if proxy.Artifact == nil || !proxy.Artifact.InCatalog {
 		return fmt.Errorf("%w: MCP proxy %s must be in catalog", httpx.ErrInvalidInput, proxyHandleOf(proxy))
+	}
+	return nil
+}
+
+// requireProxyServerExists refuses, as not found, a proxy whose MCP server was deleted: the proxy is being deleted
+// with its server, and an agent's MCP connection to it would keep that delete from finishing.
+func (s *agentConfigurationService) requireProxyServerExists(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error {
+	if proxy.MCPServerID == nil || s.ocClient == nil {
+		return nil
+	}
+	if _, err := s.ocClient.GetMCPServerByID(ctx, ouID, *proxy.MCPServerID); err != nil {
+		if errors.Is(err, modkit.ErrNotFound) {
+			return fmt.Errorf("MCP proxy %q fronts an MCP server that was deleted: %w", proxyHandleOf(proxy), gwerr.ErrMCPProxyNotFound)
+		}
+		return fmt.Errorf("failed to read the MCP server of MCP proxy %q: %w", proxyHandleOf(proxy), err)
 	}
 	return nil
 }

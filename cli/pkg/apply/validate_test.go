@@ -134,6 +134,12 @@ func TestValidateMcpProxySource(t *testing.T) {
 	wantValidateErr(t, []Doc{proxy(map[string]any{"mcpServer": "github"}, "")},
 		"github-mcp", "fronts the MCP server \"github\"", "spec.mcpProxy")
 	wantValidateErr(t, []Doc{proxy(map[string]any{}, "")}, "github-mcp", "needs spec.upstream.url")
+	wantValidateErr(t, []Doc{proxy(map[string]any{"upstream": map[string]any{}}, "")}, "github-mcp", "needs spec.upstream.url")
+	wantValidateErr(t, []Doc{proxy(map[string]any{"upstream": nil}, "")}, "github-mcp", "needs spec.upstream.url")
+	wantValidateErr(t, []Doc{proxy(map[string]any{"upstream": map[string]any{"url": "  "}}, "")}, "github-mcp", "needs spec.upstream.url")
+	if err := Validate([]Doc{proxy(map[string]any{"upstream": url}, "")}); err != nil {
+		t.Fatalf("URL proxy: %v", err)
+	}
 	// A server's spec.mcpProxy writes the proxy with the server as its owner.
 	if err := Validate([]Doc{proxy(map[string]any{"mcpServer": "github"}, "github")}); err != nil {
 		t.Fatalf("server's proxy: %v", err)

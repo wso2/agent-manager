@@ -31,7 +31,7 @@ type McpProxySpec struct {
 	Context *string `json:"context,omitempty"`
 	// Virtual host assigned to the MCP proxy
 	Vhost *string `json:"vhost,omitempty"`
-	// Handle (metadata.name) of the core MCP server the proxy fronts; a UUID is refused. An unknown server is refused with 400. A server has at most one proxy, named after it: metadata.name must equal this handle, and a second proxy of the server is refused with 409. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy, which can't be deleted on its own.
+	// Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown server is refused with 400. A server has at most one proxy, named after it: on create, metadata.name must equal this handle, and a second proxy of the server is refused with 409. A proxy created before that rule keeps its own name. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy, which can't be deleted on its own unless it was created before proxies were named after their server.
 	McpServer *string            `json:"mcpServer,omitempty"`
 	Upstream  *McpServerUpstream `json:"upstream,omitempty"`
 	// Whether the MCP proxy is available in the catalog

@@ -129,7 +129,7 @@ func identityFromBody(d *Doc) {
 	if p, _ := ann[AnnotationProject].(string); p != "" {
 		d.Project = p
 	}
-	if o, _ := ann[AnnotationAgent].(string); o != "" && d.Kind != KindMcpProxyScope {
+	if o, _ := ann[AnnotationAgent].(string); o != "" && d.Kind != KindMcpProxyScope && d.Kind != KindMcpProxy {
 		d.Owner = o
 	}
 }

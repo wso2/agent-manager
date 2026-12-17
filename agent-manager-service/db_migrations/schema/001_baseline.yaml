@@ -363,6 +363,7 @@ tables:
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}
+      - {name: handle, type: text, size: 63}
       - {name: name, type: text, size: 255}
       - {name: description, type: text, size: 1000, nullable: true}
       - {name: kind, type: text, size: 32}
@@ -373,7 +374,7 @@ tables:
       - {name: created_at, type: time}
       - {name: updated_at, type: time}
     primary_key: [id]
-    unique: [[org_id, name], [org_id, id]]
+    unique: [[org_id, handle], [org_id, name], [org_id, id]]
     foreign_keys:
       - {columns: [org_id, secret_id], references: secrets, ref_columns: [org_id, id]}
     checks:

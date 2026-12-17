@@ -923,6 +923,12 @@ export function Labels({
   );
 }
 
+/** A destination a budget can warn: it is stored by its handle and shown by its name. */
+export interface ChannelOption {
+  handle: string;
+  name: string;
+}
+
 /** The organization's event destinations, picked in a labelled box. */
 export function Channels({
   value,
@@ -933,10 +939,13 @@ export function Channels({
 }: {
   value: string[];
   onChange: (v: string[]) => void;
-  options: string[];
+  options: ChannelOption[];
   error?: string;
   list?: ListState;
 }) {
+  // A channel the list does not have, such as one the caller cannot view, shows its handle.
+  const names = new Map(options.map((o) => [o.handle, o.name]));
+  const labelOf = (handle: string) => names.get(handle) ?? handle;
   const { enforced, resolved, scopes } = useTokenScopes();
   // Adding a channel needs events:read, which the service enforces; channels the budget
   // already has can still be kept or removed.
@@ -950,7 +959,8 @@ export function Channels({
       <Autocomplete
         multiple
         size="small"
-        options={canAdd ? options : []}
+        options={canAdd ? options.map((o) => o.handle) : []}
+        getOptionLabel={labelOf}
         value={value}
         onChange={(_, v) => onChange(v)}
         loading={list?.loading}
@@ -969,7 +979,9 @@ export function Channels({
         renderTags={(tags, getTagProps) =>
           tags.map((t, i) => {
             const { key, ...props } = getTagProps({ index: i });
-            return <Chip key={key} size="small" label={t} {...props} />;
+            return (
+              <Chip key={key} size="small" label={labelOf(t)} {...props} />
+            );
           })
         }
         renderInput={(params) => (
@@ -1207,9 +1219,9 @@ export function BudgetWizard({
     value: `${a.projectName}/${a.name}`,
     label: `${a.projectDisplayName || a.projectName} / ${a.displayName || a.name}`,
   }));
-  const channelOptions = (destinations.data?.destinations ?? []).map(
-    (d) => d.name,
-  );
+  const channelOptions: ChannelOption[] = (
+    destinations.data?.destinations ?? []
+  ).map((d) => ({ handle: d.handle, name: d.name }));
   const providerList: ListState = {
     noun: "LLM providers",
     loading: providers.isLoading,

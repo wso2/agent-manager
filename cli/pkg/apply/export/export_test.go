@@ -295,9 +295,12 @@ func TestMcpServerRoundTrip(t *testing.T) {
 func TestMcpServerExportNestsItsProxy(t *testing.T) {
 	server := mcpServerServerDoc(redacted)
 	server["metadata"].(map[string]any)["annotations"] = map[string]any{apply.AnnotationProject: "shop"}
+	// A project server's proxy is in the server's project.
+	proxyDoc := serverProxyServerDoc()
+	proxyDoc["metadata"].(map[string]any)["annotations"] = map[string]any{apply.AnnotationProject: "shop"}
 	c, _ := newFake(t, map[string]route{
 		mcpServerKey:      {status: 200, body: server},
-		serverProxyKey:    {status: 200, body: serverProxyServerDoc()},
+		serverProxyKey:    {status: 200, body: proxyDoc},
 		serverProxyScopes: {status: 200, body: scopeList(scopeServerDoc("read", "search"))},
 	})
 	res, err := McpServer(context.Background(), c, "github-server")

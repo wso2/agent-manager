@@ -35,6 +35,7 @@ var (
 	ErrEventDestinationNotFound     = errors.New("event destination not found")
 	ErrEventDestinationInUse        = errors.New("event destination is used by one or more subscriptions")
 	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
+	ErrEventDestinationHandleTaken  = errors.New("an event destination with this handle already exists")
 	ErrEventSubscriptionNotFound    = errors.New("event subscription not found")
 	ErrImmutableFieldChange         = errors.New("cannot change immutable field")
 	ErrLLMProviderTemplateNotFound  = errors.New("LLM provider template not found")
@@ -74,6 +75,10 @@ var (
 	// identity provider is set on an agent with control-plane-issued
 	// identities whose clients and secrets would otherwise stay live. Maps to 409.
 	ErrAgentHasAMPCredentials = errors.New("this agent has a control-plane identity; create a new agent with a trusted identity provider instead")
+	// ErrAgentIDProviderChanged is returned when an agent identity is saved and, in the same transaction,
+	// no identity provider enabled for AgentID matches it any more: its issuer or claims changed, or it was
+	// turned off or deleted, after the request was checked. Maps to 409.
+	ErrAgentIDProviderChanged = errors.New("the identity provider for AgentID changed; reload and try again")
 
 	ErrInvalidAdapterType   = errors.New("invalid adapter type")
 	ErrGatewayUnreachable   = errors.New("gateway unreachable")
@@ -146,3 +151,22 @@ var (
 	// request named none (400 AMBIGUOUS_GATEWAY on the project binding routes).
 	ErrMCPAmbiguousGateway = errors.New("the environment has more than one egress gateway; specify gatewayId")
 )
+
+// RefusalError is a request refused because of the current state of a resource rather than its shape. Error is
+// the message shown to the caller; errors.Is matches the classification.
+type RefusalError struct {
+	Sentinel error
+	Message  string
+}
+
+func (e *RefusalError) Error() string { return e.Message }
+func (e *RefusalError) Unwrap() error { return e.Sentinel }
+
+// AgentIDInUseMessage says why an identity provider's AgentID settings are locked.
+const AgentIDInUseMessage = "Agents have an identity from this identity provider, so its issuer and " +
+	"agent identity claims cannot change or be removed, and it cannot be deleted. Delete those agents first."
+
+// AgentIDProviderTakenMessage says which identity provider already has AgentID.
+func AgentIDProviderTakenMessage(name string) string {
+	return name + " is already configured to use for AgentID. Only one identity provider can be used for AgentID."
+}

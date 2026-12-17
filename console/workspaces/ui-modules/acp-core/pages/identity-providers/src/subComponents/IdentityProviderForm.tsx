@@ -159,11 +159,14 @@ export function IdentityProviderForm({
   // Fields the user changed while that URL was being read: the reply does not overwrite them.
   const editedDuringDiscovery = useRef(new Set<keyof IdentityProviderFormValues>());
   const [scopeInput, setScopeInput] = useState("");
-  // A scope typed but not yet added is a change too: leaving would lose it.
+  const [claimInput, setClaimInput] = useState("");
+  // A scope or claim typed but not yet added is a change too: leaving would lose it.
   const pendingScope = scopeInput.trim();
+  const pendingClaim = claimInput.trim();
   const isDirty =
     JSON.stringify(values) !== initialSnapshot ||
-    (pendingScope !== "" && !values.scopes.includes(pendingScope));
+    (pendingScope !== "" && !values.scopes.includes(pendingScope)) ||
+    (pendingClaim !== "" && values.agentIdEnabled && !values.agentIdClaims.includes(pendingClaim));
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
   const offeredTypes = useMemo(() => {
@@ -284,17 +287,31 @@ export function IdentityProviderForm({
     if (scope && !values.scopes.includes(scope)) change({ scopes: [...values.scopes, scope] });
   };
 
+  // As addScope, for the claim names agents are identified by.
+  const addClaim = (raw: string) => {
+    const claim = raw.trim();
+    setClaimInput("");
+    if (claim && !values.agentIdClaims.includes(claim)) {
+      change({ agentIdClaims: [...values.agentIdClaims, claim] });
+    }
+  };
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    // A scope still being typed is sent too: this handler sees the values from before the blur
-    // that adds it.
+    // A scope or claim still being typed is sent too: this handler sees the values from before
+    // the blur that adds it.
     const pending = scopeInput.trim();
-    const submitted =
-      pending && !values.scopes.includes(pending)
-        ? { ...values, scopes: [...values.scopes, pending] }
-        : values;
+    const pendingClaimName = values.agentIdEnabled ? claimInput.trim() : "";
+    let submitted = values;
+    if (pending && !values.scopes.includes(pending)) {
+      submitted = { ...submitted, scopes: [...submitted.scopes, pending] };
+    }
+    if (pendingClaimName && !values.agentIdClaims.includes(pendingClaimName)) {
+      submitted = { ...submitted, agentIdClaims: [...submitted.agentIdClaims, pendingClaimName] };
+    }
     if (submitted !== values) {
       setScopeInput("");
+      setClaimInput("");
       setValues(submitted);
     }
     if (!validateForm(submitted)) return;
@@ -587,6 +604,65 @@ export function IdentityProviderForm({
                     />
                   }
                 />
+              </Collapse>
+            </Grid>
+            <FormGridSpacer />
+            <Grid size={LONG}>
+              <FormControlLabel
+                label="Use this identity provider for agent identity"
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={values.agentIdEnabled}
+                    onChange={(_, on) => change({ agentIdEnabled: on })}
+                    disabled={save.isPending}
+                  />
+                }
+              />
+              <FormHelperText sx={{ mt: 0, ml: 4 }}>
+                Agents take their identity from tokens this identity provider issues. It needs an
+                issuer.
+              </FormHelperText>
+              <Collapse in={values.agentIdEnabled} timeout={motion} unmountOnExit>
+                <FormControl fullWidth sx={{ pt: 1.5 }} error={Boolean(errors.agentIdClaims)}>
+                  <FormLabel htmlFor="identity-provider-agent-id-claims" focused={false}>
+                    Claims that identify an agent
+                  </FormLabel>
+                  <Autocomplete
+                    id="identity-provider-agent-id-claims"
+                    multiple
+                    freeSolo
+                    options={[]}
+                    value={values.agentIdClaims}
+                    inputValue={claimInput}
+                    disabled={save.isPending}
+                    onChange={(_, claims) => change({ agentIdClaims: claims as string[] })}
+                    onBlur={() => addClaim(claimInput)}
+                    onInputChange={(_, input, reason) => {
+                      if (reason === "input" && /\s$/.test(input)) addClaim(input);
+                      else setClaimInput(reason === "reset" ? "" : input);
+                    }}
+                    renderValue={(claims, getItemProps) =>
+                      claims.map((claim, index) => {
+                        const { key, ...itemProps } = getItemProps({ index });
+                        return <Chip key={key} label={claim} size="small" {...itemProps} />;
+                      })
+                    }
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        size="small"
+                        error={Boolean(errors.agentIdClaims)}
+                        placeholder="e.g. oid"
+                        helperText={
+                          errors.agentIdClaims ??
+                          "Add oid and tid for Microsoft Entra ID. An agent gives a value for each claim, " +
+                            "and its tokens must carry them all. Press space or Enter to add."
+                        }
+                      />
+                    )}
+                  />
+                </FormControl>
               </Collapse>
             </Grid>
             <FormGridSpacer />

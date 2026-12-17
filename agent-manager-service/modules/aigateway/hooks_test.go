@@ -441,11 +441,16 @@ func TestFinalizeHooksForgetImports(t *testing.T) {
 	run(modkit.ResourceMCPServer, server, map[string]any{"handle": "h-mcp_server"})
 	run(modkit.ResourceLLMProviderTemplate, id(), map[string]any{"handle": "tpl"})
 
-	for kind, handle := range map[string]string{"llm_provider": "h-llm_provider", "mcp_server": "h-mcp_server", "llm_provider_template": "tpl"} {
+	for kind, handle := range map[string]string{"llm_provider": "h-llm_provider", "llm_provider_template": "tpl"} {
 		c, err := repo.Claim(ctx, nil, org, kind, handle)
 		require.NoError(t, err)
 		assert.Nil(t, c, kind)
 	}
+	// The MCP server's claim outlives its delete: the mcp_server.deleted handler reads it to send the proxy's delete
+	// only to the gateways the proxy was sent to, and then forgets it.
+	c, err := repo.Claim(ctx, nil, org, "mcp_server", "h-mcp_server")
+	require.NoError(t, err)
+	assert.NotNil(t, c, "the MCP server's claim is kept for its proxies' delete")
 }
 
 // An LLM provider that a budget filters on, and a notification channel a budget sends warnings to, are not
@@ -505,10 +510,11 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 
 	t.Run("notification channel", func(t *testing.T) {
 		validate := hook(modkit.ResourceEventDestination, modkit.Validate)
-		req := func(org, name string) modkit.HookRequest {
+		// The channel's name is the used handle in every request, so only the handle can tell them apart.
+		req := func(org, handle string) modkit.HookRequest {
 			return modkit.HookRequest{
 				Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
-				Object: map[string]any{"name": name},
+				Object: map[string]any{"handle": handle, "name": channel},
 			}
 		}
 		assert.Contains(t, refusedBy(t, validate(ctx, req(org, channel))), "budget(s) team-cap send warnings to it")

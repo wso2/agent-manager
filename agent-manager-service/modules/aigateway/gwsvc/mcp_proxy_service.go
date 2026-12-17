@@ -111,6 +111,22 @@ func (s *MCPProxyService) imported(ctx context.Context, orgUUID string, proxyID 
 	return s.guard.Imported(ctx, orgUUID, proxyID)
 }
 
+// RequireIssuersEditable refuses (gwerr.ErrMCPProxyProjectOwned) issuer writes to a project proxy a gateway
+// created: the gateway owns its settings, as it owned every project proxy before users could make them.
+func (s *MCPProxyService) RequireIssuersEditable(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	if proxy.ProjectUUID == nil {
+		return nil
+	}
+	imported, err := s.imported(ctx, orgUUID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	if imported {
+		return gwerr.ErrMCPProxyProjectOwned
+	}
+	return nil
+}
+
 // importMarks are the marks of the proxies that a gateway created and still manages, found with one lookup.
 func (s *MCPProxyService) importMarks(ctx context.Context, orgUUID string, ids []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {
 	if s.guard == nil {
@@ -333,7 +349,9 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 				return err
 			}
 		}
-		if err := s.repo.Create(ctx, tx, proxy, handle, name, version, orgUUID, projectUUID, projectName); err != nil {
+		// A project proxy's artifact is named by its handle, so its display name may repeat across projects.
+		artifactName := gwmodels.MCPProxyArtifactName(projectName, handle, name)
+		if err := s.repo.Create(ctx, tx, proxy, handle, artifactName, version, orgUUID, projectUUID, projectName); err != nil {
 			return err
 		}
 		if err := s.persistMCPEndpoints(ctx, tx, proxy.UUID, handle, version, endpoints, orgUUID); err != nil {
@@ -667,6 +685,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 				return gwerr.ErrArtifactReadOnly
 			}
 		}
+		if src.keptCredentialMoved(proxy) {
+			return errMCPUpstreamMoved
+		}
 		if src.upstream != nil {
 			// No auth deletes the stored credential; a kept one is checked to be this proxy's.
 			if err := gwsecret.Seal(ctx, s.secrets.In(tx), orgUUID, secretPath, upstreamAuthOf(src.upstream)); err != nil {
@@ -891,7 +912,13 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 	}
 	// A proxy a gateway created keeps the gateway's rules; any other server-backed proxy goes with its server.
 	if !imported && deletesWithItsServer(proxy) {
-		return fmt.Errorf("%w; delete the MCP server, or undeploy the proxy with spec.gateways: []", gwerr.ErrMCPProxyServerOwned)
+		owned, err := s.namedAfterItsServer(ctx, orgUUID, proxy)
+		if err != nil {
+			return err
+		}
+		if owned {
+			return fmt.Errorf("%w; delete the MCP server, or undeploy the proxy with spec.gateways: []", gwerr.ErrMCPProxyServerOwned)
+		}
 	}
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
@@ -921,6 +948,19 @@ func mcpBindingArtifacts(proxy *gwmodels.MCPProxy) []uuid.UUID {
 // only way to take it off its gateways.
 func deletesWithItsServer(proxy *gwmodels.MCPProxy) bool {
 	return proxy.MCPServerID != nil && !proxy.PublishedFromAgent() && len(proxy.Endpoints) <= 1
+}
+
+// namedAfterItsServer reports whether proxy carries its MCP server's handle, as every proxy the server's create
+// makes does. One made before proxies were named after their server, or whose server is gone, is deleted on its own.
+func (s *MCPProxyService) namedAfterItsServer(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) (bool, error) {
+	server, err := s.coreAPI.GetMCPServerByID(ctx, orgUUID, *proxy.MCPServerID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the MCP server of MCP proxy %q: %w", proxyHandleOf(proxy), err)
+	}
+	return server.Handle == proxyHandleOf(proxy), nil
 }
 
 // UseDeletePublisher sets what publishes mcpcatalogv1.ProxyDeleted for each deleted

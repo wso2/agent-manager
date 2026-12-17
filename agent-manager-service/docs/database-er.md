@@ -104,8 +104,9 @@ erDiagram
     }
     mcp_servers {
         id id PK
-        id org_id
+        id org_id FK
         text handle
+        id project_id FK "nullable"
         text display_name
         text description "nullable"
         text url
@@ -216,6 +217,7 @@ erDiagram
     event_destinations {
         id id PK
         id org_id FK
+        text handle
         text name
         text description "nullable"
         text kind
@@ -380,6 +382,7 @@ erDiagram
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
     agents ||--o| agent_external_identities : owns
+    projects ||--o{ mcp_servers : has
     subscription_plans ||--o{ subscription_plan_conditions : owns
     secrets ||--o{ identity_providers : has
     identity_providers ||--o{ oauth2_keys : has

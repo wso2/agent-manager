@@ -91,12 +91,10 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 	h.OnDelete(modkit.ResourceEventDestination, modkit.Validate, channelInUse(h.DB))
 	// Checked again in the delete's transaction: an agent may have taken up the proxy since Validate. The proxy
-	// itself is deleted by the mcp_server.deleted handler, which the delete's event starts.
-	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
-		if err := refuseServerProxyInUse(req.Tx, req); err != nil {
-			return err
-		}
-		return imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindMCPServer, req.ID)
+	// itself is deleted by the mcp_server.deleted handler, which the delete's event starts; that handler also
+	// forgets a gateway's claim on the server, which tells it which gateways to send the proxy's delete to.
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+		return refuseServerProxyInUse(req.Tx, req)
 	})
 }
 
@@ -382,11 +380,11 @@ var projectTables = []struct{ table, what string }{
 }
 
 // channelInUse refuses to delete a notification channel that budgets send warnings to
-// by name.
+// by handle.
 func channelInUse(db func() *gorm.DB) modkit.HookFunc {
 	return func(ctx context.Context, req modkit.HookRequest) error {
-		name, _ := req.Object["name"].(string)
-		budgets, err := gwrepo.ChannelBudgets(db().WithContext(ctx), req.OrgID, name)
+		handle, _ := req.Object["handle"].(string)
+		budgets, err := gwrepo.ChannelBudgets(db().WithContext(ctx), req.OrgID, handle)
 		if err != nil || len(budgets) == 0 {
 			return err
 		}

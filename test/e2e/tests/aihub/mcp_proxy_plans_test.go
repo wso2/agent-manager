@@ -39,16 +39,19 @@ import (
 var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "subscription-plans", "mcp-proxy"), Ordered, func() {
 	var planID, serverID, proxyID, otherProxyID, envUUID, gatewayHandle string
 
+	// The proxy over the server is named after it; any other proxy fronts the server's URL directly.
 	proxySpec := func(id string, plans ...string) framework.MCPProxySpec {
 		ctxPath := "/" + id
-		return framework.MCPProxySpec{
-			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath, McpServer: serverID,
-			Endpoints: []framework.MCPProxyEndpoint{{
-				ID:       "primary",
-				Gateways: []string{gatewayHandle},
-			}},
-			SubscriptionPlans: plans,
+		spec := framework.MCPProxySpec{
+			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath,
+			Gateways: []string{gatewayHandle}, SubscriptionPlans: plans,
 		}
+		if id == serverID {
+			spec.McpServer = serverID
+		} else {
+			spec.Upstream = &framework.MCPServerUpstream{URL: framework.TestMCPServerURL}
+		}
+		return spec
 	}
 	proxyDocument := func(id string, plans ...string) framework.MCPProxyDocument {
 		return framework.MCPProxyDocument{
@@ -63,9 +66,9 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 		suffix := uuid.New().String()[:8]
 		planID = "e2e-test-offered-plan-" + suffix
-		proxyID = "e2e-test-plans-proxy-" + suffix
-		otherProxyID = "e2e-test-plans-proxy-b-" + suffix
 		serverID = framework.E2EMCPServerPrefix + "plans-" + suffix
+		proxyID = serverID
+		otherProxyID = "e2e-test-plans-proxy-b-" + suffix
 		mcpproxyop.CreateMCPServer(Default, Client, serverID, framework.MCPServerSpec{
 			DisplayName: "E2E Plans Server " + suffix,
 			Upstream:    framework.MCPServerUpstream{URL: framework.TestMCPServerURL},
@@ -74,10 +77,9 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 	})
 
 	AfterAll(func() {
-		for _, id := range []string{proxyID, otherProxyID} {
-			if id != "" {
-				mcpproxyop.DeleteMCPProxyBestEffort(context.Background(), Client, id)
-			}
+		// The server's delete takes its proxy with it.
+		if otherProxyID != "" {
+			mcpproxyop.DeleteMCPProxyBestEffort(context.Background(), Client, otherProxyID)
 		}
 		mcpproxyop.DeleteMCPServerBestEffort(context.Background(), Client, serverID)
 		if planID != "" {

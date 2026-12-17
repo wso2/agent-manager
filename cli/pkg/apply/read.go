@@ -118,6 +118,10 @@ func readFile(path string) ([]Doc, error) {
 		ann, _ := meta["annotations"].(map[string]any)
 		project, _ := ann[AnnotationProject].(string)
 		owner, _ := ann[AnnotationAgent].(string)
+		// An McpProxy's Owner is the McpServer whose spec.mcpProxy expanded it, never something a file declares.
+		if kind == KindMcpProxy {
+			owner = ""
+		}
 		docs = append(docs, Doc{
 			Kind: kind, Name: name, Project: project, Owner: owner,
 			Body: body, File: path, Index: i,

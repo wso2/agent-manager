@@ -6770,8 +6770,10 @@ paths:
       summary: Delete MCP proxy
       description: >-
         Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
-        gateways. A proxy that fronts an MCP server is deleted with its server and can't be deleted
-        on its own. A proxy published from a project's agent is deleted once that agent is gone,
+        gateways. A proxy that fronts an MCP server and is named after it is deleted with its server
+        and can't be deleted on its own. A proxy created before that rule (named differently from its
+        server, or with more than one endpoint), one whose server is gone, and one a gateway created
+        are deleted on their own. A proxy published from a project's agent is deleted once that agent is gone,
         whether or not its project still exists. A project can't be deleted while it has MCP proxies.
       operationId: deleteMCPProxy
       responses:
@@ -6798,7 +6800,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings, fronts an MCP server (MCP_SERVER_OWNED; delete the server instead), was published from an agent that still exists, or was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
+          description: MCP proxy has agent mappings, fronts an MCP server it is named after (MCP_SERVER_OWNED; delete the server instead), was published from an agent that still exists, or was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -15490,6 +15492,13 @@ components:
       type: object
       required: [name, kind, config, availability]
       properties:
+        handle:
+          type: string
+          maxLength: 63
+          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+          description: >-
+            Names the destination for good, unique in the organization. Made from the name when left out on
+            create. On update it may be left out or sent as stored; another value is refused.
         name:
           type: string
           maxLength: 100
@@ -15522,10 +15531,13 @@ components:
 
     EventDestinationResponse:
       type: object
-      required: [id, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
+      required: [id, handle, name, description, kind, config, availability, projects, usedBy, health, consecutiveFailures, createdBy, createdAt, updatedAt]
       properties:
         id:
           type: string
+        handle:
+          type: string
+          description: Names the destination for good; modules that name channels, such as budgets, use it.
         name:
           type: string
         description:
@@ -15591,9 +15603,11 @@ components:
     EventDestinationSummary:
       type: object
       description: A destination as subscriptions below the organization see it, without its settings.
-      required: [id, name, kind, health]
+      required: [id, handle, name, kind, health]
       properties:
         id:
+          type: string
+        handle:
           type: string
         name:
           type: string
@@ -17680,12 +17694,14 @@ components:
         mcpServer:
           type: string
           description: >-
-            Handle (metadata.name) of the core MCP server the proxy fronts; a UUID is refused. An unknown
-            server is refused with 400. A server has at most one proxy, named after it: metadata.name must
-            equal this handle, and a second proxy of the server is refused with 409. The proxy lives where
+            Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown
+            server is refused with 400. A server has at most one proxy, named after it: on create,
+            metadata.name must equal this handle, and a second proxy of the server is refused with 409. A
+            proxy created before that rule keeps its own name. The proxy lives where
             its server does: a project proxy needs a server of the same project, and an org proxy an org
             server. It can't change after create. A change to the server redeploys the proxy wherever it is
-            placed; deleting the server deletes the proxy, which can't be deleted on its own.
+            placed; deleting the server deletes the proxy, which can't be deleted on its own unless it was
+            created before proxies were named after their server.
           example: github
         upstream:
           $ref: "#/components/schemas/McpServerUpstream"
@@ -21116,7 +21132,7 @@ components:
           minItems: 1
           maxItems: 20
           description: >-
-            Names of notification channels (event destinations, unique in the organization)
+            Handles of notification channels (event destinations, unique in the organization)
             available to the budget
           items:
             type: string
@@ -21201,8 +21217,39 @@ components:
           type: boolean
           default: false
           description: Whether a gateway skips TLS certificate verification when it fetches `jwksUri`.
+        agentId:
+          $ref: "#/components/schemas/IdentityProviderAgentID"
         provisioning:
           $ref: "#/components/schemas/IdentityProviderProvisioning"
+    IdentityProviderAgentID:
+      type: object
+      description: |
+        Whether agents take their identity from this identity provider, and which claims name an agent
+        in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+        identity provider's `issuer` and exactly these claims, each with a value. The identity
+        provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+        Only one identity provider of an organization can have it enabled: enabling another is refused
+        with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+        `enabled` cannot change.
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+          description: Whether agents take their identity from this identity provider.
+        claims:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: |
+            Names of the claims that identify an agent in this identity provider's tokens, for example
+            `oid` and `tid` for Microsoft Entra ID. Required when `enabled`, and left out otherwise.
+            Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups,
+            permissions) cannot be used, and a claim can appear once.
+          items:
+            type: string
+            pattern: "^[A-Za-z0-9_.:/-]{1,100}$"
+          example: [oid, tid]
     IdentityProviderProvisioning:
       type: object
       description: |

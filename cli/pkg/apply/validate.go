@@ -19,6 +19,7 @@ package apply
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // kindOrder lists kinds in apply order: referenced resources before the
@@ -152,7 +153,9 @@ func proxySource(d Doc) []error {
 			d.File, d.Name))
 	}
 	server, _ := spec["mcpServer"].(string)
-	_, hasURL := spec["upstream"]
+	upstream, _ := spec["upstream"].(map[string]any)
+	rawURL, _ := upstream["url"].(string)
+	hasURL := strings.TrimSpace(rawURL) != ""
 	switch {
 	case d.Owner == "" && server != "":
 		errs = append(errs, fmt.Errorf("%s: McpProxy %q fronts the MCP server %q; write it under that McpServer's spec.mcpProxy instead",

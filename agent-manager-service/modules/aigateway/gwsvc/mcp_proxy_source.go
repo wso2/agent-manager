@@ -76,7 +76,24 @@ type mcpProxySource struct {
 	upstream *gwmodels.UpstreamEndpoint
 	// info is what the URL offers, fetched now; nil keeps what the proxy last fetched.
 	info *mcpprobev1.Offers
+	// keptFor is the stored URL the kept credential was checked against; "" when the request gives a credential or
+	// none. A save goes ahead only while the proxy still stores it, so the credential stays with its origin.
+	keptFor string
 }
+
+// keptCredentialMoved reports whether proxy no longer stores the URL a kept credential was checked against: another
+// save changed the upstream, and the credential now stored may be for another origin.
+func (src mcpProxySource) keptCredentialMoved(proxy *gwmodels.MCPProxy) bool {
+	if src.keptFor == "" {
+		return false
+	}
+	stored := mcpProxyUpstreamOf(proxy)
+	return stored == nil || stored.URL != src.keptFor
+}
+
+// errMCPUpstreamMoved is the conflict of a save whose kept credential's upstream another save changed.
+var errMCPUpstreamMoved = fmt.Errorf("%w: the MCP proxy's upstream changed while this update was checked; read it again",
+	httpx.ErrConflict)
 
 // url is the address the placement checks judge.
 func (src mcpProxySource) url() string {
@@ -127,16 +144,19 @@ func (s *MCPProxyService) resolveMCPProxySource(
 func (s *MCPProxyService) resolveServerSource(
 	ctx context.Context, orgUUID, handle string, project *modkit.Project, serverHandle string, current *gwmodels.MCPProxy,
 ) (mcpProxySource, error) {
-	if _, err := uuid.Parse(serverHandle); err == nil {
-		return mcpProxySource{}, fmt.Errorf("%w: spec.mcpServer takes the MCP server's handle, not its id", httpx.ErrInvalidInput)
-	}
-	if serverHandle != handle {
-		return mcpProxySource{}, fmt.Errorf("%w: a proxy of an MCP server is named after it: metadata.name must be %q",
-			httpx.ErrInvalidInput, serverHandle)
-	}
 	server, err := s.frontedServer(ctx, orgUUID, &serverHandle)
 	if err != nil {
+		// A server's handle may look like a UUID, so it is looked up before being taken for an id.
+		if _, isID := uuid.Parse(serverHandle); isID == nil && errors.Is(err, httpx.ErrInvalidInput) {
+			return mcpProxySource{}, fmt.Errorf("%w: spec.mcpServer takes the MCP server's handle, not its id", httpx.ErrInvalidInput)
+		}
 		return mcpProxySource{}, err
+	}
+	// A new proxy is named after its server. One made before that rule keeps its own name, so it can still be
+	// edited (or undeployed with spec.gateways: []) while it fronts the same server.
+	if current == nil && server.Handle != handle {
+		return mcpProxySource{}, fmt.Errorf("%w: a proxy of an MCP server is named after it: metadata.name must be %q",
+			httpx.ErrInvalidInput, server.Handle)
 	}
 	if current != nil && *current.MCPServerID != server.ID {
 		return mcpProxySource{}, fmt.Errorf("%w: spec.mcpServer cannot change", httpx.ErrInvalidInput)
@@ -200,6 +220,9 @@ func (s *MCPProxyService) resolveURLSource(
 	}
 
 	src := mcpProxySource{upstream: upstream}
+	if upstream.Auth != nil && upstream.Auth.SecretRef != nil {
+		src.keptFor = stored.URL
+	}
 	// What was fetched stays while the URL and the way it is called stay: a new credential, or auth added, removed
 	// or sent in another header, may reach other tools.
 	if stored != nil && stored.URL == rawURL && !credentialChanged && sameAuthCall(stored.Auth, upstream.Auth) &&
@@ -214,6 +237,17 @@ func (s *MCPProxyService) resolveURLSource(
 		} else if upstream.Auth.SecretRef != nil {
 			if headerValue, err = s.secrets.Get(ctx, orgUUID, *upstream.Auth.SecretRef); err != nil {
 				return mcpProxySource{}, fmt.Errorf("failed to read the MCP proxy's upstream credential: %w", err)
+			}
+			// A save commits the upstream and its credential together, so reading the proxy after the credential
+			// shows whether the credential read is still the one checked against this origin.
+			if s.repo != nil {
+				latest, err := s.repo.GetByHandle(ctx, proxyHandleOf(current), orgUUID)
+				if err != nil {
+					return mcpProxySource{}, fmt.Errorf("failed to read MCP proxy %q again: %w", proxyHandleOf(current), err)
+				}
+				if src.keptCredentialMoved(latest) {
+					return mcpProxySource{}, errMCPUpstreamMoved
+				}
 			}
 		}
 	}

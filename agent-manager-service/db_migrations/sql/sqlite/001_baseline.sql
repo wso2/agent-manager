@@ -302,6 +302,7 @@ CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration
 CREATE TABLE event_destinations (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
     name TEXT NOT NULL,
     description TEXT,
     kind TEXT NOT NULL,
@@ -312,6 +313,7 @@ CREATE TABLE event_destinations (
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_event_destinations PRIMARY KEY (id),
+    CONSTRAINT uq_event_destinations_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_event_destinations_org_id_name UNIQUE (org_id, name),
     CONSTRAINT uq_event_destinations_org_id_id UNIQUE (org_id, id),
     CONSTRAINT fk_event_destinations_org_id_secret_id FOREIGN KEY (org_id, secret_id) REFERENCES secrets (org_id, id),

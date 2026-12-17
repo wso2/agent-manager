@@ -29,6 +29,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -128,6 +129,10 @@ func TestResolveServerSource(t *testing.T) {
 	err = resolve("weather", nil, "weather", &gwmodels.MCPProxy{MCPServerID: &other})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput, "the server cannot change")
 
+	// A proxy made before proxies were named after their server is still edited while it fronts the same server.
+	require.NoError(t, resolve("weather-proxy", nil, "weather", &gwmodels.MCPProxy{MCPServerID: &serverID}),
+		"a legacy proxy keeps its own name")
+
 	err = resolve("weather", nil, "weather", storedURLProxy("https://mcp.example.com/mcp", "ref"))
 	require.ErrorIs(t, err, httpx.ErrInvalidInput, "a URL proxy cannot become a server's")
 	assert.ErrorContains(t, err, "cannot change between an MCP server and a URL")
@@ -213,14 +218,59 @@ func TestResolveURLSourceRefusesToCarryTheCredentialToAnotherOrigin(t *testing.T
 	assert.Empty(t, prober.requests, "the stored credential is never sent")
 }
 
+// A kept credential is sent only while the proxy still stores the URL it was checked against: when another save has
+// moved the upstream since, the credential now stored may be for another origin, and the save is refused.
+func TestResolveURLSourceRefusesAKeptCredentialWhoseUpstreamMoved(t *testing.T) {
+	prober := &urlProber{}
+	svc := sourceService(prober)
+	current := storedURLProxy("https://mcp.example.com/mcp", "ref")
+	require.NoError(t, svc.secrets.Put(context.Background(), "org1", "ref", "s3cret"))
+	moved := storedURLProxy("https://other.example.com/mcp", "ref")
+	svc.repo = &gwrepomocks.MCPProxyRepositoryMock{
+		GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return moved, nil },
+	}
+
+	_, err := svc.resolveURLSource(context.Background(), "org1", urlUpstream("https://mcp.example.com/v2", nil), current)
+	require.ErrorIs(t, err, httpx.ErrConflict)
+	assert.Empty(t, prober.requests, "the credential is not sent")
+
+	src := mcpProxySource{keptFor: "https://mcp.example.com/mcp"}
+	assert.False(t, src.keptCredentialMoved(current))
+	assert.True(t, src.keptCredentialMoved(moved))
+	assert.False(t, mcpProxySource{}.keptCredentialMoved(moved), "a credential given with the save is not checked")
+}
+
 // A server's proxy goes with its server: deleting it alone is refused.
 func TestDeleteServerProxyIsRefused(t *testing.T) {
 	serverID := uuid.NewString()
 	proxy := &gwmodels.MCPProxy{UUID: uuid.New(), MCPServerID: &serverID, Artifact: &gwmodels.Artifact{Handle: "weather"}}
 	svc := orgPickerSvc(nil, proxy)
+	svc.coreAPI.(*gwtest.Core).AddMCPServer("org1", modkit.MCPServer{ID: serverID, Handle: "weather"}, "")
 
 	err := svc.Delete(context.Background(), "org1", "weather")
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyServerOwned)
+}
+
+// A proxy that does not carry its server's handle was made before proxies were named after their server, and one
+// whose server is gone fronts nothing: neither is refused as the server's own.
+func TestNamedAfterItsServer(t *testing.T) {
+	serverID, goneID := uuid.NewString(), uuid.NewString()
+	svc := orgPickerSvc(nil)
+	svc.coreAPI.(*gwtest.Core).AddMCPServer("org1", modkit.MCPServer{ID: serverID, Handle: "weather"}, "")
+	ctx := context.Background()
+	proxy := func(handle, server string) *gwmodels.MCPProxy {
+		return &gwmodels.MCPProxy{MCPServerID: &server, Artifact: &gwmodels.Artifact{Handle: handle}}
+	}
+
+	owned, err := svc.namedAfterItsServer(ctx, "org1", proxy("weather", serverID))
+	require.NoError(t, err)
+	assert.True(t, owned)
+	owned, err = svc.namedAfterItsServer(ctx, "org1", proxy("weather-proxy", serverID))
+	require.NoError(t, err)
+	assert.False(t, owned, "a legacy proxy is deleted on its own")
+	owned, err = svc.namedAfterItsServer(ctx, "org1", proxy("weather", goneID))
+	require.NoError(t, err)
+	assert.False(t, owned, "a proxy whose server is gone is deleted on its own")
 }
 
 // What was fetched is kept only while the URL is called the same way: removing the auth, or sending the kept

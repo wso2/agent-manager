@@ -369,6 +369,7 @@ CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration
 CREATE TABLE event_destinations (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    handle NVARCHAR(126) COLLATE Latin1_General_100_BIN2 NOT NULL,
     name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     description NVARCHAR(2000) COLLATE Latin1_General_100_BIN2 NULL,
     kind NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -379,16 +380,18 @@ CREATE TABLE event_destinations (
     created_at DATETIMEOFFSET(6) NOT NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_event_destinations PRIMARY KEY (id),
+    CONSTRAINT uq_event_destinations_org_id_handle UNIQUE (org_id, handle),
     CONSTRAINT uq_event_destinations_org_id_name UNIQUE (org_id, name),
     CONSTRAINT uq_event_destinations_org_id_id UNIQUE (org_id, id),
     CONSTRAINT fk_event_destinations_org_id_secret_id FOREIGN KEY (org_id, secret_id) REFERENCES secrets (org_id, id),
-    CONSTRAINT ck_event_destinations_1 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_event_destinations_2 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),
-    CONSTRAINT ck_event_destinations_3 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32),
-    CONSTRAINT ck_event_destinations_4 CHECK (ISJSON(config, VALUE) = 1),
-    CONSTRAINT ck_event_destinations_5 CHECK (LEN(CONCAT(CAST(availability AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
-    CONSTRAINT ck_event_destinations_6 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_event_destinations_7 CHECK (availability IN ('all', 'org', 'projects'))
+    CONSTRAINT ck_event_destinations_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63),
+    CONSTRAINT ck_event_destinations_2 CHECK (LEN(CONCAT(CAST(name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_event_destinations_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),
+    CONSTRAINT ck_event_destinations_4 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32),
+    CONSTRAINT ck_event_destinations_5 CHECK (ISJSON(config, VALUE) = 1),
+    CONSTRAINT ck_event_destinations_6 CHECK (LEN(CONCAT(CAST(availability AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
+    CONSTRAINT ck_event_destinations_7 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_event_destinations_8 CHECK (availability IN ('all', 'org', 'projects'))
 );
 CREATE INDEX idx_event_destinations_secret_id ON event_destinations (secret_id);
 

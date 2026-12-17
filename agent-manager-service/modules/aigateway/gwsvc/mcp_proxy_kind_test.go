@@ -369,20 +369,37 @@ func TestRemoveEnvironmentFromEndpoints_ProjectProxyKeepsBindingUntilArtifactGon
 	assert.Zero(t, endpoints, "and the project binding's endpoint")
 }
 
-// An imported project proxy's sealed upstream credential goes with its endpoint when the environment goes.
+// A project proxy an agent published drops its endpoint when the environment goes, and the credential sealed for
+// that endpoint goes with it. Any other project proxy has one endpoint, which holds its upstream: the endpoint and
+// its credential stay, and only the binding goes.
 func TestRemoveEnvironmentFromEndpoints_ProjectProxyDeletesItsSealedCredential(t *testing.T) {
-	f := newMCPFixture(t)
-	project := uuid.NewString()
-	f.proxy.ProjectUUID = &project
-	secrets := gwtest.NewSecrets()
-	f.svc.secrets = secrets
-	path := gwsecret.MCPEndpoint(f.proxy.UUID, f.proxy.Endpoints[0].Handle)
-	require.NoError(t, secrets.Put(context.Background(), f.sync.ouID, path, "s3cret"))
+	for name, published := range map[string]bool{"published from an agent": true, "single endpoint": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newMCPFixture(t)
+			project := uuid.NewString()
+			f.proxy.ProjectUUID = &project
+			if published {
+				f.proxy.Configuration.Source = &gwmodels.MCPProxySource{ComponentName: "agent", EndpointName: "mcp"}
+			}
+			secrets := gwtest.NewSecrets()
+			f.svc.secrets = secrets
+			path := gwsecret.MCPEndpoint(f.proxy.UUID, f.proxy.Endpoints[0].Handle)
+			require.NoError(t, secrets.Put(context.Background(), f.sync.ouID, path, "s3cret"))
 
-	require.NoError(t, f.svc.RemoveEnvironmentFromEndpoints(context.Background(), f.proxy, f.env, f.sync.ouID))
+			require.NoError(t, f.svc.RemoveEnvironmentFromEndpoints(context.Background(), f.proxy, f.env, f.sync.ouID))
 
-	_, err := secrets.Get(context.Background(), f.sync.ouID, path)
-	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential goes with the dropped endpoint")
+			environments, endpoints := f.bindingRows(t)
+			assert.Zero(t, environments, "the binding goes")
+			_, err := secrets.Get(context.Background(), f.sync.ouID, path)
+			if published {
+				assert.Zero(t, endpoints)
+				assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential goes with the dropped endpoint")
+				return
+			}
+			assert.EqualValues(t, 1, endpoints, "the proxy's one endpoint stays")
+			assert.NoError(t, err, "and so does its credential")
+		})
+	}
 }
 
 // An org proxy removes the binding even when its artifact can't be deleted yet, and keeps the endpoint, as before.

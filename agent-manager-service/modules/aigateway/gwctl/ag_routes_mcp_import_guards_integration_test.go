@@ -166,7 +166,9 @@ func TestImportedMCPProxyListRowCarriesGateways(t *testing.T) {
 	require.True(t, found)
 }
 
-func TestImportedProjectMCPProxyOrgGetKeepsEndpoints(t *testing.T) {
+// A project proxy a gateway created fronts the URL it was pushed with; the org route reports that upstream and its
+// gateways, as it does for any URL proxy.
+func TestImportedProjectMCPProxyOrgGetKeepsUpstream(t *testing.T) {
 	a := newINTAPI(t)
 	project, handle := unique("proj"), unique("tools")
 	dbtest.EnsureProject(t, a.db, a.org, project)
@@ -176,9 +178,11 @@ func TestImportedProjectMCPProxyOrgGetKeepsEndpoints(t *testing.T) {
 
 	doc := expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
 
-	endpoints, _ := doc["spec"].(map[string]any)["endpoints"].([]any)
-	require.Len(t, endpoints, 1, "document: %v", doc)
-	assert.Equal(t, "default", endpoints[0].(map[string]any)["id"])
+	spec := doc["spec"].(map[string]any)
+	upstream, _ := spec["upstream"].(map[string]any)
+	require.NotNil(t, upstream, "document: %v", doc)
+	assert.Equal(t, "https://1.1.1.1/mcp", upstream["url"])
+	assert.Equal(t, []any{a.gateway.Name}, spec["gateways"])
 }
 
 func TestImportedMCPProxyDescriptionOnly(t *testing.T) {
@@ -304,8 +308,8 @@ func TestImportedMCPProxyDeleteSendsNoEventToAnyGateway(t *testing.T) {
 	assert.Equal(t, before, eventsTo(t, a, a.gateway, other), "no gateway is told to delete the imported proxy")
 }
 
-// After the server is detached the proxy is the organization's, but the gateway that created it still owns its own
-// copy, so deleting the proxy tells it nothing.
+// After the server is detached the proxy is the organization's and goes with its server, but the gateway that created
+// it still owns its own copy, so deleting the server and its proxy tells it nothing.
 func TestOrgMCPProxyDeleteAfterDetachSendsNoEvent(t *testing.T) {
 	for _, guardedEditFirst := range []bool{true, false} {
 		name := "delete first"
@@ -323,15 +327,16 @@ func TestOrgMCPProxyDeleteAfterDetachSendsNoEvent(t *testing.T) {
 			}
 			before := eventsTo(t, a, a.gateway, other)
 
-			rec := a.do(http.MethodDelete, "/mcp-proxies/"+handle, nil)
+			agDeleteServerAndProxy(t, a.routeAPI, handle)
 
-			require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+			expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusNotFound)
 			assert.Equal(t, before, eventsTo(t, a, a.gateway, other), "no gateway is told to delete the former import")
 		})
 	}
 }
 
-// The control: a proxy created here is deleted on every active gateway, so the assertions above are not vacuous.
+// The control: a proxy created here, deleted with its server, is deleted on every active gateway, so the assertions
+// above are not vacuous.
 func TestMCPProxyCreatedHereDeleteTellsActiveGateways(t *testing.T) {
 	a := newINTAPI(t)
 	own := unique("own")
@@ -339,9 +344,9 @@ func TestMCPProxyCreatedHereDeleteTellsActiveGateways(t *testing.T) {
 	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
 	before := eventsTo(t, a, a.gateway, other)
 
-	rec := a.do(http.MethodDelete, "/mcp-proxies/"+own, nil)
+	agDeleteServerAndProxy(t, a.routeAPI, own)
 
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	expect(t, a.do(http.MethodGet, "/mcp-proxies/"+own, nil), http.StatusNotFound)
 	after := eventsTo(t, a, a.gateway, other)
 	assert.Greater(t, after[a.gateway.Name], before[a.gateway.Name])
 	assert.Greater(t, after[other.Name], before[other.Name])
