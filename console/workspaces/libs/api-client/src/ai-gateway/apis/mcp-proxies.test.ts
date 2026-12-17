@@ -168,7 +168,8 @@ describe("MCP proxy document conversions", () => {
   it("sends the one endpoint's settings flat on the spec", () => {
     const security = { enabled: true, apiKey: { enabled: true, key: "X-API-Key", in: "header" } };
     const policies = [{ name: "guard", version: "v1" }];
-    const document = documentFromProxy({ ...full, endpoints: [{ ...full.endpoints[0], security, policies }] } as never);
+    const endpoints = [{ ...full.endpoints[0], security, policies }];
+    const document = documentFromProxy({ ...full, endpoints } as never);
     expect(document.spec).toMatchObject({
       gateways: ["egress"], resilience: { timeout: "15s" }, security, policies,
     });
@@ -282,14 +283,14 @@ describe("MCP proxy document conversions", () => {
   });
 
   it("sends no upstream for a server's proxy, whose server is its source", () => {
-    const proxy = hydrateProxyFromServer(
+    const serverProxy = hydrateProxyFromServer(
       proxyFromDocument({
         apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "McpProxy", metadata: { name: "github" },
         spec: { displayName: "GitHub", version: "v1.0", mcpServer: "github", gateways: [] },
       } as never),
       { upstream: { url: "https://api.githubcopilot.com/mcp" } } as never,
     );
-    const update = updateDocumentFromProxy("github", proxy);
+    const update = updateDocumentFromProxy("github", serverProxy);
     expect(update.spec.mcpServer).toBe("github");
     expect(update.spec).not.toHaveProperty("upstream");
   });
