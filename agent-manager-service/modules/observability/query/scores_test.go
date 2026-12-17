@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -160,8 +161,8 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 
 	runID := s.run(t, m, nil)
 
-	// Nothing a trace query answers changed: the score spans are in the store, and none is counted or listed.
-	require.Len(t, s.sink.accepted(), 10)
+	// Nothing a trace query answers changed: the scores are in the plane's database, not the trace store.
+	require.Len(t, savedScores(t, db), 10)
 	for _, target := range unscored {
 		assert.Equal(t, before[target], send(s.srv, http.MethodGet, target, token).Body.String(), target)
 	}
@@ -173,7 +174,7 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, m.ID, mon.MonitorID)
 	require.Len(t, mon.Evaluators, 1)
 	assert.Equal(t, "Speed", mon.Evaluators[0].EvaluatorName)
-	assert.Equal(t, store.LevelTrace, mon.Evaluators[0].Level)
+	assert.Equal(t, levelTrace, mon.Evaluators[0].Level)
 	assert.InDelta(t, 0.5, *mon.Evaluators[0].Score, 1e-9)
 	assert.Equal(t, "half", mon.Evaluators[0].Explanation)
 	assert.Equal(t, runID, mon.Evaluators[0].RunID)
@@ -231,7 +232,7 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 		if name == "the export takes it as well" {
 			export := read[TraceExportResponse](t, s, token, "/traces/export"+s.params(m, append([]string{"sortOrder", "asc"}, tc.filter...)...))
 			require.Len(t, export.Traces, 1, name)
-			assert.Len(t, export.Traces[0].Spans, 3, "the export holds a score span")
+			assert.Len(t, export.Traces[0].Spans, 3, "the export holds a span the trace does not have")
 			continue
 		}
 		assert.Equal(t, tc.want, listedIDs(read[TraceListResponse](t, s, token, target)), name)
@@ -261,9 +262,9 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 	summary := read[MonitorScoresResponse](t, s, token, "/monitors/"+m.ID+"/scores"+s.params(m))
 	require.Len(t, summary.Evaluators, 2)
 	short, speedSum := summary.Evaluators[0], summary.Evaluators[1]
-	assert.Equal(t, []any{"Short", store.LevelLLM, 5, 1}, []any{short.EvaluatorName, short.Level, short.Count, short.SkippedCount})
+	assert.Equal(t, []any{"Short", levelLLM, 5, 1}, []any{short.EvaluatorName, short.Level, short.Count, short.SkippedCount})
 	assert.InDelta(t, (1+0+0.5+0.25)/4, meanOf(short.Aggregations), 1e-6)
-	assert.Equal(t, []any{"Speed", store.LevelTrace, 5, 0}, []any{speedSum.EvaluatorName, speedSum.Level, speedSum.Count, speedSum.SkippedCount})
+	assert.Equal(t, []any{"Speed", levelTrace, 5, 0}, []any{speedSum.EvaluatorName, speedSum.Level, speedSum.Count, speedSum.SkippedCount})
 	assert.InDelta(t, 0.5, meanOf(speedSum.Aggregations), 1e-6)
 	onlyTrace := read[MonitorScoresResponse](t, s, token, "/monitors/"+m.ID+"/scores"+s.params(m, "level", "trace"))
 	require.Len(t, onlyTrace.Evaluators, 1)
@@ -295,13 +296,13 @@ func scoresAreRead(t *testing.T, db *gorm.DB) {
 	require.Len(t, byDay.Evaluators, 1)
 	byWeek := read[TimeSeriesResponse](t, s, token, series+s.params(m, "granularity", "week", "evaluator", "Short"))
 	assert.Equal(t, []string{"2026-11-02T00:00:00Z  count=5 skipped=1 mean=0.4375"}, points(byWeek, "Short"))
-	// With few scored traces and no granularity asked for, a point per trace, from the score spans.
+	// With few scored traces and no granularity asked for, a point per trace at the trace's start, from the score table.
 	byTrace := read[TimeSeriesResponse](t, s, token, series+s.params(m))
 	assert.Equal(t, "trace", byTrace.Granularity)
 	assert.Len(t, points(byTrace, "Speed"), 5)
 	assert.Equal(t, formatTime(s.h10.Add(5*time.Minute))+" "+traceID(0)+" count=1 skipped=0 mean=0.5000", points(byTrace, "Speed")[0])
-	assert.Equal(t, formatTime(s.h10.Add(5*time.Minute+time.Second))+" "+traceID(0)+" count=2 skipped=0 mean=0.5000", points(byTrace, "Short")[0])
-	assert.Equal(t, formatTime(s.h10.Add(40*time.Minute+time.Second))+" "+traceID(2)+" count=1 skipped=1 mean=-1.0000", points(byTrace, "Short")[2])
+	assert.Equal(t, formatTime(s.h10.Add(5*time.Minute))+" "+traceID(0)+" count=2 skipped=0 mean=0.5000", points(byTrace, "Short")[0])
+	assert.Equal(t, formatTime(s.h10.Add(40*time.Minute))+" "+traceID(2)+" count=1 skipped=1 mean=-1.0000", points(byTrace, "Short")[2])
 
 	// The breakdown: the LLM spans' scores by model.
 	breakdown := read[BreakdownResponse](t, s, token, "/monitors/"+m.ID+"/scores/breakdown"+s.params(m, "level", "llm"))
@@ -394,7 +395,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	second := s.run(t, m, func(row map[string]any) {
 		if _, ok := row["score"]; ok {
 			row["score"] = 0.75
-			if row["level"] == store.LevelTrace {
+			if row["level"] == levelTrace {
 				row["score"] = 1.0
 			}
 		}
@@ -407,7 +408,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&failed).Error)
 	zero := 0
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: m.OrgID, RunID: failed.ID, DisplayName: "Speed", Hour: s.h10, Identifier: "latency_performance", Level: store.LevelTrace, Total: 40, MeanPPM: &zero,
+		OrgID: m.OrgID, RunID: failed.ID, DisplayName: "Speed", Hour: s.h10, Identifier: "latency_performance", Level: levelTrace, Total: 40, MeanPPM: &zero,
 	}).Error)
 
 	trace := read[TraceScoresResponse](t, s, token, "/traces/"+traceID(0)+"/scores"+s.params(m)).Monitors[0]
@@ -452,7 +453,7 @@ func rerunReplaces(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Create(&next).Error)
 	half := 500_000
 	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: m.OrgID, RunID: next.ID, DisplayName: "Speed", Hour: s.h10.Add(3 * time.Hour), Identifier: "latency_performance", Level: store.LevelTrace,
+		OrgID: m.OrgID, RunID: next.ID, DisplayName: "Speed", Hour: s.h10.Add(3 * time.Hour), Identifier: "latency_performance", Level: levelTrace,
 		Total: 5, Skipped: 1, Failed: 2, MeanPPM: &half,
 	}).Error)
 	summary = read[MonitorScoresResponse](t, s, token, "/monitors/"+m.ID+"/scores"+s.params(m, "evaluator", "Speed"))
@@ -585,7 +586,6 @@ func TestScoreReadsNeedThePermission(t *testing.T) {
 		w := send(s.srv, http.MethodGet, target, tracesOnly)
 		require.Equal(t, http.StatusOK, w.Code, target)
 		assert.NotContains(t, w.Body.String(), "scores", target)
-		assert.NotContains(t, w.Body.String(), store.ScoreSpanName, target)
 	}
 }
 
@@ -639,8 +639,28 @@ func TestScoreReadsRefuseWhatTheyCannotAnswer(t *testing.T) {
 	assert.Equal(t, http.StatusNotImplemented, send(noDB, http.MethodGet, "/traces"+s.params(m, "minScore", "0.5"), token).Code)
 }
 
-// TestChartFallsBackToRunTotals: when the window's score spans are gone, as after the traces expired, a chart with no
-// granularity asked for shows the run totals by time instead of no point; with many scored traces it does the same.
+// speedScores are trace scores of m's Speed for count traces numbered from n, of one run: the k-th trace starts step
+// after the one before it, from from, and value gives its score, or nil for a skipped one.
+func speedScores(m monitorCopy, n, count int, from time.Time, step time.Duration, value func(k int) *float64) []scoreRow {
+	runID := uuid.NewString()
+	rows := make([]scoreRow, count)
+	for k := range rows {
+		rows[k] = scoreRow{
+			OrgID: m.OrgID, ProjectID: m.ProjectID, AgentID: m.AgentID, MonitorID: m.ID, RunID: runID, Evaluator: "Speed", Level: levelTrace,
+			TraceID: traceID(n + k), TraceStart: from.Add(time.Duration(k) * step), ScoredAt: dbx.Now(),
+		}
+		if v := value(k); v != nil {
+			ppm := toPPM(*v)
+			rows[k].ScorePPM = &ppm
+		} else {
+			rows[k].SkipReason = "nothing to judge"
+		}
+	}
+	return rows
+}
+
+// TestChartFallsBackToRunTotals: with many scored traces over several hours, a chart with no granularity asked for
+// shows the run totals by hour; once the window's scores expired it shows the same.
 func TestChartFallsBackToRunTotals(t *testing.T) {
 	db := planeDB(t)
 	s := newScored(t, db)
@@ -652,24 +672,101 @@ func TestChartFallsBackToRunTotals(t *testing.T) {
 	require.Equal(t, "trace", read[TimeSeriesResponse](t, s, token, series).Granularity)
 
 	// More scored traces than a chart shows one by one: the points are by hour, from the totals.
-	sc := store.Scope{OrgID: m.OrgID, ProjectID: m.ProjectID, AgentID: m.AgentID}
-	for n := 10; n < 10+rawSeriesPoints; n++ {
-		start := s.h10.Add(time.Duration(n) * time.Second)
-		s.addTrace(m, n, start)
-		v := 0.5
-		s.traces.AddSpans(sc, traceID(n), store.ScoreSpan{
-			Score: store.Score{MonitorID: m.ID, RunID: uuid.NewString(), Evaluator: "Speed", Level: store.LevelTrace, TraceID: traceID(n), Value: &v, At: start, ScoredAt: dbx.Now()},
-			ID:    spanID(n, 9), ParentSpanID: spanID(n, 0),
-		}.Details())
-	}
+	require.NoError(t, saveScores(context.Background(), db, speedScores(m, 10, rawSeriesPoints, s.h10, time.Second, func(int) *float64 { return f64p(0.5) })))
 	many := read[TimeSeriesResponse](t, s, token, series)
 	assert.Equal(t, "hour", many.Granularity)
 	require.Len(t, many.Evaluators, 2)
 	assert.Len(t, many.Evaluators[1].Points, 3)
 
-	require.NoError(t, s.traces.DeleteAgent(context.Background(), m.OrgID, m.AgentID))
+	expired, err := expireScores(context.Background(), db, s.h10.Add(24*time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(10+rawSeriesPoints), expired)
 	gone := read[TimeSeriesResponse](t, s, token, series)
 	assert.Equal(t, "hour", gone.Granularity)
 	require.Len(t, gone.Evaluators, 2)
 	assert.Len(t, gone.Evaluators[1].Points, 3)
+}
+
+// pages lists every page of target from the first, and returns the traces in order and the size of each page that
+// had a next cursor.
+func (s *scored) pages(t *testing.T, token, target string) ([]string, []int) {
+	t.Helper()
+	ids, sizes := []string{}, []int{}
+	for cursor := ""; ; {
+		require.Less(t, len(sizes), 200, "the pages did not end")
+		page := read[TraceListResponse](t, s, token, target+"&cursor="+url.QueryEscape(cursor))
+		ids = append(ids, listedIDs(page)...)
+		if cursor = page.Pagination.NextCursor; cursor == "" {
+			return ids, sizes
+		}
+		sizes = append(sizes, len(page.Traces))
+	}
+}
+
+// TestScoreFilterListsEveryTraceOnceOverManyChunks: a score-filtered list reads trace IDs a chunk at a time and stops
+// after the chunk limit, so a page can be short and go on; across the pages every matching trace is listed once, in
+// the order of the same list with no score filter, both ways.
+func TestScoreFilterListsEveryTraceOnceOverManyChunks(t *testing.T) { eachDB(t, filterOverChunks) }
+
+func filterOverChunks(t *testing.T, db *gorm.DB) {
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	token := s.reader(t, m)
+	// More scored traces than the chunk limit reads; only the first three and the last 50 have two spans, and every
+	// odd one scores 0.5.
+	count := maxScoreFilterChunks*scoreFilterChunk + 150
+	odd := map[string]bool{}
+	rows := speedScores(m, 0, count, s.h10, time.Second, func(k int) *float64 { return f64p(float64(k%2) / 2) })
+	for k, r := range rows {
+		odd[r.TraceID] = k%2 == 1
+		if k < 3 || k >= count-50 {
+			s.addTrace(m, k, r.TraceStart, llmSpan(k, 1, r.TraceStart.Add(time.Millisecond), "gpt-4o", nil))
+		} else {
+			s.addTrace(m, k, r.TraceStart)
+		}
+	}
+	require.NoError(t, saveScores(context.Background(), db, rows))
+
+	for _, order := range []string{"asc", "desc"} {
+		unfiltered, _ := s.pages(t, token, "/traces"+s.params(m, "sortOrder", order, "minSpanCount", "2", "limit", "10"))
+		require.Len(t, unfiltered, 53)
+		listed, sizes := s.pages(t, token, "/traces"+s.params(m, "sortOrder", order, "minSpanCount", "2", "limit", "10", "minScore", "0"))
+		assert.Equal(t, unfiltered, listed, order)
+		require.NotEmpty(t, sizes, order)
+		assert.Less(t, slices.Min(sizes), 10, "%s: no page stopped short at the chunk limit", order)
+
+		// Pages that cross chunk boundaries list the odd traces once each, in the list's order.
+		all, _ := s.pages(t, token, "/traces"+s.params(m, "sortOrder", order, "limit", "1000"))
+		require.Len(t, all, count)
+		half := []string{}
+		for _, id := range all {
+			if odd[id] {
+				half = append(half, id)
+			}
+		}
+		listed, _ = s.pages(t, token, "/traces"+s.params(m, "sortOrder", order, "limit", "400", "minScore", "0.5"))
+		assert.Equal(t, half, listed, order)
+	}
+}
+
+// TestASpanThatLooksLikeAScoreIsAnOrdinarySpan: a span an agent sends with an evaluation result's name and
+// attributes is counted and listed like any other, and no read shows it as a score.
+func TestASpanThatLooksLikeAScoreIsAnOrdinarySpan(t *testing.T) {
+	db := planeDB(t)
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	token := s.reader(t, m)
+	s.addTrace(m, 0, s.h10, store.SpanDetails{
+		SpanID: spanID(0, 1), ParentSpanID: spanID(0, 0), SpanName: "gen_ai.evaluation.result", StartTime: s.h10.Add(time.Second),
+		EndTime: s.h10.Add(time.Second), Attributes: map[string]any{"gen_ai.evaluation.name": "Speed", "gen_ai.evaluation.score.value": 0.9},
+	})
+
+	list := read[TraceListResponse](t, s, token, "/traces"+s.params(m, "includeScores", "true"))
+	require.Len(t, list.Traces, 1)
+	assert.Equal(t, 2, list.Traces[0].SpanCount)
+	assert.Zero(t, list.Traces[0].Scores.Count, "the span was counted as a score")
+	spans := read[SpanListResponse](t, s, token, "/traces/"+traceID(0)+"/spans"+s.params(m, "includeScores", "true"))
+	assert.Len(t, spans.Spans, 2)
+	assert.Empty(t, read[TraceScoresResponse](t, s, token, "/traces/"+traceID(0)+"/scores"+s.params(m)).Monitors)
+	assert.Empty(t, read[TraceListResponse](t, s, token, "/traces"+s.params(m, "minScore", "0.5")).Traces)
 }

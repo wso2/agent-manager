@@ -1,8 +1,8 @@
 module: observability
 # The runs the plane's schedule makes from its copy of the monitors, and each
-# run's totals for each evaluator, span label and hour. Per-trace scores and
-# explanations are never kept here, only totals. Fractions are stored as parts
-# per million.
+# run's totals for each evaluator, span label and hour. Single scores and
+# their explanations are in mod_observability_scores, not here. Fractions are
+# stored as parts per million.
 tables:
 
   # One execution of a monitor over one time window. The schedule adds it

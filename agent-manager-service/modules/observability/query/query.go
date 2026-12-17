@@ -91,7 +91,6 @@ func (s *Server) Handler() http.Handler {
 // server answers, and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	h := handlers{traces: s.traces, db: s.runs, log: s.log}
-	h.scores, _ = s.traces.(store.ScoreReader)
 	for pattern, route := range h.routes() {
 		mux.HandleFunc("GET "+pattern, s.authorized(route.needs, route.handler))
 		mux.HandleFunc("OPTIONS "+pattern, s.preflight(http.MethodGet))

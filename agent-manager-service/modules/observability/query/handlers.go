@@ -17,6 +17,7 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,9 +49,7 @@ const (
 
 type handlers struct {
 	traces store.TraceStore
-	// scores is nil when the trace store reads no scores.
-	scores store.ScoreReader
-	// db is the plane's own database, which says which monitors exist; nil serves no score.
+	// db is the plane's own database, which keeps the scores and says which monitors exist; nil serves no score.
 	db  *gorm.DB
 	log *slog.Logger
 }
@@ -71,50 +70,149 @@ func notFound(what string) error {
 	return &statusError{status: http.StatusNotFound, msg: what + " not found"}
 }
 
-// traceQuery parses a trace list or export request: its token's scope, the
-// window, and the filters and paging as a store query.
-func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, store.TraceQuery, error) {
+// traceList is a trace list or export request: its token's scope, the
+// window, the filters and paging as a store query, and the score filter.
+type traceList struct {
+	scope  store.Scope
+	window window
+	query  store.TraceQuery
+	// scores is nil when the list has no score filter.
+	scores *scoreFilter
+}
+
+// traceQuery parses a trace list or export request.
+func (h handlers) traceQuery(r *http.Request, limit int) (traceList, error) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, badRequest("invalid query: %v", err)
+		return traceList{}, badRequest("invalid query: %v", err)
 	}
 	win, err := parseWindow(query, "desc", limit)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, err
+		return traceList{}, err
 	}
 	filters, err := parseTraceFilters(query)
 	if err != nil {
-		return store.Scope{}, window{}, store.TraceQuery{}, err
+		return traceList{}, err
 	}
-	q := store.TraceQuery{
-		StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
-		Filters: filters, Cursor: query.Get("cursor"),
+	scores, err := parseScoreFilter(query)
+	if err != nil {
+		return traceList{}, err
 	}
 	// Which traces a score filter keeps says what their scores are.
-	if filters.HasScoreFilter() {
+	if scores != nil {
 		if err := h.mayReadScores(r); err != nil {
-			return store.Scope{}, window{}, store.TraceQuery{}, err
-		}
-		if q.ScoreMonitors, err = h.monitorIDs(r); err != nil {
-			return store.Scope{}, window{}, store.TraceQuery{}, err
+			return traceList{}, err
 		}
 	}
-	return scopeFrom(r.Context()), win, q, nil
+	return traceList{
+		scope: scopeFrom(r.Context()), window: win, scores: scores,
+		query: store.TraceQuery{
+			StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
+			Filters: filters, Cursor: query.Get("cursor"),
+		},
+	}, nil
+}
+
+// page is the list's page of traces, read through the score table when it has a score filter.
+func (h handlers) page(r *http.Request, l traceList) (*store.TracePage, error) {
+	if l.scores == nil {
+		return h.traces.QueryTraces(r.Context(), l.scope, l.query)
+	}
+	return h.scoredTraces(r, l)
+}
+
+// scoredTraces is the page of the list's traces that have a score its score filter keeps. It reads trace IDs from
+// the score table, scoreFilterChunk at a time in the list's order, and those traces by ID from the trace store, where
+// the list's other filters apply, until the page is full, the IDs run out or maxScoreFilterChunks were read. Its
+// cursor is a place in the score table, so a page may be short and still go on, and no trace is listed twice or
+// skipped. Its total is not known.
+func (h handlers) scoredTraces(r *http.Request, l traceList) (*store.TracePage, error) {
+	ctx, q, sc := r.Context(), l.query, l.scope
+	monitors, err := h.monitorIDs(r)
+	if err != nil {
+		return nil, err
+	}
+	tag := l.scores.cursorTag()
+	var after *listPos
+	if q.Cursor != "" {
+		k, err := store.DecodeCursor(tag, sc, q.Filters, q.Cursor, l.window.sort)
+		if err != nil {
+			return nil, err
+		}
+		after = &listPos{TraceStart: time.Unix(0, k.StartNs), TraceID: k.TraceID}
+	}
+	page := &store.TracePage{Traces: []store.Trace{}}
+	// A trace's start is at most a clock skew before its root span's, which the window bounds.
+	from, _ := store.TraceBounds(q.StartTime, time.Time{})
+	for range maxScoreFilterChunks {
+		ids, err := matchingTraces(ctx, h.db, sc, monitors, *l.scores, from, q.EndTime, l.window.sort, after, scoreFilterChunk)
+		if err != nil || len(ids) == 0 {
+			return page, err
+		}
+		byID, err := h.tracesByID(ctx, sc, q, ids)
+		if err != nil {
+			return nil, err
+		}
+		for i := range ids {
+			after = &ids[i]
+			t, ok := byID[ids[i].TraceID]
+			if !ok {
+				continue
+			}
+			page.Traces = append(page.Traces, t)
+			if len(page.Traces) == q.Limit {
+				if i < len(ids)-1 || len(ids) == scoreFilterChunk {
+					page.NextCursor = scoreListCursor(tag, sc, l, *after)
+				}
+				return page, nil
+			}
+		}
+		if len(ids) < scoreFilterChunk {
+			return page, nil
+		}
+	}
+	page.NextCursor = scoreListCursor(tag, sc, l, *after)
+	return page, nil
+}
+
+// tracesByID reads the traces of ids that the query's window and filters keep, by trace ID.
+func (h handlers) tracesByID(ctx context.Context, sc store.Scope, q store.TraceQuery, ids []listPos) (map[string]store.Trace, error) {
+	q.Cursor, q.TraceIDs, q.Limit = "", make([]string, len(ids)), len(ids)
+	for i, p := range ids {
+		q.TraceIDs[i] = p.TraceID
+	}
+	found, err := h.traces.QueryTraces(ctx, sc, q)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]store.Trace, len(found.Traces))
+	for _, t := range found.Traces {
+		byID[t.TraceID] = t
+	}
+	return byID, nil
+}
+
+// scoreListCursor is the cursor of a score-filtered list that goes on after pos.
+func scoreListCursor(tag string, sc store.Scope, l traceList, pos listPos) string {
+	return store.EncodeCursor(tag, sc, l.query.Filters, store.CursorKey{
+		Order: l.window.sort, StartNs: pos.TraceStart.UnixNano(), TraceID: pos.TraceID,
+	})
 }
 
 // listTraces serves GET /traces; with includeScores, each trace has its scores.
 func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, q, err := h.traceQuery(r, defaultLimit)
+	l, err := h.traceQuery(r, defaultLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
+	window := l.window
 	withScores, err := h.wantsScores(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	page, err := h.traces.QueryTraces(r.Context(), s, q)
+	page, err := h.page(r, l)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -146,17 +244,18 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 // exportTraces serves GET /traces/export: the window's traces, each
 // with its spans and their attributes.
 func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
-	s, window, q, err := h.traceQuery(r, defaultExportLimit)
+	l, err := h.traceQuery(r, defaultExportLimit)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	if q.Cursor != "" {
+	s, window := l.scope, l.window
+	if l.query.Cursor != "" {
 		h.fail(w, r, badRequest("cursor is not supported by the trace export"))
 		return
 	}
 	ctx := r.Context()
-	page, err := h.traces.QueryTraces(ctx, s, q)
+	page, err := h.page(r, l)
 	if err != nil {
 		h.fail(w, r, err)
 		return
