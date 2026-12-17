@@ -282,6 +282,8 @@ func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgI
 	}
 	var deleted int64
 	for _, proxyID := range proxyIDs {
+		// removed counts this proxy's deletions; they join deleted only once the transaction commits.
+		var removed int64
 		// A proxy lock serializes pruning with conditional issuer writes. Rule deletion and
 		// revision changes commit together, so a stale editor cannot restore pruned rules.
 		err := r.WithProxyLock(ctx, orgID, proxyID, func(locked context.Context) error {
@@ -303,7 +305,7 @@ func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgI
 					affected[rule.IssuerUUID] = struct{}{}
 				}
 			}
-			var removed int64
+			removed = 0 // the callback may run again; count only this attempt
 			for _, chunk := range dbx.Chunks(stale) {
 				res := scoped().Where("id IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
 				if res.Error != nil {
@@ -329,9 +331,11 @@ func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgI
 					return fmt.Errorf("failed to advance pruned mcp proxy issuer revision: %w", err)
 				}
 			}
-			deleted += removed
 			return nil
 		})
+		if err == nil {
+			deleted += removed
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue // The proxy was removed after the initial scan.
 		}

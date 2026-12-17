@@ -170,6 +170,38 @@ func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
 	assert.True(t, got.UpdatedAt.Equal(unchanged.UpdatedAt), "a repeated no-op prune keeps the revision")
 }
 
+// A prune whose transaction fails to commit reports no deletions: the rules are still there.
+func TestPruneRulesForServerCountsOnlyCommittedDeletions(t *testing.T) {
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune-rollback")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("kept"), issuerRule("stale")},
+	}
+	require.NoError(t, repo.Create(context.Background(), issuer))
+
+	// Cancelling the context after the last statement of the prune makes the commit fail.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const cbName = "test:cancel_after_revision_advance"
+	require.NoError(t, db.GetDB().Callback().Update().After("gorm:update").Register(cbName, func(tx *gorm.DB) {
+		if tx.Statement.Table == (gwmodels.MCPProxyIssuer{}).TableName() {
+			cancel()
+		}
+	}))
+	defer func() { _ = db.GetDB().Callback().Update().Remove(cbName) }()
+
+	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, time.Now().UTC().Add(time.Minute))
+	require.Error(t, err)
+	assert.Zero(t, n, "rolled-back deletions are not counted")
+	got, err := repo.Get(context.Background(), ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	assert.Len(t, got.Rules, 2, "the rollback keeps the rules")
+}
+
 // WithProxyLock serializes the callers of one proxy: no two run fn at once. Methods called with fn's ctx use its
 // transaction, so a failed fn rolls the writes back.
 func TestWithProxyLockSerializesAndRollsBack(t *testing.T) {

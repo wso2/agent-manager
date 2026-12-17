@@ -665,3 +665,30 @@ func TestConnectConfigToProxyRechecksUnderTheLock(t *testing.T) {
 		})
 	}
 }
+
+// With no marker and no issuer rows, the marker is read again: a concurrent delete of the last legacy issuer commits
+// the marker with the removal, so the proxy is still configured.
+func TestExternalAuthConfiguredRereadsMarkerWhenNoIssuers(t *testing.T) {
+	f := trustedFixture(t)
+	reads := 0
+	f.repo.UsesExternalIssuersFunc = func(context.Context, string, uuid.UUID) (bool, error) {
+		reads++
+		return reads > 1, nil // the marker lands after the first read
+	}
+	ok, err := f.svc.ExternalAuthConfigured(context.Background(), testOrg, "ledger")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, 2, reads)
+
+	reads = -100 // never set
+	ok, err = f.svc.ExternalAuthConfigured(context.Background(), testOrg, "ledger")
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	// An upgraded proxy: issuer rows without the marker.
+	f.repo.UsesExternalIssuersFunc = func(context.Context, string, uuid.UUID) (bool, error) { return false, nil }
+	f.stored = []gwmodels.MCPProxyIssuer{{UUID: uuid.New(), Issuer: testIssuer}}
+	ok, err = f.svc.ExternalAuthConfigured(context.Background(), testOrg, "ledger")
+	require.NoError(t, err)
+	assert.True(t, ok)
+}

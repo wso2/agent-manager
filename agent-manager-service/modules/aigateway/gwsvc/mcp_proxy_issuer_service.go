@@ -85,7 +85,12 @@ func (s *mcpProxyIssuerService) ExternalAuthConfigured(ctx context.Context, ouID
 	if err != nil {
 		return false, err
 	}
-	return len(issuers) > 0, nil
+	if len(issuers) > 0 {
+		return true, nil
+	}
+	// A concurrent delete of the last legacy issuer removes it and inserts the marker in one commit, so re-read the
+	// marker rather than report an unconfigured proxy.
+	return s.repo.UsesExternalIssuers(ctx, ouID, proxy.UUID)
 }
 
 // MCPProxyIssuerProxies is the MCPProxyService surface the issuer service needs.
