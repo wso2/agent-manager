@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -88,9 +89,9 @@ func listParams(w http.ResponseWriter, r *http.Request) (limit, offset int, ok b
 		}
 	}
 	if v := query.Get("offset"); v != "" {
-		if offset, err = strconv.Atoi(v); err != nil || offset < utils.MinOffset {
+		if offset, err = strconv.Atoi(v); err != nil || offset < utils.MinOffset || offset > math.MaxInt32 {
 			httpx.WriteErrorResponse(w, http.StatusBadRequest,
-				fmt.Sprintf("Invalid offset parameter: must be %d or greater", utils.MinOffset))
+				fmt.Sprintf("Invalid offset parameter: must be between %d and %d", utils.MinOffset, math.MaxInt32))
 			return 0, 0, false
 		}
 	}

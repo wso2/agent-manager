@@ -109,6 +109,8 @@ func TestModelRepositoryRefusals(t *testing.T) {
 
 	_, err = repo.Create(ctx, ou, modelInput("gpt", "other", nil, "openai-prod"))
 	assert.ErrorIs(t, err, utils.ErrModelExists, "a taken handle")
+	_, err = repo.Create(ctx, ou, modelInput("gpt", "gpt-4o", nil, "openai-prod"))
+	assert.ErrorIs(t, err, utils.ErrModelExists, "the same Model again is a taken handle, not a taken modelName")
 
 	_, err = repo.Create(ctx, ou, modelInput("gpt-2", "gpt-4o", nil, "openai-prod"))
 	assert.ErrorIs(t, err, utils.ErrModelNameInUse, "clients send the modelName, so it is unique in the organization")
@@ -194,6 +196,7 @@ func TestModelEndpointRepository(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "/partners/v2", updated.Context)
 	assert.Equal(t, models.ModelInboundAnthropic, updated.InboundFormat)
+	assert.Equal(t, 1, updated.ModelCount, "an update answers with the count a read gives")
 
 	_, err = endpoints.Get(ctx, ou, "absent")
 	assert.ErrorIs(t, err, utils.ErrModelEndpointNotFound)

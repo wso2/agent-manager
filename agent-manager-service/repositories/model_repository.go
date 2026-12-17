@@ -183,18 +183,26 @@ func modelResponses(ctx context.Context, db *gorm.DB, rows []models.Model) ([]*m
 	for i := range rows {
 		ids = append(ids, rows[i].ID)
 	}
+	// Both lookups go in chunks, as a list can name more rows than SQL Server takes parameters.
 	var targets []models.ModelTarget
-	if err := db.WithContext(ctx).Where("model_id IN ?", ids).Order("model_id, position").Find(&targets).Error; err != nil {
-		return nil, err
-	}
-	providerIDs := make([]uuid.UUID, 0, len(targets))
-	for _, t := range targets {
-		providerIDs = append(providerIDs, t.ProviderID)
+	for _, chunk := range dbx.Chunks(ids) {
+		var part []models.ModelTarget
+		if err := db.WithContext(ctx).Where("model_id IN ?", chunk).Order("model_id, position").Find(&part).Error; err != nil {
+			return nil, err
+		}
+		targets = append(targets, part...)
 	}
 	handles := map[uuid.UUID]string{}
-	if len(providerIDs) > 0 {
+	providerIDs := make([]uuid.UUID, 0, len(targets))
+	for _, t := range targets {
+		if _, seen := handles[t.ProviderID]; !seen {
+			handles[t.ProviderID] = ""
+			providerIDs = append(providerIDs, t.ProviderID)
+		}
+	}
+	for _, chunk := range dbx.Chunks(providerIDs) {
 		var providers []models.LLMProvider
-		if err := db.WithContext(ctx).Select("id", "handle").Where("id IN ?", providerIDs).Find(&providers).Error; err != nil {
+		if err := db.WithContext(ctx).Select("id", "handle").Where("id IN ?", chunk).Find(&providers).Error; err != nil {
 			return nil, err
 		}
 		for _, p := range providers {
@@ -300,7 +308,12 @@ func (r *modelRepo) List(ctx context.Context, ouID string, filter ModelFilter) (
 	if err != nil {
 		return nil, err
 	}
-	return r.rows(ctx, r.db, orgID, filter, "")
+	var out []*models.ModelResponse
+	err = dbx.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		out, err = r.rows(ctx, tx, orgID, filter, "")
+		return err
+	})
+	return out, err
 }
 
 func (r *modelRepo) one(ctx context.Context, db *gorm.DB, orgID uuid.UUID, handle string) (*models.ModelResponse, error) {
@@ -319,7 +332,13 @@ func (r *modelRepo) Get(ctx context.Context, ouID, handle string) (*models.Model
 	if err != nil {
 		return nil, err
 	}
-	return r.one(ctx, r.db, orgID, handle)
+	// The Model's row and its targets are read from one snapshot, so a concurrent update shows whole or not at all.
+	var out *models.ModelResponse
+	err = dbx.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		out, err = r.one(ctx, tx, orgID, handle)
+		return err
+	})
+	return out, err
 }
 
 // --- Writing -------------------------------------------------------------------------------------------------------
@@ -331,54 +350,96 @@ type resolved struct {
 }
 
 // resolve checks the providers and endpoints in names exist; with lock, it locks their rows in tx until it ends,
-// so a delete of one waits for the Model and then sees it in use.
+// so a delete of one waits for the Model and then sees it in use. The rows are locked after the lookups, providers
+// and then endpoints, each by id, so two writers naming the same rows in another order cannot each hold what the
+// other waits for; the targets and endpoints keep the submitted order.
 func resolve(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelInput, lock bool) (*resolved, error) {
 	tx = tx.WithContext(ctx)
 	out := &resolved{endpoints: in.Endpoints}
 	if len(out.endpoints) == 0 {
 		out.endpoints = []string{models.BuiltInModelEndpointHandle}
 	}
+	unknownProvider := func(i int, handle string) error {
+		return httpx.NewInvalidInputError("Unknown LLM provider", fmt.Sprintf("spec.targets[%d].provider: no LLM provider %q", i, handle))
+	}
+	unknownEndpoint := func(handle string) error {
+		return httpx.NewInvalidInputError("Unknown model endpoint", fmt.Sprintf("spec.endpoints: no model endpoint %q", handle))
+	}
 	providers := map[string]uuid.UUID{}
+	firstTarget := map[string]int{}
 	for i, t := range in.Targets {
 		id, ok := providers[t.Provider]
 		if !ok {
 			var p models.LLMProvider
 			err := tx.Select("id").Where("org_id = ? AND handle = ?", orgID, t.Provider).First(&p).Error
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, httpx.NewInvalidInputError("Unknown LLM provider", fmt.Sprintf("spec.targets[%d].provider: no LLM provider %q", i, t.Provider))
+				return nil, unknownProvider(i, t.Provider)
 			}
 			if err != nil {
 				return nil, err
 			}
-			if lock {
-				if err := dbx.LockRow(tx, models.LLMProvider{}.TableName(), "updated_at", "id = ?", p.ID); err != nil {
-					return nil, err
-				}
-			}
 			id = p.ID
-			providers[t.Provider] = id
+			providers[t.Provider], firstTarget[t.Provider] = id, i
 		}
 		out.targets = append(out.targets, models.ModelTargetResponse{ProviderID: id.String(), Provider: t.Provider, Name: t.Name, Alias: t.Alias})
 	}
+	endpoints := map[string]uuid.UUID{}
 	for _, handle := range out.endpoints {
-		if handle == models.BuiltInModelEndpointHandle {
+		if _, seen := endpoints[handle]; seen || handle == models.BuiltInModelEndpointHandle {
 			continue
 		}
 		var e models.ModelEndpoint
 		err := tx.Select("id").Where("org_id = ? AND handle = ?", orgID, handle).First(&e).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, httpx.NewInvalidInputError("Unknown model endpoint", fmt.Sprintf("spec.endpoints: no model endpoint %q", handle))
+			return nil, unknownEndpoint(handle)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if lock {
-			if err := dbx.LockRow(tx, models.ModelEndpoint{}.TableName(), "updated_at", "id = ?", e.ID); err != nil {
-				return nil, err
-			}
+		endpoints[handle] = e.ID
+	}
+	if !lock {
+		return out, nil
+	}
+	for _, handle := range byID(providers) {
+		err := dbx.LockRow(tx, models.LLMProvider{}.TableName(), "updated_at", "id = ?", providers[handle])
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, unknownProvider(firstTarget[handle], handle) // deleted since the lookup
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, handle := range byID(endpoints) {
+		err := dbx.LockRow(tx, models.ModelEndpoint{}.TableName(), "updated_at", "id = ?", endpoints[handle])
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, unknownEndpoint(handle) // deleted since the lookup
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
+}
+
+// byID lists the handles of ids in the order of their ids.
+func byID(ids map[string]uuid.UUID) []string {
+	handles := make([]string, 0, len(ids))
+	for h := range ids {
+		handles = append(handles, h)
+	}
+	sort.Slice(handles, func(i, j int) bool { return ids[handles[i]].String() < ids[handles[j]].String() })
+	return handles
+}
+
+// LockModelParents locks the providers and endpoints in names, in the order a write of the Model locks them, for a
+// writer that must lock them before the Model's row. One that is unknown is left for the write to report.
+func LockModelParents(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelInput) error {
+	_, err := resolve(ctx, tx, orgID, in, true)
+	if httpx.IsValidationError(err) != nil {
+		return nil
+	}
+	return err
 }
 
 func (r *modelRepo) Resolve(ctx context.Context, ouID string, in ModelInput) (*models.ModelResponse, error) {
@@ -401,6 +462,23 @@ func modelNameTaken(tx *gorm.DB, orgID uuid.UUID, modelName string, self uuid.UU
 	var n int64
 	err := tx.Model(&models.Model{}).Where("org_id = ? AND model_name = ? AND id <> ?", orgID, modelName, self).Count(&n).Error
 	return n > 0, err
+}
+
+// createConflict is what a create of in clashes with: ErrModelExists when a Model has its handle, else
+// ErrModelNameInUse when another Model has its modelName, else nil. A failed lookup is returned as it is.
+func createConflict(tx *gorm.DB, orgID uuid.UUID, in ModelInput) error {
+	var owners []string
+	err := tx.Model(&models.Model{}).Where("org_id = ? AND (handle = ? OR model_name = ?)", orgID, in.Handle, in.ModelName).
+		Pluck("handle", &owners).Error
+	switch {
+	case err != nil:
+		return err
+	case slices.Contains(owners, in.Handle):
+		return utils.ErrModelExists
+	case len(owners) > 0:
+		return utils.ErrModelNameInUse
+	}
+	return nil
 }
 
 // writeTargets replaces a Model's target rows.
@@ -450,10 +528,8 @@ func (r *modelRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if taken, err := modelNameTaken(tx, orgID, in.ModelName, uuid.Nil); err != nil {
-		return nil, err
-	} else if taken {
-		return nil, utils.ErrModelNameInUse
+	if err := createConflict(tx, orgID, in); err != nil && !errors.Is(err, utils.ErrModelExists) {
+		return nil, err // the Model's own handle is left to the insert, which reports it
 	}
 	endpoints, err := json.Marshal(res.endpoints)
 	if err != nil {
@@ -474,8 +550,8 @@ func (r *modelRepo) CreateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 		return nil, err
 	}
 	if !inserted {
-		if taken, err := modelNameTaken(tx, orgID, in.ModelName, uuid.Nil); err == nil && taken {
-			return nil, utils.ErrModelNameInUse
+		if err := createConflict(tx, orgID, in); err != nil {
+			return nil, err
 		}
 		return nil, utils.ErrModelExists
 	}
@@ -538,14 +614,20 @@ func (r *modelRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if err := guardManagedUpdate(ctx, tx, models.ManagedKindModel, m.ID, func() []string {
+	var readErr error
+	guardErr := guardManagedUpdate(ctx, tx, models.ManagedKindModel, m.ID, func() []string {
 		stored, err := r.one(ctx, tx, orgID, in.Handle)
 		if err != nil {
-			return []string{"spec"} // unreadable: treat every locked field as changed
+			readErr = err
+			return nil
 		}
 		return modelChanges(stored, in, res)
-	}); err != nil {
-		return nil, err
+	})
+	if readErr != nil {
+		return nil, readErr
+	}
+	if guardErr != nil {
+		return nil, guardErr
 	}
 	if taken, err := modelNameTaken(tx, orgID, in.ModelName, m.ID); err != nil {
 		return nil, err
@@ -883,6 +965,11 @@ func (r *modelEndpointRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uui
 	if err := emitModelEndpoint(ctx, tx, modkit.EventModelEndpointUpdated, out); err != nil {
 		return nil, err
 	}
+	counts, err := modelCounts(ctx, tx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	out.ModelCount = len(counts[out.Handle])
 	return out, nil
 }
 
