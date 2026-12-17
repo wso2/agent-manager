@@ -308,7 +308,7 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 func (r *identityProviderRepository) IssuerInUse(ctx context.Context, ouID, issuer string) (bool, error) {
 	var count int64
 	err := r.db.WithContext(ctx).Model(&models.AgentIdentityRow{}).
-		Where("org_id = ? AND issuer = ?", ouID, issuer).Limit(1).Count(&count).Error
+		Where("org_id = ? AND issuer = ?", ouID, issuer).Count(&count).Error
 	if err != nil {
 		return false, fmt.Errorf("failed to check whether agents use an identity issuer: %w", err)
 	}

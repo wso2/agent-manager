@@ -85,7 +85,7 @@ func guardAgentIDSettings(tx *gorm.DB, ouID string, stored models.IdentityProvid
 	}
 	var n int64
 	if err := tx.Model(&models.AgentIdentityRow{}).Where("org_id = ? AND issuer = ?", org, stored.Issuer).
-		Limit(1).Count(&n).Error; err != nil {
+		Count(&n).Error; err != nil {
 		return fmt.Errorf("failed to check whether agents use an identity issuer: %w", err)
 	}
 	if n > 0 {
