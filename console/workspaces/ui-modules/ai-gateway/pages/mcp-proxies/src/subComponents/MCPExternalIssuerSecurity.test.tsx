@@ -651,6 +651,22 @@ describe("unified OAuth draft", () => {
     expect(h.create).toHaveBeenCalledOnce();
     expect(h.endpoint).not.toHaveBeenCalled();
   });
+  it("keeps a failed deployment visible after deleting an issuer", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    const normal = h.remove.getMockImplementation()!;
+    h.remove.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    click("Save");
+    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"));
+    expect(h.remove).toHaveBeenCalledOnce();
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
   it("retries after an audience change and issuer creation both committed", async () => {
     h.list.data.list = [doc("corp", "https://corp.example.com", "api://old")];
     const normal = h.create.getMockImplementation()!;
