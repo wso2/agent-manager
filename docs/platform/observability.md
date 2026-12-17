@@ -717,7 +717,14 @@ The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`]
 
 ## Turn it off
 
-Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (from a release bundle, `docker compose --profile observability down`, then `docker compose up -d --wait`): that stops the data plane and turns the module off, since both follow the same list. A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on with no observability-query connected; its `channel` line says `not connected`, and its messages wait.
+Take `observability` out of `COMPOSE_PROFILES` in `.env`, then stop the data plane and start the stack again (`make up` for the second line in a checkout):
+
+```bash
+docker compose --profile observability rm -sf observability-query otel-collector clickhouse
+docker compose up -d --wait
+```
+
+`up` recreates `amp-api` with the module off, since both follow the same list. A whole-stack `down` would also restart the gateway controller, which counts budget spend from zero ([Spend and restarts](../../deployments/compose/README.md#spend-and-restarts)). A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on with no observability-query connected; its `channel` line says `not connected`, and its messages wait.
 
 Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, taking it out of `COMPOSE_PROFILES` as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 
