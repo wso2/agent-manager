@@ -86,7 +86,10 @@ export interface FeatureAccessConfig {
   mcp_server_update: boolean;
   /** Delete a registered MCP server; also needed to release one a module manages. */
   mcp_server_delete: boolean;
-  /** A2A proxies: an external A2A agent served through the AI Gateway. */
+  /**
+   * A2A proxies: an external A2A agent served through the AI Gateway.
+   * Writes also need the non-production deploy scope.
+   */
   a2a_proxy_read: boolean;
   a2a_proxy_write: boolean;
   /** Route an agent through the gateway. */

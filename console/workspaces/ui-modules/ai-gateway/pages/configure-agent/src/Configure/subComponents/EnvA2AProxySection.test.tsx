@@ -84,6 +84,25 @@ describe("EnvA2AProxySection", () => {
       expect(screen.getByLabelText("Route through gateway")).toBeInTheDocument();
     });
 
+    it("lets an update-only role change the header but not stop routing", () => {
+      withAccess({ a2a_proxy_update: true, a2a_proxy_delete: false }, stored);
+      fireEvent.click(screen.getByLabelText("Route through gateway"));
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      fireEvent.click(screen.getByLabelText("Route through gateway"));
+      fireEvent.change(screen.getByLabelText("Upstream header"), { target: { value: "X-New" } });
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("lets a delete-only role stop routing but not change the header", () => {
+      withAccess({ a2a_proxy_update: false, a2a_proxy_delete: true }, stored);
+      fireEvent.change(screen.getByLabelText("Upstream header"), { target: { value: "X-New" } });
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      fireEvent.change(screen.getByLabelText("Upstream header"), { target: { value: "X-Key" } });
+      fireEvent.click(screen.getByLabelText("Route through gateway"));
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
     it("hides the edit and retry controls without the proxy update and delete scopes", () => {
       withAccess(
         { a2a_proxy_update: false, a2a_proxy_delete: false },

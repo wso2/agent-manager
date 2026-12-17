@@ -986,6 +986,55 @@ func TestListA2AProxiesSkipsARowOfAReCreatedAgent(t *testing.T) {
 	assert.Equal(t, "cart", page[0].AgentName)
 }
 
+// A stale row ahead of a live one takes no page slot and is not counted.
+func TestListA2AProxiesPagesOnlyLiveRows(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	stale, weatherID := uuid.MustParse("0198c0de-0000-7000-8000-0000000000ff"), uuid.MustParse(externalAgent().ID)
+	h.proxies.ListForEnvironmentFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.A2AProxy, error) {
+		return []gwmodels.A2AProxy{
+			{ProjectName: "checkout", AgentName: "cart", AgentUUID: &stale},
+			{ProjectName: "checkout", AgentName: "weather", AgentUUID: &weatherID},
+		}, nil
+	}
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 1, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+}
+
+// An agent deleted after the rows were read drops out of the list instead of failing it.
+func TestListA2AProxiesSkipsADeletedAgent(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	h.oc.GetAgentFunc = func(_ context.Context, _, _, name string) (*modkit.Agent, error) {
+		if name == "cart" {
+			return nil, modkit.ErrNotFound
+		}
+		return externalAgent(), nil
+	}
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+}
+
+// Any other lookup failure still fails the list.
+func TestListA2AProxiesFailsOnALookupError(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	h.oc.GetAgentFunc = func(context.Context, string, string, string) (*modkit.Agent, error) {
+		return nil, errors.New("core unavailable")
+	}
+
+	_, _, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	assert.ErrorContains(t, err, "core unavailable")
+}
+
 func TestListA2AProxiesRefusesAnUnknownProject(t *testing.T) {
 	h := newProxyHarness(t)
 	h.oc.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) {

@@ -26,7 +26,8 @@ const a2aProxyItem = "/a2a-proxies/{proxyName}"
 // registerA2AProxyRoutes gates writes like the deploy-settings save and the card-source routes: the resource's own
 // permission, and the environment tier the proxy lands in.
 func registerA2AProxyRoutes(rr Router, ctrl gwctl.A2AProxyController) {
-	rr.HandleFuncWithValidationAndAllAuthz("POST /a2a-proxies", ctrl.CreateA2AProxy,
+	// The create names its project in the body, so only the default environment is recorded here.
+	rr.HandleFuncWithValidationAndAllAuthz("POST /a2a-proxies", inDefaultEnvironment(ctrl.CreateA2AProxy),
 		gwperm.A2AProxyCreate, gwperm.DeployNonProduction)
 	rr.HandleFuncWithValidationAndAuthz("GET /a2a-proxies", gwperm.A2AProxyRead, inProject(ctrl.ListA2AProxies))
 	rr.HandleFuncWithValidationAndAuthz("GET "+a2aProxyItem, gwperm.A2AProxyRead, inProject(ctrl.GetA2AProxy))

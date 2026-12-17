@@ -143,7 +143,7 @@ export function EnvA2AProxySection({
   const proxied = !!proxy;
   const proxyProblem = proxyProblemOf(proxy);
   const proxyState = proxy?.status?.state;
-  // Saving creates the proxy, or updates or deletes it: each its own permission.
+  // The fields show when any saving action is allowed; Save checks the one the draft asks for.
   const canEdit = proxy ? canUpdate || canDelete : canCreate;
   const savedHeader = a2aProxyAuthHeader(proxy);
 
@@ -153,7 +153,9 @@ export function EnvA2AProxySection({
 
   const error = upstreamAuthError(draft, proxy, cardUrl);
   const busy = isSaving || isRemoving || saving;
-  const canSave = draftChanged(draft, proxy) && !error && !busy;
+  // Saving creates, updates or (routing off) deletes the proxy: each needs its own permission.
+  const actionAllowed = !proxy ? canCreate : draft.enabled ? canUpdate : canDelete;
+  const canSave = draftChanged(draft, proxy) && !error && !busy && actionAllowed;
 
   // The secret is write-only: once saved it is forgotten here, so the field cannot resubmit it.
   const submitDraft = () => saveProxy(

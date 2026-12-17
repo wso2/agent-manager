@@ -182,18 +182,20 @@ func (s *a2aProxyService) ListA2AProxies(
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list the A2A proxies: %w", err)
 	}
-	var inProject []gwmodels.A2AProxy
-	for _, row := range rows {
-		if row.ProjectName == projectName && row.AgentName != "" {
-			inProject = append(inProject, row)
-		}
+	// Each row is checked against its agent before paging, so a stale row never takes a page slot.
+	type listed struct {
+		target a2aProxyTarget
+		row    gwmodels.A2AProxy
 	}
-	total := len(inProject)
-	start := min(max(offset, 0), total)
-	page := inProject[start : start+min(max(limit, 0), total-start)]
-	out := make([]gwmodels.A2AProxyStatus, 0, len(page))
-	for i := range page {
-		agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, page[i].AgentName)
+	var live []listed
+	for _, row := range rows {
+		if row.ProjectName != projectName || row.AgentName == "" {
+			continue
+		}
+		agent, err := LookupAgent(ctx, s.ocClient, ouID, projectName, row.AgentName)
+		if errors.Is(err, gwerr.ErrAgentNotFound) {
+			continue // deleted since the rows were read
+		}
 		if err != nil {
 			return nil, 0, err
 		}
@@ -201,11 +203,18 @@ func (s *a2aProxyService) ListA2AProxies(
 		if err != nil {
 			return nil, 0, err
 		}
-		// An agent re-created under the row's name since the list was read is not the row's agent.
-		if !sameAgent(t.key.AgentUUID, page[i].AgentUUID) {
+		// An agent re-created under the row's name since the rows were read is not the row's agent.
+		if !sameAgent(t.key.AgentUUID, row.AgentUUID) {
 			continue
 		}
-		status, err := s.describe(ctx, t, &page[i])
+		live = append(live, listed{target: t, row: row})
+	}
+	total := len(live)
+	start := min(max(offset, 0), total)
+	page := live[start : start+min(max(limit, 0), total-start)]
+	out := make([]gwmodels.A2AProxyStatus, 0, len(page))
+	for i := range page {
+		status, err := s.describe(ctx, page[i].target, &page[i].row)
 		if err != nil {
 			return nil, 0, err
 		}
