@@ -53,7 +53,8 @@
     "@agent-management-platform/ui-module-ai-gateway": "workspace:*",
     "@agent-management-platform/ui-module-ai-observability": "workspace:*",
     "@agent-management-platform/ui-module-agent-identity": "workspace:*",
-    "@agent-management-platform/ui-module-ai-hub": "workspace:*"
+    "@agent-management-platform/ui-module-ai-hub": "workspace:*",
+    "@agent-management-platform/ui-module-shadow-ai-discovery": "workspace:*"
   },
   "peerDependencies": {
     "react": ">=19.0.0",

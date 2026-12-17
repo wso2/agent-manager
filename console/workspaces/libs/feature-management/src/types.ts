@@ -121,6 +121,14 @@ export interface FeatureAccessConfig {
   webhook_secret_rotate: boolean;
   /** Delete an old version of an API portal's webhook secret. */
   webhook_secret_delete: boolean;
+  /** See Shadow AI Discovery: its sources, scans and the agents they found. */
+  shadow_ai_discovery_finding_read: boolean;
+  /** Add sources, start scans and create source code scan commands. */
+  shadow_ai_discovery_finding_create: boolean;
+  /** Change and test sources, upload scan results and inventory files, cancel scans. */
+  shadow_ai_discovery_finding_update: boolean;
+  /** Delete sources, scans and the agents found. */
+  shadow_ai_discovery_finding_delete: boolean;
   evaluator_read: boolean;
   evaluator_write: boolean;
   monitor_read: boolean;

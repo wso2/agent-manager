@@ -290,6 +290,27 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "shadowAiDiscovery": {
+          "path": "/org/:orgId/shadow-ai-discovery",
+          "wildPath": "/org/:orgId/shadow-ai-discovery/*",
+          "children": {
+            "scan": {
+              "path": "/org/:orgId/shadow-ai-discovery/scans/:scanId",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/scans/:scanId/*",
+              "children": {}
+            },
+            "newConnection": {
+              "path": "/org/:orgId/shadow-ai-discovery/platforms/new",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/platforms/new/*",
+              "children": {}
+            },
+            "editConnection": {
+              "path": "/org/:orgId/shadow-ai-discovery/platforms/:connectionId/edit",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/platforms/:connectionId/edit/*",
+              "children": {}
+            }
+          }
+        },
         "apiPortals": {
           "path": "/org/:orgId/api-portals",
           "wildPath": "/org/:orgId/api-portals/*",

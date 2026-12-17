@@ -344,6 +344,27 @@ export async function httpPUTRaw(
     return finalizeHttpWriteResponse(response);
 }
 
+/**
+ * POST with a body that is not JSON: a FormData (the browser sets the multipart
+ * Content-Type and boundary) or text with its own Content-Type.
+ */
+export async function httpPOSTRaw(
+    context: string,
+    body: FormData | string,
+    params: {contentType?: string, token?: string, headers?: Record<string, string>}) {
+    const {contentType, token} = params;
+    assertBodyWithinLimit(rawBodyBytes(body));
+    const headers: Record<string, string> = {...params.headers};
+    if (contentType) headers['Content-Type'] = contentType;
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
+        method: 'POST',
+        headers,
+        body,
+    });
+    return finalizeHttpWriteResponse(response);
+}
+
 export async function httpDELETE(
     context: string, 
     params: {

@@ -122,6 +122,11 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
   webhook_secret_rotate: { anyOf: ['amp:ai_hub:webhook_secret:rotate'] },
   webhook_secret_delete: { anyOf: ['amp:ai_hub:webhook_secret:delete'] },
+  // Shadow AI Discovery: the module's own scopes (amp:shadow_ai_discovery:finding:<action>).
+  shadow_ai_discovery_finding_read: { anyOf: ['amp:shadow_ai_discovery:finding:read'] },
+  shadow_ai_discovery_finding_create: { anyOf: ['amp:shadow_ai_discovery:finding:create'] },
+  shadow_ai_discovery_finding_update: { anyOf: ['amp:shadow_ai_discovery:finding:update'] },
+  shadow_ai_discovery_finding_delete: { anyOf: ['amp:shadow_ai_discovery:finding:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,

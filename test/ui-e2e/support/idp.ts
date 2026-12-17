@@ -43,6 +43,8 @@ const ampScopes = [
   'amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete',
   'amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update',
   'amp:ai_hub:publication:mcp_proxy_publish',
+  'amp:shadow_ai_discovery:finding:read amp:shadow_ai_discovery:finding:create',
+  'amp:shadow_ai_discovery:finding:update amp:shadow_ai_discovery:finding:delete',
 ].join(' ');
 
 /** A token for the API's machine client, from ThunderID's client_credentials grant. */
