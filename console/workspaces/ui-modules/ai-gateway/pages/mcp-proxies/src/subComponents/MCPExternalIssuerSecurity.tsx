@@ -46,6 +46,7 @@ import {
   type MCPProxyIssuerTool,
 } from "@agent-management-platform/types";
 import { MCPIssuerRulesPanel } from "./MCPIssuerRulesPanel";
+import { MCPTokenTestDrawer } from "./MCPTokenTestDrawer";
 
 type Draft = {
   issuers: string[];
@@ -161,6 +162,10 @@ export function MCPExternalIssuerSecurity({
   const [failure, setFailure] = useState("");
   // The issuer whose panel is open; null opens the first selected issuer.
   const [open, setOpen] = useState<string | null>(null);
+  // Issuer under "Test a token". Bumping generation remounts the panels,
+  // which drops claims left unassigned before a save or reload.
+  const [testing, setTesting] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
   const { errors, validateForm } = useFormValidation(mcpIssuerSpecSchema);
   const visibleRules = (rows: MCPProxyIssuerTool[] = []) =>
     rows.filter((t) => tools.includes(t.name));
@@ -201,6 +206,7 @@ export function MCPExternalIssuerSecurity({
     baseline.current = structuredClone(docs);
     setSaved(structuredClone(docs));
     setDraft(seed(docs, legacyAvailable));
+    setGeneration((g) => g + 1);
     setPending(false);
     setFailure("");
   };
@@ -428,6 +434,7 @@ export function MCPExternalIssuerSecurity({
     complete: () => {
       setPending(false);
       setDraft({ ...draft, audienceChanged: false });
+      setGeneration((g) => g + 1);
       setFailure("");
     },
     discard: async () => {
@@ -440,6 +447,28 @@ export function MCPExternalIssuerSecurity({
       }
     },
   };
+  const tokenAudiences = (issuer: string) => {
+    const existing = saved?.find((d) => d.spec.issuer === issuer);
+    return draft.audienceChanged || !existing
+      ? draft.audience
+        ? [draft.audience]
+        : defaultValues
+      : (existing.status?.effectiveAudiences?.map((a) => a.audience) ??
+          (existing.spec.audience ? [existing.spec.audience] : defaultValues));
+  };
+  const tokenIssuer = (issuer: string): MCPProxyIssuerDocument => ({
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    kind: "MCPProxyIssuer",
+    metadata: { name: issuer },
+    spec: { issuer, audience: draft.audience, tools: visibleRules(rulesOf(issuer)) },
+    status: {
+      trusted: trusted.some((p) => p.issuer === issuer),
+      effectiveAudiences: tokenAudiences(issuer).map((audience) => ({
+        environment: "",
+        audience,
+      })),
+    },
+  });
   if (list.error || (!draft.thunder && loadError))
     return (
       <Alert severity="error">
@@ -461,6 +490,11 @@ export function MCPExternalIssuerSecurity({
     <Stack spacing={2} sx={{ minWidth: 0 }}>
       {!draft.thunder && (
         <>
+          {selectedGateways.map((gateway) => (
+            <Typography key={gateway.uuid} variant="body2" color="text.secondary">
+              Registered public URL for {gateway.name}: {gateway.vhost}
+            </Typography>
+          ))}
           <TextInput
             label="Audience"
             placeholder="Shown once this endpoint is placed on a gateway"
@@ -540,7 +574,7 @@ export function MCPExternalIssuerSecurity({
             .map((iss) => ({ issuer: iss, title: `${iss} (unavailable)` })),
         ].map(({ issuer, title }) => (
           <MCPIssuerRulesPanel
-            key={issuer}
+            key={`${issuer}-${generation}`}
             title={title}
             selected={draft.issuers.includes(issuer)}
             onSelectedChange={(checked) => {
@@ -558,6 +592,7 @@ export function MCPExternalIssuerSecurity({
             onChange={(rules) =>
               setDraft({ ...draft, rules: { ...draft.rules, [issuer]: rules } })
             }
+            onTest={() => setTesting(issuer)}
             expanded={(open ?? draft.issuers[0]) === issuer}
             onExpandedChange={(next) => setOpen(next ? issuer : "")}
             disabled={blocked}
@@ -571,6 +606,16 @@ export function MCPExternalIssuerSecurity({
       </Stack>
       {errors.tools && <Alert severity="error">{errors.tools}</Alert>}
       {failure && <Alert severity="error">{failure}</Alert>}
+      {testing && draft.issuers.includes(testing) && (
+        <MCPTokenTestDrawer
+          open
+          onClose={() => setTesting(null)}
+          issuer={tokenIssuer(testing)}
+          issuerOptions={draft.issuers.map(tokenIssuer)}
+          tools={tools}
+          audiences={tokenAudiences(testing)}
+        />
+      )}
     </Stack>
   );
 }

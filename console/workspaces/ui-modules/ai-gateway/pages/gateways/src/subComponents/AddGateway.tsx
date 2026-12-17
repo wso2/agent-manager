@@ -208,7 +208,7 @@ export function AddGateway() {
                   onChange={(e) => setField("publicUrl", e.target.value)}
                   placeholder="https://gateway.example.com"
                   error={Boolean(errors.publicUrl)}
-                  helperText={errors.publicUrl ?? "The address clients use to reach this gateway."}
+                  helperText={errors.publicUrl ?? "The reachable gateway base URL. Deployed MCP URLs and token audiences use it; it cannot be changed after registration."}
                   disabled={isPending}
                 />
                 <TextInput
