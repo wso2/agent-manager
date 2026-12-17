@@ -106,7 +106,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 
 ### Python
 
-- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`AUTH_MODE=idp`).
+- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`make up THUNDER=1` with `AUTH_MODE=idp`).
 
 ## Running the suites that need a stack
 

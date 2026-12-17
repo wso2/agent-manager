@@ -511,8 +511,8 @@ for key, t, tb, p in deferred:
     card(key, "deferred", dx, 0, DW, t, tb, p, deferred=True)
     dx += DW + 24
 outside = [
-    ("o_thunder", "Thunder", "own database",
-     "Issues agent identities. Ours stores only the IDs it returns. One Thunder per install, set in config."),
+    ("o_thunder", "Identity provider", "its own database",
+     "Agent identities come from an identity provider an organization registers; ours stores only their IDs and claims. The stack runs none."),
     ("o_obs", "Traces", "observability module's trace store",
      "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",

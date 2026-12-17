@@ -86,7 +86,8 @@ agent. Point `VITE_AGENT_URL` at that proxy.
 
 ### With ThunderID
 
-Agent Manager's Compose stack already runs ThunderID at
+Agent Manager's Compose stack runs no identity provider, but its development
+ThunderID (`make up THUNDER=1` from a source checkout) runs at
 `http://thunder.amp.localhost:8080`.
 
 1. **Create an OAuth application in Thunder.** It must be a public client with

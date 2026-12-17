@@ -91,7 +91,7 @@ image("cl_logo", 940, 242, 24, 24, STACK_ICON)
 text("cl_lbl", 972, 244, 420, 20, "Docker Compose stack (docker compose up)", size=14, color="#1D63ED", valign="middle")
 
 PILLS = (
-    ("lb_cp", 330, 600, "PORTS · console + API + MCP :9000 · internal :9243 · ThunderID :8080", SLATE),
+    ("lb_cp", 330, 600, "PORTS · console + API + MCP :9000 · internal :9243", SLATE),
     ("egress", 1395, 90, "EGRESS", "#7f1d1d"),
     ("lb_dp", 1510, 260, "PORT :19080 · AI Gateway runtime", SLATE),
     ("lb_obs", 1790, 240, "PORTS · 127.0.0.1 · OTLP :4318 · traces :9098", SLATE),
@@ -120,7 +120,7 @@ sub("core", 520, 404, 290, 234,
     "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
     "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
-    "<i>provides identity.directory/v1 (the platform ThunderID) · uses subscription.plan-offers/v1, "
+    "<i>provides identity.directory/v1 (the identity provider's; empty with file sign-in) · uses subscription.plan-offers/v1, "
     "subscription.plan-subscriptions/v1</i><br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
@@ -151,12 +151,11 @@ for mid, my, mval in MODS:
     sub(mid, 882, my, 408, mh, mval, INDIGO, "#F5F5FF")
     reg(mid, 882, my, 408, mh)
 
-comp("thunder", 300, 820, 1020, 130, RED, "ThunderID",
-     "<b>For people and services:</b> single sign-on (console, CLI, MCP); users, roles and groups<br/>"
-     "<b>For agents:</b> an agent ID and OAuth client per external agent, created by Agent Manager<br/>"
-     "the only identity provider",
-     logos=[IMG["thunder_logo0"]], logo_size=22,
-     prod="one per install · thunder serves :8080; thunder-setup renders its own configuration and applies Agent Manager's bootstrap resources",
+comp("signin", 300, 820, 1020, 130, RED, "Sign-in and agent identities",
+     "<b>File sign-in</b> (the default): amp-api signs the console's, CLI's and MCP's tokens itself, for the users amp-init writes from amp.yaml<br/>"
+     "<b>Your identity provider</b> (AUTH_MODE=idp): amp-api accepts the tokens of the issuer idp.issuer names<br/>"
+     "<b>For agents:</b> identities are imported from an identity provider registered in Agent Manager",
+     prod="no identity provider in the stack · CI and development add ThunderID with .github/compose/thunder.yml",
      prod_color=RED)
 
 # ---------------------------------------------------------------- data plane
@@ -220,30 +219,28 @@ def chip(id, x, y, w, h, value):
 
 chip("s_init", 300, 1040, 260, 140,
      "<b>amp-init</b> · one-shot, <i>amp init</i><br/>generates the secrets nothing sets; from amp.yaml, writes "
-     "Agent Manager's ThunderID bootstrap resources, the file sign-in users and the AI Gateway's registration token")
-chip("s_tsetup", 600, 1040, 260, 66,
-     "<b>thunder-setup</b> · one-shot<br/>renders ThunderID's own configuration and applies the bootstrap")
+     "the file sign-in users and the AI Gateway's registration token")
+chip("s_api", 600, 1040, 260, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
 chip("s_gwcfg", 600, 1114, 260, 66,
      "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
-chip("s_thunder", 900, 1040, 230, 66, "<b>thunder</b><br/>ThunderID, :8080")
-chip("s_api", 1170, 1040, 230, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
-chip("s_ctl", 1440, 1040, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
-chip("s_rt", 1730, 1040, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
+chip("s_ctl", 900, 1040, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
+chip("s_rt", 1190, 1040, 250, 66, "<b>gateway-runtime</b><br/>Envoy, :19080")
+text("boot_thunder", 1480, 1040, 500, 140,
+     "With .github/compose/thunder.yml, the ThunderID overlay CI and development use, amp-init also writes "
+     "Agent Manager's ThunderID bootstrap resources, and thunder-setup then thunder start between amp-init and amp-api. "
+     "The release bundle does not include it.",
+     size=11)
 
 # ---------------------------------------------------------------- backing services
 def backing(id, x, y, w, h):
     box(id, x, y, w, h, "#94a3b8", fill="#F8FAFC", dashed=True)
     text(f"{id}_lbl", x + 14, y + 8, w - 28, 16, "BACKING SERVICES", size=12, color="#64748b", bold=True, valign="middle")
 
-backing("bk_left", 40, 290, 200, 680)
+backing("bk_left", 40, 290, 200, 310)
 comp("sqldb", 54, 340, 172, 240, BLUE, "SQL database",
      "core tables, module tables (mod_&lt;name&gt;_*), schema_migrations, audit log, secrets (incl. module secrets via rt.Secrets) sealed with ENCRYPTION_KEY<br/>"
      "<i>SQLite by default, or your own PostgreSQL</i>",
      logos=[DB_ICON], logo_size=22, title_size=13)
-comp("thdb", 54, 790, 172, 160, BLUE, "ThunderID data",
-     "users, agent identities and OAuth clients<br/>ThunderID's own database, separate from Agent Manager's",
-     logos=[DB_ICON], logo_size=22, title_size=13)
-
 
 # ---------------------------------------------------------------- flows
 # external entry
@@ -280,31 +277,26 @@ edge("f_gw_api", [(1400, 450), (1320, 450)], GREEN, "gw", "amapi")
 label("l_gwcfg", 1322, 410, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
 edge("f_q_api", [(1400, 700), (1320, 700)], GREEN, "o_query", "amapi")
 label("l_qapi", 1322, 660, 76, "internal<br/>:9243", GREEN, align="center", fill="#FFFFFF", h=30)
-edge("f_sso", [(420, 776), (420, 820)], RED, "amapi", "thunder", dashed=True)
-label("l_sso", 428, 790, 100, "single sign-on", RED)
-edge("f_api_th", [(660, 776), (660, 820)], RED, "amapi", "thunder", dashed=True)
-label("l_ids", 668, 790, 160, "creates agent identities", RED)
+edge("f_sso", [(420, 776), (420, 820)], RED, "amapi", "signin", dashed=True)
+label("l_sso", 428, 790, 100, "sign-in", RED)
 edge("f_api_db", [(300, 460), (226, 460)], BLUE, "amapi", "sqldb")
 label("l_data", 226, 426, 34, "read<br/>write", BLUE, align="center", fill="#FFFFFF", h=28)
-edge("f_th_db", [(300, 880), (226, 880)], BLUE, "thunder", "thdb")
 edge("f_q_ch", [(1540, 770), (1540, 800)], BLUE, "o_query", "o_ch")
 edge("f_c_ch", [(1840, 770), (1840, 800)], BLUE, "o_coll", "o_ch")
 
 # startup order
-edge("b_init_ts", [(560, 1073), (600, 1073)], SLATE, "s_init", "s_tsetup")
+edge("b_init_api", [(560, 1073), (600, 1073)], SLATE, "s_init", "s_api")
 edge("b_init_gc", [(560, 1147), (600, 1147)], SLATE, "s_init", "s_gwcfg")
-edge("b_ts_th", [(860, 1073), (900, 1073)], SLATE, "s_tsetup", "s_thunder")
-edge("b_th_api", [(1130, 1073), (1170, 1073)], SLATE, "s_thunder", "s_api")
-edge("b_api_ctl", [(1400, 1073), (1440, 1073)], SLATE, "s_api", "s_ctl")
-edge("b_gc_ctl", [(860, 1147), (1565, 1147), (1565, 1106)], SLATE, "s_gwcfg", "s_ctl")
-edge("b_ctl_rt", [(1690, 1073), (1730, 1073)], SLATE, "s_ctl", "s_rt")
+edge("b_api_ctl", [(860, 1073), (900, 1073)], SLATE, "s_api", "s_ctl")
+edge("b_gc_ctl", [(860, 1147), (1025, 1147), (1025, 1106)], SLATE, "s_gwcfg", "s_ctl")
+edge("b_ctl_rt", [(1150, 1073), (1190, 1073)], SLATE, "s_ctl", "s_rt")
 
 # ---------------------------------------------------------------- legend
 box("legend", 280, 1250, 2010, 100, "#cbd5e1", arc=4, sw=1)
 text("lg_title", 296, 1258, 200, 18, "Flows", size=12, color="#0f172a", bold=True, valign="middle")
 LG = [
     (GREEN, False, "manage, configure, internal API"),
-    (RED, True, "identity · single sign-on · agent identities"),
+    (RED, True, "sign-in"),
     (INDIGO, False, "agent traffic"),
     (ORANGE, False, "spans"),
     (BLUE, False, "data reads / writes"),
@@ -325,7 +317,7 @@ text("footer", 40, 1370, 2250, 20,
      "AMP 2.x (Choreo Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "amp-core (make up-core) runs without the AI Gateway's services. "
-     "The Helm chart runs Agent Manager and the AI Gateway on Kubernetes, without ThunderID. "
+     "The Helm chart runs Agent Manager and the AI Gateway on Kubernetes. Neither runs an identity provider. "
      "Logos are trademarks of their respective owners.",
      size=10.5, valign="middle")
 

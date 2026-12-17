@@ -18,7 +18,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 - **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
 - **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` of the observability module are in `amp.yaml`.
-- **ThunderID**, which the stack runs only with `.github/compose/thunder.yml`, CI's overlay, not part of the release bundle: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `CONSOLE_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration. The "Bundled ThunderID" settings below apply to a ThunderID that `amp init` sets up, as the overlay does.
+- **ThunderID**, which the stack runs only with `.github/compose/thunder.yml`, CI's overlay, not part of the release bundle: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `CONSOLE_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration. The "ThunderID set up by amp init" settings below apply to a ThunderID that `amp init` sets up, as the overlay does.
 - **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
 An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` (from `COMPOSE_PROFILES`) and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
@@ -30,7 +30,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
 | `SERVER_PUBLIC_URL` | `server.public_url` |  | Where browsers and clients reach the API and the console. Several defaults are worked out from it. |
-| `THUNDER_BASE_URL` | `thunder.base_url` |  | The bundled ThunderID as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
+| `THUNDER_BASE_URL` | `thunder.base_url` |  | The ThunderID amp init sets up as browsers see it; the issuer of its tokens, and the identity provider when IDP_ISSUER is unset. |
 | `INTERNAL_SERVER_PUBLIC_URL` | `internal.server_public_url` |  | The origin module workloads reach the internal server at; empty means each request's own origin. |
 | `CORS_ALLOWED_ORIGIN` | `cors.allowed_origin` | `http://localhost:3000` | Origin allowed to call the API from a browser (the dev console). |
 
@@ -84,9 +84,9 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `FILE_AUTH_ISSUER` | `file.auth_issuer` | `amp-file-auth` | Issuer of file sign-in tokens. |
 | `FILE_AUTH_AUDIENCE` | `file.auth_audience` | `urn:wso2:amp` | Audience of file sign-in tokens. |
 | `FILE_AUTH_TOKEN_TTL` | `file.auth_token_ttl` | `8h` | How long a file sign-in session lasts; it is not renewed. |
-| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the bundled ThunderID's, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
+| `KEY_MANAGER_JWKS_URL` | `key.manager_jwks_url` | `the API's own keys (file); the key set of the ThunderID amp init sets up, or the jwks_uri of IDP_ISSUER's discovery document (idp)` | Key set the API validates sign-in tokens with. |
 | `KEY_MANAGER_ISSUER` | `key.manager_issuer` | `Agent Management Platform Local and IDP_ISSUER` | Accepted token issuers, comma-separated. |
-| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (the bundled ThunderID's clients when unset) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
+| `KEY_MANAGER_AUDIENCE` | `key.manager_audience` | `IDP_AUDIENCE (when unset, the clients of the ThunderID amp init sets up) and SERVER_PUBLIC_URL/mcp` | Accepted token audiences, comma-separated. |
 | `AUTH_HEADER` | `auth.header` | `Authorization` | Header the API reads the bearer token from. |
 | `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `IDP_ISSUER` | Authorization servers the MCP endpoint advertises. |
 | `OAUTH_SCOPES_SUPPORTED` | `oauth.scopes_supported` | `the scopes of the active modules` | Scopes the MCP endpoint advertises, comma-separated. |
@@ -103,11 +103,11 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the bundled ThunderID. |
-| `IDP_AUDIENCE` | `idp.audience` | `the bundled ThunderID's clients` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
-| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the bundled ThunderID), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
+| `IDP_ISSUER` | `idp.issuer` | `THUNDER_BASE_URL` | Issuer URL of the OpenID Connect identity provider operators sign in through, exactly as its tokens name it. Its tokens must carry ouId (a UUID) and ouHandle. Unset, it is the ThunderID amp init sets up. |
+| `IDP_AUDIENCE` | `idp.audience` | `the clients of the ThunderID amp init sets up` | Audiences the identity provider's tokens name for AMP, comma-separated; required when IDP_ISSUER is another identity provider. |
+| `PLATFORM_ADMIN_OU_ID` | `platform.admin_ou_id` | `DEFAULT_ORG_OU_ID (file), 01900000-0000-7000-8000-000000000001 (the ThunderID amp init sets up), none (another identity provider)` | The platform organization (its tokens' ouId); cross-organization routes accept only its tokens, and none when it is empty. |
 
-## Bundled ThunderID
+## ThunderID set up by amp init
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
