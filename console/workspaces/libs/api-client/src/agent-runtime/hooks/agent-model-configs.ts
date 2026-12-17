@@ -201,7 +201,7 @@ export function useCreateLLMConfigAPIKey() {
     unknown,
     { params: CreateLLMConfigAPIKeyPathParams; body: CreateLLMConfigAPIKeyRequest }
   >({
-    action: { verb: "create", target: "LLM config api key" },
+    action: { verb: "create", target: "LLM config API key" },
     mutationFn: ({ params, body }) =>
       createLLMConfigAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -220,7 +220,7 @@ export function useRotateLLMConfigAPIKey() {
     unknown,
     { params: RotateLLMConfigAPIKeyPathParams; body: RotateLLMConfigAPIKeyRequest }
   >({
-    action: { verb: "rotate", target: "LLM config api key" },
+    action: { verb: "rotate", target: "LLM config API key" },
     mutationFn: ({ params, body }) =>
       rotateLLMConfigAPIKey(params, body, getToken),
     onSuccess: () => {
@@ -235,7 +235,7 @@ export function useRevokeLLMConfigAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeLLMConfigAPIKeyPathParams>({
-    action: { verb: "revoke", target: "LLM config api key" },
+    action: { verb: "revoke", target: "LLM config API key" },
     mutationFn: (params) => revokeLLMConfigAPIKey(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({

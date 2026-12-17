@@ -128,8 +128,17 @@ function resolveMessage<TValue, TVariables>(
   return resolver;
 }
 
+/**
+ * A target written with its own capitals ("LLM provider", "model endpoint API key") is kept as
+ * written, with only its first letter raised; an all-lowercase one is title-cased as before.
+ */
+function formatActionTarget(target: string): string {
+  if (target === target.toLowerCase()) return toTitleCase(target);
+  return target.charAt(0).toUpperCase() + target.slice(1);
+}
+
 function getActionSuccessMessage(action: MutationActionConfig): string {
-  return `${toTitleCase(action.target)} ${SUCCESS_VERB_MAP[action.verb]} successfully`;
+  return `${formatActionTarget(action.target)} ${SUCCESS_VERB_MAP[action.verb]} successfully`;
 }
 
 // Max `reason` length shown inline in the single-line, non-wrapping snackbar

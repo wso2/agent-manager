@@ -85,7 +85,7 @@ describeHttpCases("LLM provider gateway config API", httpMocks, [
     name: "listModelsOnlyLLMProviders",
     call: () => listModelsOnlyLLMProviders(org, getToken),
     method: "GET",
-    url: `${BASE}/models-only`,
+    url: `${BASE}/models-only/handles`,
   },
   {
     name: "updateLLMProviderGatewayConfig",

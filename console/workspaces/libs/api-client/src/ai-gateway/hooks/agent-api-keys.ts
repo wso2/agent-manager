@@ -61,7 +61,7 @@ export function useCreateAgentAPIKey() {
     unknown,
     { params: CreateAgentAPIKeyPathParams; body: CreateAgentAPIKeyRequest }
   >({
-    action: { verb: 'create', target: 'agent api key' },
+    action: { verb: 'create', target: 'agent API key' },
     mutationFn: ({ params, body }) => createAgentAPIKey(params, body, getToken),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
@@ -79,7 +79,7 @@ export function useRotateAgentAPIKey() {
     unknown,
     { params: RotateAgentAPIKeyPathParams; body: RotateAgentAPIKeyRequest }
   >({
-    action: { verb: 'rotate', target: 'agent api key' },
+    action: { verb: 'rotate', target: 'agent API key' },
     mutationFn: ({ params, body }) => rotateAgentAPIKey(params, body, getToken),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
@@ -93,7 +93,7 @@ export function useRevokeAgentAPIKey() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, RevokeAgentAPIKeyPathParams>({
-    action: { verb: 'revoke', target: 'agent api key' },
+    action: { verb: 'revoke', target: 'agent API key' },
     mutationFn: (params) => revokeAgentAPIKey(params, getToken),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
