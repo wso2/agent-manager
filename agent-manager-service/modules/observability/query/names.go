@@ -84,8 +84,8 @@ func NewNames(send func(kind string, body any) error) *Names {
 
 // lookup is the IDs of org's project and agent. It fails with
 // errNameNotFound when org has no such project and agent, and with
-// errNamesUnavailable when amp-api doesn't answer in time or too many
-// lookups wait already.
+// errNamesUnavailable when the lookup isn't sent and answered in time or
+// too many lookups wait already.
 func (n *Names) lookup(ctx context.Context, org, project, agent string) (projectID, agentID string, err error) {
 	if org == "" || !namePattern.MatchString(project) || !namePattern.MatchString(agent) {
 		return "", "", errNameNotFound
@@ -113,11 +113,22 @@ func (n *Names) lookup(ctx context.Context, org, project, agent string) (project
 		n.mu.Unlock()
 	}()
 
-	if err := n.send(obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: org, Project: project, Agent: agent}); err != nil {
-		return "", "", errNamesUnavailable
-	}
 	timer := time.NewTimer(n.wait)
 	defer timer.Stop()
+	sent := make(chan error, 1)
+	go func() {
+		sent <- n.send(obsproto.KindNamesLookup, obsproto.NamesLookup{ID: id, OrgID: org, Project: project, Agent: agent})
+	}()
+	select {
+	case err := <-sent:
+		if err != nil {
+			return "", "", errNamesUnavailable
+		}
+	case <-timer.C:
+		return "", "", errNamesUnavailable
+	case <-ctx.Done():
+		return "", "", errNamesUnavailable
+	}
 	var found obsproto.NamesFound
 	select {
 	case found = <-answer:

@@ -134,9 +134,14 @@ func (s *Server) mcpSignIn(next http.Handler) http.Handler {
 // read runs the trace route at target with the caller's token and returns
 // its JSON body, once, as text; a refusal is a tool error with the route's message.
 func (t tools) read(ctx context.Context, req *mcp.CallToolRequest, target string) (*mcp.CallToolResult, any, error) {
+	return result(t.get(ctx, req, target))
+}
+
+// get is the body the trace route at target answers the caller.
+func (t tools) get(ctx context.Context, req *mcp.CallToolRequest, target string) ([]byte, error) {
 	r, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, nil, errors.New("invalid trace or span ID")
+		return nil, errors.New("invalid trace or span ID")
 	}
 	if req.Extra != nil {
 		r.Header.Set("Authorization", req.Extra.Header.Get("Authorization"))
@@ -146,10 +151,18 @@ func (t tools) read(ctx context.Context, req *mcp.CallToolRequest, target string
 	if w.status != http.StatusOK {
 		var e ErrorResponse
 		_ = json.Unmarshal(w.body.Bytes(), &e)
-		return nil, nil, errors.New(cmp.Or(e.Message, http.StatusText(w.status)))
+		return nil, errors.New(cmp.Or(e.Message, http.StatusText(w.status)))
+	}
+	return w.body.Bytes(), nil
+}
+
+// result is a tool's answer: body as text, with the untrusted-content notice.
+func result(body []byte, err error) (*mcp.CallToolResult, any, error) {
+	if err != nil {
+		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{
-		&mcp.TextContent{Text: string(bytes.TrimSpace(w.body.Bytes()))},
+		&mcp.TextContent{Text: string(bytes.TrimSpace(body))},
 		&mcp.TextContent{Text: untrustedNotice},
 	}}, nil, nil
 }

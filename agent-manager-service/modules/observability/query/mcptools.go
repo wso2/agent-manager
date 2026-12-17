@@ -18,11 +18,14 @@ package query
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +37,8 @@ const (
 	// filtersDescription lists the filters list_traces and get_traces share.
 	filtersDescription = "Filters (optional; all set filters must match, across the whole window): " +
 		"status, min_duration_ms, min_tokens, min_span_count, model, conversation_id, missing, tool, tool_error, mcp_server."
+	// windowCursorTag starts a list_traces cursor that holds its window.
+	windowCursorTag = "mcp1."
 )
 
 // untrustedNotice tells the calling model that tool results hold text
@@ -130,14 +135,65 @@ func (t tools) register(server *mcp.Server) {
 	}, t.getSpanDetails)
 }
 
-// listTraces runs GET /traces.
+// listTraces runs GET /traces. When it chooses the window, its next cursor
+// keeps that window, so later pages list the same traces.
 func (t tools) listTraces(ctx context.Context, req *mcp.CallToolRequest, in listTracesInput) (*mcp.CallToolResult, any, error) {
+	chosen := in.StartTime == "" || in.EndTime == ""
+	cursor := in.Cursor
+	if wc, ok := readWindowCursor(in.Cursor); ok {
+		cursor = wc.Cursor
+		if chosen {
+			in.StartTime, in.EndTime = wc.Start, wc.End
+		}
+	}
 	q, err := t.traceQuery(ctx, in.tracesInput)
 	if err != nil {
 		return nil, nil, err
 	}
-	setValue(q, "cursor", in.Cursor)
-	return t.read(ctx, req, "/traces?"+q.Encode())
+	setValue(q, "cursor", cursor)
+	body, err := t.get(ctx, req, "/traces?"+q.Encode())
+	if err == nil && chosen {
+		body, err = keepWindow(body, q.Get("startTime"), q.Get("endTime"))
+	}
+	return result(body, err)
+}
+
+// windowCursor is the trace list's cursor with the window it continues.
+type windowCursor struct {
+	Start  string `json:"s"`
+	End    string `json:"e"`
+	Cursor string `json:"c"`
+}
+
+// readWindowCursor is v as a windowCursor, if it is one.
+func readWindowCursor(v string) (windowCursor, bool) {
+	var wc windowCursor
+	raw, ok := strings.CutPrefix(v, windowCursorTag)
+	if !ok {
+		return wc, false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || json.Unmarshal(b, &wc) != nil {
+		return windowCursor{}, false
+	}
+	return wc, true
+}
+
+// keepWindow puts the window from start to end in a trace list's next cursor.
+func keepWindow(body []byte, start, end string) ([]byte, error) {
+	var list struct {
+		Traces     json.RawMessage `json:"traces"`
+		Pagination TracePagination `json:"pagination"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, errors.New("the trace list could not be read")
+	}
+	if list.Pagination.NextCursor == "" {
+		return body, nil
+	}
+	b, _ := json.Marshal(windowCursor{Start: start, End: end, Cursor: list.Pagination.NextCursor})
+	list.Pagination.NextCursor = windowCursorTag + base64.RawURLEncoding.EncodeToString(b)
+	return json.Marshal(list)
 }
 
 // getTraces runs GET /traces/export.

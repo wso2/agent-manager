@@ -21,17 +21,20 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
@@ -360,5 +363,46 @@ func TestMCPWindowDefaults(t *testing.T) {
 	}
 	if err := (windowInput{EndTime: "yesterday"}).window(url.Values{}, testNow); err == nil {
 		t.Error("a bad end_time with no start_time is accepted")
+	}
+}
+
+// TestMCPListPagesKeepTheirWindow: list_traces with no window gives a next
+// cursor that keeps the first page's window, even as time moves on.
+func TestMCPListPagesKeepTheirWindow(t *testing.T) {
+	srv, core, _ := testServer(t)
+	var later atomic.Bool
+	srv.now = func() time.Time {
+		if later.Load() {
+			return testNow.Add(time.Hour)
+		}
+		return testNow
+	}
+	scope := store.Scope{OrgID: "acme-id", ProjectID: "shop-id", AgentID: "bot-id"}
+	for id, at := range map[string]time.Time{"acme-bot-new": testNow.Add(-time.Hour), "acme-bot-edge": testNow.Add(30*time.Minute - defaultWindow)} {
+		srv.traces.(*memory.Store).Add(scope, store.Trace{TraceID: id, StartTime: at}, store.SpanDetails{SpanID: id + "-span", StartTime: at})
+	}
+	srv.ServeMCP(newFakeLookups().names, publicURL, "")
+	hs := httptest.NewServer(srv.Handler())
+	t.Cleanup(hs.Close)
+	token := mcpUser(t, core, "acme")
+	page := func(more map[string]any) TraceListResponse {
+		a := map[string]any{"project_name": "shop", "agent_name": "bot", "limit": 1}
+		maps.Copy(a, more)
+		res := callTool(t, hs.URL, token, "list_traces", a)
+		var list TraceListResponse
+		if res.IsError || json.Unmarshal([]byte(toolText(res)), &list) != nil {
+			t.Fatalf("list_traces %v = %s", more, toolText(res))
+		}
+		return list
+	}
+
+	first := page(nil)
+	if len(first.Traces) != 1 || first.Traces[0].TraceID != "acme-bot-new" || !strings.HasPrefix(first.Pagination.NextCursor, windowCursorTag) {
+		t.Fatalf("first page = %+v, want acme-bot-new and a cursor that keeps the window", first)
+	}
+	later.Store(true)
+	second := page(map[string]any{"cursor": first.Pagination.NextCursor})
+	if len(second.Traces) != 1 || second.Traces[0].TraceID != "acme-bot-edge" {
+		t.Errorf("second page an hour on = %+v, want acme-bot-edge from the first page's window", second.Traces)
 	}
 }

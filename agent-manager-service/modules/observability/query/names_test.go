@@ -171,6 +171,24 @@ func TestNamesLookupFailsWhenNotConnected(t *testing.T) {
 	}
 }
 
+// TestNamesLookupWaitsAWhileForTheSend: a lookup the channel is slow to
+// send fails unavailable after its wait, or when its caller gives up.
+func TestNamesLookupWaitsAWhileForTheSend(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	names := NewNames(func(string, any) error { <-release; return nil })
+	names.wait = 50 * time.Millisecond
+	if _, _, err := names.lookup(context.Background(), "acme-id", "shop", "bot"); !errors.Is(err, errNamesUnavailable) {
+		t.Errorf("lookup = %v, want unavailable", err)
+	}
+	names.wait = time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := names.lookup(ctx, "acme-id", "shop", "bot"); !errors.Is(err, errNamesUnavailable) {
+		t.Errorf("lookup given up = %v, want unavailable", err)
+	}
+}
+
 // TestNamesForgetOldAnswersPastTheCap: at the cap, expired answers are
 // forgotten first, and all are when none has expired.
 func TestNamesForgetOldAnswersPastTheCap(t *testing.T) {

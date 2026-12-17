@@ -44,11 +44,11 @@ func mcpSettings(config func(string) string) (publicURL, authorizationServer str
 	return publicURL, authorizationServer, nil
 }
 
-// secureURL reports whether v is https, or http on a loopback host, with no
-// login, query or fragment, and with no path when bare.
+// secureURL reports whether v is https, or http on a loopback host, with a
+// host name, no login, query or fragment, and with no path when bare.
 func secureURL(v string, bare bool) bool {
 	u, err := url.Parse(v)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || bare && u.Path != "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(v, "?#") || bare && u.Path != "" {
 		return false
 	}
 	switch u.Scheme {

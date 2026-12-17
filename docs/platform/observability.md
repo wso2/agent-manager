@@ -306,7 +306,7 @@ observability-query serves the trace tools `list_traces`, `get_traces`, `get_tra
 2. observability-query asks `amp-api` over [the channel](#the-channel-to-amp-api) for the IDs of the project and the agent in the token's organization. Only the organization and the two names go to `amp-api`, never trace data or the token. It keeps the answer for a minute, and a not found for 10 seconds. `amp-api` runs at most 8 lookups at once and answers any more with an error to try again.
 3. It reads the traces with the IDs and returns them straight to the client.
 
-Find the names with Agent Manager's MCP tools (`list_project_agent_pairs`) or in the console. A name the organization doesn't have is a tool error. For a client to sign in by itself, set `query.public-url` to observability-query's address as the client reaches it and `query.mcp-authorization-server` to your identity provider's issuer, then register the client at the identity provider (observability-query creates none). Tokens for `<query.public-url>/mcp` are then accepted when their issuer is in `query.key-manager-issuer`; give them `observability:trace:read`, `project:read` and `agent:read`. Without these settings, a client must send a token it already has. Trace text is recorded from agents and their users, so the tools tell the client to treat it as untrusted.
+Find the names with Agent Manager's MCP tools (`list_project_agent_pairs`) or in the console. A name the organization doesn't have is a tool error. For a client to sign in by itself, set `query.public-url` to observability-query's address as the client reaches it and `query.mcp-authorization-server` to your identity provider's issuer, then register the client at the identity provider (observability-query creates none). Tokens for `<query.public-url>/mcp` are then accepted when their issuer is in `query.key-manager-issuer`; give them the scopes `amp:observability:trace:read`, `amp:project:read` and `amp:agent:read`. Without these settings, a client must send a token it already has. Trace text is recorded from agents and their users, so the tools tell the client to treat it as untrusted.
 
 ### With an identity provider
 
@@ -376,7 +376,7 @@ The message kinds:
 | `key.signed` | observability-query | The signed span key, sealed to the waiting call |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
 | `names.lookup` | observability-query | An MCP tool call's organization, project name and agent name: which IDs are they? It asks for no confirmation |
-| `names.found` | `amp-api` | The project's and the agent's IDs, or not found, on the connection the lookup came on |
+| `names.found` | `amp-api` | The project's and the agent's IDs, `not_found`, or `unavailable` when amp-api can't look them up just now, on the connection the lookup came on |
 | `confirm` | either | The message with this ID was handled |
 
 `amp-api` allows a data plane 30 connections a minute, and refuses a message from the data plane over 64 KiB.
