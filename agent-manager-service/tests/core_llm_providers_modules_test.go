@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -95,6 +96,40 @@ func TestProviderEventsReachModules(t *testing.T) {
 	}
 	eventually(t, "two provider updates", func() bool { return len(updates()) >= 2 })
 	assert.Equal(t, []string{created.Metadata.UID, created.Metadata.UID}, updates(), "one delivery per update, with the provider id")
+}
+
+// A module that subscribes to the llm_provider_template events gets one delivery for each create, update and delete
+// of an organization's template, naming its handle: the AI gateway module sends them on to the gateways.
+func TestTemplateEventsReachModules(t *testing.T) {
+	w := newModuleWorld(t).restart(testmod.Name)
+	metadata := map[string]any{"endpointUrl": "https://llm.internal/v1"}
+	mustCall(t, w.full, http.StatusCreated, http.MethodPost, templatesPath(""),
+		templateDocument("evented-tpl", "Evented", metadata))
+	mustCall(t, w.full, http.StatusOK, http.MethodPut, templatesPath("/evented-tpl"),
+		templateDocument("evented-tpl", "Evented v2", metadata))
+	mustCall(t, w.full, http.StatusNoContent, http.MethodDelete, templatesPath("/evented-tpl"), nil)
+
+	received := func() []string {
+		var got []struct {
+			EventType string  `json:"eventType"`
+			Subject   *string `json:"subject"`
+		}
+		_, body := w.call(t, w.full, http.MethodGet, "/api/v1/received", nil)
+		_ = json.Unmarshal(body, &got)
+		var out []string
+		for _, r := range got {
+			if strings.HasPrefix(r.EventType, "llm_provider_template.") && r.Subject != nil {
+				out = append(out, r.EventType+"/"+*r.Subject)
+			}
+		}
+		return out
+	}
+	eventually(t, "three template events", func() bool { return len(received()) >= 3 })
+	assert.ElementsMatch(t, []string{
+		modkit.EventLLMProviderTemplateCreated + "/evented-tpl",
+		modkit.EventLLMProviderTemplateUpdated + "/evented-tpl",
+		modkit.EventLLMProviderTemplateDeleted + "/evented-tpl",
+	}, received(), "one delivery per change, with the template's handle")
 }
 
 // A module reads a provider's credential through the core, which returns the

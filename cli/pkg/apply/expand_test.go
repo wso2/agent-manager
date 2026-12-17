@@ -296,3 +296,78 @@ func TestExpandIdentityIgnoresSpecProblems(t *testing.T) {
 		t.Fatalf("docs = %s", got)
 	}
 }
+
+// spec.a2aProxy rides in the one A2A document under spec.proxy, as the A2aProxy spec, so the card and the proxy
+// keep the order the server needs.
+func TestExpandA2AProxy(t *testing.T) {
+	auth := map[string]any{"header": "X-Key", "value": "v"}
+	cases := map[string]struct {
+		keys map[string]any
+		want map[string]any
+	}{
+		"direct": {
+			map[string]any{"a2a": map[string]any{"cardUrl": "u"}},
+			map[string]any{"cardUrl": "u"},
+		},
+		"bare key proxies without auth": {
+			map[string]any{"a2a": map[string]any{"cardUrl": "u"}, "a2aProxy": nil},
+			map[string]any{"cardUrl": "u", "proxy": map[string]any{}},
+		},
+		"empty mapping proxies without auth": {
+			map[string]any{"a2a": map[string]any{"cardUrl": "u"}, "a2aProxy": map[string]any{}},
+			map[string]any{"cardUrl": "u", "proxy": map[string]any{}},
+		},
+		"upstream auth": {
+			map[string]any{"a2a": map[string]any{"cardUrl": "u"},
+				"a2aProxy": map[string]any{"spec": map[string]any{"upstream": map[string]any{"auth": auth}}}},
+			map[string]any{"cardUrl": "u", "proxy": map[string]any{"upstream": map[string]any{"auth": auth}}},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			out, err := Expand([]Doc{agentDoc(gw(tc.keys))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			for _, d := range out {
+				if d.Kind == KindAgentA2A {
+					got, _ = d.Body["spec"].(map[string]any)
+				}
+				if d.Kind == KindAgent {
+					if _, ok := d.Body["spec"].(map[string]any)["a2aProxy"]; ok {
+						t.Error("the Agent sent to the server still carries a2aProxy")
+					}
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("AgentA2A spec = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExpandA2AProxyErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		keys map[string]any
+		want string
+	}{
+		"old proxy key":     {map[string]any{"a2a": map[string]any{"cardUrl": "u", "proxy": map[string]any{}}}, "spec.a2a.proxy is now spec.a2aProxy"},
+		"proxy without a2a": {map[string]any{"a2aProxy": map[string]any{}}, "spec.a2aProxy needs spec.a2a.cardUrl"},
+		"metadata given": {map[string]any{"a2a": map[string]any{"cardUrl": "u"},
+			"a2aProxy": map[string]any{"metadata": map[string]any{"name": "x"}}}, "spec.a2aProxy.metadata is not allowed"},
+		"another agent": {map[string]any{"a2a": map[string]any{"cardUrl": "u"},
+			"a2aProxy": map[string]any{"spec": map[string]any{"agent": "other"}}}, "must be the agent's own name"},
+		"not a mapping": {map[string]any{"a2a": map[string]any{"cardUrl": "u"}, "a2aProxy": "yes"}, "spec.a2aProxy must be a mapping"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Expand([]Doc{agentDoc(gw(tc.keys))})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if _, err := ExpandIdentity([]Doc{agentDoc(gw(tc.keys))}); err != nil {
+				t.Errorf("delete must not refuse the file: %v", err)
+			}
+		})
+	}
+}

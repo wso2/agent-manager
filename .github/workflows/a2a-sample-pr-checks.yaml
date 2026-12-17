@@ -24,7 +24,8 @@ env:
 jobs:
   local-smoke:
     name: A2A local smoke
-    runs-on: ubuntu-24.04
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6

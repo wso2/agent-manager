@@ -28,6 +28,7 @@
 // the page code is pulled into the shell's main chunk.
 
 import type { ComponentType } from "react";
+import type { LLMProviderTemplateResponse } from "../api/llm-providers";
 import type { MCPProxy } from "../api/mcp-proxies";
 import type { IconType } from "../page-metadata";
 
@@ -344,7 +345,17 @@ export const PLUGIN_PAGE_TABS = {
   credentials: "credentials",
   /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
   mcpProxy: "mcp-proxy",
+  /** An LLM provider template's page in Settings. Props: LLMProviderTemplateTabProps. */
+  llmProviderTemplate: "llm-provider-template",
 } as const;
+
+/** What an LLM provider template's contributed tabs receive. */
+export interface LLMProviderTemplateTabProps {
+  orgName: string;
+  template: LLMProviderTemplateResponse;
+  /** Why the template can't be changed (a built-in, or one a module manages); unset when it can. */
+  lockReason?: string;
+}
 
 /** What an organization MCP proxy's contributed tabs receive. */
 export interface MCPProxyTabProps {

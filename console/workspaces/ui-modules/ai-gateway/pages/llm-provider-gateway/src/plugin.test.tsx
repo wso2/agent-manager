@@ -26,9 +26,12 @@ import {
 import { PLUGIN_PAGE_TABS, type PluginPageTabContribution } from "@agent-management-platform/types";
 
 // The tabs are tested on their own; importing them for real here only makes load() slow.
-vi.mock("./index", () => ({ CredentialsAPIKeysTab: () => null }));
+vi.mock("./index", () => ({
+  CredentialsAPIKeysTab: () => null,
+  LLMProviderTemplateTokenExtractionTab: () => null,
+}));
 
-import { llmProviderAPIKeysPlugin } from "./plugin";
+import { llmProviderAPIKeysPlugin, llmProviderGatewayPlugin } from "./plugin";
 
 const credentialsTab = llmProviderAPIKeysPlugin.contributions.find(
   (c) => c.type === "page-tab",
@@ -57,5 +60,31 @@ describe("llmProviderAPIKeysPlugin", () => {
     expect(isActive({ llm_provider_read: false })).toBe(false);
     expect(isActive({ llm_provider_gateway_read: false })).toBe(false);
     expect(isActive({ llm_provider_api_key_manage: false })).toBe(false);
+  });
+});
+
+describe("llmProviderGatewayPlugin's template tab", () => {
+  const templateTab = llmProviderGatewayPlugin.contributions.find(
+    (c) => c.type === "page-tab" && c.page === PLUGIN_PAGE_TABS.llmProviderTemplate,
+  ) as PluginPageTabContribution;
+
+  const isTemplateTabActive = (access: Partial<FeatureAccessConfig>) =>
+    renderHook(() => templateTab.useActivation!(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <FeatureManagementProvider featureAccess={access}>{children}</FeatureManagementProvider>
+      ),
+    }).result.current;
+
+  it("adds Token extraction to a template's page, loading it on demand", async () => {
+    expect(templateTab).toMatchObject({ id: "token-extraction", label: "Token extraction" });
+    const { LLMProviderTemplateTokenExtractionTab } = await import("./index");
+    await expect(templateTab.load()).resolves.toEqual({
+      default: LLMProviderTemplateTokenExtractionTab,
+    });
+  });
+
+  it("shows it to users who can read the gateway settings", () => {
+    expect(isTemplateTabActive({})).toBe(true);
+    expect(isTemplateTabActive({ llm_provider_gateway_read: false })).toBe(false);
   });
 });
