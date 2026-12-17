@@ -146,11 +146,6 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		}
 		whose = "amp-api"
 	}
-	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile))
-	if err != nil {
-		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
-	}
-	signer.RefuseWhileOff(channel)
 	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption-key-file"), obsinit.EncryptionKeyFile))
 	if err != nil {
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption-key-file"), err)
@@ -171,6 +166,11 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		scheduling.Wait()
 		planedb.Close(db)
 	}()
+	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile), db)
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
+	}
+	signer.RefuseWhileOff(channel)
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err

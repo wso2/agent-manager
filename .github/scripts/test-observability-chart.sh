@@ -170,7 +170,13 @@ check "query: the credential's key" grep -q 'key: token' \
 c="$(doc "$def" Deployment amp-observability-collector)"
 check "collector: waits for the keys URL" grep -q 'value: "http://amp-observability-query:8080/keys"' <<<"$c"
 check "collector: its files" grep -q 'secretName: amp-observability-collector-files' <<<"$c"
-none "collector: no gateway port" "$c" 4319
+check "collector: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<"$c"
+check "collector: the gateway port is 4319" grep -q 'containerPort: 4319' <<<"$c"
+cs="$(doc "$def" Service amp-observability-collector)"
+check "collector service: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<"$cs"
+check "collector service: 4319 by default" grep -q 'port: 4319' <<<"$cs"
+check "collector service: a moved gateway port" grep -q 'port: 14319' \
+	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set collector.service.gatewayPort=14319)" Service amp-observability-collector)"
 none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store)-files|signing-key'
 
 # --- the bundled ClickHouse ------------------------------------------------------
@@ -217,7 +223,6 @@ refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecure
 refuses "no user keys" config.query.keys-url -f "$defaults" --set 'config.query\.keys-url='
 refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query\.channel-url=wss://x:1/y'
 refuses "a config key with unescaped dots" "not a single value" -f "$defaults" --set config.query.allowed-origins=https://x
-refuses "gateway spans" "no AI Gateway spans" -f "$defaults" --set 'config.collector\.gateway-keys-file=/k'
 refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse\.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x

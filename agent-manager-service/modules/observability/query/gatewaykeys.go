@@ -17,27 +17,24 @@
 package query
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// gatewayKeysDir is the folder, beside the signing key, that holds the
-// gateway keys' public halves, one file each.
-const gatewayKeysDir = "gateway-keys"
+// gatewayKeysTable holds the gateway keys' public halves in the plane's own database.
+const gatewayKeysTable = "mod_observability_gateway_keys"
 
 // gatewayKeyLifetime is how long a gateway key is valid: it never runs out in
 // practice, and is cancelled by removing its public half.
@@ -51,33 +48,42 @@ type GatewayKey struct {
 	GatewayID string
 }
 
-// gatewayKeyFile is a gateway key's public half as stored.
-type gatewayKeyFile struct {
-	ID        string    `json:"id"`
-	OrgID     string    `json:"orgId"`
-	GatewayID string    `json:"gatewayId"`
-	CreatedAt time.Time `json:"createdAt"`
-	Key       publicJWK `json:"jwk"`
+// gatewayKeyRow is a gateway key's public half as stored, the JWK as JSON.
+type gatewayKeyRow struct {
+	ID        string    `gorm:"column:id;primaryKey"`
+	OrgID     string    `gorm:"column:org_id"`
+	GatewayID string    `gorm:"column:gateway_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+	PublicKey string    `gorm:"column:public_key"`
 }
+
+func (gatewayKeyRow) TableName() string { return gatewayKeysTable }
 
 // newP256Key makes a P-256 key pair.
 func newP256Key() (*ecdsa.PrivateKey, error) {
 	return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 }
 
-// isCanonicalUUID reports whether id is a UUID in its canonical form, so it is safe
-// as a file name.
+// isCanonicalUUID reports whether id is a UUID in its canonical form.
 func isCanonicalUUID(id string) bool {
 	u, err := uuid.Parse(id)
 	return err == nil && u.String() == id
 }
 
+// canonicalUUID is id in its canonical form, or false when it is no UUID.
+func canonicalUUID(id string) (string, bool) {
+	u, err := uuid.Parse(id)
+	return u.String(), err == nil
+}
+
 // SignGatewayKey makes a key pair for one gateway key, signs the key with it,
 // saves its public half and drops the private half. An ID signed before is
 // refused, so the first key signed for it is the one that verifies.
-func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
-	if !isCanonicalUUID(k.ID) || k.OrgID == "" || k.GatewayID == "" {
-		return "", errors.New("a gateway key needs its ID, organization and gateway")
+func (s *Signer) SignGatewayKey(ctx context.Context, k GatewayKey) (string, error) {
+	org, orgOK := canonicalUUID(k.OrgID)
+	gateway, gatewayOK := canonicalUUID(k.GatewayID)
+	if !isCanonicalUUID(k.ID) || !orgOK || !gatewayOK {
+		return "", errors.New("a gateway key needs its ID, organization and gateway, each a UUID")
 	}
 	priv, err := s.newKey()
 	if err != nil {
@@ -99,127 +105,57 @@ func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
 		return "", err
 	}
 	j.Kid, j.Use, j.Alg = k.ID, "sig", "ES256"
-	file := gatewayKeyFile{ID: k.ID, OrgID: k.OrgID, GatewayID: k.GatewayID, CreatedAt: now, Key: j}
-	if err := s.saveGatewayKey(file); err != nil {
-		return "", fmt.Errorf("saving a gateway key's public half: %w", err)
+	b, err := json.Marshal(j)
+	if err != nil {
+		return "", err
+	}
+	row := gatewayKeyRow{ID: k.ID, OrgID: org, GatewayID: gateway, CreatedAt: now, PublicKey: string(b)}
+	res := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+	if res.Error != nil {
+		return "", fmt.Errorf("saving a gateway key's public half: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return "", fmt.Errorf("gateway key %s was signed before", k.ID)
 	}
 	return signed, nil
 }
 
-// saveGatewayKey writes a public half to its file through a temporary file,
-// so the keys URL never reads half a file, and refuses a file already there.
-func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
-	if err := os.MkdirAll(s.gatewayDir, 0o700); err != nil {
-		return err
+// gatewayKeys are the stored public halves, oldest first.
+func (s *Signer) gatewayKeys(ctx context.Context) ([]publicJWK, error) {
+	var rows []gatewayKeyRow
+	if err := s.db.WithContext(ctx).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("reading the gateway keys: %w", err)
 	}
-	b, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(s.gatewayDir, "."+f.ID+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, err = tmp.Write(b)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Link(tmp.Name(), filepath.Join(s.gatewayDir, f.ID+".json")); errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("gateway key %s was signed before", f.ID)
-	} else if err != nil {
-		return err
-	}
-	return nil
-}
-
-// gatewayKeys reads the saved public halves. A file that isn't one is
-// skipped; one that can't be read is too, and its error is returned with the
-// others unless skipUnreadable is set, as the keys URL does.
-func (s *Signer) gatewayKeys(skipUnreadable bool) ([]gatewayKeyFile, error) {
-	entries, err := os.ReadDir(s.gatewayDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []gatewayKeyFile
-	var errs []error
-	for _, e := range entries {
-		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !e.Type().IsRegular() {
-			continue
+	out := make([]publicJWK, 0, len(rows))
+	for _, r := range rows {
+		var j publicJWK
+		if err := json.Unmarshal([]byte(r.PublicKey), &j); err != nil {
+			return nil, fmt.Errorf("reading gateway key %s: %w", r.ID, err)
 		}
-		f, ok, err := s.gatewayKey(id)
-		if err != nil && !skipUnreadable {
-			errs = append(errs, err)
-		}
-		if ok {
-			out = append(out, f)
-		}
+		out = append(out, j)
 	}
-	return out, errors.Join(errs...)
-}
-
-// gatewayKey reads the public half saved for id. It is not there when the
-// file is missing or isn't one; any other read error is returned.
-func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool, error) {
-	if !isCanonicalUUID(id) {
-		return gatewayKeyFile{}, false, nil
-	}
-	b, err := os.ReadFile(filepath.Join(s.gatewayDir, id+".json"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return gatewayKeyFile{}, false, nil
-	}
-	if err != nil {
-		return gatewayKeyFile{}, false, err
-	}
-	var f gatewayKeyFile
-	isKey := json.Unmarshal(b, &f) == nil && f.ID == id && f.Key.Kid == id
-	if !isKey {
-		return gatewayKeyFile{}, false, nil
-	}
-	return f, true, nil
+	return out, nil
 }
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
-// keyID's when it is set, so they no longer verify; it returns how many. A
-// key file that can't be read is an error, after the readable ones are
-// removed, so the cancel is tried again.
-func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) {
+// keyID's when it is set, so they no longer verify; it returns how many.
+func (s *Signer) CancelGatewayKeys(ctx context.Context, orgID, gatewayID, keyID string) (int, error) {
 	if orgID == "" || gatewayID == "" {
 		return 0, errors.New("a gateway key cancel needs the organization and gateway")
 	}
-	var keys []gatewayKeyFile
-	var readErr error
+	org, orgOK := canonicalUUID(orgID)
+	gateway, gatewayOK := canonicalUUID(gatewayID)
+	// Only UUIDs are stored, so anything else names no key.
+	if !orgOK || !gatewayOK || (keyID != "" && !isCanonicalUUID(keyID)) {
+		return 0, nil
+	}
+	q := s.db.WithContext(ctx).Where("org_id = ? AND gateway_id = ?", org, gateway)
 	if keyID != "" {
-		k, ok, err := s.gatewayKey(keyID)
-		if err != nil {
-			return 0, err
-		}
-		if ok {
-			keys = append(keys, k)
-		}
-	} else {
-		keys, readErr = s.gatewayKeys(false)
+		q = q.Where("id = ?", keyID)
 	}
-	n := 0
-	for _, k := range keys {
-		if k.OrgID != orgID || k.GatewayID != gatewayID {
-			continue
-		}
-		err := os.Remove(filepath.Join(s.gatewayDir, k.ID+".json"))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return n, errors.Join(err, readErr)
-		}
-		n++
+	res := q.Delete(&gatewayKeyRow{})
+	if res.Error != nil {
+		return 0, fmt.Errorf("removing gateway keys: %w", res.Error)
 	}
-	return n, readErr
+	return int(res.RowsAffected), nil
 }

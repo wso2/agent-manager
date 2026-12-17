@@ -82,8 +82,10 @@
 # (otel) names the store's database.
 #
 # Settings come from the environment, else from .env next to the compose
-# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, GATEWAY_HOST,
-# GATEWAY_PORT and COMPOSE_PROJECT_NAME.
+# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, AMP_GATEWAY_OTLP_URL (the
+# collector's gateway port as the module's setup names it,
+# http://otel-collector:4319), GATEWAY_HOST, GATEWAY_PORT and
+# COMPOSE_PROJECT_NAME.
 # It recreates amp-api with the compose files and the module list it was
 # started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
@@ -118,6 +120,7 @@ OTLP_PORT=$(setting AMP_OTLP_PORT 4318)
 OTLP=http://localhost:$OTLP_PORT
 QUERY_PORT=$(setting AMP_QUERY_PORT 9098)
 QUERY=http://localhost:$QUERY_PORT
+GATEWAY_OTLP=$(setting AMP_GATEWAY_OTLP_URL http://otel-collector:4319)
 GW=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PROJECT=$(setting COMPOSE_PROJECT_NAME amp)
 if [ "$KUBERNETES" = yes ]; then
@@ -559,11 +562,7 @@ if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token
 check setup 200 "$(api "$API/api/v1/observability/setup")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
-if [ "$KUBERNETES" = no ]; then
-  check setup-gateway-otlp-endpoint http://otel-collector:4319 "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
-else
-  skip setup-gateway-otlp-endpoint "the chart's collector takes no AI Gateway spans"
-fi
+check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v1/projects" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v1/agents" \

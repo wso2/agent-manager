@@ -107,7 +107,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. More than one observability-query needs `query.database.url`. |
 | `query.database.url`, `.user`, `.existingSecret` | | observability-query's own database as your PostgreSQL: `postgres://host[:port]/name?sslmode=verify-full` with no login, its login, and a Secret with that login's password under the key `password`. Unset: SQLite on the volume below. |
 | `query.persistence.size`, `.storageClass` | `1Gi` | observability-query's SQLite volume, without `query.database.url`. One copy holds it at a time, so an upgrade stops the old copy before it starts the new one. |
-| `query.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. |
+| `query.service`, `collector.service` | `ClusterIP` | The Service's type, port and annotations. `collector.service.gatewayPort` (`4319`) is the collector's port for AI gateways. |
 | `query.ingress`, `collector.ingress` | off | An Ingress with `className`, `annotations`, `host` and `tls`. |
 | `image` | `amp-observability` | The image of observability-query, the schema Job and the init Job's `init` container. A release pins it to its own published image. |
 | `collector.image`, `clickhouse.image`, `initJob.image` | | The collector's, ClickHouse's and kubectl's images. |
@@ -127,7 +127,7 @@ Until it connects, observability-query signs no span key, so agents get none, an
 
 Agents send spans to the collector's Service, `<fullname>-collector`, on port 4318. Browsers and amctl read traces from observability-query's Service, `<fullname>-query`, on port 8080. To reach them from outside the cluster, set `collector.ingress` and `query.ingress` (or a Service of type `LoadBalancer`), with TLS, and give their addresses to Agent Manager's module as `otlpUrl` and `queryUrl`. [Before exposing the data plane beyond localhost](../../../docs/platform/observability.md#before-exposing-the-data-plane-beyond-localhost) lists what to check.
 
-This chart's collector takes no AI Gateway spans.
+AI gateways send their spans over OTLP/gRPC to the collector's Service on port 4319 (`collector.service.gatewayPort`), with a gateway key that observability-query signs and keeps in its own database, so every copy serves and cancels the same keys. Give that address, as gateways reach it, to Agent Manager's module as `gatewayOtlpUrl`: `http://amp-observability-collector.observability.svc:4319` for gateways in the cluster. For a gateway outside it, use a Service of type `LoadBalancer` or a proxy that passes gRPC, with TLS: each export carries the gateway key ([Gateway spans](../../../docs/platform/observability.md#gateway-spans)).
 
 ## Your own ClickHouse
 

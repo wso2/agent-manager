@@ -97,3 +97,13 @@ CREATE TABLE mod_observability_locks (
     CONSTRAINT pk_mod_observability_locks PRIMARY KEY (name)
 );
 INSERT INTO mod_observability_locks (name) VALUES ('scheduler');
+
+CREATE TABLE mod_observability_gateway_keys (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateway_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    public_key VARCHAR(1024) NOT NULL,
+    CONSTRAINT pk_mod_observability_gateway_keys PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_observability_gateway_keys_org_id_gateway_id ON mod_observability_gateway_keys (org_id, gateway_id);

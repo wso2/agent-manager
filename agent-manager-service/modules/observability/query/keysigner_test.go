@@ -28,6 +28,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
 )
 
 // keySign is a key.sign message for organization acme's agent bot, sealed to pair.
@@ -147,15 +148,15 @@ func TestKeySignerAnswersNothingWithNoChannel(t *testing.T) {
 	}
 }
 
-// gatewaySign is a key.sign message for a key for gateway gw-1 of org-id, sealed to pair.
+// gatewaySign is a key.sign message for a key for gateway gwOne of gwOrg, sealed to pair.
 func gatewaySign(id string, pair obsproto.SealPair) obsproto.Message {
-	body, _ := json.Marshal(obsproto.KeySign{Kind: obsproto.KeyKindGateway, OrgID: "org-id", GatewayID: "gw-1", SealKey: pair.Public()})
+	body, _ := json.Marshal(obsproto.KeySign{Kind: obsproto.KeyKindGateway, OrgID: gwOrg, GatewayID: gwOne, SealKey: pair.Public()})
 	return obsproto.Message{ID: id, Kind: obsproto.KindKeySign, Seq: 1, Body: body}
 }
 
-// keyCancel is a key.cancel message for gateway gw-1 of org's key keyID, or all of its keys when keyID is empty.
+// keyCancel is a key.cancel message for gateway gwOne of org's key keyID, or all of its keys when keyID is empty.
 func keyCancel(id, org, keyID string) obsproto.Message {
-	body, _ := json.Marshal(obsproto.KeyCancel{OrgID: org, GatewayID: "gw-1", KeyID: keyID})
+	body, _ := json.Marshal(obsproto.KeyCancel{OrgID: org, GatewayID: gwOne, KeyID: keyID})
 	return obsproto.Message{ID: id, Kind: obsproto.KindKeyCancel, Seq: 2, Body: body}
 }
 
@@ -216,11 +217,11 @@ func TestKeySignerSignsAndCancelsGatewayKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the returned gateway key doesn't verify: %v", err)
 	}
-	if claims["sub"] != "gw-1" || claims["org_id"] != "org-id" || claims["jti"] != id {
+	if claims["sub"] != gwOne || claims["org_id"] != gwOrg || claims["jti"] != id {
 		t.Errorf("claims = %v", claims)
 	}
 
-	for _, msg := range []obsproto.Message{keyCancel("c1", "other-org", id), keyCancel("c2", "org-id", id)} {
+	for _, msg := range []obsproto.Message{keyCancel("c1", gwOtherOrg, id), keyCancel("c2", gwOrg, id)} {
 		if err := ws.WriteJSON(msg); err != nil {
 			t.Fatal(err)
 		}
@@ -249,9 +250,9 @@ func TestKeySignerTriesAFailedCancelAgain(t *testing.T) {
 	if err := k.Cancel(context.Background(), keyCancel("c1", "", "")); err != nil {
 		t.Errorf("a cancel naming no organization = %v, want it skipped", err)
 	}
-	signer.gatewayDir = "/dev/null/gateway-keys"
-	if err := k.Cancel(context.Background(), keyCancel("c2", "org-id", "")); err == nil {
-		t.Error("a cancel whose keys could not be read was confirmed")
+	planedb.Close(signer.db)
+	if err := k.Cancel(context.Background(), keyCancel("c2", gwOrg, "")); err == nil {
+		t.Error("a cancel the database refused was confirmed")
 	}
 }
 
@@ -271,7 +272,7 @@ func TestKeySignerNeverLetsACancelOvertakeItsSign(t *testing.T) {
 	run(t, c)
 	ws := f.accepted(t)
 	id := uuid.NewString()
-	for _, msg := range []obsproto.Message{gatewaySign(id, pair), keyCancel("c1", "org-id", id)} {
+	for _, msg := range []obsproto.Message{gatewaySign(id, pair), keyCancel("c1", gwOrg, id)} {
 		if err := ws.WriteJSON(msg); err != nil {
 			t.Fatal(err)
 		}

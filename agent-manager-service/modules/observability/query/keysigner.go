@@ -52,7 +52,7 @@ func (k *KeySigner) handle(ctx context.Context, msg obsproto.Message) error {
 }
 
 // Sign handles one key.sign message; a request it can't answer is skipped, since its call gives up and is made again.
-func (k *KeySigner) Sign(_ context.Context, msg obsproto.Message) error {
+func (k *KeySigner) Sign(ctx context.Context, msg obsproto.Message) error {
 	var ask obsproto.KeySign
 	if err := json.Unmarshal(msg.Body, &ask); err != nil {
 		k.log.Warn("observability-query: skipped a key request that is not readable", "request", msg.ID, "error", err)
@@ -74,7 +74,7 @@ func (k *KeySigner) Sign(_ context.Context, msg obsproto.Message) error {
 		}, time.Duration(ask.LifetimeSeconds)*time.Second)
 	case obsproto.KeyKindGateway:
 		log = log.With("gateway", ask.GatewayID)
-		key, err = k.signer.SignGatewayKey(GatewayKey{ID: msg.ID, OrgID: ask.OrgID, GatewayID: ask.GatewayID})
+		key, err = k.signer.SignGatewayKey(ctx, GatewayKey{ID: msg.ID, OrgID: ask.OrgID, GatewayID: ask.GatewayID})
 	default:
 		log.Warn("observability-query: skipped a key request of an unknown kind")
 		return nil
@@ -97,7 +97,7 @@ func (k *KeySigner) Sign(_ context.Context, msg obsproto.Message) error {
 }
 
 // Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer verify; a failure has it tried again.
-func (k *KeySigner) Cancel(_ context.Context, msg obsproto.Message) error {
+func (k *KeySigner) Cancel(ctx context.Context, msg obsproto.Message) error {
 	var c obsproto.KeyCancel
 	if err := json.Unmarshal(msg.Body, &c); err != nil {
 		k.log.Warn("observability-query: skipped a gateway key cancel that is not readable", "message", msg.ID, "error", err)
@@ -107,7 +107,7 @@ func (k *KeySigner) Cancel(_ context.Context, msg obsproto.Message) error {
 		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization and gateway", "message", msg.ID)
 		return nil
 	}
-	n, err := k.signer.CancelGatewayKeys(c.OrgID, c.GatewayID, c.KeyID)
+	n, err := k.signer.CancelGatewayKeys(ctx, c.OrgID, c.GatewayID, c.KeyID)
 	if err != nil {
 		return fmt.Errorf("cancelling gateway keys: %w", err)
 	}

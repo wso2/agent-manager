@@ -175,7 +175,6 @@ value to set.
   "query.database-file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
   "query.listen" "observability-query listens on its container's port 8080"
   "collector.keys-url" "the collector reads observability-query's Service"
-  "collector.gateway-keys-file" "this chart's collector takes no AI Gateway spans"
   "query.file-owner" "Secrets carry no file owner"
   "migrate.file-owner" "Secrets carry no file owner"
   "store.file-owner" "Secrets carry no file owner"

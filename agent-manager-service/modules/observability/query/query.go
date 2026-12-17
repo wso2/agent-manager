@@ -111,7 +111,7 @@ func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	if s.signer != nil {
-		mux.HandleFunc("GET "+obsproto.PathKeys, s.signer.serveKeys)
+		mux.HandleFunc("GET "+obsproto.PathKeys, s.signer.serveKeys(s.log))
 	}
 }
 

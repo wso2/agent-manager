@@ -114,7 +114,7 @@ func (w obsWorld) waitingKeyCancels(t *testing.T) []obsproto.KeyCancel {
 // claims.
 func gatewayKeyAt(t *testing.T, signer *query.Signer, token string) (jwt.MapClaims, bool) {
 	t.Helper()
-	set, err := signer.KeySet()
+	set, err := signer.KeySet(context.Background())
 	require.NoError(t, err)
 	var keys struct {
 		Keys []struct{ Kid, X, Y string } `json:"keys"`
@@ -175,7 +175,8 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 
 	w = w.restart(observability.Name)
 	signingKey := filepath.Join(t.TempDir(), "signing-key.pem")
-	signer, err := query.LoadSigner(signingKey)
+	plane := newObsPlane(t)
+	signer, err := query.LoadSigner(signingKey, plane.db)
 	require.NoError(t, err)
 
 	// With no plane connected the request gets "didn't answer" within its wait and leaves nothing.
@@ -217,7 +218,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	_, ok = gatewayKeyAt(t, signer, first.Key)
 	assert.True(t, ok, "a cancel was carried out with no data plane")
-	restarted, err := query.LoadSigner(signingKey)
+	restarted, err := query.LoadSigner(signingKey, plane.db)
 	require.NoError(t, err)
 	_, ok = gatewayKeyAt(t, restarted, second.Key)
 	assert.True(t, ok, "a gateway key made before the restart doesn't verify")
@@ -380,7 +381,7 @@ func TestObservabilityGatewayTracingEvent(t *testing.T) {
 
 	t.Setenv("MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT", "http://otel-collector:4319")
 	w = w.restart(observability.Name)
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	w.planeKeys(t, signer)
 

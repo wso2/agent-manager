@@ -2,9 +2,9 @@ module: observability
 # The observability plane's own database, which only observability-query
 # opens: its copy of the evaluation settings amp-api owns, the runs its
 # schedule makes from that copy, each run's totals for each evaluator, span
-# label and hour, and every score of a monitor run. Never span content: the
-# trace store is never written to, only asked for traces by ID. Fractions are
-# stored as parts per million in int columns.
+# label and hour, every score of a monitor run, and the gateway keys' public
+# halves. Never span content: the trace store is never written to, only asked
+# for traces by ID. Fractions are stored as parts per million in int columns.
 tables:
 
   # The number of the newest message from amp-api the copy of the settings
@@ -139,3 +139,17 @@ tables:
     primary_key: [name]
     seed:
       - {name: scheduler}
+
+  # A gateway key's public half, as a JWK, which the keys URL serves until the
+  # key is cancelled. Its private half is never kept. Every copy of
+  # observability-query on this database signs, serves and cancels the same
+  # keys.
+  - name: mod_observability_gateway_keys
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: gateway_id, type: id}
+      - {name: created_at, type: time}
+      - {name: public_key, type: text, size: 1024}
+    primary_key: [id]
+    indexes: [[org_id, gateway_id]]
