@@ -48,6 +48,8 @@ OBS_RELEASE=amp-observability
 AMP_CHART="${1:-deployments/helm/amp}"
 OBS_CHART="${2:-deployments/helm/amp-observability}"
 OBS_VALUES=deployments/helm/amp-observability/ci/default-values.yaml
+# Helm's wait for each release, in seconds: both charts' init Jobs have the same deadline.
+HELM_TIMEOUT=600
 API_PORT="${API_PORT:-9000}"
 OTLP_PORT="${OTLP_PORT:-4318}"
 QUERY_PORT="${QUERY_PORT:-9098}"
@@ -99,12 +101,16 @@ amp_args=(upgrade --install "$AMP_RELEASE" "$AMP_CHART" -n "$AMP_NS" --create-na
     --set "modules.observability.otlpUrl=http://localhost:$OTLP_PORT"
     --set "modules.observability.queryUrl=http://localhost:$QUERY_PORT"
     --set "modules.observability.gatewayOtlpUrl=$GATEWAY_OTLP"
-    --wait --timeout 10m)
+    --wait --timeout "${HELM_TIMEOUT}s")
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
-    -f "$OBS_VALUES" --wait --timeout 10m)
+    -f "$OBS_VALUES" --wait --timeout "${HELM_TIMEOUT}s")
 
 dump() {
     local ns pod
+    if [ -s "$work/jobs-before-timeout" ]; then
+        echo "== jobs a minute before helm's timeout" >&2
+        cat "$work/jobs-before-timeout" >&2
+    fi
     for ns in "$AMP_NS" "$OBS_NS"; do
         echo "== pods and jobs in $ns" >&2
         kubectl -n "$ns" get pods,jobs -o wide >&2 || true
@@ -115,6 +121,30 @@ dump() {
     done
     echo "== events in $OBS_NS" >&2
     kubectl -n "$OBS_NS" get events --sort-by=.lastTimestamp >&2 || true
+}
+
+# jobs_state: each namespace's Jobs and their pods, described, with the pods' logs.
+jobs_state() {
+    local ns
+    for ns in "$AMP_NS" "$OBS_NS"; do
+        echo "== jobs in $ns"
+        kubectl -n "$ns" get jobs,pods -o wide || true
+        kubectl -n "$ns" describe jobs || true
+        kubectl -n "$ns" logs -l job-name --all-containers --prefix --tail 80 || true
+    done
+}
+
+# helm_release: helm with its arguments; a minute before the timeout it keeps jobs_state, as a hook Job's deadline removes its pod.
+helm_release() {
+    local watcher rc=0
+    rm -f "$work/jobs-before-timeout"
+    (sleep "$((HELM_TIMEOUT - 60))" && jobs_state >"$work/jobs-before-timeout" 2>&1) 2>/dev/null &
+    watcher=$!
+    helm "$@" || rc=$?
+    pkill -P "$watcher" 2>/dev/null || true
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$rc"
 }
 
 # internal_tls: a test CA, and a certificate it signs for Agent Manager's
@@ -202,18 +232,18 @@ secrets_state() {
 
 echo "== helm install amp, with the observability module on"
 internal_tls
-helm "${amp_args[@]}" || { dump; exit 1; }
+helm_release "${amp_args[@]}" || { dump; exit 1; }
 credential || { dump; exit 1; }
 
 echo "== helm install the observability data plane"
-helm "${obs_args[@]}" || { dump; exit 1; }
+helm_release "${obs_args[@]}" || { dump; exit 1; }
 migrated || { dump; exit 1; }
 port_forwards || { dump; exit 1; }
 smoke || { dump; exit 1; }
 before="$(secrets_state)"
 
 echo "== helm upgrade the observability data plane"
-helm "${obs_args[@]}" || { dump; exit 1; }
+helm_release "${obs_args[@]}" || { dump; exit 1; }
 migrated || { dump; exit 1; }
 after="$(secrets_state)"
 if [ "$before" != "$after" ]; then
