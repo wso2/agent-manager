@@ -283,8 +283,12 @@ func (p planes) view(ctx context.Context, row plane, org string, owner bool) (Pl
 			po.Handle = *o.OrgHandle
 		case po.Owner:
 			// The owner moves on at the plane's first open, where no handle is looked up.
-			if got, err := p.core().GetOrg(ctx, key); err == nil && got.Handle != key {
+			got, err := p.core().GetOrg(ctx, key)
+			switch {
+			case err == nil && got.Handle != key:
 				po.Handle = got.Handle
+			case err != nil && !errors.Is(err, modkit.ErrNotFound):
+				p.log.WarnContext(ctx, "observability: reading the plane owner's handle failed; showing its ID", "org", key, "plane", row.ID, "error", err)
 			}
 		}
 		v.Organizations = append(v.Organizations, po)

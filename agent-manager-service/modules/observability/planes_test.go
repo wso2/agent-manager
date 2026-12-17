@@ -103,6 +103,13 @@ func (f *fakeHost) RevokeCredential(_ context.Context, id string) error {
 	return nil
 }
 
+// orgFailsCore is planesCore whose organization reads fail.
+type orgFailsCore struct{ planesCore }
+
+func (orgFailsCore) GetOrg(context.Context, string) (modkit.Org, error) {
+	return modkit.Org{}, errors.New("the database is unavailable")
+}
+
 // planesCore is keysCore with organization C, its agent "bot3" and its default environment.
 type planesCore struct{ keysCore }
 
@@ -447,6 +454,10 @@ func TestAnOrganizationMovesToItsOwnPlaneWhenItOpens(t *testing.T) {
 	assert.NotNil(t, v.FirstOpenedAt)
 	assert.Equal(t, []PlaneOrganization{{ID: orgA, Handle: "acme", Owner: true, JoinedAt: v.Organizations[0].JoinedAt}}, v.Organizations)
 	assert.NotContains(t, a.call(a.p.getPlane, orgA, "", "").body, made.Credential)
+	a.p.core = func() modkit.CoreAPI { return orgFailsCore{planesCore{}} }
+	assert.Empty(t, a.planeView(t, orgA).Organizations[0].Handle, "with no handle to read the ID shows")
+	assert.Contains(t, a.logs.String(), "reading the plane owner's handle failed")
+	a.p.core = func() modkit.CoreAPI { return planesCore{} }
 
 	second := a.open(t, made.Credential, "q-1")
 	assert.Equal(t, []string{orgA}, a.moved(), "a plane's later connections move nothing")
