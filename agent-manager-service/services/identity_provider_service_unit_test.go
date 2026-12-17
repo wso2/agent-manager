@@ -1039,6 +1039,12 @@ func TestIdentityProviderRefusesInvalidAgentID(t *testing.T) {
 		tooMany[i] = fmt.Sprintf("c%d", i)
 	}
 	cases := map[string]*apiv1.IdentityProviderSpec{
+		"an http issuer":             agentIDSpec("http://login.example.com/t/v2.0", "oid"),
+		"an issuer with a query":     agentIDSpec(issuer+"?tenant=a", "oid"),
+		"an issuer with a fragment":  agentIDSpec(issuer+"#x", "oid"),
+		"an issuer with user info":   agentIDSpec("https://user@login.example.com", "oid"),
+		"an issuer with a space":     agentIDSpec("https://login.example.com/a b", "oid"),
+		"an issuer over 512 bytes":   agentIDSpec("https://login.example.com/"+strings.Repeat("a", 500), "oid"),
 		"no issuer":                  noIssuer,
 		"no claims":                  agentIDSpec(issuer),
 		"too many claims":            agentIDSpec(issuer, tooMany...),
@@ -1228,4 +1234,20 @@ func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
 		require.ErrorIs(t, err, boom)
 		assert.Empty(t, repo.CreateCalls())
 	})
+}
+
+// The limit on an issuer counts bytes, as agent identities do; characters within 2048 are not enough.
+func TestIdentityProviderAgentIDIssuerLimitIsInBytes(t *testing.T) {
+	repo, writes := identityProviderTestRepo(nil)
+	svc := newIdentityProviderTestService(repo, true)
+	long := "https://login.example.com/" + strings.Repeat("é", 300)
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "long", agentIDSpec(long, "oid"))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Empty(t, *writes)
+
+	// Not used for agent identity, the same issuer keeps the looser rule.
+	spec := agentIDSpec(long, "oid")
+	spec.AgentId = nil
+	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "long", spec)
+	require.NoError(t, err)
 }

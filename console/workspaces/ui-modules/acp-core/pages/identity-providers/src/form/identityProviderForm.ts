@@ -19,6 +19,7 @@
 import { z } from "zod";
 import {
   deriveResourceName,
+  isAgentIdentityIssuer,
   validateEndpointUrl,
 } from "@agent-management-platform/shared-component";
 import {
@@ -288,6 +289,11 @@ export function validateIdentityProviderForm(
   if (values.agentIdEnabled) {
     if (!values.issuer.trim()) {
       errors.issuer = "Issuer is required to use this identity provider for agent identity";
+    } else if (!isAgentIdentityIssuer(values.issuer.trim())) {
+      // The rules agent identities hold their issuer to: a provider agents cannot use stays off.
+      errors.issuer =
+        "For agent identity the issuer must be an https URL with a host, no user info, query, " +
+        "fragment or spaces, and at most 512 bytes";
     }
     const claimsError = agentIdClaimsError(values.agentIdClaims);
     if (claimsError) errors.agentIdClaims = claimsError;

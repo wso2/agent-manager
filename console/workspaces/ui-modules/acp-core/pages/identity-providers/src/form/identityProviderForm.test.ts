@@ -325,6 +325,29 @@ describe("agent identity", () => {
     });
   });
 
+  it("holds the issuer to the agent identity rules once enabled", () => {
+    const enabled = newForm({
+      managedBy: "externally-managed", agentIdEnabled: true, agentIdClaims: ["oid"],
+    });
+    const errorFor = (issuer: string) =>
+      validateIdentityProviderForm({ ...enabled, issuer }).issuer;
+    expect(errorFor("https://login.example.com/t/v2.0")).toBeUndefined();
+    for (const issuer of [
+      "http://login.example.com",
+      "https://user@login.example.com",
+      "https://login.example.com?tenant=a",
+      "https://login.example.com#x",
+      "https://login.example.com/a b",
+      "https://login.example.com/" + "é".repeat(300),
+    ]) {
+      expect(errorFor(issuer), issuer).toMatch(/must be an https URL/);
+    }
+    // Without agent identity the looser issuer rule stays, so an existing provider still saves.
+    expect(
+      validateIdentityProviderForm({ ...enabled, agentIdEnabled: false, issuer: "agent-manager" }),
+    ).toEqual({});
+  });
+
   it("checks claim names as the service does", () => {
     expect(agentIdClaimsError(["oid", "tid"])).toBeUndefined();
     expect(agentIdClaimsError(["https://x/claim", "a.b:c_d-e"])).toBeUndefined();

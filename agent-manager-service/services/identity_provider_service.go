@@ -983,6 +983,10 @@ func (s *identityProviderService) applyAgentID(idp *models.IdentityProvider, req
 		return httpx.NewInvalidInputError("An identity provider needs an issuer to be used for agent identity: "+
 			"agents are matched on the iss claim of their tokens.", "")
 	}
+	// Agent identities are held to the same rules, so a provider they would refuse is never enabled.
+	if err := validateIdentityIssuer(issuer); err != nil {
+		return err
+	}
 	if s.platformIssuer != "" && strings.TrimRight(issuer, "/") == s.platformIssuer {
 		return httpx.NewInvalidInputError("The platform's own identity server cannot be used for agent identity.", "")
 	}
