@@ -420,7 +420,7 @@ import { RunScanButton } from "./subComponents/RunScanButton";
 import { ConnectionsTab, ScopedKeysChip } from "./subComponents/ConnectionsTab";
 import { ScansTab } from "./subComponents/ScansTab";
 import { ScanProgressCard } from "./subComponents/ScanProgress";
-import { ScanFindings } from "./subComponents/ScanFindings";
+import { ScanFindings, scanSources } from "./subComponents/ScanFindings";
 import { ShadowAIDiscovery } from "./ShadowAIDiscovery";
 import { AnalyzeSection } from "./subComponents/AnalyzeSection";
 import { latestCloudScan, ScanStatusChip } from "./shadowUi";
@@ -812,14 +812,39 @@ describe("FindingsTab", () => {
     expect(screen.getByRole("button", { name: "Delete all" })).toBeDisabled();
   });
 
-  it("marks an agent its platform no longer lists; a row opens no page yet", () => {
+  it("marks an agent its platform no longer lists, and opens its page from its row", () => {
     hoisted.findings = [finding({ present: false })];
     router(<FindingsTab orgName="acme" scanId="s1" />);
     expect(lastQuery()).toMatchObject({ scanId: "s1", onboarded: undefined });
     expect(screen.getByText("No longer listed")).toBeInTheDocument();
-    const before = screen.getByTestId("location").textContent;
     fireEvent.click(screen.getByText("Support Bot"));
-    expect(screen.getByTestId("location").textContent).toBe(before);
+    expect(screen.getByTestId("location")).toHaveTextContent("/org/acme/catalog/unmanaged/f1");
+  });
+
+  it("takes a scan's platforms from its connectors, or its results for a deleted one", () => {
+    const twoPlatformScan = {
+      connectionIds: ["c1", "c2", "gone", "queued"],
+      results: [
+        { connectionId: "gone", provider: "github" },
+        { connectionId: "queued", provider: "" },
+      ],
+    } as unknown as ShadowScanResponse;
+    const connections = [
+      { id: "c1", provider: "openai" },
+      { id: "c2", provider: "openai" },
+    ] as ShadowConnectionResponse[];
+    expect(scanSources(twoPlatformScan, connections)).toEqual(["openai", "github"]);
+  });
+
+  it("offers only the platforms it is given, and no Source filter for one", () => {
+    hoisted.findings = [finding()];
+    const { unmount } = router(
+      <FindingsTab orgName="acme" scanId="s1" sources={["openai", "github"]} />,
+    );
+    expect(openSelect("Source")).toEqual(["All sources", "OpenAI", "GitHub"]);
+    unmount();
+    router(<FindingsTab orgName="acme" scanId="s1" sources={["openai"]} />);
+    expect(screen.queryByRole("combobox", { name: "Source" })).not.toBeInTheDocument();
   });
 
   it("filters by the agent platforms, the source hosts and onboarding", () => {

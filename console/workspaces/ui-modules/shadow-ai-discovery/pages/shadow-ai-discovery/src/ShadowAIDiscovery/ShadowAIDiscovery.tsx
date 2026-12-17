@@ -45,7 +45,7 @@ const TABS: ShadowTab[] = ["overview", "platforms", "scans"];
 
 const PAGE_TITLE = "Shadow AI Discovery";
 const PAGE_DESCRIPTION =
-  "Find the agents your organization runs on AI platforms outside Agent Manager: the unmanaged agents.";
+  "Find the agents your organization runs outside Agent Manager, on AI platforms, in source code and in your own inventory: the unmanaged agents.";
 
 function ShadowOverview({
   orgName,

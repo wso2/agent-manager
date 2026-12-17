@@ -100,7 +100,7 @@ describe("the Catalog list", () => {
     unmount();
 
     renderAt(<Catalog />, PAGE);
-    fireEvent.change(screen.getByPlaceholderText("Search the catalog"), {
+    fireEvent.change(screen.getByPlaceholderText("Search managed agents"), {
       target: { value: "nothing like it" },
     });
     expect(screen.getByText("No agents match")).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("the Catalog list", () => {
     api.list = { data: listOf(), isLoading: false, error: null };
     renderAt(<Catalog />, PAGE);
     expect(screen.getByText("No agents yet")).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText("Search the catalog")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search managed agents")).not.toBeInTheDocument();
   });
 
   it("shows a spinner while loading and the error when the list fails", () => {

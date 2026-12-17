@@ -31,7 +31,27 @@ import { FindingsTab } from "./FindingsTab";
 import { isCancellable, useConfirmDeleteScan } from "./ScansTab";
 import { finishedCount, ScanProgressCard } from "./ScanProgress";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
+import type {
+  ShadowConnectionResponse,
+  ShadowScanResponse,
+} from "@agent-management-platform/types";
 import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "../useShadowAccess";
+
+/**
+ * The platforms a scan ran on: its connectors' platforms. A connector deleted since
+ * the scan is named by the scan's own result, which is empty while it is queued.
+ */
+export function scanSources(
+  scan: ShadowScanResponse,
+  connections: ShadowConnectionResponse[],
+): string[] {
+  const providerOf = new Map(connections.map((c) => [c.id, c.provider]));
+  const resultProvider = new Map(scan.results.map((r) => [r.connectionId, r.provider]));
+  const sources = scan.connectionIds.map(
+    (id) => providerOf.get(id) || resultProvider.get(id) || "",
+  );
+  return [...new Set(sources.filter(Boolean))];
+}
 
 /** One scan (scans/:scanId): its progress per connector, kept after it ends, and its agents. */
 export function ScanFindings({
@@ -137,6 +157,7 @@ export function ScanFindings({
         <FindingsTab
           orgName={orgName}
           scanId={s.id}
+          sources={scanSources(s, connections.data?.connections ?? [])}
           emptyText={
             s.findingsCount > 0
               ? {

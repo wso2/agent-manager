@@ -31,7 +31,8 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ScanSearch, Trash2 } from "@wso2/oxygen-ui-icons-react";
-import { TextInput } from "@agent-management-platform/views";
+import { useLocation, useNavigate } from "react-router-dom";
+import { returnToState, TextInput } from "@agent-management-platform/views";
 import {
   useDeleteShadowFinding,
   useDeleteShadowFindings,
@@ -53,6 +54,7 @@ import {
   OnboardingChip,
   providerLabel,
   SOURCE_HOSTS,
+  unmanagedAgentPath,
 } from "../shadowUi";
 import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "../useShadowAccess";
 
@@ -63,6 +65,11 @@ interface FindingsTabProps {
   orgName: string | undefined;
   /** Only the agents this scan found. Without it, only the agents still listed. */
   scanId?: string;
+  /**
+   * The platforms the Source filter offers, such as the ones a scan ran on. Every platform
+   * when left out; with one or none, the filter is hidden, as it would filter nothing.
+   */
+  sources?: string[];
   /** The platform filter, when the parent keeps it (e.g. in the URL). */
   provider?: string;
   onProviderChange?: (provider: string) => void;
@@ -93,12 +100,15 @@ function sourceLabel(f: ShadowFindingSummary): string {
 export function FindingsTab({
   orgName,
   scanId,
+  sources = [...AGENT_PLATFORMS, ...SOURCE_HOSTS],
   provider: controlledProvider,
   onProviderChange,
   emptyText,
   emptyAction,
   access = NO_WRITE_ACCESS,
 }: FindingsTabProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState("");
   const [ownProvider, setOwnProvider] = useState("");
   // The agents still to onboard by default; a scan's agents are all shown.
@@ -215,23 +225,25 @@ export function FindingsTab({
           <MenuItem value="true">Managed</MenuItem>
         </TextInput>
       </Box>
-      <Box sx={{ minWidth: 220 }}>
-        <TextInput
-          select
-          aria-label="Source"
-          value={provider}
-          onChange={(e) => setProvider(e.target.value)}
-          size="small"
-          slotProps={{ select: { displayEmpty: true, inputProps: { "aria-label": "Source" } } }}
-        >
-          <MenuItem value="">All sources</MenuItem>
-          {[...AGENT_PLATFORMS, ...SOURCE_HOSTS].map((p) => (
-            <MenuItem key={p} value={p}>
-              {providerLabel(p)}
-            </MenuItem>
-          ))}
-        </TextInput>
-      </Box>
+      {sources.length > 1 && (
+        <Box sx={{ minWidth: 220 }}>
+          <TextInput
+            select
+            aria-label="Source"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+            size="small"
+            slotProps={{ select: { displayEmpty: true, inputProps: { "aria-label": "Source" } } }}
+          >
+            <MenuItem value="">All sources</MenuItem>
+            {sources.map((p) => (
+              <MenuItem key={p} value={p}>
+                {providerLabel(p)}
+              </MenuItem>
+            ))}
+          </TextInput>
+        </Box>
+      )}
       {canDelete && (
         <Button
           variant="outlined"
@@ -291,7 +303,17 @@ export function FindingsTab({
         </ListingTable.Head>
         <ListingTable.Body>
           {findings.map((f) => (
-            <ListingTable.Row key={f.id} hover>
+            <ListingTable.Row
+              key={f.id}
+              hover
+              sx={{ cursor: "pointer" }}
+              // Opens the agent's page; its Back returns here.
+              onClick={() =>
+                navigate(unmanagedAgentPath(orgName ?? "", f.id), {
+                  state: returnToState(location),
+                })
+              }
+            >
               <ListingTable.Cell sx={{ maxWidth: 360 }}>
                 {/* A long name (a code agent named with its file path) is cut to one line,
                     with the full name on hover, so it never runs into the next column. */}
@@ -341,7 +363,7 @@ export function FindingsTab({
                 <OnboardingChip onboarded={f.onboarded} />
               </ListingTable.Cell>
               {canDelete && (
-                <ListingTable.Cell align="right">
+                <ListingTable.Cell align="right" onClick={(e) => e.stopPropagation()}>
                   <Tooltip title="Delete agent">
                     <span>
                       <IconButton

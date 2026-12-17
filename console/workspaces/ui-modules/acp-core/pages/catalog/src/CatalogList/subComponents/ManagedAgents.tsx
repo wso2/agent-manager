@@ -70,7 +70,7 @@ export function ManagedAgents({ orgId }: { orgId: string }) {
       onSearchChange={(search) => setFilters({ ...filters, search })}
       toolbar={
         <ListFilterBar
-          searchPlaceholder="Search the catalog"
+          searchPlaceholder="Search managed agents"
           search={filters.search}
           onSearchChange={(search) => setFilters({ ...filters, search })}
           fields={filterFields(options)}

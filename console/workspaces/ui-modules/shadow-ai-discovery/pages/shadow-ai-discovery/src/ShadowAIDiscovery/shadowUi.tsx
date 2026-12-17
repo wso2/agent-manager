@@ -51,6 +51,11 @@ export function unmanagedAgentsPath(orgId: string, platform?: string): string {
   return `${generatePath(catalogRoute.path, { orgId })}?${params.toString()}`;
 }
 
+/** An unmanaged agent's page, under the Catalog. */
+export function unmanagedAgentPath(orgId: string, findingId: string): string {
+  return generatePath(catalogRoute.children.unmanagedAgent.path, { orgId, findingId });
+}
+
 export const PROVIDER_LABELS: Record<ShadowProvider, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
