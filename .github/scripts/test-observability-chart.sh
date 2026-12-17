@@ -219,6 +219,8 @@ refuses "an identity provider beside other issuers, with no keys address" config
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\,amp-file-auth'
 check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=HTTPS://idp.example.com' >/dev/null
+check "blank issuers are not counted" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\, \,' >/dev/null
 
 echo "== observability chart: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

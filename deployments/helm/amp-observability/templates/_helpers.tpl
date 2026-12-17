@@ -198,7 +198,7 @@ value to set.
 {{- /* The keys that check users' tokens, as serve checks them. */ -}}
 {{- $issuers := list -}}
 {{- range splitList "," (toString (get $set "query.key-manager-issuer" | default "amp-file-auth")) -}}
-{{- $issuers = append $issuers (trim .) -}}
+{{- if trim . -}}{{- $issuers = append $issuers (trim .) -}}{{- end -}}
 {{- end -}}
 {{- $providers := 0 -}}
 {{- range $issuers -}}
