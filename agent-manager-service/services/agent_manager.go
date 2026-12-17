@@ -289,55 +289,11 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	if in.Identity != nil {
 		recordExternalIdentityChange(ctx, ouID, projectName, req.Name, in.Identity)
 	}
-	if in.Identity != nil && in.Identity.ExcludesThunder() {
-		// Its identity provider decides its access: nothing is created in Thunder.
-		s.logger.Info("CreateAgent: agent has an external identity; Thunder provisioning skipped",
-			"agentName", req.Name, "claimCount", len(in.Identity.Claims))
-	} else {
-		s.provisionAgentIdentities(ctx, ouID, projectName, req, "")
-	}
+	// Agent creation only stores the identity supplied by the caller. An
+	// optional AgentID module may provision a managed identity later; core must
+	// not create Thunder credentials for agents without an identity.
 	s.logger.Info("Agent created", "agentName", req.Name, "ouID", ouID, "projectName", projectName)
 	return nil
-}
-
-// provisionAgentIdentities starts AgentID provisioning for the agent: one Thunder
-// identity per org-level environment (not just this project's deployment
-// pipeline — see the AgentID architecture doc, which project-level UIs filter
-// down to their own pipeline environments when displaying bindings). A Thunder
-// hiccup never fails agent creation; the write-ahead + retry reconciler make it
-// durable. awaitEnv, when set, is provisioned inline (see
-// AgentThunderProvisioningService.ProvisionForAgent). Returns whether
-// provisioning was started, false when this deployment injects no provisioning
-// implementation or the environments could not be listed.
-func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID, projectName string, req *apiv1.CreateAgentRequest, awaitEnv string) bool {
-	if s.agentThunderProvisioning == nil {
-		return false
-	}
-	envs, envErr := s.platform.ListEnvironments(ctx, ouID)
-	if envErr != nil {
-		s.logger.Warn("Failed to list org environments for agent thunder provisioning", "agentName", req.Name, "error", envErr)
-		return false
-	}
-	if len(envs) == 0 {
-		return false
-	}
-	envNames := make([]string, 0, len(envs))
-	for _, e := range envs {
-		envNames = append(envNames, e.Name)
-	}
-	ownership := models.AgentProvisioningType(req.Provisioning.Type)
-	// requestedBy is captured now, synchronously, because the retry reconciler
-	// may not attempt some of these bindings until minutes or hours later, long
-	// after this request's own caller identity would otherwise be gone. It is
-	// AMS's own audit record only — never sent to Thunder (see
-	// models.AgentThunderClient.RequestedBy for why Thunder's own "owner" field
-	// cannot carry this).
-	var requestedBy string
-	if callerClaims := jwtassertion.GetTokenClaims(ctx); callerClaims != nil {
-		requestedBy = callerClaims.Sub
-	}
-	s.agentThunderProvisioning.ProvisionForAgent(ctx, ouID, projectName, req.Name, ownership, envNames, requestedBy, awaitEnv)
-	return true
 }
 
 // AgentIdentityUpdate says what an agent update does to the agent's identity
