@@ -156,6 +156,7 @@ var composeStack = []struct{ env, key, def, set string }{
 	{"STACK_QUERY_URL", ModuleConfigKey("observability", "query-url"), "http://localhost:9098", "http://localhost:9099"},
 	{"STACK_GATEWAY_SPAN_KEYS_FILE", ModuleConfigKey("ai-gateway", "span_keys_file"), "", "/amp/gateway-keys/jwks.json"},
 	{"STACK_GATEWAY_SPAN_KEY_FILE", ModuleConfigKey("ai-gateway", "default_gateway_span_key_file"), "", "/amp/gateway-span-key/span-key"},
+	{"STACK_SHADOW_SCANNER_IMAGE", ModuleConfigKey("shadow-ai-discovery", "scanner_image"), "amp-agent-discovery-scanner:dev", "registry.example.com/scanner:1.0.0"},
 }
 
 // loadComposeFile loads the shipped amp.yaml with stack as the STACK_*

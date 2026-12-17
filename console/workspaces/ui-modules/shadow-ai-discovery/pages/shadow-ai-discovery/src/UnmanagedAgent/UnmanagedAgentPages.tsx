@@ -28,8 +28,8 @@ import { OnboardFinding } from "./OnboardFinding";
 
 /**
  * Shows the page only to callers with the permission it needs (organization admins, by
- * default): reading an agent needs read, onboarding it needs update. The service checks the
- * same.
+ * default): reading an agent needs read; onboarding it needs update, and agent create for the
+ * external agent it makes. The services check the same.
  */
 function ShadowAccessGate({ onboard, children }: { onboard?: boolean; children: ReactNode }) {
   const access = useShadowAccess();
@@ -40,7 +40,7 @@ function ShadowAccessGate({ onboard, children }: { onboard?: boolean; children: 
       </PageLayout>
     );
   }
-  if (!(onboard ? access.canUpdate : access.canRead)) {
+  if (!(onboard ? access.canOnboard : access.canRead)) {
     return (
       <PageLayout title="Agent" disableIcon>
         <StateNotice
@@ -62,7 +62,7 @@ export function UnmanagedAgentPage() {
     <ShadowAccessGate>
       <FindingDetail
         orgName={orgId}
-        canOnboard={access.canUpdate}
+        canOnboard={access.canOnboard}
         canDelete={access.canDelete}
         listPath={unmanagedAgentsPath(orgId)}
       />

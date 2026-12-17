@@ -38,7 +38,16 @@ describe("useShadowAccess", () => {
       canCreate: false,
       canUpdate: false,
       canDelete: false,
+      canOnboard: false,
     });
+  });
+
+  it("lets a user onboard only with update and agent create, since onboarding creates an agent", () => {
+    expect(useAccessWith("read", "update").canOnboard).toBe(false);
+    granted.keys = new Set(["shadow_ai_discovery_finding_update", "agent_create"]);
+    expect(useShadowAccess().canOnboard).toBe(true);
+    granted.keys = new Set(["agent_create"]);
+    expect(useShadowAccess().canOnboard).toBe(false);
   });
 
   it("gives each write permission on its own", () => {

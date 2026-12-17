@@ -137,7 +137,7 @@ const (
 )
 
 // Catalog permissions. The catalog is the organization's view of its agents
-// across every project, for organization admins.
+// across every project. Agent Manager Admin and Developer have it by default.
 const (
 	CatalogItemRead Permission = "catalog_item:read"
 )

@@ -781,6 +781,23 @@ describe("OnboardFinding", () => {
     expect(screen.queryByRole("button", { name: "Manage" })).not.toBeInTheDocument();
   });
 
+  it("only links on a retry after the agent was registered but not linked", () => {
+    hoisted.detail = detail();
+    renderOnboard();
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    act(() => hoisted.createAgent.mock.calls[0][1].onSuccess());
+    act(() => hoisted.onboard.mock.calls[0][1].onError());
+    expect(screen.getByText(/registered, but it could not be linked/)).toBeInTheDocument();
+    // The agent exists now: creating it again would fail on its taken name.
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    expect(hoisted.createAgent).toHaveBeenCalledTimes(1);
+    expect(hoisted.onboard).toHaveBeenCalledTimes(2);
+    expect(hoisted.onboard.mock.calls[1][0]).toEqual({
+      projectName: "default",
+      agentName: "support-bot",
+    });
+  });
+
   it("refuses an invalid agent name before calling anything", () => {
     hoisted.detail = detail();
     renderOnboard();

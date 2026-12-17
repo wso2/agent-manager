@@ -29,6 +29,11 @@ export interface ShadowAccess {
   canUpdate: boolean;
   /** May delete sources, scans and unmanaged agents. */
   canDelete: boolean;
+  /**
+   * May onboard an unmanaged agent: onboarding creates an external agent (agent create)
+   * and links the unmanaged agent to it (update).
+   */
+  canOnboard: boolean;
 }
 
 /** What the page's parts get: the write permissions, one per button. */
@@ -51,6 +56,14 @@ export function useShadowAccess(): ShadowAccess {
   const canCreate = useFeatureAccess("shadow_ai_discovery_finding_create");
   const canUpdate = useFeatureAccess("shadow_ai_discovery_finding_update");
   const canDelete = useFeatureAccess("shadow_ai_discovery_finding_delete");
+  const canCreateAgent = useFeatureAccess("agent_create");
   // The console resolves access before it renders pages.
-  return { resolved: true, canRead, canCreate, canUpdate, canDelete };
+  return {
+    resolved: true,
+    canRead,
+    canCreate,
+    canUpdate,
+    canDelete,
+    canOnboard: canUpdate && canCreateAgent,
+  };
 }

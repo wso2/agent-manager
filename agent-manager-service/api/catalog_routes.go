@@ -23,7 +23,8 @@ import (
 )
 
 // registerCatalogRoutes registers the organization catalog's routes. The catalog
-// is for organization admins, so it has its own permission rather than agent:read.
+// lists agents across every project, so it has its own permission rather than
+// agent:read: Agent Manager Admin and Developer have it by default.
 func registerCatalogRoutes(rr *middleware.RouteRegistrar, ctrl controllers.CatalogController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /catalog-items", rbac.CatalogItemRead, ctrl.ListCatalogItems)
 	rr.HandleFuncWithValidationAndAuthz("GET /catalog-items/agents/{agentName}", rbac.CatalogItemRead, ctrl.GetCatalogAgent)

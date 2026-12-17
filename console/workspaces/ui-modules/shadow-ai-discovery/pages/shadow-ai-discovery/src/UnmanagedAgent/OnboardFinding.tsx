@@ -129,6 +129,8 @@ export function OnboardFinding({
   const [description, setDescription] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<{ project: string; agent: string } | null>(null);
+  // The agent an earlier try registered but couldn't link: a retry only links it.
+  const [unlinked, setUnlinked] = useState<{ project: string; agent: string } | null>(null);
 
   useEffect(() => {
     if (!f || displayName) return;
@@ -192,6 +194,21 @@ export function OnboardFinding({
     if (displayName.trim().length < 3) {
       return setFormError("Display name must be at least 3 characters.");
     }
+    const link = () =>
+      onboard.mutate(
+        { projectName: project, agentName },
+        {
+          // The agent is registered now, so the Catalog lists it as managed,
+          // not as unmanaged.
+          onSuccess: () => setDone({ project, agent: agentName }),
+          onError: () =>
+            setFormError("The agent was registered, but it could not be linked. Try Register again."),
+        },
+      );
+    if (unlinked?.project === project && unlinked.agent === agentName) {
+      link();
+      return;
+    }
     createAgent.mutate(
       {
         params: { orgName, projName: project },
@@ -204,19 +221,10 @@ export function OnboardFinding({
         },
       },
       {
-        onSuccess: () =>
-          onboard.mutate(
-            { projectName: project, agentName },
-            {
-              // The agent is registered now, so the Catalog lists it as managed,
-              // not as unmanaged.
-              onSuccess: () => setDone({ project, agent: agentName }),
-              onError: () =>
-                setFormError(
-                  "The agent was registered, but it could not be linked. Try Register again.",
-                ),
-            },
-          ),
+        onSuccess: () => {
+          setUnlinked({ project, agent: agentName });
+          link();
+        },
         onError: () =>
           setFormError("The agent could not be registered. The name may be taken in this project."),
       },
