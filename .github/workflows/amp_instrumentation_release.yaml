@@ -72,9 +72,15 @@ jobs:
           ref: ${{ inputs.branch }}
 
       - name: Set release tag and version
+        env:
+          TARGET_VERSION: ${{ inputs.target_version }}
         run: |
-          echo "RELEASE_TAG=amp-instrumentation/v${{ inputs.target_version }}" >> $GITHUB_ENV
-          echo "VERSION=${{ inputs.target_version }}" >> $GITHUB_ENV
+          if ! [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-]?[A-Za-z0-9.]+)?$ ]]; then
+            echo "Error: target_version '$TARGET_VERSION' is not a version such as 1.2.3 or 1.2.3rc1." >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=amp-instrumentation/v$TARGET_VERSION" >> "$GITHUB_ENV"
+          echo "VERSION=$TARGET_VERSION" >> "$GITHUB_ENV"
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -84,18 +90,18 @@ jobs:
       - name: Commit package version update
         run: |
           # Update version in pyproject.toml
-          sed -i 's/^version = ".*"/version = "${{ inputs.target_version }}"/' pyproject.toml
-          echo "Updated version to ${{ inputs.target_version }} in pyproject.toml"
+          sed -i "s/^version = \".*\"/version = \"$VERSION\"/" pyproject.toml
+          echo "Updated version to $VERSION in pyproject.toml"
 
           # Verify the update was successful
-          grep "version = \"${{ inputs.target_version }}\"" pyproject.toml || (echo "Failed to update version in pyproject.toml" && exit 1)
-          echo "Version ${{ inputs.target_version }} successfully set in pyproject.toml"
+          grep -F "version = \"$VERSION\"" pyproject.toml || (echo "Failed to update version in pyproject.toml" && exit 1)
+          echo "Version $VERSION successfully set in pyproject.toml"
 
           # Commit the version update
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add pyproject.toml
-          git commit -m "Bump version to ${{ inputs.target_version }}"
+          git commit -m "Bump version to $VERSION"
 
       - name: Install build tools
         run: |
@@ -115,12 +121,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          if git rev-parse ${{ env.RELEASE_TAG }} >/dev/null 2>&1; then
-            echo "Error: Tag ${{ env.RELEASE_TAG }} already exists. Please use a different version."
+          if git rev-parse "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Error: Tag $RELEASE_TAG already exists. Please use a different version."
             exit 1
           fi
-          git tag -a ${{ env.RELEASE_TAG }} -m "Release ${{ env.VERSION }}"
-          git push origin ${{ env.RELEASE_TAG }}
+          git tag -a "$RELEASE_TAG" -m "Release $VERSION"
+          git push origin "$RELEASE_TAG"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
