@@ -22,9 +22,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -76,21 +78,22 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	// Named in each proxy: the environment collects a gateway per run.
 	gw := gwtest.GatewayIn(t, db.GetDB(), jwtassertion.MockOUID, gwmodels.GatewayRoleEgress, env)
 	suffix := uuid.NewString()[:8]
-	// The MCP server every proxy below fronts.
-	server := "plans-server-" + suffix
-	code, body := call(http.MethodPost, "/api/v1/mcp-servers", map[string]any{
-		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
-		"metadata": map[string]any{"name": server},
-		"spec":     map[string]any{"displayName": "Plans server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"}},
-	})
-	require.Equal(t, http.StatusCreated, code, string(body))
+	// The MCP servers the proxies below front: a server has one proxy, named after it.
+	for _, server := range []string{"no-hub-" + suffix, "offers-" + suffix, "again-" + suffix} {
+		code, body := call(http.MethodPost, "/api/v1/mcp-servers", map[string]any{
+			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpServer",
+			"metadata": map[string]any{"name": server},
+			"spec":     map[string]any{"displayName": "Plans server", "upstream": map[string]any{"url": "https://1.1.1.1/mcp"}},
+		})
+		require.Equal(t, http.StatusCreated, code, string(body))
+	}
 	proxy := func(id string, plans []string) map[string]any {
 		return map[string]any{
 			"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "McpProxy",
 			"metadata": map[string]any{"name": id},
 			"spec": map[string]any{
-				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id, "mcpServer": server,
-				"endpoints":         []map[string]any{{"id": "primary", "gateways": []string{gw.Name}}},
+				"displayName": "Plans " + id, "version": "v1.0", "context": "/" + id, "mcpServer": id,
+				"gateways":          []string{gw.Name},
 				"subscriptionPlans": plans,
 			},
 		}
@@ -106,7 +109,7 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	})
 
 	app, _ = apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t), aihub.Name)
-	code, body = call(http.MethodPost, plansPath, planDoc(plan, map[string]any{"displayName": "Gateway plan"}))
+	code, body := call(http.MethodPost, plansPath, planDoc(plan, map[string]any{"displayName": "Gateway plan"}))
 	require.Equal(t, http.StatusCreated, code, string(body))
 
 	usage := func(t *testing.T) map[string]any {
@@ -162,8 +165,9 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 		code, body = call(http.MethodPut, proxies+"/offers-"+suffix, proxy("offers-"+suffix, []string{other, plan}))
 		assert.Equal(t, http.StatusBadRequest, code, "once removed, it can't be offered again: "+string(body))
 		assert.Contains(t, string(body), "deprecated")
-		code, body = call(http.MethodDelete, proxies+"/offers-"+suffix, nil)
+		// The proxy goes with its server, from the server's delete event.
+		code, body = call(http.MethodDelete, "/api/v1/mcp-servers/offers-"+suffix, nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
-		assert.EqualValues(t, 0, usage(t)["mcpProxies"])
+		assert.Eventually(t, func() bool { return fmt.Sprint(usage(t)["mcpProxies"]) == "0" }, 15*time.Second, 100*time.Millisecond)
 	})
 }

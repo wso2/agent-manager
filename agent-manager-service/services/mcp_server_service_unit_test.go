@@ -98,17 +98,17 @@ func TestMCPServerCreateRefusesAnInvalidServer(t *testing.T) {
 // A page past the end of the list is empty, and the total counts them all.
 func TestMCPServerListPages(t *testing.T) {
 	repo := &repomocks.MCPServerRepositoryMock{
-		ListFunc: func(context.Context, string) ([]*models.MCPServerResponse, error) {
+		ListFunc: func(context.Context, string, repositories.MCPServerListFilter) ([]*models.MCPServerResponse, error) {
 			return []*models.MCPServerResponse{{Handle: "a"}, {Handle: "b"}, {Handle: "c"}}, nil
 		},
 	}
 	svc := NewMCPServerService(repo, nil)
-	page, total, err := svc.List(context.Background(), "ou", 2, 1)
+	page, total, err := svc.List(context.Background(), "ou", repositories.MCPServerListFilter{}, 2, 1)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, total)
 	require.Len(t, page, 2)
 	assert.Equal(t, "b", page[0].Handle)
-	page, _, err = svc.List(context.Background(), "ou", 2, 5)
+	page, _, err = svc.List(context.Background(), "ou", repositories.MCPServerListFilter{}, 2, 5)
 	require.NoError(t, err)
 	assert.Empty(t, page)
 }
@@ -194,10 +194,12 @@ func decodeMCPRequest(r *http.Request) mcpRequest {
 // Reads, updates and deletes refuse a bad handle or server before the repository, and a failed list is reported.
 func TestMCPServerReadsUpdatesAndDeletes(t *testing.T) {
 	repo := &repomocks.MCPServerRepositoryMock{
-		ListFunc: func(context.Context, string) ([]*models.MCPServerResponse, error) { return nil, assert.AnError },
+		ListFunc: func(context.Context, string, repositories.MCPServerListFilter) ([]*models.MCPServerResponse, error) {
+			return nil, assert.AnError
+		},
 	}
 	svc := NewMCPServerService(repo, nil)
-	_, _, err := svc.List(context.Background(), "ou", 10, 0)
+	_, _, err := svc.List(context.Background(), "ou", repositories.MCPServerListFilter{}, 10, 0)
 	require.ErrorIs(t, err, assert.AnError)
 
 	_, err = svc.Get(context.Background(), "ou", "Bad Handle")

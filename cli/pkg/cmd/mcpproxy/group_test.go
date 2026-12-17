@@ -46,7 +46,7 @@ func TestGroupHasInitAndExport(t *testing.T) {
 func TestRunInitRunsOffline(t *testing.T) {
 	io, _, out, _ := iostreams.Test()
 	dir := filepath.Join(t.TempDir(), "d")
-	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "x", MCPServer: "s", Dir: dir}); err != nil {
+	if err := runInit(context.Background(), &InitOptions{IO: io, Name: "x", URL: "https://mcp.example.com/mcp", Dir: dir}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), dir) {

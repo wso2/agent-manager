@@ -41,9 +41,10 @@ type ExportOptions struct {
 func NewExportCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &ExportOptions{IO: f.IOStreams, Client: f.AIGateway}
 	cmd := &cobra.Command{
-		Use:     "export <name>",
-		Short:   "Export MCP proxy as an apply document",
-		Long:    "Print an MCP proxy as an McpProxy document followed by one McpProxyScope document per scope. A proxy owned by a project cannot be exported." + cmdutil.ExportNotes,
+		Use:   "export <name>",
+		Short: "Export MCP proxy as an apply document",
+		Long: "Print an MCP proxy that calls a URL as an McpProxy document followed by one McpProxyScope document per scope. " +
+			"The proxy of an MCP server is exported with its server (amctl mcp-server export)." + cmdutil.ExportNotes,
 		Example: "  amctl mcp-proxy export github-mcp > github-mcp.yaml",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

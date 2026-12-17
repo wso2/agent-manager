@@ -109,8 +109,8 @@ func CleanupStaleE2EResources(client *framework.AMPClient, orgName string) {
 
 	// Order matters and mirrors the platform's referential deletion guards:
 	// projects (done above) → deployment pipelines (a pipeline refuses deletion while a
-	// project references it) → MCP proxies → MCP servers and LLM providers (a server or
-	// provider refuses deletion while a proxy fronts it).
+	// project references it) → URL MCP proxies → MCP servers, which take their own proxies
+	// with them, and LLM providers (a provider refuses deletion while a proxy fronts it).
 	cleanupStaleDeploymentPipelines(client, orgName)
 	cleanupStaleDocuments(client, "MCP proxy", "/api/v1/mcp-proxies", func(d staleDocument) bool {
 		return strings.HasPrefix(d.Metadata.Name, framework.E2EMCPProxyPrefix)

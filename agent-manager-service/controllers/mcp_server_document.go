@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
@@ -49,7 +50,9 @@ func mcpServerDocument(s *models.MCPServerResponse, managed map[string]*models.M
 	doc := apiv1.McpServerDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindMCPServer,
-		Metadata:   apiv1.DocumentMetadata{Name: s.Handle, Uid: optionalString(s.UUID)},
+		Metadata: apiv1.DocumentMetadata{
+			Name: s.Handle, Uid: optionalString(s.UUID), Annotations: modkit.ProjectAnnotations(s.ProjectName),
+		},
 		Spec: apiv1.McpServerSpec{
 			DisplayName:     s.DisplayName,
 			Description:     optionalString(s.Description),
@@ -142,8 +145,12 @@ func mcpServerFromDocument(body []byte) (repositories.MCPServerInput, error) {
 	case strings.TrimSpace(doc.Spec.DisplayName) == "":
 		return repositories.MCPServerInput{}, fmt.Errorf("%w: spec.displayName is required", errDocument)
 	}
+	if err := modkit.CheckAnnotations(doc.Metadata.Annotations); err != nil {
+		return repositories.MCPServerInput{}, fmt.Errorf("%w: %w", errDocument, err)
+	}
 	in := repositories.MCPServerInput{
 		Handle:       doc.Metadata.Name,
+		Project:      modkit.ProjectOf(doc.Metadata.Annotations),
 		DisplayName:  doc.Spec.DisplayName,
 		Description:  doc.Spec.GetDescription(),
 		Upstream:     models.MCPServerUpstream{URL: doc.Spec.Upstream.Url, Auth: mcpServerAuthFromDocument(doc.Spec.Upstream.Auth)},

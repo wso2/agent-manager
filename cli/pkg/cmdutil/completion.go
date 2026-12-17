@@ -228,7 +228,9 @@ func CompleteMCPServers(cmd *cobra.Command, f *Factory) []string {
 func CompleteMCPProxies(cmd *cobra.Command, f *Factory) []string {
 	return completeAIGatewayNames(cmd, f, "CompleteMCPProxies", func(ctx context.Context, c *amsvc.ClientWithResponses) ([]string, error) {
 		limit := int32(completionPageSize)
-		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit})
+		// Handles are unique in the org, so every project's proxies complete too.
+		all := true
+		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit, AllProjects: &all})
 		if err != nil {
 			return nil, err
 		}

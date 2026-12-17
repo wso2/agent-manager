@@ -139,12 +139,17 @@ spec:
 }
 
 // McpServer renders an org-level McpServer folder. Tools are left out; the
-// comment tells the user they can list them.
+// comment tells the user they can list them. The proxy that fronts the server
+// is a commented spec.mcpProxy, and scopes.yaml a commented scope, so applying
+// the folder as written deploys nothing.
 func McpServer(name string) Files {
 	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
 	text := header + fmt.Sprintf(`kind: McpServer
 metadata:
   name: %[1]s
+  # No project-id annotation: an org-level server. To make it a project's, add
+  #   annotations:
+  #     ai-control-plane.choreolabs.com/project-id: <project handle>
 spec:
   displayName: %[1]s
   upstream:
@@ -161,32 +166,57 @@ spec:
   #   - name: my_tool
   #     description: What the tool does
   #     inputSchema: {type: object}
-`, q(name), key)
-	return withCommon("mcp-server.yaml", text)
+  # The MCP proxy that fronts this server on the gateways. It is named after the
+  # server and lives where the server does; deleting the server deletes it.
+  # mcpProxy:
+  #   spec:
+  #     version: v1.0
+  #     context: %[3]s
+  #     # Where the control plane deploys the proxy: handles from "amctl gateway list".
+  #     # [] undeploys it; leaving the key out keeps where it is.
+  #     gateways:
+  #       - default
+`, q(name), key, q("/"+name))
+	f := withCommon("mcp-server.yaml", text)
+	f["scopes.yaml"] = scopesExample
+	return f
 }
 
-// McpProxy renders an org-level McpProxy folder fronting mcpServer. Scopes
-// stay separate documents, so scopes.yaml holds only a commented example.
-func McpProxy(name, mcpServer string) Files {
+// McpProxy renders an McpProxy folder for a proxy that calls url: the org's,
+// or project's when project is set. Scopes stay separate documents, so
+// scopes.yaml holds only a commented example.
+func McpProxy(name, url, project string) Files {
+	key := "CHOREO_AM_" + envName(name) + "_TOKEN"
+	meta := "  # No project-id annotation: an org-level proxy every project can use.\n"
+	if project != "" {
+		meta = fmt.Sprintf("  annotations:\n    ai-control-plane.choreolabs.com/project-id: %s\n", q(project))
+	}
 	text := header + fmt.Sprintf(`kind: McpProxy
 metadata:
   name: %[1]s
-  # No project-id annotation: an org-level proxy every project can use.
-spec:
+%[4]sspec:
   displayName: %[1]s
   version: v1.0
   context: %[3]s
-  mcpServer: %[2]s                  # the McpServer folder, or one already on the server
-  endpoints:
-    - id: main
-      name: %[1]s
-      # Where the control plane deploys this endpoint: handles from "amctl gateway list".
-      gateways:
-        - default
-`, q(name), q(mcpServer), q("/"+name))
+  upstream:
+    url: %[2]s
+    # auth:
+    #   type: api-key
+    #   header: Authorization
+    #   value: "Bearer ${env:%[5]s}"   # write-only; dropping auth removes the credential
+  # Where the control plane deploys the proxy: handles from "amctl gateway list".
+  # [] undeploys it; leaving the key out keeps where it is.
+  gateways:
+    - default
+`, q(name), q(url), q("/"+name), meta, key)
 	f := withCommon("mcp-proxy.yaml", text)
-	f["scopes.yaml"] = []byte(`# Scopes of this proxy, one McpProxyScope document each. They reach the gateway
-# as the mcp-authz policy when an endpoint uses identity security.
+	f["scopes.yaml"] = scopesExample
+	return f
+}
+
+// scopesExample is the commented scope an MCP proxy's folder starts with.
+var scopesExample = []byte(`# Scopes of this folder's MCP proxy, one McpProxyScope document each. They reach
+# the gateway as the mcp-authz policy when the proxy uses identity security.
 # apiVersion: ai-control-plane.choreolabs.com/v1
 # kind: McpProxyScope
 # metadata:
@@ -197,8 +227,6 @@ spec:
 #   tools:
 #     - get_issue
 `)
-	return f
-}
 
 // Agent renders a project-level Agent folder with one model config per LLM
 // provider and one MCP config per proxy. The lists are left out entirely when
