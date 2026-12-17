@@ -63,6 +63,11 @@ export interface ModelFormValues {
   description: string;
   targets: TargetFormValue[];
   router: ModelRoutingPolicyName;
+  /**
+   * Set when a stored Model with several targets has no routing (default target only): its
+   * spec keeps no routing until the user picks a router or changes a routing setting.
+   */
+  routingAbsent?: boolean;
   /** Weight per target key, as typed. */
   weights: Record<string, string>;
   /** Seconds, as typed; empty leaves it out. */
@@ -139,6 +144,7 @@ export function modelFormFromDocument(
     description: spec.description ?? "",
     targets: targets.length ? targets : [emptyTarget()],
     router: spec.routing?.policy.name ?? ROUND_ROBIN_ROUTER,
+    routingAbsent: !spec.routing && spec.targets.length > 1,
     weights,
     suspendDuration: typeof suspend === "number" ? String(suspend) : "",
     endpoints: spec.endpoints?.length ? [...spec.endpoints] : [RESERVED_MODEL_ENDPOINT],
@@ -147,7 +153,9 @@ export function modelFormFromDocument(
   };
 }
 
-const isWholeNumber = (value: string) => /^\d+$/.test(value.trim());
+// Digits only, and small enough to stay an exact number once converted (not Infinity).
+const isWholeNumber = (value: string) =>
+  /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value.trim()));
 
 /**
  * True once every required field has a value: name, identifier (on create), version, a provider
@@ -240,12 +248,18 @@ export function withRoutingNames(targets: TargetFormValue[]): TargetFormValue[] 
     const ref = targetRef(t);
     count.set(ref, (count.get(ref) ?? 0) + 1);
   });
-  const used = new Set(targets.map((t) => t.alias.trim()).filter(Boolean));
+  const renamed = (t: TargetFormValue) => !t.alias.trim() && (count.get(targetRef(t)) ?? 0) > 1;
+  // Every name a target keeps is taken, so a generated alias can't route to another target.
+  const used = new Set(targets.filter((t) => !renamed(t)).map(targetRef));
   return targets.map((t, i) => {
-    if (t.alias.trim() || (count.get(targetRef(t)) ?? 0) < 2) return t;
-    let alias =
+    if (!renamed(t)) return t;
+    const base =
       t.provider.replace(/[^a-zA-Z0-9\-_]/g, "-").slice(0, ALIAS_MAX) || `target-${i + 1}`;
-    if (used.has(alias)) alias = `${alias.slice(0, ALIAS_MAX - 4)}-${i + 1}`;
+    let alias = base;
+    for (let n = i + 1; used.has(alias); n++) {
+      const suffix = `-${n}`;
+      alias = `${base.slice(0, ALIAS_MAX - suffix.length)}${suffix}`;
+    }
     used.add(alias);
     return { ...t, alias };
   });
@@ -256,16 +270,16 @@ export function withRouter(
   values: ModelFormValues,
   router: ModelRoutingPolicyName,
 ): ModelFormValues {
-  if (router !== WEIGHTED_ROUTER) return { ...values, router };
+  if (router !== WEIGHTED_ROUTER) return { ...values, router, routingAbsent: false };
   const weights = { ...values.weights };
   values.targets.forEach((t) => {
     if (!(weights[t.key] ?? "").trim()) weights[t.key] = "1";
   });
-  return { ...values, router, weights };
+  return { ...values, router, routingAbsent: false, weights };
 }
 
 export function routingFromForm(values: ModelFormValues): ModelRouting | undefined {
-  if (values.targets.length < 2) return undefined;
+  if (values.targets.length < 2 || values.routingAbsent) return undefined;
   const targets = withRoutingNames(values.targets);
   const weighted = values.router === WEIGHTED_ROUTER;
   const suspend = values.suspendDuration.trim();

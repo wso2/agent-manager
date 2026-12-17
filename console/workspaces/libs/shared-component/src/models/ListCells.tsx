@@ -17,7 +17,8 @@
  */
 
 // Compact cells for the Models and Endpoints lists: long names and many values
-// stay on one line, with the rest in a tooltip.
+// stay on one line, with the rest in a tooltip. Each tooltip trigger takes focus so
+// keyboard users can open it too.
 
 import { Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 
@@ -41,12 +42,18 @@ export function NameListCell({ names, max = 2 }: NameListCellProps) {
     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
       {shown.map((name) => (
         <Tooltip key={name} title={name} placement="top">
-          <Chip size="small" variant="outlined" label={name} sx={{ maxWidth: 140 }} />
+          <Chip
+            size="small"
+            variant="outlined"
+            label={name}
+            tabIndex={0}
+            sx={{ maxWidth: 140 }}
+          />
         </Tooltip>
       ))}
       {rest > 0 && (
         <Tooltip title={names.slice(max).join(", ")} placement="top">
-          <Chip size="small" variant="outlined" label={`+${rest}`} />
+          <Chip size="small" variant="outlined" label={`+${rest}`} tabIndex={0} />
         </Tooltip>
       )}
     </Stack>
@@ -57,7 +64,12 @@ export function NameListCell({ names, max = 2 }: NameListCellProps) {
 export function CodeCell({ value, maxWidth = 220 }: { value: string; maxWidth?: number }) {
   return (
     <Tooltip title={value} placement="top">
-      <Typography variant="body2" component="code" sx={{ ...ellipsis, display: "block", maxWidth }}>
+      <Typography
+        variant="body2"
+        component="code"
+        tabIndex={0}
+        sx={{ ...ellipsis, display: "block", maxWidth }}
+      >
         {value}
       </Typography>
     </Tooltip>

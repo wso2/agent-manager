@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { Button, Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Box, Button, CircularProgress } from "@wso2/oxygen-ui";
 import { AlertTriangle, Lock } from "@wso2/oxygen-ui-icons-react";
 import { Link } from "react-router-dom";
 import { PageLayout, StateNotice } from "@agent-management-platform/views";
@@ -50,10 +50,11 @@ export function ResourceLoadState({
       isLoading={isLoading}
     >
       {isLoading ? (
-        <Stack spacing={2}>
-          <Skeleton variant="rounded" height={120} />
-          <Skeleton variant="rounded" height={240} />
-        </Stack>
+        <Box
+          sx={{ minHeight: 376, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <CircularProgress aria-label="Loading page" />
+        </Box>
       ) : forbidden ? (
         <StateNotice
           contained
