@@ -270,7 +270,7 @@ func connectAgent(t *testing.T, f *mcpFixture, agentID string) {
 	config, now := uuid.New(), time.Now().UTC()
 	require.NoError(t, db.GetDB().Exec(
 		"INSERT INTO mod_ai_gateway_agent_model_configs (id, org_id, agent_id, name, type, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-		config.String(), f.sync.ouID, agentID, "tools-"+agentID, gwmodels.AgentConfigTypeMCP, now, now).Error)
+		config.String(), f.sync.ouID, agentID, "tools-"+agentID[:8], gwmodels.AgentConfigTypeMCP, now, now).Error)
 	require.NoError(t, db.GetDB().Exec(
 		"INSERT INTO mod_ai_gateway_agent_model_config_mcp_envs (config_id, environment_id, org_id, mcp_proxy_id, excluded, created_at) VALUES (?, ?, ?, ?, ?, ?)",
 		config.String(), f.env.String(), f.sync.ouID, f.proxy.UUID.String(), false, now).Error)
@@ -287,9 +287,11 @@ func TestIssuerRenderChecksConnectedAgents(t *testing.T) {
 	core.ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
 		return []*modkit.Environment{{ID: f.env.String(), Name: "default"}}, nil
 	}
+	// Agent ids are UUIDs in the database, so the PostgreSQL and SQL Server legs accept them.
+	thunderID, trustedID, deletedID, unconnectedID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	agents := map[string]modkit.Agent{
-		"thunder-agent": {Name: "thunder", ProjectName: "finance"},
-		"trusted-agent": {Name: "trusted", ProjectName: "finance", Identity: &modkit.AgentIdentity{Source: agentIdentityTrustedID}},
+		thunderID: {Name: "thunder", ProjectName: "finance"},
+		trustedID: {Name: "trusted", ProjectName: "finance", Identity: &modkit.AgentIdentity{Source: agentIdentityTrustedID}},
 	}
 	core.GetAgentByIDFunc = func(_ context.Context, _, id string) (modkit.Agent, error) {
 		if a, ok := agents[id]; ok {
@@ -305,18 +307,18 @@ func TestIssuerRenderChecksConnectedAgents(t *testing.T) {
 	}
 	ref := gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: f.artifact, Kind: gwmodels.KindMCPMapping}
 
-	connectAgent(t, f, "trusted-agent")
-	connectAgent(t, f, "deleted-agent")
+	connectAgent(t, f, trustedID)
+	connectAgent(t, f, deletedID)
 	rendered, err := f.svc.kind.RenderOn(ctx, ref, gateway)
 	require.NoError(t, err)
 	assert.Contains(t, string(rendered.Content), mcpSystemIssuerAuthz)
 
 	before := *f.mcpRow(t, gateway)
-	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, "trusted-agent"))
+	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, trustedID))
 	assert.True(t, f.mcpRow(t, gateway).UpdatedAt.After(before.UpdatedAt), "the agent's proxy is queued for a render")
-	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, "unconnected-agent"), "an agent connected nowhere redeploys nothing")
+	require.NoError(t, f.svc.RedeployAgentMCPProxies(ctx, f.sync.ouID, unconnectedID), "an agent connected nowhere redeploys nothing")
 
-	connectAgent(t, f, "thunder-agent")
+	connectAgent(t, f, thunderID)
 	_, err = f.svc.kind.RenderOn(ctx, ref, gateway)
 	require.ErrorContains(t, err, "Thunder")
 }
