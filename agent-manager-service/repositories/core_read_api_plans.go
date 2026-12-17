@@ -110,15 +110,24 @@ func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, o
 	return c.plans().DeprecateFromSource(ctx, orgID, handle, occurredAt)
 }
 
-// LockSubscriptionPlan locks a plan's row, by its id or handle, inside tx, and returns the plan.
-func (c *coreReadAPI) LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, planIDOrHandle string) (modkit.SubscriptionPlan, error) {
+// LockSubscriptionPlan locks a plan's row, by its handle, inside tx, and returns the plan.
+func (c *coreReadAPI) LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, handle string) (modkit.SubscriptionPlan, error) {
+	return c.lockPlan(ctx, tx, orgID, handle, false)
+}
+
+// LockSubscriptionPlanByID locks the plan with the id inside tx, and returns it.
+func (c *coreReadAPI) LockSubscriptionPlanByID(ctx context.Context, tx *gorm.DB, orgID, planID string) (modkit.SubscriptionPlan, error) {
+	return c.lockPlan(ctx, tx, orgID, planID, true)
+}
+
+func (c *coreReadAPI) lockPlan(ctx context.Context, tx *gorm.DB, orgID, key string, byID bool) (modkit.SubscriptionPlan, error) {
 	if tx == nil {
 		return modkit.SubscriptionPlan{}, errors.New("modkit: LockSubscriptionPlan needs a transaction")
 	}
 	if foreign(ctx, orgID) {
 		return modkit.SubscriptionPlan{}, modkit.ErrNotFound
 	}
-	p, err := lockPlanTx(tx.WithContext(ctx), c.plans(), orgID, planIDOrHandle)
+	p, err := lockPlanTx(tx.WithContext(ctx), c.plans(), orgID, key, byID)
 	if err != nil {
 		return modkit.SubscriptionPlan{}, planErr(err)
 	}

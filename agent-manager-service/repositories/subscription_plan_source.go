@@ -215,7 +215,7 @@ func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string
 	// Something uses the plan here, or that can't be checked: keep it for its subscribers and offers, deprecated.
 	s.log.InfoContext(ctx, "a subscription plan deleted at its source is in use here; deprecating it instead",
 		"orgId", orgID, "plan", handle, "reason", err.Error())
-	_, err = s.deprecateAt(ctx, orgID, handle, "", &at)
+	_, err = s.deprecatePlan(ctx, orgID, handle, existing.UUID, "", &at)
 	if errors.Is(err, subscriptionplan.ErrNotFound) {
 		return nil
 	}

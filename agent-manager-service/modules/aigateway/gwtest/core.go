@@ -322,6 +322,10 @@ func (c *Core) LockSubscriptionPlan(context.Context, *gorm.DB, string, string) (
 	panic("gwtest.Core: LockSubscriptionPlan")
 }
 
+func (c *Core) LockSubscriptionPlanByID(context.Context, *gorm.DB, string, string) (modkit.SubscriptionPlan, error) {
+	panic("gwtest.Core: LockSubscriptionPlanByID")
+}
+
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: LockAgent")
 }

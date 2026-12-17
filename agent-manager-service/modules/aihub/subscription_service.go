@@ -177,7 +177,7 @@ func (s *subscriptionService) planID(ch subscriptionChange, current string) (str
 // lockPlan locks the plan a subscription is to be put on, in tx, so a deletion of the plan either counts this
 // subscription or has already removed the plan (errSubscriptionPlanUnknown).
 func (s *subscriptionService) lockPlan(ctx context.Context, tx *gorm.DB, orgID, planID, handle string) error {
-	if _, err := s.plans.core().LockSubscriptionPlan(ctx, tx, orgID, planID); err != nil {
+	if _, err := s.plans.core().LockSubscriptionPlanByID(ctx, tx, orgID, planID); err != nil {
 		if errors.Is(err, modkit.ErrNotFound) {
 			return fmt.Errorf("%w: %s", errSubscriptionPlanUnknown, handle)
 		}
@@ -255,17 +255,19 @@ func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID str
 // update applies an update, plan change, token regeneration or a repeated creation.
 func (s *subscriptionService) update(ctx context.Context, tx *gorm.DB, orgID string, row *subscriptionRow, ch subscriptionChange) error {
 	planID, status := row.PlanID, row.Status
+	setPlan := false
 	switch ch.Event {
 	case "created", "plan_changed":
 		var err error
 		if planID, err = s.planID(ch, row.PlanID); err != nil {
 			return err
 		}
-		if planID != row.PlanID {
-			if err := s.lockPlan(ctx, tx, orgID, planID, ch.PlanHandle); err != nil {
-				return err
-			}
+		// Locked even when it is the plan the row was read on: the row was read unlocked, and the plan
+		// must still exist when it is written.
+		if err := s.lockPlan(ctx, tx, orgID, planID, ch.PlanHandle); err != nil {
+			return err
 		}
+		setPlan = true
 	}
 	if ch.Event == "created" || ch.Event == "updated" {
 		status = statusOrActive(ch.Status)
@@ -275,8 +277,14 @@ func (s *subscriptionService) update(ctx context.Context, tx *gorm.DB, orgID str
 			return fmt.Errorf("store the subscription key: %w", err)
 		}
 	}
-	if err := tx.Exec(`UPDATE mod_ai_hub_subscriptions SET plan_id = ?, status = ?, updated_at = ?, source_changed_at = ? `+
-		`WHERE org_id = ? AND id = ?`, planID, status, s.now().UTC(), ch.At.UTC(), orgID, row.ID).Error; err != nil {
+	// Only a creation or plan change writes the plan, which it has locked: an update or token regeneration
+	// keeps the plan the subscription is on now, not the one it was read on.
+	set, args := `status = ?, updated_at = ?, source_changed_at = ?`, []any{status, s.now().UTC(), ch.At.UTC()}
+	if setPlan {
+		set, args = `plan_id = ?, `+set, append([]any{planID}, args...)
+	}
+	if err := tx.Exec(`UPDATE mod_ai_hub_subscriptions SET `+set+` WHERE org_id = ? AND id = ?`,
+		append(args, orgID, row.ID)...).Error; err != nil {
 		return fmt.Errorf("update subscription %s: %w", row.ID, err)
 	}
 	return s.publish(ctx, tx, subplanv1.SubscriptionChange{

@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -133,6 +134,16 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 		deprecated(t, own, ou)
 	})
 
+	t.Run("the deprecation for a deletion leaves a plan made again with the handle", func(t *testing.T) {
+		ou, own := withGold(t)
+		plans := countingPlans(&zero, &zero)
+		_, err := plans.deprecatePlan(own, ou, "portal-gold", uuid.NewString(), "", nil)
+		require.ErrorIs(t, err, subscriptionplan.ErrNotFound)
+		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err)
+		assert.Nil(t, p.DeprecatedAt)
+	})
+
 	t.Run("a deletion older than the plan, or than its last change at the source, leaves it", func(t *testing.T) {
 		ou, own := withGold(t)
 		plans := countingPlans(&zero, &zero)
@@ -156,7 +167,7 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 		require.NoError(t, err)
 		elsewhere := modkit.WithOrgID(ctx, newOrg(t))
 		require.NoError(t, db.GetDB().Transaction(func(tx *gorm.DB) error {
-			byID, err := api.LockSubscriptionPlan(own, tx, ou, p.ID)
+			byID, err := api.LockSubscriptionPlanByID(own, tx, ou, p.ID)
 			require.NoError(t, err)
 			assert.Equal(t, "portal-gold", byID.Handle)
 			byHandle, err := api.LockSubscriptionPlan(own, tx, ou, "portal-gold")
@@ -164,6 +175,10 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 			assert.Equal(t, p.ID, byHandle.ID)
 			_, err = api.LockSubscriptionPlan(own, tx, ou, "missing")
 			assert.ErrorIs(t, err, modkit.ErrNotFound)
+			_, err = api.LockSubscriptionPlan(own, tx, ou, p.ID)
+			assert.ErrorIs(t, err, modkit.ErrNotFound, "by handle, an id is not a handle")
+			_, err = api.LockSubscriptionPlanByID(own, tx, ou, uuid.NewString())
+			assert.ErrorIs(t, err, modkit.ErrNotFound, "by id, only the plan with that id")
 			_, err = api.LockSubscriptionPlan(elsewhere, tx, ou, "portal-gold")
 			assert.ErrorIs(t, err, modkit.ErrNotFound)
 			return nil

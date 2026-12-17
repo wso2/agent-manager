@@ -655,12 +655,15 @@ type CoreAPI interface {
 	// own transaction, until tx ends, so that changes to the agent made
 	// meanwhile wait; it returns the agent, or ErrNotFound.
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (Agent, error)
-	// LockSubscriptionPlan locks a subscription plan's row, by its id or
-	// handle, inside tx until tx ends, and returns the plan, or ErrNotFound.
-	// A write that starts using a plan (a subscription on it, an MCP proxy
-	// offering it) takes this lock, so it either lands before a deletion of
-	// the plan counts what uses it, or finds the plan gone.
-	LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, planIDOrHandle string) (SubscriptionPlan, error)
+	// LockSubscriptionPlan locks a subscription plan's row, by its handle,
+	// inside tx until tx ends, and returns the plan, or ErrNotFound;
+	// LockSubscriptionPlanByID locks the plan with the id, never another
+	// with its handle. A write that starts using a plan (a subscription on
+	// it, an MCP proxy offering it) takes this lock, so it either lands
+	// before a deletion of the plan counts what uses it, or finds the plan
+	// gone.
+	LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, handle string) (SubscriptionPlan, error)
+	LockSubscriptionPlanByID(ctx context.Context, tx *gorm.DB, orgID, planID string) (SubscriptionPlan, error)
 	// GetLLMProviderTemplate is the built-in or organization template with
 	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
 	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)

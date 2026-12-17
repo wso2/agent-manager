@@ -89,10 +89,10 @@ func (s *MCPProxyService) lockAddedPlans(ctx context.Context, tx *gorm.DB, orgUU
 	if s.coreAPI == nil {
 		return nil
 	}
-	for _, h := range handles {
-		if slices.Contains(current, h) {
-			continue
-		}
+	// Locked in handle order, so two saves adding the same plans in another order don't deadlock.
+	added := slices.DeleteFunc(slices.Clone(handles), func(h string) bool { return slices.Contains(current, h) })
+	slices.Sort(added)
+	for _, h := range added {
 		p, err := s.coreAPI.LockSubscriptionPlan(ctx, tx, orgUUID, h)
 		if errors.Is(err, modkit.ErrNotFound) {
 			return fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)

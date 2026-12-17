@@ -459,6 +459,10 @@ func (unimplementedCore) LockSubscriptionPlan(context.Context, *gorm.DB, string,
 	return modkit.SubscriptionPlan{}, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) LockSubscriptionPlanByID(context.Context, *gorm.DB, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
 	return "", modkit.ErrNotImplemented
 }

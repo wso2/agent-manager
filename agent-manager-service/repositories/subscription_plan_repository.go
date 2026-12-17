@@ -233,32 +233,43 @@ func (s *planService) GetByID(ctx context.Context, orgID, id string) (*models.Su
 	return p, err
 }
 
-// lockPlanTx locks a plan's row, by its id or handle, in tx and reads it there (subscriptionplan.ErrNotFound when
-// there is none).
-func lockPlanTx(tx *gorm.DB, repo SubscriptionPlanRepository, orgID, planIDOrHandle string) (*models.SubscriptionPlan, error) {
+// lockPlanTx locks a plan's row in tx, by its handle, or by its id when byID, and reads it there
+// (subscriptionplan.ErrNotFound when there is none). A plan locked by id is the plan with that id, never another
+// with its handle.
+func lockPlanTx(tx *gorm.DB, repo SubscriptionPlanRepository, orgID, key string, byID bool) (*models.SubscriptionPlan, error) {
 	s, ok := repo.(*planService)
 	if !ok {
 		return nil, errors.New("subscription plans: no plan service to lock with")
 	}
-	handle := planIDOrHandle
-	if _, err := uuid.Parse(planIDOrHandle); err == nil {
-		var rows []planRow
-		if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans WHERE org_id = ? AND id = ?`,
-			orgID, planIDOrHandle).Scan(&rows).Error; err != nil {
-			return nil, fmt.Errorf("get plan %s: %w", planIDOrHandle, err)
-		}
-		if len(rows) == 0 {
+	column := "handle"
+	if byID {
+		if _, err := uuid.Parse(key); err != nil {
 			return nil, subscriptionplan.ErrNotFound
 		}
-		handle = rows[0].Handle
+		column = "id"
 	}
-	if err := dbx.LockRow(tx, "subscription_plans", "id", "org_id = ? AND handle = ?", orgID, handle); err != nil {
+	if err := dbx.LockRow(tx, "subscription_plans", "id", "org_id = ? AND "+column+" = ?", orgID, key); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, subscriptionplan.ErrNotFound
 		}
-		return nil, fmt.Errorf("lock plan %s: %w", handle, err)
+		return nil, fmt.Errorf("lock plan %s: %w", key, err)
 	}
-	return s.getTx(tx, orgID, handle)
+	if !byID {
+		return s.getTx(tx, orgID, key)
+	}
+	var rows []planRow
+	if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans WHERE org_id = ? AND id = ?`,
+		orgID, key).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("get plan %s: %w", key, err)
+	}
+	if len(rows) == 0 {
+		return nil, subscriptionplan.ErrNotFound
+	}
+	plans, err := s.withConditions(tx, orgID, rows)
+	if err != nil {
+		return nil, err
+	}
+	return plans[0], nil
 }
 
 func (s *planService) getTx(tx *gorm.DB, orgID, handle string) (*models.SubscriptionPlan, error) {
@@ -517,6 +528,12 @@ func (s *planService) Deprecate(ctx context.Context, orgID, handle, actor string
 // deprecation from the source older than the plan's last change there is out of date: the plan is left as it is.
 // That is checked under the plan's lock, so a change that lands meanwhile is never undone.
 func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor string, at *time.Time) (*models.SubscriptionPlan, error) {
+	return s.deprecatePlan(ctx, orgID, handle, "", actor, at)
+}
+
+// deprecatePlan is deprecateAt, for the plan with the id planUUID only when it is set: a plan with the handle made
+// again since is not found (subscriptionplan.ErrNotFound).
+func (s *planService) deprecatePlan(ctx context.Context, orgID, handle, planUUID, actor string, at *time.Time) (*models.SubscriptionPlan, error) {
 	var deprecated *models.SubscriptionPlan
 	changed, stale := false, false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -526,6 +543,9 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		existing, err := s.getTx(tx, orgID, handle)
 		if err != nil {
 			return err
+		}
+		if planUUID != "" && existing.UUID != planUUID {
+			return subscriptionplan.ErrNotFound
 		}
 		if existing.Deprecated() {
 			deprecated = existing
