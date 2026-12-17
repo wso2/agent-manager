@@ -87,6 +87,9 @@ export function ModelViewPage() {
   ];
   const tabProps: ModelTabProps = { orgName: orgId, modelId: metadata.name };
   const selectedModuleTab = moduleTabs.find((tab) => tab.id === tabId);
+  // Each tab names the one panel, which is labelled by the selected tab.
+  const tabIdOf = (id: string) => `model-tab-${id}`;
+  const panelId = "model-tabpanel";
 
   return (
     <PageLayout
@@ -125,7 +128,13 @@ export function ModelViewPage() {
           aria-label="Model sections"
         >
           {ownTabs.map((tab) => (
-            <Tab key={tab.id} value={tab.id} label={tab.label} />
+            <Tab
+              key={tab.id}
+              value={tab.id}
+              label={tab.label}
+              id={tabIdOf(tab.id)}
+              aria-controls={panelId}
+            />
           ))}
           {moduleTabs.map((tab) => (
             <Tab
@@ -134,11 +143,18 @@ export function ModelViewPage() {
               label={tab.label}
               icon={tab.requires ? <Lock size={14} /> : undefined}
               iconPosition="end"
+              id={tabIdOf(tab.id)}
+              aria-controls={panelId}
             />
           ))}
         </Tabs>
         <Divider />
-        <Box role="tabpanel" sx={{ p: { xs: 2, md: 3 } }}>
+        <Box
+          role="tabpanel"
+          id={panelId}
+          aria-labelledby={tabIdOf(tabId)}
+          sx={{ p: { xs: 2, md: 3 } }}
+        >
           {tabId === "overview" && <OverviewTab orgId={orgId} model={model} />}
           {tabId === "routing" && <RoutingTab orgId={orgId} model={model} />}
           {tabId === "endpoints" && <ModelEndpointsTab orgId={orgId} model={model} />}

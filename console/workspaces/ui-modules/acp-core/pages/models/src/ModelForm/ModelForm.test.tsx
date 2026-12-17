@@ -28,7 +28,22 @@ vi.mock("@agent-management-platform/api-client", async () =>
 // The policy picker has its own tests and fetches a catalog; a title is enough here.
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  PolicyListSection: ({ title }: { title: string }) => <div>{title}</div>,
+  PolicyListSection: ({
+    title,
+    readOnly,
+    onAdd,
+  }: {
+    title: string;
+    readOnly?: boolean;
+    onAdd: (p: { name: string; version: string }) => void;
+  }) => (
+    <>
+      <div data-readonly={readOnly ? "true" : undefined}>{title}</div>
+      <button type="button" onClick={() => onAdd({ name: "rl", version: "v1" })}>
+        {`Add to ${title}`}
+      </button>
+    </>
+  ),
   // The provider form has its own tests; submitting is enough here.
   AddLLMProviderForm: ({
     onSubmit,
@@ -230,6 +245,61 @@ describe("ModelForm · create", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create model" }));
     expect(await screen.findByText("That model name is already used")).toBeInTheDocument();
     expect(screen.getAllByText("support-router is used by Chat Legacy").length).toBeGreaterThan(1);
+    // Changing the name it was about clears the refusal.
+    type("Identifier", "support-router-2");
+    expect(screen.queryByText("That model name is already used")).not.toBeInTheDocument();
+  });
+
+  it("keeps a taken-name refusal while other fields change", async () => {
+    api.createModel.mutateAsync.mockRejectedValue({
+      code: "MODEL_EXISTS",
+      message: "support-router exists",
+    });
+    renderForm();
+    await fillIn();
+    fireEvent.click(screen.getByRole("button", { name: "Create model" }));
+    expect(await screen.findAllByText("support-router exists")).not.toHaveLength(0);
+    type("Description (optional)", "Routes support");
+    expect(screen.getAllByText("support-router exists")).not.toHaveLength(0);
+  });
+
+  it("shows a spinner while the LLM providers load", () => {
+    api.providers = { ...query(), isLoading: true } as never;
+    renderForm();
+    expect(screen.getByRole("progressbar", { name: "Loading LLM providers" })).toBeInTheDocument();
+    expect(screen.queryByText("No LLM providers yet")).not.toBeInTheDocument();
+  });
+
+  it("waits for the gateways before it creates a Model to deploy", async () => {
+    api.gateways = { data: undefined, isLoading: true, isError: false, error: null } as never;
+    renderForm();
+    await fillIn();
+    const create = screen.getByRole("button", { name: "Create model" });
+    expect(create).toBeDisabled();
+    fireEvent.submit(create.closest("form")!);
+    expect(api.createModel.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("locks the policy lists while the Model is being created", () => {
+    api.createModel = { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: true } as never;
+    renderForm();
+    expect(screen.getByText("Model policies (optional)")).toHaveAttribute("data-readonly", "true");
+    expect(screen.getByText("Fault policies (optional)")).toHaveAttribute("data-readonly", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Add to Model policies (optional)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to Fault policies (optional)" }));
+  });
+
+  it("sends the policies added before Create", async () => {
+    api.createModel.mutateAsync.mockResolvedValue(makeModel());
+    renderForm();
+    await fillIn();
+    fireEvent.click(screen.getByRole("button", { name: "Add to Model policies (optional)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to Fault policies (optional)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create model" }));
+    await waitFor(() => expect(api.updateModelGateway.mutateAsync).toHaveBeenCalled());
+    const { body } = api.updateModelGateway.mutateAsync.mock.calls[0][0];
+    expect(body.policies).toEqual([expect.objectContaining({ name: "rl" })]);
+    expect(body.faultPolicies).toEqual([expect.objectContaining({ name: "rl" })]);
   });
 
   it("sends a typed model name, and shows it taken on that field", async () => {
@@ -318,6 +388,52 @@ describe("ModelForm · create a provider inline", () => {
     );
     expect(api.createProvider.mutateAsync).toHaveBeenCalledTimes(1);
     expect(api.createProviderGateway.mutateAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the next drawer session without the previous provider's retry", async () => {
+    providerForm.values = { name: "new-prov", exposure: "none" };
+    api.createProviderGateway.mutateAsync.mockRejectedValueOnce(new Error("gateway down"));
+    renderCreate();
+    await chooseProvider(0, /Create LLM provider/);
+    fireEvent.click(await screen.findByRole("button", { name: "Create and use provider" }));
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    await waitFor(() =>
+      expect(screen.queryByText("Once it's created, this target uses it.")).not.toBeInTheDocument(),
+    );
+    await chooseProvider(0, /Create LLM provider/);
+    expect(await screen.findByRole("button", { name: "Create and use provider" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("ignores a provider create that finishes after its drawer closed", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    api.createProvider.mutateAsync.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    renderCreate();
+    type("Name", "First");
+    await chooseProvider(0, /Create LLM provider/);
+    fireEvent.click(await screen.findByRole("button", { name: "Create and use provider" }));
+    fireEvent.click(screen.getByRole("button", { name: /close/i }));
+    await waitFor(() =>
+      expect(screen.queryByText("Once it's created, this target uses it.")).not.toBeInTheDocument(),
+    );
+    type("Name", "Second");
+    finish({ id: "new-prov" });
+    await Promise.resolve();
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Second"));
+    expect(screen.getByRole("combobox", { name: "LLM provider" })).not.toHaveTextContent(
+      "new-prov",
+    );
+  });
+
+  it("selects a provider whose handle looks like the create option", async () => {
+    api.providers = query({ providers: [makeProvider("__create-provider__")] }) as never;
+    renderCreate();
+    await chooseProvider(0, /^__create-provider__/);
+    expect(screen.getByRole("combobox", { name: "LLM provider" })).toHaveTextContent(
+      "__create-provider__",
+    );
+    expect(screen.queryByText("Once it's created, this target uses it.")).not.toBeInTheDocument();
   });
 
   it("offers to create the first provider when there are none", async () => {

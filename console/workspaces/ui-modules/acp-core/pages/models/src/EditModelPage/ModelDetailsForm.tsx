@@ -29,7 +29,12 @@ import {
   modelPath,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
-import { PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
+import {
+  FormGridSpacer,
+  PageLayout,
+  TextInput,
+  useReturnTo,
+} from "@agent-management-platform/views";
 import type { ModelDocument } from "@agent-management-platform/types";
 
 export interface ModelDetailsFormProps {
@@ -55,14 +60,19 @@ export function ModelDetailsForm({ orgId, model }: ModelDetailsFormProps) {
   const navigate = useNavigate();
   const returnTo = useReturnTo(modelPath(orgId, model.metadata.name));
   const gatewayManaged = isGatewayManaged(model);
-  const initialName = model.spec.displayName;
-  const initialDescription = model.spec.description ?? "";
-  const [displayName, setDisplayName] = useState(initialName);
-  const [description, setDescription] = useState(initialDescription);
+  const serverName = model.spec.displayName;
+  const serverDescription = model.spec.description ?? "";
+  // undefined until the user edits the field, which shows the latest server value until then (a
+  // refetch after someone else's rename shows here). Once edited, the user's value is kept.
+  const [editedName, setEditedName] = useState<string>();
+  const [editedDescription, setEditedDescription] = useState<string>();
+  const displayName = editedName ?? serverName;
+  const description = editedDescription ?? serverDescription;
   const [submitted, setSubmitted] = useState(false);
   const { mutateAsync: updateModel, isPending } = useUpdateModel();
-  const isDirty = displayName !== initialName || description !== initialDescription;
-  const { allowNavigation } = useUnsavedChangesGuard(isDirty && !isPending);
+  const isDirty = displayName !== serverName || description !== serverDescription;
+  // Stays on while a save is pending: a failed save keeps the draft, and leaving must still ask.
+  const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const error = gatewayManaged || !submitted ? undefined : nameError(displayName);
 
   const save = async () => {
@@ -95,7 +105,7 @@ export function ModelDetailsForm({ orgId, model }: ModelDetailsFormProps) {
           {gatewayManaged && <ManagedNotice managed={model.status?.managed} />}
           <Form.Section>
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, xl: 8 }}>
+              <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 <TextInput
                   id="model-display-name"
                   label="Name"
@@ -104,12 +114,13 @@ export function ModelDetailsForm({ orgId, model }: ModelDetailsFormProps) {
                   value={displayName}
                   maxLength={DISPLAY_NAME_MAX}
                   hideCharacterCount={displayName.length < DISPLAY_NAME_MAX - 10}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  onChange={(e) => setEditedName(e.target.value)}
                   error={Boolean(error)}
                   helperText={error}
                   disabled={isPending || gatewayManaged}
                 />
               </Grid>
+              <FormGridSpacer />
               <Grid size={{ xs: 12, xl: 8 }}>
                 <TextInput
                   id="model-description"
@@ -120,7 +131,7 @@ export function ModelDetailsForm({ orgId, model }: ModelDetailsFormProps) {
                   value={description}
                   maxLength={DESCRIPTION_MAX}
                   hideCharacterCount={description.length < DESCRIPTION_MAX - 100}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => setEditedDescription(e.target.value)}
                   disabled={isPending}
                 />
               </Grid>

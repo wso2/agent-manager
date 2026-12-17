@@ -20,9 +20,10 @@ import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import {
   Alert,
+  Box,
+  CircularProgress,
   Link,
   ListingTable,
-  Skeleton,
   Stack,
   TablePagination,
   Typography,
@@ -69,11 +70,11 @@ export function LLMProviderModelsUsingTab({
 
   if (isLoading) {
     return (
-      <Stack spacing={1}>
-        {[1, 2, 3].map((i) => (
-          <Skeleton key={i} variant="rounded" height={40} />
-        ))}
-      </Stack>
+      <Box
+        sx={{ minHeight: 200, display: "flex", alignItems: "center", justifyContent: "center" }}
+      >
+        <CircularProgress aria-label="Loading models that use this provider" />
+      </Box>
     );
   }
 

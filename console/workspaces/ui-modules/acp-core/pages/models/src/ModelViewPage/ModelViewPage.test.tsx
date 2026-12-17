@@ -144,6 +144,18 @@ describe("ModelViewPage · overview", () => {
     expect(screen.queryByText("Targets and routing")).not.toBeInTheDocument();
   });
 
+  it("labels the panel with the selected tab", () => {
+    api.model = query(deployed()) as never;
+    renderOverview();
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveAccessibleName("Overview");
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab).toHaveAttribute("aria-controls", panel.id);
+    }
+    fireEvent.click(screen.getByRole("tab", { name: "Deployments" }));
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Deployments");
+  });
+
   it("shows a module's tab with the Model it is on, or what to turn on while it is off", () => {
     api.model = query(deployed()) as never;
     const { unmount } = renderOverview();
@@ -240,6 +252,32 @@ describe("ModelViewPage · edit in place", () => {
     });
     // The rest of the Model goes back as it was.
     expect(call.body.spec.displayName).toBe(deployed().spec.displayName);
+  });
+
+  it("keeps a Model with several targets and no routing without routing until it is set", async () => {
+    const unrouted = makeModel({
+      targets: [
+        { provider: "openai-prod", name: "gpt-4o-mini" },
+        { provider: "openai-prod", name: "gpt-4.1" },
+      ],
+    });
+    api.model = query(unrouted) as never;
+    api.updateModel.mutateAsync.mockResolvedValue(unrouted);
+    renderTab("Routing");
+    expect(screen.getByText(/None set: every request goes to the first/)).toBeInTheDocument();
+    const [first] = screen.getAllByLabelText("Model");
+    fireEvent.change(first, { target: { value: "gpt-4o" } });
+    save();
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec.routing).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText(/Skip a failing target/), { target: { value: "30" } });
+    save();
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(api.updateModel.mutateAsync.mock.calls[1][0].body.spec.routing).toMatchObject({
+      policy: { name: "model-round-robin" },
+      params: { suspendDuration: 30 },
+    });
   });
 
   // [agent-model-binding] Restore "asks before a change that affects agents, and forces it on

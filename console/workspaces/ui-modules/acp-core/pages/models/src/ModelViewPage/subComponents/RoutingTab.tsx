@@ -95,7 +95,7 @@ export function RoutingTab({ orgId, model }: RoutingTabProps) {
             {values.targets.length > 1 && (
               <RoutingSection
                 targets={values.targets}
-                router={values.router}
+                router={values.routingAbsent ? undefined : values.router}
                 weights={values.weights}
                 suspendDuration={values.suspendDuration}
                 errors={errors}
@@ -105,7 +105,7 @@ export function RoutingTab({ orgId, model }: RoutingTabProps) {
                   update({ ...values, weights: { ...values.weights, [key]: weight } })
                 }
                 onSuspendDurationChange={(suspendDuration) =>
-                  update({ ...values, suspendDuration })
+                  update({ ...values, routingAbsent: false, suspendDuration })
                 }
               />
             )}

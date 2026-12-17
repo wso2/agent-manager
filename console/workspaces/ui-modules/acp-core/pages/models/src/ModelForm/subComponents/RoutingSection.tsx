@@ -39,7 +39,8 @@ import {
 
 export interface RoutingSectionProps {
   targets: TargetFormValue[];
-  router: ModelRoutingPolicyName;
+  /** Unset for a saved Model without routing, which sends every request to its first target. */
+  router: ModelRoutingPolicyName | undefined;
   weights: Record<string, string>;
   suspendDuration: string;
   errors: ModelFormErrors;
@@ -81,10 +82,14 @@ export function RoutingSection({
                 label="Routing policy"
                 size="small"
                 slotProps={{ select: { SelectDisplayProps: { "aria-label": "Routing policy" } } }}
-                value={router}
+                value={router ?? ""}
                 onChange={(e) => onRouterChange(e.target.value as ModelRoutingPolicyName)}
                 disabled={disabled}
-                helperText="Routers the gateway ships at v1."
+                helperText={
+                  router
+                    ? "Routers the gateway ships at v1."
+                    : "None set: every request goes to the first target. Choose a router to split traffic."
+                }
               >
                 {ROUTERS.map((r) => (
                   <MenuItem key={r.name} value={r.name}>

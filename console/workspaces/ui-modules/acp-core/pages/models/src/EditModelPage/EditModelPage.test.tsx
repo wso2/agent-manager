@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { useState } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +27,27 @@ vi.mock("@agent-management-platform/api-client", async () =>
 import { api, query, resetApi } from "../__test__/apiClientMock";
 import { makeModel, renderWithProviders } from "../__test__/renderWithProviders";
 import { EditModelPage } from "./EditModelPage";
+import { ModelDetailsForm } from "./ModelDetailsForm";
+import type { ModelDocument } from "@agent-management-platform/types";
+
+/** The form with a button that swaps in `next`, as a refetch does. */
+function Refetching({ next }: { next: ModelDocument }) {
+  const [model, setModel] = useState(makeModel({ description: "Before" }));
+  return (
+    <>
+      <button type="button" onClick={() => setModel(next)}>
+        refetch
+      </button>
+      <ModelDetailsForm orgId="acme" model={model} />
+    </>
+  );
+}
+
+const renderRefetching = (next: ModelDocument) =>
+  renderWithProviders(<Refetching next={next} />, {
+    path: "/org/acme/models/view/support-router/edit",
+    route: "/org/:orgId/models/view/:modelId/edit",
+  });
 
 const renderEdit = () =>
   renderWithProviders(<EditModelPage />, {
@@ -67,6 +89,28 @@ describe("EditModelPage", () => {
     expect(body.spec.targets).toEqual(makeModel().spec.targets);
     // A core write: the gateway settings are the AI Gateway's.
     expect(api.updateModelGateway.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("shows a refetched name in a field the user hasn't edited, and saves what it shows", async () => {
+    renderRefetching(makeModel({ displayName: "Renamed Router", description: "Before" }));
+    fireEvent.click(screen.getByRole("button", { name: "refetch" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Renamed Router");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "After" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateModel.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(api.updateModel.mutateAsync.mock.calls[0][0].body.spec).toMatchObject({
+      displayName: "Renamed Router",
+      description: "After",
+    });
+  });
+
+  it("keeps the user's edit when the model is refetched", () => {
+    renderRefetching(makeModel({ displayName: "Theirs", description: "Before" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "refetch" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   it("needs a valid name", () => {

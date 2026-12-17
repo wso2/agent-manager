@@ -122,6 +122,14 @@ export function ModelForm({ orgId }: ModelFormProps) {
   const { allowNavigation } = useUnsavedChangesGuard(isDirty && !isPending);
 
   const update = (next: ModelFormValues) => {
+    // A taken-name refusal is stale once the names it was about change.
+    if (
+      submitRefusal &&
+      NAME_TAKEN_CODES.includes(submitRefusal.code) &&
+      (next.identifier !== values.identifier || next.modelName !== values.modelName)
+    ) {
+      setSubmitRefusal(undefined);
+    }
     setValues(next);
     if (submitted) setErrors(validateModelForm(next));
   };
@@ -161,6 +169,17 @@ export function ModelForm({ orgId }: ModelFormProps) {
       "targets",
       values.targets.filter((_, i) => i !== index),
     );
+
+  // The policy lists stay as they were sent while the Model is being created.
+  const unlessPending =
+    <A extends unknown[]>(fn: (...args: A) => void) =>
+    (...args: A) => {
+      if (!isPending) fn(...args);
+    };
+
+  // With Deploy on, Create waits for the gateways: a submit before them would create the Model
+  // without the deployment asked for.
+  const awaitingGateways = gatewayOn && canDeploy && deploy && placement.isLoading;
 
   const openModel = (name: string) =>
     allowNavigation(() => navigate(modelPath(orgId, name), { replace: true }));
@@ -203,6 +222,7 @@ export function ModelForm({ orgId }: ModelFormProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (awaitingGateways) return;
     setSubmitted(true);
     const next = validateModelForm(values);
     setErrors(next);
@@ -362,12 +382,15 @@ export function ModelForm({ orgId }: ModelFormProps) {
               getPolicySummary={rateLimitSummary}
               drawerEditTitle="Edit policy"
               policies={values.policies.map(withLabel)}
-              onAdd={(p) => setField("policies", upsertSelection(values.policies, p))}
-              onEdit={(p) => setField("policies", upsertSelection(values.policies, p))}
-              onRemove={(name, version) =>
-                setField("policies", removeSelection(values.policies, name, version))
-              }
-              onReorder={(next) => setField("policies", next)}
+              readOnly={isPending}
+              onAdd={unlessPending((p) => setField("policies", upsertSelection(values.policies, p)))}
+              onEdit={unlessPending((p) =>
+                setField("policies", upsertSelection(values.policies, p)),
+              )}
+              onRemove={unlessPending((name, version) =>
+                setField("policies", removeSelection(values.policies, name, version)),
+              )}
+              onReorder={unlessPending((next) => setField("policies", next))}
             />
           )}
 
@@ -381,11 +404,16 @@ export function ModelForm({ orgId }: ModelFormProps) {
               drawerEditTitle="Edit fault policy"
               policyNoun="fault policy"
               policies={values.faultPolicies}
-              onAdd={(p) => setField("faultPolicies", upsertSelection(values.faultPolicies, p))}
-              onEdit={(p) => setField("faultPolicies", upsertSelection(values.faultPolicies, p))}
-              onRemove={(name, version) =>
-                setField("faultPolicies", removeSelection(values.faultPolicies, name, version))
-              }
+              readOnly={isPending}
+              onAdd={unlessPending((p) =>
+                setField("faultPolicies", upsertSelection(values.faultPolicies, p)),
+              )}
+              onEdit={unlessPending((p) =>
+                setField("faultPolicies", upsertSelection(values.faultPolicies, p)),
+              )}
+              onRemove={unlessPending((name, version) =>
+                setField("faultPolicies", removeSelection(values.faultPolicies, name, version)),
+              )}
             />
           )}
 
@@ -430,7 +458,12 @@ export function ModelForm({ orgId }: ModelFormProps) {
             <Button
               type="submit"
               variant="contained"
-              disabled={isPending || !!flow.notDeployed || !hasRequiredModelFields(values)}
+              disabled={
+                isPending ||
+                awaitingGateways ||
+                !!flow.notDeployed ||
+                !hasRequiredModelFields(values)
+              }
             >
               {isPending ? "Creating..." : "Create model"}
             </Button>

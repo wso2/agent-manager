@@ -42,6 +42,13 @@ describe("ModelsPage · Models tab", () => {
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Models"]);
   });
 
+  it("shows a spinner while the models load", () => {
+    api.models = { ...query(), isLoading: true } as never;
+    renderModels();
+    expect(screen.getByRole("progressbar", { name: "Loading models" })).toBeInTheDocument();
+    expect(screen.queryByText("No models yet")).not.toBeInTheDocument();
+  });
+
   it("shows the Model endpoints tab once a model exists", () => {
     api.models = query({ list: [makeModel()] }) as never;
     renderModels();
@@ -231,6 +238,21 @@ describe("ModelsPage · Endpoints tab", () => {
     // Security and placement are the AI Gateway's, on the endpoint's page.
     expect(headers).not.toContain("Status");
     expect(headers).not.toContain("Security");
+  });
+
+  it("shows a spinner while the endpoints load", () => {
+    api.endpoints = { ...query(), isLoading: true } as never;
+    renderEndpoints();
+    expect(screen.getByRole("progressbar", { name: "Loading model endpoints" })).toBeInTheDocument();
+  });
+
+  it("links each endpoint's name to its page, for keyboard users too", () => {
+    api.endpoints = query({ list: [makeEndpoint("sandbox", { displayName: "Sandbox" })] }) as never;
+    renderEndpoints();
+    const link = screen.getByRole("link", { name: /Sandbox/ });
+    expect(link).toHaveAttribute("href", "/org/acme/models/endpoints/view/sandbox");
+    fireEvent.click(link);
+    expect(screen.getByText("at /org/acme/models/endpoints/view/sandbox")).toBeInTheDocument();
   });
 
   it("marks an endpoint a gateway created, as its own page does", () => {

@@ -71,7 +71,8 @@ export function ModelSectionEditor({ orgId, model, children }: ModelSectionEdito
   // [agent-model-binding] const [affected, setAffected] = useState<AffectedBinding[]>();
   const { mutateAsync: updateModel, isPending } = useUpdateModel({ showError: false });
   const dirty = !same(values, saved);
-  useUnsavedChangesGuard(dirty && !isPending);
+  // Stays on while a save is pending: a failed save keeps the draft, and leaving must still ask.
+  useUnsavedChangesGuard(dirty);
 
   // A refetched Model (after a save, or someone else's) becomes the baseline unless there's a
   // draft to keep.

@@ -19,9 +19,9 @@
 import {
   Box,
   Checkbox,
+  CircularProgress,
   Form,
   FormControlLabel,
-  Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -63,7 +63,11 @@ export function EndpointsSection({
         client format or policies.
       </Typography>
       {isLoading ? (
-        <Skeleton variant="rectangular" height={96} sx={{ mt: 1 }} />
+        <Box
+          sx={{ mt: 1, minHeight: 96, display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <CircularProgress size={28} aria-label="Loading model endpoints" />
+        </Box>
       ) : (
         <Stack spacing={1} sx={{ mt: 1 }} role="group" aria-label="Serve on endpoints">
           {endpoints.map((e) => {
