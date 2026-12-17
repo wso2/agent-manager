@@ -140,8 +140,8 @@ func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 }
 
 // gatewayKeys reads the saved public halves. A file that isn't one is
-// skipped; so is one that can't be read when skipUnreadable is set, as the
-// keys URL does, so it never stops serving the others.
+// skipped; one that can't be read is too, and its error is returned with the
+// others unless skipUnreadable is set, as the keys URL does.
 func (s *Signer) gatewayKeys(skipUnreadable bool) ([]gatewayKeyFile, error) {
 	entries, err := os.ReadDir(s.gatewayDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -151,6 +151,7 @@ func (s *Signer) gatewayKeys(skipUnreadable bool) ([]gatewayKeyFile, error) {
 		return nil, err
 	}
 	var out []gatewayKeyFile
+	var errs []error
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || !e.Type().IsRegular() {
@@ -158,13 +159,13 @@ func (s *Signer) gatewayKeys(skipUnreadable bool) ([]gatewayKeyFile, error) {
 		}
 		f, ok, err := s.gatewayKey(id)
 		if err != nil && !skipUnreadable {
-			return nil, err
+			errs = append(errs, err)
 		}
 		if ok {
 			out = append(out, f)
 		}
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 // gatewayKey reads the public half saved for id. It is not there when the
@@ -190,12 +191,14 @@ func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool, error) {
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
 // keyID's when it is set, so they no longer verify; it returns how many. A
-// key file that can't be read is an error, so the cancel is tried again.
+// key file that can't be read is an error, after the readable ones are
+// removed, so the cancel is tried again.
 func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) {
 	if orgID == "" || gatewayID == "" {
 		return 0, errors.New("a gateway key cancel needs the organization and gateway")
 	}
 	var keys []gatewayKeyFile
+	var readErr error
 	if keyID != "" {
 		k, ok, err := s.gatewayKey(keyID)
 		if err != nil {
@@ -205,10 +208,7 @@ func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) 
 			keys = append(keys, k)
 		}
 	} else {
-		var err error
-		if keys, err = s.gatewayKeys(false); err != nil {
-			return 0, err
-		}
+		keys, readErr = s.gatewayKeys(false)
 	}
 	n := 0
 	for _, k := range keys {
@@ -217,9 +217,9 @@ func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) 
 		}
 		err := os.Remove(filepath.Join(s.gatewayDir, k.ID+".json"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return n, err
+			return n, errors.Join(err, readErr)
 		}
 		n++
 	}
-	return n, nil
+	return n, readErr
 }

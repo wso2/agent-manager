@@ -83,6 +83,7 @@ type fakeIssuer struct {
 	keys     map[string]signedKey
 	requests []spankeyv1.GatewayKeyRequest
 	cancels  []spankeyv1.GatewayKeyCancel
+	inTx     []bool
 	err      error
 	nextID   string
 	block    chan struct{}
@@ -132,10 +133,11 @@ func (f *fakeIssuer) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 }
 
 // CancelGatewayKeys records the cancel and drops the public halves it names at once.
-func (f *fakeIssuer) CancelGatewayKeys(_ context.Context, _ *gorm.DB, c spankeyv1.GatewayKeyCancel) error {
+func (f *fakeIssuer) CancelGatewayKeys(_ context.Context, tx *gorm.DB, c spankeyv1.GatewayKeyCancel) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cancels = append(f.cancels, c)
+	f.inTx = append(f.inTx, tx != nil)
 	for id, k := range f.keys {
 		if k.org == c.OrgID && k.gateway == c.GatewayID && (c.KeyID == "" || c.KeyID == id) {
 			delete(f.keys, id)
@@ -178,6 +180,13 @@ func (f *fakeIssuer) cancelsOf(org string) []spankeyv1.GatewayKeyCancel {
 		}
 	}
 	return out
+}
+
+// lastCancelInTx says whether the latest cancel came with a transaction.
+func (f *fakeIssuer) lastCancelInTx() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.inTx) > 0 && f.inTx[len(f.inTx)-1]
 }
 
 // asked is how many keys the fake was asked for.
@@ -299,6 +308,7 @@ func TestCancelUnlistsTheKeyAndQueuesItsCancel(t *testing.T) {
 	assert.ErrorIs(t, svc.Cancel(ctx, org, other.UUID.String(), gone.ID), ErrKeyNotFound, "another gateway's key")
 	require.NoError(t, svc.Cancel(ctx, org, gw.Name, gone.ID))
 	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: gone.ID}}, issuer.cancelsOf(org))
+	assert.True(t, issuer.lastCancelInTx(), "the cancel was queued outside the unlisting's transaction")
 	assert.Equal(t, []string{kept.ID}, listed(t, svc, org, gw.UUID.String()))
 	_, ok := issuer.verifies(gone.Key)
 	assert.False(t, ok, "a cancelled key verifies")
@@ -938,5 +948,6 @@ func TestCancellingASentKeyTellsTheGatewaysConnection(t *testing.T) {
 	require.NoError(t, err)
 	told.err = errors.New("the event table is gone")
 	assert.Error(t, svc.Cancel(ctx, org, id, kept.KeyID))
+	assert.True(t, issuer.lastCancelInTx(), "the cancel was queued outside the transaction that was undone")
 	assert.Equal(t, []string{kept.KeyID}, listed(t, svc, org, id), "a cancel whose change wasn't told was kept")
 }

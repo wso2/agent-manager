@@ -251,8 +251,11 @@ func TestNoAddressIsSentWhenAgentManagerNamesNoCollector(t *testing.T) {
 	got := targets.snapshot()
 	assert.Empty(t, got.made)
 	assert.Empty(t, got.delivered)
-	assert.Contains(t, logs.String(), "Agent Manager names no collector for it")
-	assert.Contains(t, logs.String(), "orgID=org-1")
+	// The pusher logs after the send, so the log is waited for.
+	assert.Eventually(t, func() bool {
+		out := logs.String()
+		return strings.Contains(out, "Agent Manager names no collector for it") && strings.Contains(out, "orgID=org-1")
+	}, time.Second, 5*time.Millisecond, "the log names the connection's organization")
 }
 
 // A change of one gateway reaches only that gateway's connection, and a

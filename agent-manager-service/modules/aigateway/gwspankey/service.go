@@ -58,6 +58,9 @@ const roundInterval = 30 * time.Second
 // answer the registered gateway's key request.
 const retryInterval = 3 * time.Second
 
+// cleanupTimeout bounds cancelling a key after its caller has gone.
+const cleanupTimeout = 10 * time.Second
+
 // keyFileMode keeps the bundled gateway's key to its owner, amp-api, and its group, which gateway-runtime joins.
 const keyFileMode = 0o640
 
@@ -160,7 +163,8 @@ func (s *Service) make(ctx context.Context, issuer spankeyv1.GatewayIssuer, gw g
 
 // cancelUnlisted cancels a key nobody will be given.
 func (s *Service) cancelUnlisted(ctx context.Context, issuer spankeyv1.GatewayIssuer, k Key) {
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
 	c := spankeyv1.GatewayKeyCancel{OrgID: k.OrgID, GatewayID: k.GatewayID, KeyID: k.ID}
 	if err := issuer.CancelGatewayKeys(ctx, nil, c); err != nil {
 		s.log.Error("Failed to cancel a gateway key that was not handed out", "keyID", k.ID, "error", err)
@@ -400,7 +404,9 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 	}
 	if err := writeFile(file, []byte(HeaderPrefix+made.Key+"\n"), keyFileMode); err != nil {
 		unwritten := Key{ID: made.ID, OrgID: gw.OUID, GatewayID: gw.UUID.String()}
-		if cerr := s.cancelListed(context.WithoutCancel(ctx), issuer, unwritten); cerr != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		if cerr := s.cancelListed(cleanup, issuer, unwritten); cerr != nil {
 			s.log.Error("Failed to cancel a gateway key that could not be written", "keyID", made.ID, "error", cerr)
 		}
 		return err

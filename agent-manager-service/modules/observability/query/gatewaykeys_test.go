@@ -219,6 +219,27 @@ func TestACancelWhoseKeyFileCannotBeReadFails(t *testing.T) {
 	}
 }
 
+// TestACancelOfAGatewaysKeysRemovesTheReadableOnes: a key file that can't be
+// read doesn't keep the gateway's other keys, and the cancel still fails so it
+// is tried again.
+func TestACancelOfAGatewaysKeysRemovesTheReadableOnes(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file with no permissions")
+	}
+	s, _ := newSigner(t)
+	k := testGatewayKey()
+	signGateway(t, s, k)
+	if err := os.WriteFile(filepath.Join(s.gatewayDir, uuid.NewString()+".json"), []byte("{}"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CancelGatewayKeys(k.OrgID, k.GatewayID, ""); err == nil || n != 1 {
+		t.Errorf("cancel = %d, %v, want the readable key removed and an error", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.gatewayDir, k.ID+".json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the readable key is still there: %v", err)
+	}
+}
+
 // TestGatewayKeysOutliveARestart: a gateway key signed before a restart
 // still verifies after it.
 func TestGatewayKeysOutliveARestart(t *testing.T) {
