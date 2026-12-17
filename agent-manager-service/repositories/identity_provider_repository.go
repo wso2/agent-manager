@@ -263,6 +263,13 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 
 func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id uuid.UUID) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked before it is read, as in Update, so the AgentID settings checked below are the current ones.
+		if err := dbx.LockRow(tx, "identity_providers", "handle", "org_id = ? AND id = ?", ouID, id); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrIdentityProviderNotFound
+			}
+			return err
+		}
 		var idp models.IdentityProvider
 		err := tx.Where("org_id = ? AND id = ?", ouID, id).Take(&idp).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
