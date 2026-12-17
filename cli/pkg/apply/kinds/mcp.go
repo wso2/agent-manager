@@ -41,8 +41,8 @@ func planSpec(want, have map[string]any, resend bool) apply.Change {
 	return apply.Change{Action: apply.Unchanged}
 }
 
-// mcpServerHandler applies McpServer documents. A server is an org-level
-// resource keyed by its handle, so no project is sent.
+// mcpServerHandler applies McpServer documents. A server is keyed by its handle across the organization; its
+// project, if any, is its project-id annotation and is fixed at create.
 type mcpServerHandler struct{ c *amsvc.ClientWithResponses }
 
 // NewMcpServer returns the handler for McpServer documents. The upstream
@@ -62,6 +62,9 @@ func (h *mcpServerHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (
 	}
 	if resp.JSON200 == nil {
 		return apply.Change{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
+	}
+	if err := sameProject(apply.KindMcpServer, d, resp.JSON200.Metadata.Annotations); err != nil {
+		return apply.Change{}, err
 	}
 	have, err := toMap(resp.JSON200.Spec)
 	if err != nil {
@@ -177,16 +180,25 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if resp.JSON200 == nil {
 		return apply.Change{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 	}
-	// The project is fixed at create: checked here, since a file that matches the proxy otherwise is not sent.
-	if have := projectOf(resp.JSON200.Metadata.Annotations); have != d.Project {
-		return apply.Change{}, fmt.Errorf("McpProxy %q is in %s, not %s; a proxy's project can't change, so delete it and apply again",
-			d.Name, levelOf(have), levelOf(d.Project))
+	if err := sameProject(apply.KindMcpProxy, d, resp.JSON200.Metadata.Annotations); err != nil {
+		return apply.Change{}, err
 	}
 	have, err := toMap(resp.JSON200.Spec)
 	if err != nil {
 		return apply.Change{}, err
 	}
 	return planSpec(proxySpec(specOf(d)), proxySpec(have), resend), nil
+}
+
+// sameProject refuses a file that puts an existing resource in another project, or moves it between the
+// organization and a project. The project is fixed at create, and a file whose spec matches is otherwise not sent,
+// so the server would never see the change to refuse it.
+func sameProject(kind string, d apply.Doc, annotations *map[string]string) error {
+	if have := projectOf(annotations); have != d.Project {
+		return fmt.Errorf("%s %q is in %s, not %s; its project can't change, so delete it and apply again",
+			kind, d.Name, levelOf(have), levelOf(d.Project))
+	}
+	return nil
 }
 
 // projectOf is the project a document's annotations name; "" for one at the organization.

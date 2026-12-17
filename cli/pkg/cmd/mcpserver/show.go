@@ -19,7 +19,6 @@ package mcpserver
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 
@@ -193,21 +192,10 @@ func runShow(ctx context.Context, o *Options) error {
 	return nil
 }
 
-// proxiesUsing names the proxies that front the server. A server's proxy is named after it, so that name is read
-// first; a proxy made before that rule has a name of its own, so when there is none by the server's name, every
-// proxy is listed, across projects, and those fronting the server are kept, sorted.
+// proxiesUsing names every proxy that fronts the server, sorted. A server's proxy is named after it, but one made
+// before that rule has a name of its own and may sit beside it, so every proxy is listed, across projects, and
+// those fronting the server are kept.
 func proxiesUsing(ctx context.Context, c *amsvc.ClientWithResponses, name string) ([]string, error) {
-	resp, err := c.GetMCPProxyWithResponse(ctx, name)
-	if err != nil {
-		return nil, clierr.Newf(clierr.Transport, "%v", err)
-	}
-	if resp.JSON200 != nil {
-		if s := resp.JSON200.Spec.McpServer; s != nil && *s == name {
-			return []string{name}, nil
-		}
-	} else if resp.StatusCode() != http.StatusNotFound {
-		return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON500))
-	}
 	out := []string{}
 	limit, all := int32(pageSize), true
 	for offset := int32(0); ; offset += limit {

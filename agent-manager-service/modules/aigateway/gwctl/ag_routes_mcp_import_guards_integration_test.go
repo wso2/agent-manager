@@ -112,6 +112,28 @@ func TestImportedMCPProxyScopesAre403(t *testing.T) {
 	assert.Empty(t, scopes["list"], "a refused scope change changes nothing")
 }
 
+// A gateway owns an imported proxy's issuers as it owns its scopes: an org-level import refuses issuer writes too.
+func TestImportedMCPProxyIssuersAre403(t *testing.T) {
+	a, handle := importedOrgMCP(t)
+	base := "/mcp-proxies/" + handle + "/issuers"
+
+	for _, c := range []struct {
+		name, method, path string
+		body               any
+	}{
+		{"create", http.MethodPost, base, agIssuerDoc("x", map[string]any{"issuer": issuerOne})},
+		{"update", http.MethodPut, base + "/x", agIssuerDoc("x", map[string]any{"issuer": issuerOne})},
+		{"delete", http.MethodDelete, base + "/x", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := expect(t, a.do(c.method, c.path, c.body), http.StatusForbidden)
+			assert.Equal(t, "ARTIFACT_READ_ONLY", body["code"])
+		})
+	}
+	issuers := expect(t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	assert.Empty(t, issuers["list"], "a refused issuer change changes nothing")
+}
+
 func TestImportedMCPProxyDocumentReportsManaged(t *testing.T) {
 	a, handle := importedOrgMCP(t)
 	project, projectHandle := unique("proj"), unique("tools")

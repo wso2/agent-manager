@@ -226,6 +226,34 @@ func TestMcpProxyPlanRefusesAnotherProject(t *testing.T) {
 	}
 }
 
+// A server's project is fixed at create too: a file that moves it is refused at plan, and one that keeps it is
+// unchanged.
+func TestMcpServerPlanRefusesAnotherProject(t *testing.T) {
+	inAlpha := mcpServerBody(mcpServerSpec("***REDACTED***"))
+	inAlpha["metadata"] = map[string]any{"name": "github-server",
+		"annotations": map[string]any{apply.AnnotationProject: "alpha"}}
+	for name, project := range map[string]string{"another project": "beta", "the organization": ""} {
+		t.Run(name, func(t *testing.T) {
+			c, s := newServer(t, map[string]route{mcpSrvGet: {status: 200, body: inAlpha, noProject: true}})
+			d := mcpServerDoc(mcpServerSpec("tok"))
+			d.Project = project
+			_, err := NewMcpServer(c).Plan(context.Background(), d, false)
+			if err == nil || !strings.Contains(err.Error(), `McpServer "github-server" is in project "alpha"`) {
+				t.Fatalf("err = %v", err)
+			}
+			if len(s.writes()) != 0 {
+				t.Errorf("writes = %v", s.writes())
+			}
+		})
+	}
+	c, _ := newServer(t, map[string]route{mcpSrvGet: {status: 200, body: inAlpha, noProject: true}})
+	d := mcpServerDoc(mcpServerSpec("tok"))
+	d.Project = "alpha"
+	if ch, err := NewMcpServer(c).Plan(context.Background(), d, false); err != nil || ch.Action != apply.Unchanged {
+		t.Fatalf("same project: change = %+v, err = %v", ch, err)
+	}
+}
+
 func mkGw(name, status string) map[string]any {
 	return map[string]any{"gatewayId": blueUID, "gatewayName": name, "status": status}
 }

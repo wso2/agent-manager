@@ -72,6 +72,7 @@ func writeIssuerError(w http.ResponseWriter, r *http.Request, op string, err err
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project", err.Error(), gwerr.ErrCodeProjectOwned)
+	case writeArtifactGuardError(w, err):
 	case errors.Is(err, gwerr.ErrMCPProxyNotFound), errors.Is(err, gwerr.ErrMCPProxyIssuerNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy or issuer not found")
 	case errors.Is(err, httpx.ErrConflict):

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,7 +85,7 @@ func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
 	server["metadata"].(map[string]any)["annotations"] = map[string]any{"ai-control-plane.choreolabs.com/project-id": "shop"}
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, server},
-		"GET /mcp-proxies/github": {200, proxyDoc("github", "github")},
+		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("github", "github")}}},
 	}
 	out, _, err := run(t, routes, false, runShow)
 	if err != nil {
@@ -110,7 +111,7 @@ func TestShowNamesProxiesAndHidesSecret(t *testing.T) {
 func TestShowJSON(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies/github": {200, proxyDoc("github", "github")},
+		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("github", "github")}}},
 	}
 	out, _, err := run(t, routes, true, runShow)
 	if err != nil {
@@ -129,7 +130,6 @@ func TestShowJSON(t *testing.T) {
 func TestShowWithoutProxy(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies/github": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}},
 		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("other", "slack")}}},
 	}
 	out, _, err := run(t, routes, false, runShow)
@@ -138,23 +138,42 @@ func TestShowWithoutProxy(t *testing.T) {
 	}
 }
 
-// A proxy made before proxies were named after their server has a name of its own: it is found by listing.
-func TestShowFindsALegacyProxyByListing(t *testing.T) {
-	routes := map[string]stubResp{
-		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies/github": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}},
-		"GET /mcp-proxies":        {200, map[string]any{"list": []any{proxyDoc("beta", "github"), proxyDoc("other", "slack")}}},
-	}
-	out, _, err := run(t, routes, false, runShow)
-	if err != nil || !strings.Contains(out, "proxy:          beta") {
-		t.Fatalf("err=%v out=%q", err, out)
+// A proxy made before proxies were named after their server has a name of its own: it is found by listing, also
+// beside the proxy that has the server's name.
+func TestShowFindsLegacyProxiesByListing(t *testing.T) {
+	for name, list := range map[string][]any{
+		"alone":                    {proxyDoc("beta", "github"), proxyDoc("other", "slack")},
+		"beside the server's name": {proxyDoc("github", "github"), proxyDoc("beta", "github"), proxyDoc("other", "slack")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			routes := map[string]stubResp{
+				"GET /mcp-servers/github": {200, serverDoc("github")},
+				"GET /mcp-proxies":        {200, map[string]any{"list": list}},
+			}
+			out, _, err := run(t, routes, true, runShow)
+			var env struct {
+				Data struct {
+					UsedBy []string `json:"usedBy"`
+				} `json:"data"`
+			}
+			if err != nil || json.Unmarshal([]byte(out), &env) != nil {
+				t.Fatalf("err=%v out=%s", err, out)
+			}
+			want := []string{"beta"}
+			if len(list) == 3 {
+				want = []string{"beta", "github"}
+			}
+			if !reflect.DeepEqual(env.Data.UsedBy, want) {
+				t.Errorf("usedBy = %v, want %v", env.Data.UsedBy, want)
+			}
+		})
 	}
 }
 
 func TestShowGatewayOffStillShowsServer(t *testing.T) {
 	routes := map[string]stubResp{
 		"GET /mcp-servers/github": {200, serverDoc("github")},
-		"GET /mcp-proxies/github": {501, map[string]any{"code": "module_disabled", "message": "off"}},
+		"GET /mcp-proxies":        {501, map[string]any{"code": "module_disabled", "message": "off"}},
 	}
 	out, errOut, err := run(t, routes, false, runShow)
 	if err != nil || !strings.Contains(out, "GitHub MCP") || !strings.Contains(errOut, "AI Gateway is disabled") {

@@ -6797,10 +6797,11 @@ paths:
       summary: Delete MCP proxy
       description: >-
         Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
-        gateways. A proxy that fronts an MCP server and is named after it is deleted with its server
-        and can't be deleted on its own. A proxy created before that rule (named differently from its
-        server, or with more than one endpoint), one whose server is gone, and one a gateway created
-        are deleted on their own. A proxy published from a project's agent is deleted once that agent is gone,
+        gateways. A proxy that fronts an MCP server, is named after it and has one endpoint is deleted
+        with its server and can't be deleted on its own (409 MCP_SERVER_OWNED). Every other proxy of a
+        server is deleted on its own: one created before that rule (named differently from its server,
+        or with more than one endpoint, whatever its name), one whose server is gone, and one a gateway
+        created. A proxy published from a project's agent is deleted once that agent is gone,
         whether or not its project still exists. A project can't be deleted while it has MCP proxies.
       operationId: deleteMCPProxy
       responses:
@@ -6827,7 +6828,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings, fronts an MCP server it is named after (MCP_SERVER_OWNED; delete the server instead), was published from an agent that still exists, or was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
+          description: MCP proxy has agent mappings, fronts an MCP server it is named after with one endpoint (MCP_SERVER_OWNED; delete the server instead; a proxy with more than one endpoint, one whose server is gone and one a gateway created are not refused for this), was published from an agent that still exists, or was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -7072,6 +7073,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The issuer is already configured on the proxy, the proxy belongs to a project, agents that use the platform identity are connected to the proxy, or an agent connected while saving (retry)
           content:
@@ -7159,6 +7166,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The proxy belongs to a project
           content:
@@ -7187,6 +7200,12 @@ paths:
           description: Issuer removed
         "404":
           description: MCP proxy or issuer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -17732,8 +17751,10 @@ components:
             proxy created before that rule keeps its own name. The proxy lives where
             its server does: a project proxy needs a server of the same project, and an org proxy an org
             server. It can't change after create. A change to the server redeploys the proxy wherever it is
-            placed; deleting the server deletes the proxy, which can't be deleted on its own unless it was
-            created before proxies were named after their server.
+            placed; deleting the server deletes the proxy. The proxy can't be deleted on its own while it
+            is named after its server and has one endpoint; a proxy named differently from its server or with
+            more than one endpoint (created before these rules), one whose server is gone and one a gateway
+            created can.
           example: github
         upstream:
           $ref: "#/components/schemas/McpServerUpstream"

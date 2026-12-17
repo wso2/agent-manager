@@ -111,20 +111,22 @@ func (s *MCPProxyService) imported(ctx context.Context, orgUUID string, proxyID 
 	return s.guard.Imported(ctx, orgUUID, proxyID)
 }
 
-// RequireIssuersEditable refuses (gwerr.ErrMCPProxyProjectOwned) issuer writes to a project proxy a gateway
-// created: the gateway owns its settings, as it owned every project proxy before users could make them.
+// RequireIssuersEditable refuses issuer writes to a proxy a gateway created and still manages, at either level:
+// the gateway owns its settings, as it does a scope's. A project proxy keeps the refusal it always had
+// (gwerr.ErrMCPProxyProjectOwned), from when a gateway owned every project proxy; an org proxy is read-only
+// (gwerr.ErrArtifactReadOnly) until it is detached.
 func (s *MCPProxyService) RequireIssuersEditable(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
-	if proxy.ProjectUUID == nil {
-		return nil
-	}
 	imported, err := s.imported(ctx, orgUUID, proxy.UUID)
 	if err != nil {
 		return err
 	}
-	if imported {
+	if !imported {
+		return nil
+	}
+	if proxy.ProjectUUID != nil {
 		return gwerr.ErrMCPProxyProjectOwned
 	}
-	return nil
+	return gwerr.ErrArtifactReadOnly
 }
 
 // importMarks are the marks of the proxies that a gateway created and still manages, found with one lookup.
