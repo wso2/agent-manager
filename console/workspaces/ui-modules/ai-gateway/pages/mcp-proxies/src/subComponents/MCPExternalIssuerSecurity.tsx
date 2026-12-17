@@ -157,7 +157,14 @@ export function MCPExternalIssuerSecurity({
     update = useUpdateMCPProxyIssuer(),
     remove = useDeleteMCPProxyIssuer();
   const baseline = useRef<MCPProxyIssuerDocument[] | null>(null);
+  // A write was stored but the gateway deployment failed or could not be confirmed. It outlives
+  // Discard, which reloads the draft but confirms nothing about the gateway; only a write that
+  // re-applies the deployment clears it.
   const deploymentPending = useRef(false);
+  const [deploymentNote, setDeploymentNote] = useState("");
+  const deploymentNoteText = useRef("");
+  // Set when this save's own write left the deployment unapplied or unconfirmed.
+  const deploymentFlagged = useRef(false);
   const externalAuthMode = useRef(false);
   const [saved, setSaved] = useState<MCPProxyIssuerDocument[] | null>(null);
   const [draft, setDraft] = useState<Draft>(() => seed([], legacyAvailable));
@@ -188,7 +195,7 @@ export function MCPExternalIssuerSecurity({
               toolKey(visibleRules(rulesOf(d.spec.issuer!))),
         ))) ||
     pending;
-  const dirty = !!changed;
+  const dirty = !!changed || deploymentNote !== "";
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -208,7 +215,6 @@ export function MCPExternalIssuerSecurity({
     [controllerRef, onDirtyChange],
   );
   const adopt = (docs: MCPProxyIssuerDocument[], externalConfigured = false) => {
-    deploymentPending.current = false;
     externalAuthMode.current = externalConfigured || docs.length > 0;
     baseline.current = structuredClone(docs);
     setSaved(structuredClone(docs));
@@ -285,6 +291,17 @@ export function MCPExternalIssuerSecurity({
         "Issuer settings changed on the server. Discard and reload before saving.",
       );
   };
+  const flagDeployment = (confirmedFailure: boolean) => {
+    deploymentPending.current = true;
+    deploymentFlagged.current = true;
+    deploymentNoteText.current =
+      (confirmedFailure
+        ? "Issuer settings were saved, but gateway deployment failed."
+        : "Issuer settings were saved, but gateway deployment could not be confirmed.") +
+      " Save again to re-apply it, or redeploy the proxy.";
+    setDeploymentNote(deploymentNoteText.current);
+  };
+  const errorCode = (error: unknown) => (error as { body?: { code?: string } })?.body?.code;
   const reconcileCommitted = async (
     previous: MCPProxyIssuerDocument[],
     target: MCPProxyIssuerDocument | null,
@@ -319,8 +336,6 @@ export function MCPExternalIssuerSecurity({
     }
   };
   const save = async () => {
-    if (deploymentPending.current)
-      throw new Error("Issuer settings were saved, but gateway deployment failed. Redeploy the proxy, then Discard to reload before saving again.");
     if (lock.current || !canWrite || disabled)
       throw new Error("Security is not editable.");
     if (saved === null || list.error || (!draft.thunder && loadError))
@@ -330,11 +345,21 @@ export function MCPExternalIssuerSecurity({
     setFailure("");
     setPending(true);
     const done: string[] = [];
+    // A saved-but-not-applied write left the gateway behind: this save must re-apply it, and
+    // every write below re-emits the whole proxy.
+    const redeployNeeded = deploymentPending.current;
+    deploymentFlagged.current = false;
+    let reapplied = false;
     try {
       if (draft.thunder) {
         if (saved.length || draft.issuers.length || !legacyAvailable)
           throw new Error("Thunder cannot be combined with external issuers.");
         expected(await refresh());
+        // Another client may have turned on issuer authorization while this edit was open.
+        if (externalAuthMode.current)
+          throw new Error(
+            "Issuer authorization was configured meanwhile. Discard and reload before saving.",
+          );
         return;
       }
       const [providerResult, proxyResult] = await Promise.all([
@@ -398,6 +423,40 @@ export function MCPExternalIssuerSecurity({
       )
         throw new Error("Check the audience and claim requirements.");
       expected(await refresh());
+      const removeDropped = async () => {
+        for (const old of [...(baseline.current ?? [])])
+          if (!draft.issuers.includes(old.spec.issuer!)) {
+            const fresh = await refresh();
+            expected(fresh);
+            const current = fresh.find((d) => d.metadata.name === old.metadata.name);
+            if (!current?.status?.revision)
+              throw new Error("The issuer revision is unavailable. Reload before saving.");
+            try {
+              await remove.mutateAsync({
+                params: { ...params, issuerId: old.metadata.name },
+                revision: current.status.revision,
+              });
+            } catch (error) {
+              const code = errorCode(error);
+              if (await reconcileCommitted(fresh, old)) {
+                done.push(old.spec.issuer!);
+                if (code !== "MCP_PROXY_ISSUER_SAVED")
+                  flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+              } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+              throw error;
+            }
+            reapplied = true;
+            baseline.current = fresh.filter(
+              (d) => d.metadata.name !== old.metadata.name,
+            );
+            setSaved(structuredClone(baseline.current));
+            done.push(old.spec.issuer!);
+          }
+      };
+      // With different saved audiences the service refuses to update the issuer that stays while
+      // the other still has its own audience, so the removal goes first.
+      const removedFirst = audienceDiffers && saved.length > draft.issuers.length;
+      if (removedFirst) await removeDropped();
       for (const issuer of draft.issuers) {
         const fresh = await refresh();
         expected(fresh);
@@ -440,11 +499,17 @@ export function MCPExternalIssuerSecurity({
               })
             : await create.mutateAsync({ params, body });
         } catch (error) {
-          if ((error as { body?: { code?: string } })?.body?.code === "MCP_PROXY_ISSUER_NOT_APPLIED")
-            deploymentPending.current = true;
-          else if (await reconcileCommitted(fresh, previous ?? null, spec)) done.push(issuer);
+          const code = errorCode(error);
+          // Either way the write is stored: adopt it, so the next Save starts from what is saved.
+          if (await reconcileCommitted(fresh, previous ?? null, spec)) {
+            done.push(issuer);
+            // A lost response says nothing about the deployment, unless the server said it applied.
+            if (code !== "MCP_PROXY_ISSUER_SAVED")
+              flagDeployment(code === "MCP_PROXY_ISSUER_NOT_APPLIED");
+          } else if (code === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
           throw error;
         }
+        reapplied = true;
         baseline.current = previous
           ? fresh.map((d) =>
               d.metadata.name === previous.metadata.name ? result : d,
@@ -453,35 +518,45 @@ export function MCPExternalIssuerSecurity({
         setSaved(structuredClone(baseline.current));
         done.push(issuer);
       }
-      for (const old of [...(baseline.current ?? [])])
-        if (!draft.issuers.includes(old.spec.issuer!)) {
-          const fresh = await refresh();
-          expected(fresh);
-          const current = fresh.find((d) => d.metadata.name === old.metadata.name);
-          if (!current?.status?.revision)
-            throw new Error("The issuer revision is unavailable. Reload before saving.");
-          try {
-            await remove.mutateAsync({
-              params: { ...params, issuerId: old.metadata.name },
-              revision: current.status.revision,
-            });
-          } catch (error) {
-            if ((error as { body?: { code?: string } })?.body?.code === "MCP_PROXY_ISSUER_NOT_APPLIED")
-              deploymentPending.current = true;
-            else if (await reconcileCommitted(fresh, old)) done.push(old.spec.issuer!);
-            throw error;
-          }
-          baseline.current = fresh.filter(
-            (d) => d.metadata.name !== old.metadata.name,
+      if (!removedFirst) await removeDropped();
+      // Nothing above wrote, so nothing re-emitted the proxy: send the first issuer unchanged,
+      // which the service saves and re-applies like any update.
+      if (redeployNeeded && !reapplied) {
+        const fresh = await refresh();
+        expected(fresh);
+        const first = fresh.find((d) => draft.issuers.includes(d.spec.issuer!)) ?? fresh[0];
+        if (!first?.status?.revision)
+          throw new Error("The issuer revision is unavailable. Reload before saving.");
+        try {
+          const result = await update.mutateAsync({
+            params: { ...params, issuerId: first.metadata.name },
+            body: { ...first, status: undefined },
+            revision: first.status.revision,
+          });
+          baseline.current = fresh.map((d) =>
+            d.metadata.name === first.metadata.name ? result : d,
           );
           setSaved(structuredClone(baseline.current));
-          done.push(old.spec.issuer!);
+          reapplied = true;
+        } catch (error) {
+          if (errorCode(error) === "MCP_PROXY_ISSUER_NOT_APPLIED") flagDeployment(true);
+          throw error;
         }
+      }
+      if (reapplied) {
+        deploymentPending.current = false;
+        setDeploymentNote("");
+      }
       expected(await refresh());
     } catch (error) {
-      const message = deploymentPending.current
-        ? "Issuer settings were saved, but gateway deployment failed. Redeploy the proxy, then Discard to reload before saving again."
-        : (extractServerErrorMessage(error) ?? "Could not save issuer settings.");
+      // The deployment note when this save's write caused it; otherwise the real error, with the
+      // note after it while an earlier deployment is still unresolved.
+      const reason = extractServerErrorMessage(error) ?? "Could not save issuer settings.";
+      const message = deploymentFlagged.current
+        ? deploymentNoteText.current
+        : deploymentPending.current
+          ? `${reason} ${deploymentNoteText.current}`
+          : reason;
       const detail = done.length
         ? `Partial save: ${done.join(", ")} saved. Remaining changes are kept. ${message}`
         : message;
@@ -684,6 +759,9 @@ export function MCPExternalIssuerSecurity({
         )}
       </Stack>
       {errors.tools && <Alert severity="error">{errors.tools}</Alert>}
+      {deploymentNote && !failure.includes(deploymentNote) && (
+        <Alert severity="warning">{deploymentNote}</Alert>
+      )}
       {failure && <Alert severity="error">{failure}</Alert>}
       {testing && draft.issuers.includes(testing) && (
         <MCPTokenTestDrawer

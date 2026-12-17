@@ -136,6 +136,7 @@ function Harness({
       <button
         onClick={() =>
           void (async () => {
+            setFailure("");
             try {
               await controller.current!.save();
               await h.endpoint();
@@ -531,6 +532,22 @@ describe("unified OAuth draft", () => {
     expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeDisabled();
   });
+  it("saves a Thunder edit while issuer authorization is still off", async () => {
+    render(<Harness legacy />);
+    expect(await screen.findByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeChecked();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("refuses a Thunder edit once issuer authorization was configured meanwhile", async () => {
+    render(<Harness legacy />);
+    expect(await screen.findByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeChecked();
+    // Another client added and removed the last issuer: the list is empty but the mode changed.
+    h.list.data.externalAuthConfigured = true;
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("configured meanwhile");
+    expect(h.endpoint).not.toHaveBeenCalled();
+  });
   it("keeps external authorization after the last issuer was removed through the API", async () => {
     h.list.data.externalAuthConfigured = true;
     render(<Harness legacy />);
@@ -579,10 +596,14 @@ describe("unified OAuth draft", () => {
     await screen.findByRole("checkbox", { name: "Corp" });
     addClaim("scope", "read");
     click("Save");
-    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("could not be confirmed");
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
-    expect(h.update).toHaveBeenCalledOnce();
+    // The stored rules are not written again; one unchanged update re-applies the deployment.
+    expect(h.update).toHaveBeenCalledTimes(2);
+    expect(h.update.mock.calls[1][0].body.spec).toEqual(h.update.mock.calls[0][0].body.spec);
+    expect(screen.getByTestId("result")).toHaveTextContent("");
+    expect(screen.queryByText(/could not be confirmed/)).not.toBeInTheDocument();
   });
   it("reconciles a delete that committed before the response failed", async () => {
     h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
@@ -599,6 +620,9 @@ describe("unified OAuth draft", () => {
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
     expect(h.remove).toHaveBeenCalledOnce();
+    // The removal is not repeated; one unchanged update of the issuer that stays re-applies it.
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(h.update.mock.calls[0][0].params.issuerId).toBe("corp");
   });
   it("rejects an unrelated edit after an update response is lost", async () => {
     h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
@@ -647,9 +671,83 @@ describe("unified OAuth draft", () => {
     click("Save");
     expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
     click("Save");
-    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"));
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    // The stored issuer is not created again; one unchanged update re-applies the deployment.
     expect(h.create).toHaveBeenCalledOnce();
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
+  });
+  it("keeps a failed deployment visible after Discard and re-applies it on Save", async () => {
+    const normal = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    click("Discard");
+    // Discard reloads the settings but confirms nothing about the gateway.
+    await waitFor(() => expect(h.list.refetch).toHaveBeenCalled());
+    // The harness result line still holds the first failure, so several elements carry it.
+    expect(
+      screen.getAllByText(/Issuer settings were saved, but gateway deployment failed/).length,
+    ).toBeGreaterThan(0);
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/gateway deployment failed/)).not.toBeInTheDocument();
+  });
+  it("keeps the deployment unresolved while the re-apply also fails", async () => {
+    const create = h.create.getMockImplementation()!;
+    h.create.mockImplementationOnce(async (request) => {
+      await create(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    h.update.mockImplementationOnce(async () => {
+      throw { body: { code: "MCP_PROXY_ISSUER_NOT_APPLIED" } };
+    });
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
+    click("Save");
+    await waitFor(() =>
+      expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"),
+    );
     expect(h.endpoint).not.toHaveBeenCalled();
+  });
+  it("does not repeat a write the server reported saved and applied", async () => {
+    h.list.data.list = [doc()];
+    const normal = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(async (request) => {
+      await normal(request);
+      throw { body: { code: "MCP_PROXY_ISSUER_SAVED" } };
+    });
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    addClaim("scope", "read");
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    expect(screen.queryByText(/could not be confirmed/)).not.toBeInTheDocument();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledOnce();
+  });
+  it("removes a conflicting issuer before updating the one that stays", async () => {
+    h.list.data.list = [
+      doc("corp", "https://corp.example.com", "api://A"),
+      doc("partner", "https://partner.example.com", "api://B"),
+    ];
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Partner" }));
+    addClaim("scope", "read");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.remove).toHaveBeenCalledOnce();
+    expect(h.update).toHaveBeenCalledOnce();
+    expect(h.remove.mock.invocationCallOrder[0]).toBeLessThan(h.update.mock.invocationCallOrder[0]);
   });
   it("keeps a failed deployment visible after deleting an issuer", async () => {
     h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
@@ -663,9 +761,10 @@ describe("unified OAuth draft", () => {
     click("Save");
     expect(await screen.findByTestId("result")).toHaveTextContent("gateway deployment failed");
     click("Save");
-    await waitFor(() => expect(screen.getByTestId("result")).toHaveTextContent("gateway deployment failed"));
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    // The removal is not repeated; the issuer that stays gets one unchanged update to re-apply it.
     expect(h.remove).toHaveBeenCalledOnce();
-    expect(h.endpoint).not.toHaveBeenCalled();
+    expect(h.update).toHaveBeenCalledOnce();
   });
   it("retries after an audience change and issuer creation both committed", async () => {
     h.list.data.list = [doc("corp", "https://corp.example.com", "api://old")];
@@ -681,7 +780,8 @@ describe("unified OAuth draft", () => {
     expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
     click("Save");
     await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
-    expect(h.update).toHaveBeenCalledOnce();
+    // The audience write and the create are not repeated; one unchanged update re-applies it.
+    expect(h.update).toHaveBeenCalledTimes(2);
     expect(h.create).toHaveBeenCalledOnce();
   });
 });
