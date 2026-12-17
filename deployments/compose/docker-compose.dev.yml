@@ -27,8 +27,9 @@ services:
       - /app/tmp
       - /app/.bin
     environment:
-      # Lets the bundled ThunderID (plain http on the Docker network) be
-      # registered as an identity provider; amp.yaml reads these.
+      # Lets an identity provider on the Docker network over plain http, such
+      # as docker-compose.thunder.yml's ThunderID, be registered; amp.yaml
+      # reads these.
       STACK_IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS: "true"
       STACK_IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS: "true"
     healthcheck:

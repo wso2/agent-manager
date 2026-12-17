@@ -20,8 +20,7 @@
 # key.
 #
 # What Compose runs (the optional modules in COMPOSE_PROFILES, and the bundled
-# gateway and ClickHouse), images, host ports and ThunderID's own settings are
-# in .env (optional); the observability data plane's settings are in
+# gateway and ClickHouse), images and host ports are in .env (optional); the observability data plane's settings are in
 # observability.yaml. What amp-api needs of .env, docker-compose.yml passes as
 # STACK_* variables, read below as ${env:STACK_...:-default}.
 # server.public_url repeats AMP_API_PORT: change them together.
@@ -61,26 +60,18 @@ db:
 
 auth:
   # How operators sign in to the console: file (accounts below, the API
-  # issues tokens) or idp (ThunderID, or the identity provider idp.issuer
-  # names; see the README). ThunderID runs either way.
+  # issues tokens) or idp (the identity provider idp.issuer names; see the
+  # README).
   mode: file
 
 # idp:
 #   issuer: https://idp.example.com
 #   audience: amp
 
-thunder:
-  # ThunderID as browsers see it, and the issuer of its tokens:
-  # THUNDER_PUBLIC_URL in .env (default http://THUNDER_HOST:THUNDER_PORT), the
-  # URL ThunderID and the gateway use too.
-  base_url: ${env:STACK_THUNDER_PUBLIC_URL:-http://thunder.amp.localhost:8080}
-  # Where amp-api dials it: the thunder service on THUNDER_PORT.
-  resolve_to_host: ${env:STACK_THUNDER_DIAL:-thunder:8080}
-
 amp:
   # The console admin signs in as admin / admin unless you set these before
-  # the first start. A changed username applies to file sign-in only; the
-  # bundled ThunderID's admin stays "admin".
+  # the first start. A changed username applies to file sign-in only;
+  # ThunderID's admin (docker-compose.thunder.yml) stays "admin".
   #admin_username: admin
   #admin_password: admin
   # Console users besides admin: name:password[:admin], comma-separated.
@@ -99,7 +90,7 @@ events:
 
 identity:
   # Identity provider endpoints must be https on a public address. The dev
-  # overlay (docker-compose.dev.yml) allows the bundled ThunderID's.
+  # overlay (docker-compose.dev.yml) allows one on the Docker network.
   provider_allow_private_endpoints: ${env:STACK_IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS:-false}
   provider_allow_http_endpoints: ${env:STACK_IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS:-false}
 
