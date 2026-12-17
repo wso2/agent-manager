@@ -27,7 +27,11 @@ export default defineConfig({
     coverage,
     globals: true,
     environment: 'jsdom',
-    setupFiles: ['./setupTests.tsx', '../../../vitest.jsdom-storage.ts'],
+    setupFiles: [
+      './setupTests.tsx',
+      '../../../vitest.jsdom-storage.ts',
+      '../../../vitest.yield-between-tests.ts',
+    ],
     // First renders can pass Vitest's 5 s default on a loaded runner.
     testTimeout: 30_000,
     server: {
