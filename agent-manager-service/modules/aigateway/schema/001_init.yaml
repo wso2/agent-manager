@@ -721,3 +721,17 @@ tables:
     unique: [[mcp_proxy_issuer_id, tool_name, tool_name_length]]
     foreign_keys:
       - {columns: [org_id, mcp_proxy_issuer_id], references: mod_ai_gateway_mcp_proxy_issuers, ref_columns: [org_id, id], on_delete: cascade}
+
+  # An additional core LLM provider a multi-provider proxy routes to, besides its primary provider_id. The
+  # provider's delete hook refuses while a proxy names it here, as it does for the primary.
+  - name: mod_ai_gateway_llm_proxy_providers
+    columns:
+      - {name: org_id, type: id}
+      - {name: proxy_id, type: id}
+      - {name: provider_id, type: id}
+      - {name: key_name, type: text, size: 255, nullable: true}
+      - {name: releasing, type: bool}
+    primary_key: [proxy_id, provider_id]
+    indexes: [[provider_id]]
+    foreign_keys:
+      - {columns: [org_id, proxy_id], references: mod_ai_gateway_llm_proxies, ref_columns: [org_id, id], on_delete: cascade}
