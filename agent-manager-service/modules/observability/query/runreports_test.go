@@ -42,7 +42,7 @@ type ampAPI struct {
 	got     []obsproto.RunReport
 }
 
-func (a *ampAPI) send(id, kind string, body any) error {
+func (a *ampAPI) send(_ context.Context, id, kind string, body any) error {
 	if a.away {
 		return errNotConnected
 	}
