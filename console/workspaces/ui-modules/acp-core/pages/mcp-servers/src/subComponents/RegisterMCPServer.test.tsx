@@ -205,6 +205,23 @@ describe("RegisterMCPServer", () => {
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
 
+  it("aborts a fetch when its URL changes, and when the page is left", () => {
+    hoisted.fetchInfo.mutateAsync.mockReturnValue(new Promise(() => undefined));
+    const { unmount } = renderPage();
+    const fetchFrom = (url: string) => {
+      fireEvent.change(screen.getByLabelText("MCP server URL"), { target: { value: url } });
+      fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+      return hoisted.fetchInfo.mutateAsync.mock.lastCall?.[0].signal as AbortSignal;
+    };
+    const first = fetchFrom("https://a.example.com/mcp");
+    expect(first.aborted).toBe(false);
+    const second = fetchFrom("https://b.example.com/mcp");
+    expect(first.aborted).toBe(true);
+    expect(second.aborted).toBe(false);
+    unmount();
+    expect(second.aborted).toBe(true);
+  });
+
   it("shows why the fetch failed", async () => {
     hoisted.fetchInfo.mutateAsync.mockRejectedValue({ message: "the MCP server refused the credential" });
     renderPage();

@@ -420,6 +420,11 @@ export function ViewMCPProxy() {
         );
       }
       const current = refreshed.data;
+      // The undeploy confirmation outlives this page: confirmed after moving on to another
+      // proxy, it would read that one here and write it over this one.
+      if (current.id !== proxy.id) {
+        throw new Error("Another MCP proxy is open now. Your changes have not been saved.");
+      }
       const originalEndpoint =
         draftEndpointRef.current ??
         proxy.endpoints?.find((e) => e.id === selectedEndpointId);

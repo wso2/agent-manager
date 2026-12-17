@@ -188,12 +188,10 @@ describe("AgentMap", () => {
   });
 });
 
-describe("AgentMapSkeleton", () => {
-  it("is announced as loading the agent map", async () => {
-    const { AgentMapSkeleton } = await import("./AgentMapSkeleton");
-    render(<AgentMapSkeleton />);
-    const card = screen.getByLabelText("Loading the agent map");
-    expect(card).toHaveAttribute("aria-busy", "true");
-    expect(card.querySelectorAll(".MuiSkeleton-root").length).toBeGreaterThan(5);
+describe("AgentMapLoading", () => {
+  it("shows a labelled spinner in place of the map", async () => {
+    const { AgentMapLoading } = await import("./AgentMapLoading");
+    render(<AgentMapLoading />);
+    expect(screen.getByRole("progressbar", { name: "Loading the agent map" })).toBeInTheDocument();
   });
 });

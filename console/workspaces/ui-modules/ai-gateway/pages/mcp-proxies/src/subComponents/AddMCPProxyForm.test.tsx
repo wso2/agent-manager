@@ -112,6 +112,7 @@ describe("AddMCPProxyForm", () => {
     expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith({
       params: { orgName: "acme" },
       body: { url: URL, auth },
+      signal: expect.any(AbortSignal),
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFetchMCPServerInfo } from "@agent-management-platform/api-client";
 import type { MCPServerInfoFetchResponse, UpstreamAuth } from "@agent-management-platform/types";
 import { getErrorMessage } from "../../utils/errorHelpers";
@@ -46,31 +46,36 @@ export function useMCPServerConnection(
 
   const upstream = useMemo(() => ({ url: url.trim(), ...(auth ? { auth } : {}) }), [url, auth]);
 
-  // Counts the fetches and the changes to what they send, so a fetch that either supersedes
-  // can't land afterwards: its info may be for another URL or credential.
-  const generation = useRef(0);
+  // The latest fetch. A newer one, a change to what it sends, or leaving the page aborts it:
+  // its info may be for another URL or credential, and the API lets a user run only a few at
+  // once, so one left running could have the next refused.
+  const probe = useRef<AbortController | null>(null);
+  useEffect(() => () => probe.current?.abort(), []);
 
   // A change to where or how the server is reached makes the fetched info stale.
   const change = (set: (value: string) => void) => (value: string) => {
-    generation.current += 1;
+    probe.current?.abort();
     set(value);
     setInfo(null);
     setFetchError(null);
   };
 
   const fetchFrom = async (target: string, sendAuth: boolean) => {
-    const current = ++generation.current;
+    probe.current?.abort();
+    const controller = new AbortController();
+    probe.current = controller;
     setFetchError(null);
     try {
       const result = await mutateAsync({
         params: { orgName: orgId },
         body: { url: target.trim(), ...(sendAuth && auth ? { auth } : {}) },
+        signal: controller.signal,
       });
-      if (current !== generation.current) return;
+      if (controller.signal.aborted) return;
       setInfo(result);
       onFetched?.(result);
     } catch (error) {
-      if (current !== generation.current) return;
+      if (controller.signal.aborted) return;
       setInfo(null);
       setFetchError(getErrorMessage(error));
     }

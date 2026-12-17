@@ -478,6 +478,18 @@ describe("ViewMCPProxy", () => {
     );
     expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
   });
+  it("refuses to save another proxy, open by the time a change is confirmed, over this one", async () => {
+    renderPage("?tab=security");
+    await screen.findByRole("button", { name: "edit security" });
+    const onUpdate = hoisted.securityProps.slice(-1)[0].onUpdate as (
+      fields: unknown,
+    ) => Promise<unknown>;
+    // The same endpoint settings, so only the id tells them apart.
+    hoisted.refetch.mockResolvedValue({ data: { ...proxy, id: "jira" }, error: null });
+    await expect(onUpdate({ gateways: [] })).rejects.toThrow("Another MCP proxy is open now");
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
+  });
+
   it("keeps the dirty draft baseline across background refreshes", async () => {
     renderPage("?tab=security");
     fireEvent.click(

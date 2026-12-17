@@ -124,6 +124,28 @@ describe('TextInput', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['without a counter', {}],
+    ['with a counter', { maxLength: 20 }],
+  ])('keeps the helper text beside a failed copy, %s', async (_label, props) => {
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderWithProviders(
+      <TextInput label="Key" value="abc" copyable error helperText="Not valid" onChange={() => {}} {...props} />,
+    );
+    const copy = async () => {
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      });
+    };
+    await copy();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't copy");
+    expect(screen.getByText(/Not valid/)).toBeInTheDocument();
+    await copy();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Not valid')).toBeInTheDocument();
+  });
+
   it('offers no copy button for an empty value', () => {
     renderWithProviders(<TextInput label="Key" value="" copyable onChange={() => {}} />);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();

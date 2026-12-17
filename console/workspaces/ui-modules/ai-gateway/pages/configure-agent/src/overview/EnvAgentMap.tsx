@@ -31,7 +31,7 @@ import { useResourceAccess } from "@agent-management-platform/feature-management
 import { Alert, Stack } from "@wso2/oxygen-ui";
 import {
   AgentMap,
-  AgentMapSkeleton,
+  AgentMapLoading,
   NESTED_CARD_SX,
   useAgentOverviewActions,
   type AgentMapResource,
@@ -212,7 +212,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   ].filter(Boolean);
 
   if (modelsLoading || mcpLoading || cardLoading) {
-    return <AgentMapSkeleton height={MAP_HEIGHT} fill sx={NESTED_CARD_SX} />;
+    return <AgentMapLoading height={MAP_HEIGHT} fill sx={NESTED_CARD_SX} />;
   }
 
   return (
