@@ -199,7 +199,7 @@ value to set.
 {{- end -}}
 {{- $providers := 0 -}}
 {{- range $issuers -}}
-{{- if regexMatch `^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
+{{- if regexMatch `(?i)^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
 {{- end -}}
 {{- if get $set "query.key-manager-jwks-url" -}}
 {{- if has "amp-file-auth" $issuers -}}
@@ -207,6 +207,8 @@ value to set.
 {{- end -}}
 {{- else if and (eq $providers 0) (not (or (get $set "query.keys-url") (get $set "query.core-host"))) -}}
 {{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, http://amp.amp.svc:8080/auth/external/jwks.json in the cluster or <public URL>/auth/external/jwks.json. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
+{{- else if and (gt $providers 0) (gt (len $issuers) 1) -}}
+{{- fail "config.query.key-manager-issuer names an identity provider and other issuers: set config.query.key-manager-jwks-url to the keys address they share." -}}
 {{- end -}}
 {{- range $c := list "query" "collector" -}}
 {{- $ing := (index $.Values $c).ingress -}}

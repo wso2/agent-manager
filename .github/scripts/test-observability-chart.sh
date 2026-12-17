@@ -212,6 +212,10 @@ refuses "an issuer that is no URL, with no keys" config.query.keys-url -f "$defa
 	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp'
 refuses "a keys address with file sign-in's issuer" config.query.key-manager-issuer -f "$defaults" \
 	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys'
+refuses "an identity provider beside other issuers, with no keys address" config.query.key-manager-jwks-url -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\,amp-file-auth'
+check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=HTTPS://idp.example.com' >/dev/null
 
 echo "== observability chart: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -865,39 +865,44 @@ logs_have_secret() {
   if ! "$@" > "$DIR/logs" 2>&1; then unread="$unread $name"; return; fi
   if grep -qF -f "$DIR/secrets" "$DIR/logs"; then leaks="$leaks $name"; fi
 }
+# FILE's lines that are not blank.
+nonblank() { sed '/^[[:space:]]*$/d' "$1" | wc -l | tr -d ' '; }
+# Each source's secrets, in a file of its own: emptied when the source fails.
 if [ "$KUBERNETES" = no ]; then
-  {
-    in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done'
-    in_volumes_of "$QUERY_C" cat /amp/credential/observability-query
-    cat "$DIR/tokens"
-    echo
-  } | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
-  check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
-  leaks="" unread=""
-  for c in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); do
-    name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
-    logs_have_secret docker logs "$c"
-  done
+  in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done' > "$DIR/passwords" ||
+    : > "$DIR/passwords"
+  in_volumes_of "$QUERY_C" cat /amp/credential/observability-query > "$DIR/credential" || : > "$DIR/credential"
 else
-  {
-    kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=amp-observability -o json |
-      jq -r '.items[].data // {} | to_entries[] | select(.key | endswith("-password")) | .value | @base64d'
-    kubectl -n "$KUBE_OBS" exec "$(kubectl -n "$KUBE_OBS" get pods -o name \
-      -l app.kubernetes.io/name=amp-observability,app.kubernetes.io/component=query | head -1)" -- cat /amp/credential/credential
-    echo
-    cat "$DIR/tokens"
-    echo
-  } | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
-  check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
-  leaks="" unread=""
+  kubectl -n "$KUBE_OBS" get secrets -l app.kubernetes.io/name=amp-observability -o json |
+    jq -r '.items[].data // {} | to_entries[] | select(.key | endswith("-password")) | .value | @base64d' > "$DIR/passwords" ||
+    : > "$DIR/passwords"
+  query_pod=$(kubectl -n "$KUBE_OBS" get pods -o name -l app.kubernetes.io/name=amp-observability,app.kubernetes.io/component=query | head -1)
+  kubectl -n "$KUBE_OBS" exec "$query_pod" -- cat /amp/credential/credential > "$DIR/credential" || : > "$DIR/credential"
+fi
+check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" -ge 4)"
+check secrets-credential 1 "$(nonblank "$DIR/credential")"
+check secrets-tokens yes "$(yes_no test "$(nonblank "$DIR/tokens")" -gt 0)"
+cat "$DIR/passwords" "$DIR/credential" "$DIR/tokens" | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
+leaks="" unread=""
+if [ "$KUBERNETES" = no ]; then
+  if containers=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); then
+    for c in $containers; do
+      name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")
+      logs_have_secret docker logs "$c"
+    done
+  else
+    unread="$unread containers"
+  fi
+else
   for ns in "${KUBE_AMP%%/*}" "$KUBE_OBS"; do
-    for pod in $(kubectl -n "$ns" get pods -o name); do
+    if ! pods=$(kubectl -n "$ns" get pods -o name); then unread="$unread $ns"; continue; fi
+    for pod in $pods; do
       name="$ns/${pod#pod/}"
       logs_have_secret kubectl -n "$ns" logs "$pod" --all-containers
     done
   done
 fi
-rm -f "$DIR/logs"
+rm -f "$DIR/logs" "$DIR/passwords" "$DIR/credential"
 check logs-read "" "${unread# }"
 check no-secret-in-logs "" "${leaks# }"
 
