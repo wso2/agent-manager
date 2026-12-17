@@ -109,18 +109,18 @@ export const createMonitorSchema = z
     alertChannels: z
       .array(z.string())
       .max(MAX_ALERT_CHANNELS, `Choose at most ${MAX_ALERT_CHANNELS} notification channels`),
-    // Each selected evaluator's alert rule, as the percent typed, by identifier.
+    // Each selected evaluator's alert rule, as the percent typed, by display name.
     alertBelow: z.record(z.string(), z.string()),
   })
   .superRefine((value, ctx) => {
     let hasRule = false;
     for (const ev of value.evaluators) {
-      const text = value.alertBelow[ev.identifier];
+      const text = value.alertBelow[ev.displayName];
       const error = alertBelowError(text);
       if (error) {
         ctx.addIssue({
           code: "custom",
-          path: ["alertBelow", ev.identifier],
+          path: ["alertBelow", ev.displayName],
           message: `Alert below for ${ev.displayName}: ${error.toLowerCase()}`,
         });
       }

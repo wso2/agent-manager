@@ -174,6 +174,25 @@ describe("EditMonitorComponent alerts", () => {
     expect(sent().alertChannels).toBeUndefined();
   });
 
+  it("keeps a rule for each display name of an evaluator used twice", () => {
+    setUp({
+      monitor: {
+        ...MONITOR,
+        evaluators: [
+          { identifier: "tone", displayName: "Tone", alertBelow: 0.8 },
+          { identifier: "tone", displayName: "Tone strict", alertBelow: 0.9 },
+        ],
+      },
+    });
+    openAlerts();
+    type("Tone strict", "95");
+    save();
+    expect(sent().evaluators).toEqual([
+      { identifier: "tone", displayName: "Tone", alertBelow: 0.8 },
+      { identifier: "tone", displayName: "Tone strict", alertBelow: 0.95 },
+    ]);
+  });
+
   it("clears a rule and the channels", () => {
     setUp();
     openAlerts();

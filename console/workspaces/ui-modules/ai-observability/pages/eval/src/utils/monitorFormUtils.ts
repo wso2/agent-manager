@@ -41,7 +41,7 @@ export function percentText(fraction: number): string {
   return String(Number((fraction * 100).toFixed(4)));
 }
 
-/** Splits a monitor's evaluators into the form's evaluators and its rule percents. */
+/** Splits a monitor's evaluators into the form's evaluators and its rules, by display name. */
 export function splitAlertRules(evaluators: MonitorEvaluator[] = []): {
   evaluators: MonitorEvaluator[];
   alertBelow: Record<string, string>;
@@ -49,7 +49,7 @@ export function splitAlertRules(evaluators: MonitorEvaluator[] = []): {
   const alertBelow: Record<string, string> = {};
   const plain = evaluators.map(({ alertBelow: rule, ...evaluator }) => {
     if (rule !== undefined) {
-      alertBelow[evaluator.identifier] = percentText(rule);
+      alertBelow[evaluator.displayName] = percentText(rule);
     }
     return evaluator;
   });
@@ -61,7 +61,7 @@ export function evaluatorsWithRules(
   values: Pick<CreateMonitorFormValues, "evaluators" | "alertBelow">,
 ): MonitorEvaluator[] {
   return values.evaluators.map((evaluator) => {
-    const text = values.alertBelow[evaluator.identifier]?.trim();
+    const text = values.alertBelow[evaluator.displayName]?.trim();
     return text ? { ...evaluator, alertBelow: Number(text) / 100 } : evaluator;
   });
 }
@@ -70,15 +70,15 @@ export function evaluatorsWithRules(
 export function withAlertRule(
   evaluators: MonitorEvaluator[],
   alertBelow: Record<string, string>,
-  identifier: string,
+  displayName: string,
   text: string,
 ): Record<string, string> {
   const next: Record<string, string> = {};
   for (const evaluator of evaluators) {
     const value =
-      evaluator.identifier === identifier ? text : alertBelow[evaluator.identifier];
+      evaluator.displayName === displayName ? text : alertBelow[evaluator.displayName];
     if (value?.trim()) {
-      next[evaluator.identifier] = value;
+      next[evaluator.displayName] = value;
     }
   }
   return next;

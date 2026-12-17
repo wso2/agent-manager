@@ -76,8 +76,8 @@ const (
 	errTooLong          = "the run did not finish within 30 minutes"
 	errPastTooLong      = "the run did not finish within 6 hours"
 	errNoReport         = "the run was started 3 times and never finished"
-	errMonitorStopped   = "the monitor was stopped before the run started"
-	errStoppedInRunning = "the monitor was stopped while the run was running"
+	errMonitorStopped   = obsproto.RunErrorStoppedBeforeStart
+	errStoppedInRunning = obsproto.RunErrorStoppedWhileRunning
 )
 
 var (

@@ -37,10 +37,10 @@ import { alertBelowError, MAX_ALERT_CHANNELS } from "../form/schema";
 interface MonitorAlertSettingsProps {
   /** The evaluators selected for the monitor. */
   evaluators: MonitorEvaluator[];
-  /** Each evaluator's rule, as the percent typed, by identifier. */
+  /** Each evaluator's rule, as the percent typed, by display name. */
   alertBelow: Record<string, string>;
   alertChannels: string[];
-  onAlertBelowChange: (identifier: string, text: string) => void;
+  onAlertBelowChange: (displayName: string, text: string) => void;
   onAlertChannelsChange: (channels: string[]) => void;
   channelsError?: string;
 }
@@ -159,18 +159,18 @@ export function MonitorAlertSettings({
         </Typography>
       </Stack>
       <Grid container spacing={2}>
-        {evaluators.map((evaluator) => {
-          const text = alertBelow[evaluator.identifier] ?? "";
+        {evaluators.map((evaluator, index) => {
+          const text = alertBelow[evaluator.displayName] ?? "";
           const error = alertBelowError(text);
           return (
-            <Grid key={evaluator.identifier} size={{ xs: 12, md: 6 }}>
+            <Grid key={evaluator.displayName} size={{ xs: 12, md: 6 }}>
               <TextInput
-                id={`alert-below-${evaluator.identifier}`}
+                id={`alert-below-${index}`}
                 label={`Alert below for ${evaluator.displayName} (optional)`}
                 placeholder="e.g. 70"
                 value={text}
                 onChange={(event) =>
-                  onAlertBelowChange(evaluator.identifier, event.target.value)
+                  onAlertBelowChange(evaluator.displayName, event.target.value)
                 }
                 error={!!error}
                 helperText={error}

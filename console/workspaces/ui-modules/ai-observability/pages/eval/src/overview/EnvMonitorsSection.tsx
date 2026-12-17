@@ -17,6 +17,7 @@
  */
 
 import React, { useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useScoreAccess } from "../hooks/useScoreAccess";
 import {
   NESTED_CARD_SX,
@@ -202,13 +203,14 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     const canReadScores = useScoreAccess();
 
     // The first tile's query, shared with it: when observability-query doesn't answer, the
-    // section says so once instead of showing every tile without a score.
+    // section says so once above the tiles, which show no score.
     const firstMonitor = monitorsList?.monitors[0];
     const first = useMemo(
         () => (firstMonitor ? tileScores(orgId, projectId, firstMonitor) : NO_TILE),
         [orgId, projectId, firstMonitor],
     );
-    const { error: firstError, refetch: refetchFirst } = useMonitorScores(
+    const queryClient = useQueryClient();
+    const { error: firstError } = useMonitorScores(
         first.params,
         first.query,
         { enabled: canReadScores && !!firstMonitor },
@@ -238,21 +240,29 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
                 <Box sx={gridSx}>
                     {[1, 2, 3].map((i) => <Skeleton key={i} variant="rounded" height={96} />)}
                 </Box>
-            ) : planeAway ? (
-                <PlaneUnavailableNotice compact onRetry={() => void refetchFirst()} />
             ) : (
-                <Box sx={gridSx}>
-                    {monitors.map((monitor) => (
-                        <MonitorTile
-                            key={monitor.name}
-                            monitor={monitor}
-                            orgId={orgId}
-                            projectId={projectId}
-                            agentId={agentId}
-                            envId={envId}
+                <>
+                    {planeAway && (
+                        <PlaneUnavailableNotice
+                            compact
+                            onRetry={() =>
+                                void queryClient.invalidateQueries({ queryKey: ["monitor-scores"] })
+                            }
                         />
-                    ))}
-                </Box>
+                    )}
+                    <Box sx={gridSx}>
+                        {monitors.map((monitor) => (
+                            <MonitorTile
+                                key={monitor.name}
+                                monitor={monitor}
+                                orgId={orgId}
+                                projectId={projectId}
+                                agentId={agentId}
+                                envId={envId}
+                            />
+                        ))}
+                    </Box>
+                </>
             )}
         </>
     );

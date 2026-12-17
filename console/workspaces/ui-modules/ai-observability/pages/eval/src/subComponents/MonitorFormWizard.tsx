@@ -196,13 +196,13 @@ export function MonitorFormWizard({
   );
 
   const handleAlertBelowChange = useCallback(
-    (identifier: string, text: string) => {
+    (displayName: string, text: string) => {
       const next = {
         ...formData,
         alertBelow: withAlertRule(
           formData.evaluators,
           formData.alertBelow,
-          identifier,
+          displayName,
           text,
         ),
       };

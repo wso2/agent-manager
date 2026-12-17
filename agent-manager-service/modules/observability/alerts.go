@@ -133,9 +133,9 @@ func (a monitorAlerts) queue(ctx context.Context, tx *gorm.DB, alerts []notifyv1
 	return nil
 }
 
-// runAlerts are one alert for a failed run, else one for each evaluator whose mean is under its rule. rules are in
-// millionths, by evaluator display name. Each ID is made from the monitor and the run, so a report sent again sends
-// nothing new, and a run ID reused for another monitor can't stand in for its alerts.
+// runAlerts are one alert for a failed run, none when its monitor's stop failed it, else one for each evaluator whose
+// mean is under its rule. rules are in millionths, by evaluator display name. Each ID is made from the monitor and the
+// run, so a report sent again sends nothing new, and a run ID reused for another monitor can't stand in for its alerts.
 func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName string, rules map[string]int) []notifyv1.Notification {
 	idOf := "monitor-run:" + mon.ID + ":" + rep.RunID + ":"
 	alert := func(kind, id string, data map[string]any, lines ...string) notifyv1.Notification {
@@ -154,6 +154,9 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 		}
 	}
 	if rep.State == obsproto.RunFailed {
+		if stoppedRun(rep) {
+			return nil
+		}
 		errText, line := "", "The evaluation run failed."
 		if rep.Error != nil && *rep.Error != "" {
 			text := []rune(oneLine(*rep.Error))
@@ -186,6 +189,11 @@ func runAlerts(rep lastRunRow, mon monitorRow, agent modkit.Agent, orgName strin
 		))
 	}
 	return out
+}
+
+// stoppedRun is a run its monitor's stop failed, which is the user's doing and raises no alert.
+func stoppedRun(rep lastRunRow) bool {
+	return rep.Error != nil && (*rep.Error == obsproto.RunErrorStoppedBeforeStart || *rep.Error == obsproto.RunErrorStoppedWhileRunning)
 }
 
 // percentDown is millionths as a percent cut to two decimals, so a mean under a rule never reads as the rule.
