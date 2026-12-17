@@ -756,6 +756,13 @@ func TestChannelLimitsHowOftenAPlaneConnects(t *testing.T) {
 	require.True(t, h.mayConnect(credentialKey("one more")))
 	h.mu.Lock()
 	assert.Len(t, h.tries, 3, "only the credentials used in the last minute are kept")
+	for i := range maxCountedCredentials {
+		h.tries["new-"+strconv.Itoa(i)] = []time.Time{time.Now()}
+	}
+	h.mu.Unlock()
+	require.True(t, h.mayConnect(credentialKey("after a flood")))
+	h.mu.Lock()
+	assert.Len(t, h.tries, 1, "a map full of opens from the last minute is forgotten")
 	h.mu.Unlock()
 }
 

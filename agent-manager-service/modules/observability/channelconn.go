@@ -209,6 +209,10 @@ func (h *hub) mayConnect(key string) bool {
 				delete(h.tries, k)
 			}
 		}
+		// Opens with made-up credentials can fill it within a minute, so then it forgets them all.
+		if len(h.tries) >= maxCountedCredentials {
+			clear(h.tries)
+		}
 	}
 	recent := h.tries[key][:0]
 	for _, at := range h.tries[key] {
