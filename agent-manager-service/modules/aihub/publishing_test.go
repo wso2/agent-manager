@@ -426,9 +426,9 @@ func TestUnpublishWhenThePortalNoLongerHasTheListing(t *testing.T) {
 		return false, nil
 	}
 	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
-	// ServesFunc nil: the portal is not asked whether it serves MCP servers.
 	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
 	assert.Len(t, f.client.DeleteCalls(), 1)
+	assert.Empty(t, f.client.ServesCalls(), "the portal is not asked whether it serves MCP servers")
 	assert.Len(t, f.pubs.DemoteCalls(), 1)
 }
 
