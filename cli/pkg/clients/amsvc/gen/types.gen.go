@@ -1785,6 +1785,84 @@ func (e McpProxyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for McpProxyIssuerCreateDocumentApiVersion.
+const (
+	McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerCreateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerCreateDocumentApiVersion enum.
+func (e McpProxyIssuerCreateDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpProxyIssuerCreateDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyIssuerCreateDocumentKind.
+const (
+	McpProxyIssuerCreateDocumentKindMCPProxyIssuer McpProxyIssuerCreateDocumentKind = "MCPProxyIssuer"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerCreateDocumentKind enum.
+func (e McpProxyIssuerCreateDocumentKind) Valid() bool {
+	switch e {
+	case McpProxyIssuerCreateDocumentKindMCPProxyIssuer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyIssuerDocumentApiVersion.
+const (
+	McpProxyIssuerDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyIssuerDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerDocumentApiVersion enum.
+func (e McpProxyIssuerDocumentApiVersion) Valid() bool {
+	switch e {
+	case McpProxyIssuerDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyIssuerDocumentKind.
+const (
+	McpProxyIssuerDocumentKindMCPProxyIssuer McpProxyIssuerDocumentKind = "MCPProxyIssuer"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerDocumentKind enum.
+func (e McpProxyIssuerDocumentKind) Valid() bool {
+	switch e {
+	case McpProxyIssuerDocumentKindMCPProxyIssuer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for McpProxyIssuerToolAccessAccess.
+const (
+	Open       McpProxyIssuerToolAccessAccess = "open"
+	Restricted McpProxyIssuerToolAccessAccess = "restricted"
+)
+
+// Valid indicates whether the value is a known member of the McpProxyIssuerToolAccessAccess enum.
+func (e McpProxyIssuerToolAccessAccess) Valid() bool {
+	switch e {
+	case Open:
+		return true
+	case Restricted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for McpProxyScopeDocumentApiVersion.
 const (
 	McpProxyScopeDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyScopeDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -5866,6 +5944,13 @@ type MCPProxyEndpoint struct {
 	Security *SecurityConfig `json:"security,omitempty"`
 }
 
+// MCPProxyIssuerListResponse defines model for MCPProxyIssuerListResponse.
+type MCPProxyIssuerListResponse struct {
+	// Count Number of items in this page.
+	Count *int32                   `json:"count,omitempty"`
+	List  []McpProxyIssuerDocument `json:"list"`
+}
+
 // MCPProxyListResponse defines model for MCPProxyListResponse.
 type MCPProxyListResponse struct {
 	// Count Number of items in this page.
@@ -6112,6 +6197,116 @@ type McpProxyDocumentApiVersion string
 
 // McpProxyDocumentKind Must match the route; never ignored.
 type McpProxyDocumentKind string
+
+// McpProxyIssuerAgent defines model for McpProxyIssuerAgent.
+type McpProxyIssuerAgent struct {
+	Name    string  `json:"name"`
+	Project *string `json:"project,omitempty"`
+}
+
+// McpProxyIssuerAudience defines model for McpProxyIssuerAudience.
+type McpProxyIssuerAudience struct {
+	Audience    string `json:"audience"`
+	Environment string `json:"environment"`
+}
+
+// McpProxyIssuerClaim One claim a token must carry. Any one of the values satisfies it.
+type McpProxyIssuerClaim struct {
+	// Claim Claim name. iss, aud, exp, nbf, iat and jti are refused.
+	Claim  string   `json:"claim"`
+	Values []string `json:"values"`
+}
+
+// McpProxyIssuerCreateDocument A token issuer to add to an MCP proxy, as a document. As McpProxyIssuerDocument, with spec.issuer required.
+type McpProxyIssuerCreateDocument struct {
+	ApiVersion McpProxyIssuerCreateDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     McpProxyIssuerCreateDocumentKind `json:"kind"`
+	Metadata GatewayDocumentMetadata          `json:"metadata"`
+
+	// Spec Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
+	Spec McpProxyIssuerCreateSpec `json:"spec"`
+
+	// Status Derived state of an issuer. Server-populated and ignored on input.
+	Status *McpProxyIssuerStatus `json:"status,omitempty"`
+}
+
+// McpProxyIssuerCreateDocumentApiVersion defines model for McpProxyIssuerCreateDocument.ApiVersion.
+type McpProxyIssuerCreateDocumentApiVersion string
+
+// McpProxyIssuerCreateDocumentKind Must match the route; never ignored.
+type McpProxyIssuerCreateDocumentKind string
+
+// McpProxyIssuerCreateSpec Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
+type McpProxyIssuerCreateSpec struct {
+	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
+	Audience nullable.Nullable[string] `json:"audience,omitempty"`
+
+	// Issuer The exact issuer URL (iss), the issuer of one of the organization's identity providers. Fixed after creation.
+	Issuer string                `json:"issuer"`
+	Tools  *[]McpProxyIssuerTool `json:"tools,omitempty"`
+}
+
+// McpProxyIssuerDocument A token issuer an MCP proxy accepts, as a document; metadata.name is the issuer id.
+type McpProxyIssuerDocument struct {
+	ApiVersion McpProxyIssuerDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     McpProxyIssuerDocumentKind `json:"kind"`
+	Metadata GatewayDocumentMetadata    `json:"metadata"`
+
+	// Spec Desired state of one token issuer on an MCP proxy.
+	Spec McpProxyIssuerSpec `json:"spec"`
+
+	// Status Derived state of an issuer. Server-populated and ignored on input.
+	Status *McpProxyIssuerStatus `json:"status,omitempty"`
+}
+
+// McpProxyIssuerDocumentApiVersion defines model for McpProxyIssuerDocument.ApiVersion.
+type McpProxyIssuerDocumentApiVersion string
+
+// McpProxyIssuerDocumentKind Must match the route; never ignored.
+type McpProxyIssuerDocumentKind string
+
+// McpProxyIssuerSpec Desired state of one token issuer on an MCP proxy.
+type McpProxyIssuerSpec struct {
+	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
+	Audience nullable.Nullable[string] `json:"audience,omitempty"`
+
+	// Issuer The exact issuer URL (iss), the issuer of one of the organization's identity providers. Required on create; fixed afterwards.
+	Issuer *string               `json:"issuer,omitempty"`
+	Tools  *[]McpProxyIssuerTool `json:"tools,omitempty"`
+}
+
+// McpProxyIssuerStatus Derived state of an issuer. Server-populated and ignored on input.
+type McpProxyIssuerStatus struct {
+	ConnectedAgents    *[]McpProxyIssuerAgent      `json:"connectedAgents,omitempty"`
+	EffectiveAudiences *[]McpProxyIssuerAudience   `json:"effectiveAudiences,omitempty"`
+	Tools              *[]McpProxyIssuerToolAccess `json:"tools,omitempty"`
+
+	// Trusted False when no identity provider of the organization has the issuer any more; it is then not rendered, and its rules cannot be changed.
+	Trusted *bool `json:"trusted,omitempty"`
+}
+
+// McpProxyIssuerTool The claims a token needs to call one tool. A tool that is not listed is open to any valid token of the issuer.
+type McpProxyIssuerTool struct {
+	// Claims At most 10 claims; an empty list leaves the tool open.
+	Claims []McpProxyIssuerClaim `json:"claims"`
+
+	// Name MCP tool name, exactly as the server lists it (spaces included); must be one of the proxy's discovered tools when they are known.
+	Name string `json:"name"`
+}
+
+// McpProxyIssuerToolAccess defines model for McpProxyIssuerToolAccess.
+type McpProxyIssuerToolAccess struct {
+	// Access restricted when the issuer has a rule for the tool, open otherwise.
+	Access McpProxyIssuerToolAccessAccess `json:"access"`
+	Name   string                         `json:"name"`
+}
+
+// McpProxyIssuerToolAccessAccess restricted when the issuer has a rule for the tool, open otherwise.
+type McpProxyIssuerToolAccessAccess string
 
 // McpProxyScopeDocument An MCP proxy scope as a document; metadata.name is its action.
 type McpProxyScopeDocument struct {
@@ -7024,7 +7219,7 @@ type TokenRateLimit struct {
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	// ExpiresIn Optional token expiry duration in Go duration format (e.g., "720h" for 30 days, "8760h" for 1 year).
-	// If not provided, the default expiry from configuration is used.
+	// If not provided, the key lasts 90 days.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 }
 
@@ -7693,15 +7888,6 @@ type GetAgentRolesParams struct {
 	Project string `form:"project" json:"project"`
 }
 
-// GenerateAgentTokenParams defines parameters for GenerateAgentToken.
-type GenerateAgentTokenParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// Environment Environment name (defaults to configured default if not provided)
-	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
-}
-
 // ListAPIPortalsParams defines parameters for ListAPIPortals.
 type ListAPIPortalsParams struct {
 	// Query Case-insensitive match on the portal's name or handle.
@@ -8320,6 +8506,12 @@ type StopMonitorParams struct {
 	Project ObservabilityProject `form:"project" json:"project"`
 }
 
+// CreateSpanKeyParams defines parameters for CreateSpanKey.
+type CreateSpanKeyParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // ListEvaluatorsParams defines parameters for ListEvaluators.
 type ListEvaluatorsParams struct {
 	// Limit How many to return, at most 100.
@@ -8512,9 +8704,6 @@ type CreateLLMConfigAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
 // RotateLLMConfigAPIKeyJSONRequestBody defines body for RotateLLMConfigAPIKey for application/json ContentType.
 type RotateLLMConfigAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
 
-// GenerateAgentTokenJSONRequestBody defines body for GenerateAgentToken for application/json ContentType.
-type GenerateAgentTokenJSONRequestBody = TokenRequest
-
 // CreateAPIPortalJSONRequestBody defines body for CreateAPIPortal for application/json ContentType.
 type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 
@@ -8644,6 +8833,12 @@ type CreateMCPProxyJSONRequestBody = McpProxyDocument
 // UpdateMCPProxyJSONRequestBody defines body for UpdateMCPProxy for application/json ContentType.
 type UpdateMCPProxyJSONRequestBody = McpProxyDocument
 
+// CreateMCPProxyIssuerJSONRequestBody defines body for CreateMCPProxyIssuer for application/json ContentType.
+type CreateMCPProxyIssuerJSONRequestBody = McpProxyIssuerCreateDocument
+
+// UpdateMCPProxyIssuerJSONRequestBody defines body for UpdateMCPProxyIssuer for application/json ContentType.
+type UpdateMCPProxyIssuerJSONRequestBody = McpProxyIssuerDocument
+
 // CreateMCPProxyScopeJSONRequestBody defines body for CreateMCPProxyScope for application/json ContentType.
 type CreateMCPProxyScopeJSONRequestBody = McpProxyScopeDocument
 
@@ -8673,6 +8868,9 @@ type CreateMonitorJSONRequestBody = CreateMonitorRequest
 
 // UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
 type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+
+// CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
+type CreateSpanKeyJSONRequestBody = TokenRequest
 
 // CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
 type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest

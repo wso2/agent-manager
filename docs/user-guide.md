@@ -180,7 +180,7 @@ To sign the API, `amctl` and MCP clients in through another OpenID Connect provi
 1. In the console, open a project, click **New agent**, enter a name and click **Register**.
 2. With the observability module on, the **Configure instrumentation** panel opens with an API key already generated, valid for 90 days, and the steps for sending traces with it. To change the duration, pick another **Token Duration** and click **Regenerate**. The key is shown only once; reopen the panel later with **Configure instrumentation** on the agent's page to generate a new one. With observability off, the panel and the button are left out; get a key from the API or MCP server below.
 
-You can also get a key with `POST /api/v1/agents/{agent}/token?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step.
+The key is the agent's span key, which the observability module's data plane signs; with observability off, agents need none. When the data plane doesn't answer, the panel says so and offers **Try again**. You can also get a key with `POST /api/v1/observability/agents/{agent}/span-key?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step, or a note on how to get one later. See [Span keys](platform/observability.md#span-keys).
 
 The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](platform/observability.md).
 

@@ -340,11 +340,6 @@ type ClientInterface interface {
 	// GetAgentRoles request
 	GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GenerateAgentTokenWithBody request with any body
-	GenerateAgentTokenWithBody(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ListAPIPortals request
 	ListAPIPortals(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -874,6 +869,25 @@ type ClientInterface interface {
 
 	UpdateMCPProxy(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListMCPProxyIssuers request
+	ListMCPProxyIssuers(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateMCPProxyIssuerWithBody request with any body
+	CreateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateMCPProxyIssuer(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteMCPProxyIssuer request
+	DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyIssuer request
+	GetMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateMCPProxyIssuerWithBody request with any body
+	UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListMCPProxyPublications request
 	ListMCPProxyPublications(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -968,6 +982,11 @@ type ClientInterface interface {
 
 	// StopMonitor request
 	StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateSpanKeyWithBody request with any body
+	CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListEvaluators request
 	ListEvaluators(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2215,30 +2234,6 @@ func (c *Client) ListAgentPublications(ctx context.Context, agentName string, pa
 
 func (c *Client) GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentRolesRequest(c.Server, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GenerateAgentTokenWithBody(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGenerateAgentTokenRequestWithBody(c.Server, agentName, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GenerateAgentToken(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGenerateAgentTokenRequest(c.Server, agentName, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4529,6 +4524,90 @@ func (c *Client) UpdateMCPProxy(ctx context.Context, proxyId string, body Update
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListMCPProxyIssuers(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMCPProxyIssuersRequest(c.Server, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMCPProxyIssuerRequestWithBody(c.Server, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateMCPProxyIssuer(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateMCPProxyIssuerRequest(c.Server, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyIssuerRequest(c.Server, proxyId, issuerId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyIssuerRequest(c.Server, proxyId, issuerId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateMCPProxyIssuerWithBody(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMCPProxyIssuerRequestWithBody(c.Server, proxyId, issuerId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateMCPProxyIssuer(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateMCPProxyIssuerRequest(c.Server, proxyId, issuerId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListMCPProxyPublications(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListMCPProxyPublicationsRequest(c.Server, proxyId)
 	if err != nil {
@@ -4939,6 +5018,30 @@ func (c *Client) StartMonitor(ctx context.Context, agentName ObservabilityAgentN
 
 func (c *Client) StopMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStopMonitorRequest(c.Server, agentName, monitorName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateSpanKeyWithBody(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSpanKeyRequestWithBody(c.Server, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateSpanKey(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateSpanKeyRequest(c.Server, agentName, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -9444,87 +9547,6 @@ func NewGetAgentRolesRequest(server string, agentName string, params *GetAgentRo
 	if err != nil {
 		return nil, err
 	}
-
-	return req, nil
-}
-
-// NewGenerateAgentTokenRequest calls the generic GenerateAgentToken builder with application/json body
-func NewGenerateAgentTokenRequest(server string, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewGenerateAgentTokenRequestWithBody(server, agentName, params, "application/json", bodyReader)
-}
-
-// NewGenerateAgentTokenRequestWithBody generates requests for GenerateAgentToken with any type of body
-func NewGenerateAgentTokenRequestWithBody(server string, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/token", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		if params.Environment != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment", *params.Environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-				return nil, err
-			} else {
-				for k, v := range parsed {
-					for _, v2 := range v {
-						queryValues.Add(k, v2)
-					}
-				}
-			}
-
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -17054,6 +17076,223 @@ func NewUpdateMCPProxyRequestWithBody(server string, proxyId string, contentType
 	return req, nil
 }
 
+// NewListMCPProxyIssuersRequest generates requests for ListMCPProxyIssuers
+func NewListMCPProxyIssuersRequest(server string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/issuers", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateMCPProxyIssuerRequest calls the generic CreateMCPProxyIssuer builder with application/json body
+func NewCreateMCPProxyIssuerRequest(server string, proxyId string, body CreateMCPProxyIssuerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateMCPProxyIssuerRequestWithBody(server, proxyId, "application/json", bodyReader)
+}
+
+// NewCreateMCPProxyIssuerRequestWithBody generates requests for CreateMCPProxyIssuer with any type of body
+func NewCreateMCPProxyIssuerRequestWithBody(server string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/issuers", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteMCPProxyIssuerRequest generates requests for DeleteMCPProxyIssuer
+func NewDeleteMCPProxyIssuerRequest(server string, proxyId string, issuerId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "issuerId", issuerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/issuers/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyIssuerRequest generates requests for GetMCPProxyIssuer
+func NewGetMCPProxyIssuerRequest(server string, proxyId string, issuerId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "issuerId", issuerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/issuers/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateMCPProxyIssuerRequest calls the generic UpdateMCPProxyIssuer builder with application/json body
+func NewUpdateMCPProxyIssuerRequest(server string, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateMCPProxyIssuerRequestWithBody(server, proxyId, issuerId, "application/json", bodyReader)
+}
+
+// NewUpdateMCPProxyIssuerRequestWithBody generates requests for UpdateMCPProxyIssuer with any type of body
+func NewUpdateMCPProxyIssuerRequestWithBody(server string, proxyId string, issuerId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "issuerId", issuerId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/issuers/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListMCPProxyPublicationsRequest generates requests for ListMCPProxyPublications
 func NewListMCPProxyPublicationsRequest(server string, proxyId string) (*http.Request, error) {
 	var err error
@@ -18284,6 +18523,71 @@ func NewStopMonitorRequest(server string, agentName ObservabilityAgentName, moni
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewCreateSpanKeyRequest calls the generic CreateSpanKey builder with application/json body
+func NewCreateSpanKeyRequest(server string, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateSpanKeyRequestWithBody(server, agentName, params, "application/json", bodyReader)
+}
+
+// NewCreateSpanKeyRequestWithBody generates requests for CreateSpanKey with any type of body
+func NewCreateSpanKeyRequestWithBody(server string, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/span-key", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -20791,11 +21095,6 @@ type ClientWithResponsesInterface interface {
 	// GetAgentRolesWithResponse request
 	GetAgentRolesWithResponse(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*GetAgentRolesResp, error)
 
-	// GenerateAgentTokenWithBodyWithResponse request with any body
-	GenerateAgentTokenWithBodyWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error)
-
-	GenerateAgentTokenWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error)
-
 	// ListAPIPortalsWithResponse request
 	ListAPIPortalsWithResponse(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*ListAPIPortalsResp, error)
 
@@ -21325,6 +21624,25 @@ type ClientWithResponsesInterface interface {
 
 	UpdateMCPProxyWithResponse(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyResp, error)
 
+	// ListMCPProxyIssuersWithResponse request
+	ListMCPProxyIssuersWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyIssuersResp, error)
+
+	// CreateMCPProxyIssuerWithBodyWithResponse request with any body
+	CreateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMCPProxyIssuerResp, error)
+
+	CreateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMCPProxyIssuerResp, error)
+
+	// DeleteMCPProxyIssuerWithResponse request
+	DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error)
+
+	// GetMCPProxyIssuerWithResponse request
+	GetMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*GetMCPProxyIssuerResp, error)
+
+	// UpdateMCPProxyIssuerWithBodyWithResponse request with any body
+	UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
+
+	UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error)
+
 	// ListMCPProxyPublicationsWithResponse request
 	ListMCPProxyPublicationsWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyPublicationsResp, error)
 
@@ -21419,6 +21737,11 @@ type ClientWithResponsesInterface interface {
 
 	// StopMonitorWithResponse request
 	StopMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StopMonitorParams, reqEditors ...RequestEditorFn) (*StopMonitorResp, error)
+
+	// CreateSpanKeyWithBodyWithResponse request with any body
+	CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
+
+	CreateSpanKeyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error)
 
 	// ListEvaluatorsWithResponse request
 	ListEvaluatorsWithResponse(ctx context.Context, params *ListEvaluatorsParams, reqEditors ...RequestEditorFn) (*ListEvaluatorsResp, error)
@@ -22871,6 +23194,7 @@ type UpdateAgentMCPConfigResp struct {
 	JSON200      *AgentMcpConfigDocument
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -23276,31 +23600,6 @@ func (r GetAgentRolesResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetAgentRolesResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GenerateAgentTokenResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *TokenResponse
-	JSON400      *ErrorResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r GenerateAgentTokenResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GenerateAgentTokenResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -27209,6 +27508,133 @@ func (r UpdateMCPProxyResp) StatusCode() int {
 	return 0
 }
 
+type ListMCPProxyIssuersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyIssuerListResponse
+	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMCPProxyIssuersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMCPProxyIssuersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateMCPProxyIssuerResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *McpProxyIssuerDocument
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateMCPProxyIssuerResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateMCPProxyIssuerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteMCPProxyIssuerResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteMCPProxyIssuerResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteMCPProxyIssuerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyIssuerResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *McpProxyIssuerDocument
+	JSON404      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyIssuerResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyIssuerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateMCPProxyIssuerResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *McpProxyIssuerDocument
+	JSON400      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateMCPProxyIssuerResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateMCPProxyIssuerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListMCPProxyPublicationsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -27871,6 +28297,34 @@ func (r StopMonitorResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r StopMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateSpanKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *TokenResponse
+	JSON400      *ObservabilityErrorResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON404      *ObservabilityErrorResponse
+	JSON429      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ObservabilityErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateSpanKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateSpanKeyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -29766,23 +30220,6 @@ func (c *ClientWithResponses) GetAgentRolesWithResponse(ctx context.Context, age
 	return ParseGetAgentRolesResp(rsp)
 }
 
-// GenerateAgentTokenWithBodyWithResponse request with arbitrary body returning *GenerateAgentTokenResp
-func (c *ClientWithResponses) GenerateAgentTokenWithBodyWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error) {
-	rsp, err := c.GenerateAgentTokenWithBody(ctx, agentName, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGenerateAgentTokenResp(rsp)
-}
-
-func (c *ClientWithResponses) GenerateAgentTokenWithResponse(ctx context.Context, agentName string, params *GenerateAgentTokenParams, body GenerateAgentTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*GenerateAgentTokenResp, error) {
-	rsp, err := c.GenerateAgentToken(ctx, agentName, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGenerateAgentTokenResp(rsp)
-}
-
 // ListAPIPortalsWithResponse request returning *ListAPIPortalsResp
 func (c *ClientWithResponses) ListAPIPortalsWithResponse(ctx context.Context, params *ListAPIPortalsParams, reqEditors ...RequestEditorFn) (*ListAPIPortalsResp, error) {
 	rsp, err := c.ListAPIPortals(ctx, params, reqEditors...)
@@ -31452,6 +31889,67 @@ func (c *ClientWithResponses) UpdateMCPProxyWithResponse(ctx context.Context, pr
 	return ParseUpdateMCPProxyResp(rsp)
 }
 
+// ListMCPProxyIssuersWithResponse request returning *ListMCPProxyIssuersResp
+func (c *ClientWithResponses) ListMCPProxyIssuersWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyIssuersResp, error) {
+	rsp, err := c.ListMCPProxyIssuers(ctx, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMCPProxyIssuersResp(rsp)
+}
+
+// CreateMCPProxyIssuerWithBodyWithResponse request with arbitrary body returning *CreateMCPProxyIssuerResp
+func (c *ClientWithResponses) CreateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateMCPProxyIssuerResp, error) {
+	rsp, err := c.CreateMCPProxyIssuerWithBody(ctx, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMCPProxyIssuerResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, body CreateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMCPProxyIssuerResp, error) {
+	rsp, err := c.CreateMCPProxyIssuer(ctx, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateMCPProxyIssuerResp(rsp)
+}
+
+// DeleteMCPProxyIssuerWithResponse request returning *DeleteMCPProxyIssuerResp
+func (c *ClientWithResponses) DeleteMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyIssuerResp, error) {
+	rsp, err := c.DeleteMCPProxyIssuer(ctx, proxyId, issuerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteMCPProxyIssuerResp(rsp)
+}
+
+// GetMCPProxyIssuerWithResponse request returning *GetMCPProxyIssuerResp
+func (c *ClientWithResponses) GetMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, reqEditors ...RequestEditorFn) (*GetMCPProxyIssuerResp, error) {
+	rsp, err := c.GetMCPProxyIssuer(ctx, proxyId, issuerId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyIssuerResp(rsp)
+}
+
+// UpdateMCPProxyIssuerWithBodyWithResponse request with arbitrary body returning *UpdateMCPProxyIssuerResp
+func (c *ClientWithResponses) UpdateMCPProxyIssuerWithBodyWithResponse(ctx context.Context, proxyId string, issuerId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
+	rsp, err := c.UpdateMCPProxyIssuerWithBody(ctx, proxyId, issuerId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateMCPProxyIssuerResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateMCPProxyIssuerWithResponse(ctx context.Context, proxyId string, issuerId string, body UpdateMCPProxyIssuerJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyIssuerResp, error) {
+	rsp, err := c.UpdateMCPProxyIssuer(ctx, proxyId, issuerId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateMCPProxyIssuerResp(rsp)
+}
+
 // ListMCPProxyPublicationsWithResponse request returning *ListMCPProxyPublicationsResp
 func (c *ClientWithResponses) ListMCPProxyPublicationsWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyPublicationsResp, error) {
 	rsp, err := c.ListMCPProxyPublications(ctx, proxyId, reqEditors...)
@@ -31755,6 +32253,23 @@ func (c *ClientWithResponses) StopMonitorWithResponse(ctx context.Context, agent
 		return nil, err
 	}
 	return ParseStopMonitorResp(rsp)
+}
+
+// CreateSpanKeyWithBodyWithResponse request with arbitrary body returning *CreateSpanKeyResp
+func (c *ClientWithResponses) CreateSpanKeyWithBodyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error) {
+	rsp, err := c.CreateSpanKeyWithBody(ctx, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSpanKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateSpanKeyWithResponse(ctx context.Context, agentName string, params *CreateSpanKeyParams, body CreateSpanKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSpanKeyResp, error) {
+	rsp, err := c.CreateSpanKey(ctx, agentName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateSpanKeyResp(rsp)
 }
 
 // ListEvaluatorsWithResponse request returning *ListEvaluatorsResp
@@ -34876,6 +35391,13 @@ func ParseUpdateAgentMCPConfigResp(rsp *http.Response) (*UpdateAgentMCPConfigRes
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -35706,53 +36228,6 @@ func ParseGetAgentRolesResp(rsp *http.Response) (*GetAgentRolesResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGenerateAgentTokenResp parses an HTTP response from a GenerateAgentTokenWithResponse call
-func ParseGenerateAgentTokenResp(rsp *http.Response) (*GenerateAgentTokenResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GenerateAgentTokenResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest TokenResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
 
 	}
 
@@ -43977,6 +44452,255 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 	return response, nil
 }
 
+// ParseListMCPProxyIssuersResp parses an HTTP response from a ListMCPProxyIssuersWithResponse call
+func ParseListMCPProxyIssuersResp(rsp *http.Response) (*ListMCPProxyIssuersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMCPProxyIssuersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyIssuerListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateMCPProxyIssuerResp parses an HTTP response from a CreateMCPProxyIssuerWithResponse call
+func ParseCreateMCPProxyIssuerResp(rsp *http.Response) (*CreateMCPProxyIssuerResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateMCPProxyIssuerResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest McpProxyIssuerDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteMCPProxyIssuerResp parses an HTTP response from a DeleteMCPProxyIssuerWithResponse call
+func ParseDeleteMCPProxyIssuerResp(rsp *http.Response) (*DeleteMCPProxyIssuerResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteMCPProxyIssuerResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyIssuerResp parses an HTTP response from a GetMCPProxyIssuerWithResponse call
+func ParseGetMCPProxyIssuerResp(rsp *http.Response) (*GetMCPProxyIssuerResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyIssuerResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest McpProxyIssuerDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateMCPProxyIssuerResp parses an HTTP response from a UpdateMCPProxyIssuerWithResponse call
+func ParseUpdateMCPProxyIssuerResp(rsp *http.Response) (*UpdateMCPProxyIssuerResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateMCPProxyIssuerResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest McpProxyIssuerDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListMCPProxyPublicationsResp parses an HTTP response from a ListMCPProxyPublicationsWithResponse call
 func ParseListMCPProxyPublicationsResp(rsp *http.Response) (*ListMCPProxyPublicationsResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -45447,6 +46171,74 @@ func ParseStopMonitorResp(rsp *http.Response) (*StopMonitorResp, error) {
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateSpanKeyResp parses an HTTP response from a CreateSpanKeyWithResponse call
+func ParseCreateSpanKeyResp(rsp *http.Response) (*CreateSpanKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateSpanKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TokenResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

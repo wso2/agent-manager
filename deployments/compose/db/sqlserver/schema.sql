@@ -1329,6 +1329,37 @@ CREATE TABLE mod_ai_gateway_import_refused_templates (
     CONSTRAINT ck_mod_ai_gateway_import_refused_templates_1 CHECK (LEN(CONCAT(CAST(template_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
+-- module ai-gateway 003_mcp_proxy_issuers
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    issuer NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    audience NVARCHAR(1024) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_issuers_1 CHECK (audience IS NULL OR LEN(CONCAT(CAST(audience AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 512)
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_issuer_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name_length INT NOT NULL,
+    claims NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (LEN(CONCAT(CAST(tool_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_2 CHECK (ISJSON(claims, VALUE) = 1)
+);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscriptions (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1490,19 +1521,40 @@ CREATE TABLE mod_ai_hub_publication_contents (
 );
 
 -- module observability 001_init
-CREATE TABLE mod_observability_span_deletes (
+CREATE TABLE mod_observability_plane_states (
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at DATETIMEOFFSET(6) NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id),
+    CONSTRAINT ck_mod_observability_plane_states_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+);
+CREATE TABLE mod_observability_plane_messages (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    expires_at DATETIMEOFFSET(6) NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
+    CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_2 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_3 CHECK (ISJSON(body, VALUE) = 1)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
+CREATE TABLE mod_observability_key_requests (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    agent_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    attempts INT NOT NULL,
-    claimed_by NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NULL,
-    claimed_until DATETIMEOFFSET(6) NULL,
+    slot INT NOT NULL,
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    sealed_key NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id),
-    CONSTRAINT ck_mod_observability_span_deletes_1 CHECK (claimed_by IS NULL OR LEN(CONCAT(CAST(claimed_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot),
+    CONSTRAINT ck_mod_observability_key_requests_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
 CREATE TABLE mod_observability_reports (
     instance NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     store NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1616,8 +1668,9 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'f2bd66a2d53f3fdc732080f33e0a977f34d11fa90026aeb909297d72bce4a1f2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'444cf9314b5f7e4b92f4f846d9f177fd26a13b0e1bec990121b12fdfc0beedca', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_mcp_proxy_issuers', N'e9b914f42c3cd88a3db337f6fa818ea7dfa77f0b40bcc9a5c1483e248d1e9622', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'9b1034ebd5c976e08217d05f8535d574b41f2205225033b92a7251f872d56d2c', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'31230a8d983af81375fa46da1bb95ce2ca24ef00fdef14b0ec9dd990d9883c55', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

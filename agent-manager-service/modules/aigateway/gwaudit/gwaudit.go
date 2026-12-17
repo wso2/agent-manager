@@ -31,10 +31,11 @@ type Action string
 // Resource kinds the module's records name with modkit.AuditResource. Kept as
 // constants so a query written against one route matches every other.
 const (
-	ResourceAPIKey  = "api-key"
-	ResourceGateway = "gateway"
-	ResourceAgent   = "agent"
-	ResourceBudget  = "budget"
+	ResourceAPIKey         = "api-key"
+	ResourceGateway        = "gateway"
+	ResourceAgent          = "agent"
+	ResourceBudget         = "budget"
+	ResourceMCPProxyIssuer = "mcp-proxy-issuer"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -104,6 +105,9 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
 	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
+	{Name: "mcp_proxy_issuer:create", Class: "identity", Severity: "critical", Description: "Accept a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:delete", Class: "identity", Severity: "critical", Description: "Stop accepting a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:update", Class: "identity", Severity: "critical", Description: "Update the rules of a token issuer (mcp proxy issuers)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -163,6 +167,14 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
+	// Names only: tools with rules and the claim keys they use, never claim values or audiences.
+	issuerFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag",
+	}
+	issuerUpdateFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag", "audienceChanged": "flag",
+		"removedToolNames": "name-list", "removedClaimKeys": "name-list",
+	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -194,6 +206,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"budget:import": {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
 		},
+		"mcp_proxy_issuer:create": issuerFields,
+		"mcp_proxy_issuer:update": issuerUpdateFields,
+		"mcp_proxy_issuer:delete": issuerFields,
 		// A gateway pushing the artifacts it created: the items it sent and the ones that failed.
 		"artifact:import": {"artifactCount": "count", "failedCount": "count"},
 
