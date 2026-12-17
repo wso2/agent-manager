@@ -1028,12 +1028,11 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     gateway_id UUID NOT NULL,
-    public_key VARCHAR(2000) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
-    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+    sent BOOLEAN NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1265,6 +1264,8 @@ CREATE TABLE mod_observability_reports (
     newest_span TIMESTAMPTZ,
     keys_file_age_seconds INTEGER NOT NULL,
     error VARCHAR(32) NOT NULL,
+    runner_asked_age_seconds INTEGER,
+    runs_waiting INTEGER,
     reported_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );
@@ -1303,6 +1304,7 @@ CREATE TABLE mod_observability_monitors (
     trace_end TIMESTAMPTZ,
     sampling_ppm INTEGER NOT NULL,
     started BOOLEAN NOT NULL,
+    alert_channels JSONB NOT NULL,
     created_by VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -1319,9 +1321,11 @@ CREATE TABLE mod_observability_monitor_evaluators (
     identifier VARCHAR(128) NOT NULL,
     display_name VARCHAR(128) NOT NULL,
     config JSONB NOT NULL,
+    alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
-    CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE
+    CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 CREATE TABLE mod_observability_judge_connections (
@@ -1360,9 +1364,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '81ad59eba6c6609fec0991f0a30c991b6d40ba54d3a4514391d8f0eced74cf4d', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6556ddffaf3a39cbe9bc5559f8ba3e8d56ae85491341ca324d61c5fbfb5fbc19', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd8afa4cc04753d0bd8d7c674cc0955c550a1aba7c78054aae72c3f2b197f54c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '06be71c33aa58324bac8b5e078a2b781fb0f1eb560d789542e18122537df0220', CURRENT_TIMESTAMP);
 
 COMMIT;

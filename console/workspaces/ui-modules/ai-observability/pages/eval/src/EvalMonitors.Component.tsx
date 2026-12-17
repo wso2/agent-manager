@@ -18,7 +18,6 @@
 
 import React from "react";
 import { PageLayout } from "@agent-management-platform/views";
-import { EnvironmentSelector } from "@agent-management-platform/shared-component";
 import { Button, Stack } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Link, useParams } from "react-router-dom";
@@ -39,7 +38,6 @@ export const EvalMonitorsComponent: React.FC = () => {
   // Same query as the table (deduped); the header CTA only shows once the list has items.
   const { data: monitorsList } = useListMonitors(
     { orgName: orgId, projName: projectId, agentName: agentId },
-    { environmentName: envId },
   );
   const hasItems = (monitorsList?.monitors?.length ?? 0) > 0;
 
@@ -71,7 +69,6 @@ export const EvalMonitorsComponent: React.FC = () => {
       disableIcon
       actions={
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
-          <EnvironmentSelector />
           {hasItems && canWrite && createButton}
         </Stack>
       }

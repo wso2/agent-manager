@@ -24,6 +24,12 @@ const (
 	RunFailed  = "failed"
 )
 
+// The errors of a run its monitor's stop failed; amp-api raises no alert for them.
+const (
+	RunErrorStoppedBeforeStart  = "the monitor was stopped before the run started"
+	RunErrorStoppedWhileRunning = "the monitor was stopped while the run was running"
+)
+
 // RunReport says how a monitor's run ended. It carries totals only: no score, trace or explanation.
 type RunReport struct {
 	RunID     string `json:"runId"`

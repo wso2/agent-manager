@@ -3487,6 +3487,12 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent when
+	// the module's `gateway-otlp-endpoint` setting is unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
+
 	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
 	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`
@@ -4257,9 +4263,13 @@ type CreateLLMProxyRequest struct {
 
 // CreateMonitorRequest defines model for CreateMonitorRequest.
 type CreateMonitorRequest struct {
-	Description *string            `json:"description,omitempty"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
 
 	// IntervalMinutes A future monitor's interval; 60 when left out.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -5054,6 +5064,9 @@ type GatewaySpanKeyInfo struct {
 
 	// Id Gateway key ID
 	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
@@ -6627,6 +6640,10 @@ type ModuleDisabledResponseCode string
 
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
+	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+	// an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
+
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
@@ -6644,7 +6661,7 @@ type MonitorLatestRun struct {
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
 	Id           string    `json:"id"`
 
-	// Scores The run's totals for each evaluator.
+	// Scores Each evaluator's totals; empty for a user who may not read scores and traces.
 	Scores     []EvaluatorScoreSummary `json:"scores"`
 	StartedAt  *time.Time              `json:"startedAt,omitempty"`
 	Status     MonitorLatestRunStatus  `json:"status"`
@@ -6663,13 +6680,16 @@ type MonitorListResponse struct {
 
 // MonitorResponse defines model for MonitorResponse.
 type MonitorResponse struct {
-	AgentId     string             `json:"agentId"`
-	AgentName   string             `json:"agentName"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	Id          string             `json:"id"`
+	AgentId   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+
+	// AlertChannels The notification channels, by handle, that the monitor's alerts go to.
+	AlertChannels []string           `json:"alertChannels"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Description   string             `json:"description"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
+	Id            string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -7563,6 +7583,8 @@ type UpdateLLMProxyRequest struct {
 
 // UpdateMonitorRequest defines model for UpdateMonitorRequest.
 type UpdateMonitorRequest struct {
+	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
 	Description     *string             `json:"description,omitempty"`
 	DisplayName     *string             `json:"displayName,omitempty"`
 	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`

@@ -135,8 +135,7 @@ const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
                       </TableCell>
                       {evaluatorNames.map((name) => {
                         const ev = evalMap.get(name);
-                        const allSkipped = !ev || ev.count === ev.skippedCount;
-                        if (allSkipped) {
+                        if (!ev || ev.mean === null) {
                           return (
                             <TableCell key={name} align="center">
                               <Typography

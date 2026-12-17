@@ -60,9 +60,9 @@ clickhouse:
   # true: the bundled ClickHouse, one replica, for trials. false: your own,
   # at config's clickhouse.url, with existingSecret.
   bundled: true
-  # Your own ClickHouse: a Secret in this namespace with its four logins'
+  # Your own ClickHouse: a Secret in this namespace with its five logins'
   # passwords, under the keys migrator-password, reader-password,
-  # cleaner-password and writer-password.
+  # cleaner-password, scorer-password and writer-password.
   existingSecret: ""
   image:
     repository: docker.io/clickhouse/clickhouse-server
@@ -123,8 +123,9 @@ query:
     limits:
       memory: 512Mi
 
-# The OTel collector: takes agents' spans over OTLP/HTTP, checks their span
-# keys and writes the spans to the trace store.
+# The OTel collector: takes agents' spans over OTLP/HTTP and AI gateways'
+# over OTLP/gRPC, checks their span keys and gateway keys and writes the
+# spans to the trace store.
 collector:
   image:
     repository: docker.io/otel/opentelemetry-collector-contrib
@@ -136,6 +137,9 @@ collector:
   service:
     type: ClusterIP
     port: 4318
+    # AI gateways' OTLP/gRPC port. The amp chart's
+    # modules.observability.gatewayOtlpUrl names it.
+    gatewayPort: 4319
     annotations: {}
   ingress:
     enabled: false

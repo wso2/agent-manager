@@ -227,6 +227,7 @@ jobs:
             -e AMP_CLICKHOUSE_WRITER_PASSWORD=writer \
             -e AMP_CLICKHOUSE_READER_PASSWORD=reader \
             -e AMP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
+            -e AMP_CLICKHOUSE_SCORER_PASSWORD=scorer \
             -v "$PWD/agent-manager-service/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/amp-observability.xml:ro" \
             clickhouse/clickhouse-server:25.8.33.6
 
@@ -330,6 +331,7 @@ jobs:
           AMP_CLICKHOUSE_WRITER_PASSWORD: writer
           AMP_CLICKHOUSE_READER_PASSWORD: reader
           AMP_CLICKHOUSE_CLEANER_PASSWORD: cleaner
+          AMP_CLICKHOUSE_SCORER_PASSWORD: scorer
           OPENBAO_TOKEN: ci-root
           # The disposable dev-mode server above is plain HTTP on a bridge IP.
           OPENBAO_ALLOW_INSECURE_HTTP: "true"

@@ -50,8 +50,6 @@ type Settings struct {
 	// BudgetUsageFlush is how often each replica writes the budget usage and AI cost totals gateways report;
 	// reports are coalesced in memory, highest total per key, in between.
 	BudgetUsageFlush time.Duration
-	// SpanKeysFile is where the gateway keys' public key set is written; empty writes none.
-	SpanKeysFile string
 	// PolicyHub is the public policy hub the LLM guardrail and MCP policy catalogs read.
 	PolicyHub PolicyHub
 }
@@ -164,7 +162,6 @@ func Load(get func(key string) string) (Settings, error) {
 			SpanKeyFile:       strings.TrimSpace(r.str("DEFAULT_GATEWAY_SPAN_KEY_FILE", "")),
 			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "reference")),
 		},
-		SpanKeysFile:         strings.TrimSpace(r.str("SPAN_KEYS_FILE", "")),
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
 		ManifestCache: ManifestCache{
 			Backend: strings.TrimSpace(r.str("MANIFEST_CACHE_BACKEND", "memory")),

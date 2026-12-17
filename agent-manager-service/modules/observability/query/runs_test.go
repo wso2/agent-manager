@@ -33,13 +33,14 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // runServer serves the runs in db to tokens that core signs.
 func runServer(t *testing.T, db *gorm.DB) (*Server, querytest.Signer) {
 	t.Helper()
 	core := querytest.NewSigner(t, "k1")
-	srv := NewServer(memory.New(), fileLogin(loadKeys(t, core)), []string{console}, slog.New(slog.DiscardHandler)).ServeRuns(db)
+	srv := NewServer(memory.New(), fileLogin(loadKeys(t, core)), []string{console}, slog.New(slog.DiscardHandler)).ServeRuns(db, memory.New())
 	srv.now = func() time.Time { return testNow }
 	return srv, core
 }
@@ -162,6 +163,40 @@ func TestAnotherOrganizationsRunsStayHidden(t *testing.T) {
 	require.Equal(t, run, mine.Runs[0].ID)
 }
 
+// TestRunTotalsNeedScoreAndTraceRead: a run's totals show only to a token that may also read scores and traces; any
+// other token that may read monitors gets the run without them.
+func TestRunTotalsNeedScoreAndTraceRead(t *testing.T) {
+	db := planeDB(t)
+	srv, core := runServer(t, db)
+	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
+	run := addRun(t, db, mon, testNow.Add(-time.Hour))
+	mean := 500_000
+	require.NoError(t, db.Create(&runTotalRow{
+		OrgID: orgOne, RunID: run, DisplayName: "Speed", Hour: testNow.Add(-2 * time.Hour).Truncate(time.Hour),
+		Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &mean,
+	}).Error)
+	paths := runPaths(mon, run)
+	for _, c := range []struct {
+		name   string
+		scopes []string
+		totals bool
+	}{
+		{"monitor read only", []string{obsproto.UserMonitorReadScope}, false},
+		{"no trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserScoresScope}, false},
+		{"no score read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope}, false},
+		{"score and trace read", []string{obsproto.UserMonitorReadScope, obsproto.UserTracesScope, obsproto.UserScoresScope}, true},
+	} {
+		token := tokenWith(t, core, orgOne, c.scopes...)
+		list := decode[RunListResponse](t, send(srv, http.MethodGet, paths["list"][1], token), http.StatusOK)
+		require.Len(t, list.Runs, 1, c.name)
+		one := decode[RunResponse](t, send(srv, http.MethodGet, paths["get"][1], token), http.StatusOK)
+		for _, got := range []RunResponse{list.Runs[0], one} {
+			require.Equal(t, run, got.ID, c.name)
+			require.Equal(t, c.totals, len(got.Scores) == 1, "%s: %+v", c.name, got.Scores)
+		}
+	}
+}
+
 // rerunMessage is the run.rerun message amp-api sends for a run of a monitor.
 func rerunMessage(t *testing.T, orgID, monitorID, runID string) obsproto.Message {
 	t.Helper()
@@ -176,13 +211,16 @@ func TestRerunMakesANewRunOverTheSameWindow(t *testing.T) { eachDB(t, rerunMakes
 
 func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	srv, core := runServer(t, db)
-	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope)
+	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserTracesScope, obsproto.UserScoresScope)
 	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
 	first := addRun(t, db, mon, testNow.Add(-time.Hour))
-	done, mean := testNow.Add(-30*time.Minute), 750_000
+	done, half, most := testNow.Add(-30*time.Minute), 500_000, 875_000
 	require.NoError(t, db.Model(&runRow{}).Where("id = ?", first).Updates(map[string]any{"state": runSuccess, "started_at": done, "completed_at": done}).Error)
-	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: orgOne, RunID: first, DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean,
+	// One evaluator's totals over two hours add up to 4 given, 1 skipped and a mean of 0.75.
+	hour := testNow.Add(-3 * time.Hour).Truncate(time.Hour)
+	require.NoError(t, db.Create(&[]runTotalRow{
+		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
+		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
 	}).Error)
 	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", mon.ID).
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)
@@ -256,6 +294,39 @@ func TestRerunThatCantBeDoneIsConfirmed(t *testing.T) {
 	gone, cancel := context.WithCancel(ctx)
 	cancel()
 	require.Error(t, rerun(gone, rerunMessage(t, orgOne, other.ID, otherRun)), "a database error is tried again")
+}
+
+// TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow: a run no runner started fails at its
+// deadline, and the monitor's next run takes its window again; a rerun of the failed run is then skipped and
+// confirmed, so that window isn't counted twice, while a rerun of the later run is taken.
+func TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow(t *testing.T) {
+	eachDB(t, rerunOfARunThatNeverStarted)
+}
+
+func rerunOfARunThatNeverStarted(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	var logs strings.Builder
+	rerun := Reruns(db, slog.New(slog.NewTextHandler(&logs, nil)))
+	clock := &testClock{t: dbx.Now()}
+	mon := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
+	sched := newTestScheduler(db, "q-0", clock)
+	require.NoError(t, sched.Tick(ctx))
+	clock.add(runWait + time.Second)
+	require.NoError(t, sched.Tick(ctx))
+	clock.add(time.Hour - runWait)
+	require.NoError(t, sched.Tick(ctx))
+	runs := runsOf(t, db, mon.ID)
+	require.Len(t, runs, 2)
+	unstarted, later := runs[0], runs[1]
+	require.Equal(t, runFailed, unstarted.State)
+	require.Nil(t, unstarted.StartedAt)
+	require.True(t, later.TraceStart.Equal(unstarted.TraceStart) && later.TraceEnd.After(unstarted.TraceEnd), "the later run covers the failed run's window")
+
+	require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, unstarted.ID)), "the skipped rerun is confirmed")
+	require.Contains(t, logs.String(), "a later run covers its window")
+	require.Len(t, runsOf(t, db, mon.ID), 2, "the skipped rerun made a run")
+	require.NoError(t, rerun(ctx, rerunMessage(t, orgOne, mon.ID, later.ID)))
+	require.Len(t, runsOf(t, db, mon.ID), 3, "the later run's rerun is taken")
 }
 
 // TestRunRoutesAnswerABrowserOnlyWithTheirMethod: a preflight from the console is told the method each run route is

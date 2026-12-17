@@ -35,11 +35,15 @@ import {
   Edit,
   Copy,
 } from "@wso2/oxygen-ui-icons-react";
-import { useConfirmationDialog } from "@agent-management-platform/shared-component";
+import {
+  formatRelativeTime,
+  useConfirmationDialog,
+} from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   absoluteRouteMap,
   MonitorStatus,
+  type MonitorLatestRun,
   type MonitorResponse,
 } from "@agent-management-platform/types";
 import {
@@ -48,6 +52,7 @@ import {
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import { MonitorStartStopButton } from "./MonitorStartStopButton";
+import { formatNextRun } from "../utils/monitorFormUtils";
 
 const getStatusColor = (status: MonitorStatus) => {
   switch (status) {
@@ -59,6 +64,40 @@ const getStatusColor = (status: MonitorStatus) => {
       return "error";
   }
 };
+
+/** The last ended run, as Agent Manager holds it, so no row asks observability-query. */
+function LastRun({ run, nextRunTime }: { run?: MonitorLatestRun; nextRunTime?: string }) {
+  if (!run) {
+    return (
+      <Typography variant="caption" color="text.secondary">
+        No runs yet
+      </Typography>
+    );
+  }
+  const failed = run.status === "failed";
+  return (
+    <Stack spacing={0.5}>
+      <Tooltip title={failed ? (run.errorMessage ?? "") : ""}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Chip
+            size="small"
+            variant="outlined"
+            label={failed ? "Failed" : "Completed"}
+            color={failed ? "error" : "success"}
+          />
+          <Typography variant="caption" color="text.secondary">
+            {formatRelativeTime(run.completedAt)}
+          </Typography>
+        </Stack>
+      </Tooltip>
+      {nextRunTime && (
+        <Typography variant="caption" color="text.secondary">
+          Next run {formatNextRun(nextRunTime)}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
 
 interface MonitorTableProps {
   /** CTA shown in the empty state; the page owns how a monitor gets created. */
@@ -91,7 +130,6 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
       projName: projectId,
       agentName: agentId,
     },
-    { environmentName: envId },
   );
 
   const { mutate: deleteMonitor } = useDeleteMonitor();
@@ -108,6 +146,8 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
           .filter((name): name is string => Boolean(name)) ?? [],
       type: monitor.type,
       status: monitor.status ?? "Unknown",
+      latestRun: monitor.latestRun,
+      nextRunTime: monitor.nextRunTime,
     }));
   }, [monitorsList?.monitors]);
   const filteredMonitors = useMemo(() => {
@@ -216,6 +256,7 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
             <ListingTable.Cell>Name</ListingTable.Cell>
             <ListingTable.Cell align="center">Status</ListingTable.Cell>
             <ListingTable.Cell>Data Source</ListingTable.Cell>
+            <ListingTable.Cell>Last Run</ListingTable.Cell>
             <ListingTable.Cell>Evaluators</ListingTable.Cell>
             {(canWrite || canExecute) && <ListingTable.Cell>Actions</ListingTable.Cell>}
           </ListingTable.Row>
@@ -258,6 +299,9 @@ export function MonitorTable({ createAction }: MonitorTableProps) {
                 />
               </ListingTable.Cell>
               <ListingTable.Cell>{monitor.dataSource}</ListingTable.Cell>
+              <ListingTable.Cell>
+                <LastRun run={monitor.latestRun} nextRunTime={monitor.nextRunTime} />
+              </ListingTable.Cell>
               <ListingTable.Cell>
                 <Stack direction="row" spacing={1} flexWrap="wrap">
                   {monitor.evaluators.slice(0, 2).map((evaluator) => (

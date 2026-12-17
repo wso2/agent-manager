@@ -710,6 +710,14 @@ const defaultValues: EvaluatorFormValues = {
   tags: ["code"],
 };
 
+/** A new evaluator's start for a user who may not write code evaluators. */
+const judgeDefaultValues: EvaluatorFormValues = {
+  ...defaultValues,
+  type: "llm_judge",
+  source: getLLMJudgeTemplate("trace"),
+  tags: ["llm-judge"],
+};
+
 const PARAM_TYPES = [
   "string",
   "integer",
@@ -783,6 +791,8 @@ interface EvaluatorFormProps {
   initialValues?: EvaluatorFormValues;
   isTypeEditable?: boolean;
   isLevelEditable?: boolean;
+  /** Whether the user may write code evaluators; without it only LLM judges can be made. */
+  allowCode?: boolean;
 }
 
 export function EvaluatorForm({
@@ -793,17 +803,19 @@ export function EvaluatorForm({
   initialValues,
   isTypeEditable = true,
   isLevelEditable = true,
+  allowCode = true,
 }: EvaluatorFormProps) {
+  const startValues = allowCode ? defaultValues : judgeDefaultValues;
   const [values, setValues] = useState<EvaluatorFormValues>(
-    initialValues ?? defaultValues,
+    initialValues ?? startValues,
   );
   const [errors, setErrors] = useState<
     Partial<Record<keyof EvaluatorFormValues, string>>
   >({});
   const isDirty = useMemo(
     () =>
-      JSON.stringify(values) !== JSON.stringify(initialValues ?? defaultValues),
-    [values, initialValues],
+      JSON.stringify(values) !== JSON.stringify(initialValues ?? startValues),
+    [values, initialValues, startValues],
   );
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const [page, setPage] = useState<1 | 2>(1);
@@ -840,8 +852,8 @@ export function EvaluatorForm({
 
   // Sync form values when initialValues prop changes (e.g. after async fetch)
   useEffect(() => {
-    setValues(initialValues ?? defaultValues);
-  }, [initialValues]);
+    setValues(initialValues ?? startValues);
+  }, [initialValues, startValues]);
 
   // Keep module-level state in sync so Monaco providers know the current level
   useEffect(() => {
@@ -1143,7 +1155,7 @@ export function EvaluatorForm({
                     label="Code"
                     description="Write a Python function to evaluate traces programmatically."
                     selected={values.type === "code"}
-                    disabled={!isTypeEditable}
+                    disabled={!isTypeEditable || !allowCode}
                     onClick={() => handleTypeChange("code")}
                   />
                   <OptionCard
@@ -1157,6 +1169,12 @@ export function EvaluatorForm({
                 {!isTypeEditable && (
                   <Typography variant="caption" color="text.secondary">
                     Evaluator type cannot be changed after creation.
+                  </Typography>
+                )}
+                {isTypeEditable && !allowCode && (
+                  <Typography variant="caption" color="text.secondary">
+                    Code evaluators run your code, so they need the permission to write
+                    code evaluators.
                   </Typography>
                 )}
               </Grid>

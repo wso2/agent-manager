@@ -23,6 +23,8 @@ type AgentSetup struct {
 	OtlpEndpoint string `json:"otlpEndpoint"`
 	// observability-query's URL, where traces are read with the sign-in token.
 	QueryUrl string `json:"queryUrl"`
+	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent when the module's `gateway-otlp-endpoint` setting is unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 }
 
 // NewAgentSetup instantiates a new AgentSetup object
@@ -92,6 +94,38 @@ func (o *AgentSetup) SetQueryUrl(v string) {
 	o.QueryUrl = v
 }
 
+// GetGatewayOtlpEndpoint returns the GatewayOtlpEndpoint field value if set, zero value otherwise.
+func (o *AgentSetup) GetGatewayOtlpEndpoint() string {
+	if o == nil || IsNil(o.GatewayOtlpEndpoint) {
+		var ret string
+		return ret
+	}
+	return *o.GatewayOtlpEndpoint
+}
+
+// GetGatewayOtlpEndpointOk returns a tuple with the GatewayOtlpEndpoint field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentSetup) GetGatewayOtlpEndpointOk() (*string, bool) {
+	if o == nil || IsNil(o.GatewayOtlpEndpoint) {
+		return nil, false
+	}
+	return o.GatewayOtlpEndpoint, true
+}
+
+// HasGatewayOtlpEndpoint returns a boolean if a field has been set.
+func (o *AgentSetup) HasGatewayOtlpEndpoint() bool {
+	if o != nil && !IsNil(o.GatewayOtlpEndpoint) {
+		return true
+	}
+
+	return false
+}
+
+// SetGatewayOtlpEndpoint gets a reference to the given string and assigns it to the GatewayOtlpEndpoint field.
+func (o *AgentSetup) SetGatewayOtlpEndpoint(v string) {
+	o.GatewayOtlpEndpoint = &v
+}
+
 func (o AgentSetup) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -104,6 +138,9 @@ func (o AgentSetup) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["otlpEndpoint"] = o.OtlpEndpoint
 	toSerialize["queryUrl"] = o.QueryUrl
+	if !IsNil(o.GatewayOtlpEndpoint) {
+		toSerialize["gatewayOtlpEndpoint"] = o.GatewayOtlpEndpoint
+	}
 	return toSerialize, nil
 }
 

@@ -82,13 +82,15 @@ CREATE TABLE mod_observability_run_totals (
     org_id TEXT NOT NULL,
     run_id TEXT NOT NULL,
     display_name TEXT NOT NULL,
+    span_label TEXT NOT NULL,
+    hour TIMESTAMP NOT NULL,
     identifier TEXT NOT NULL,
     level TEXT NOT NULL,
     total INTEGER NOT NULL,
     skipped INTEGER NOT NULL,
     failed INTEGER NOT NULL,
     mean_ppm INTEGER,
-    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name),
+    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name, span_label, hour),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
 
@@ -99,3 +101,13 @@ CREATE TABLE mod_observability_locks (
     CONSTRAINT pk_mod_observability_locks PRIMARY KEY (name)
 );
 INSERT INTO mod_observability_locks (name) VALUES ('scheduler');
+
+CREATE TABLE mod_observability_gateway_keys (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    gateway_id TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    public_key TEXT NOT NULL,
+    CONSTRAINT pk_mod_observability_gateway_keys PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_observability_gateway_keys_org_id_gateway_id ON mod_observability_gateway_keys (org_id, gateway_id);
