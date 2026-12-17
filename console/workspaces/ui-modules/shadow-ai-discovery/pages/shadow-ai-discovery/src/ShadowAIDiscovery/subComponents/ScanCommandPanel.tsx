@@ -26,7 +26,7 @@ import {
   Switch,
   Typography,
 } from "@wso2/oxygen-ui";
-import { TextInput } from "@agent-management-platform/views";
+import { CommandBlock } from "@agent-management-platform/shared-component";
 import type {
   ShadowProviderSpec,
   ShadowRunnerScanResponse,
@@ -67,16 +67,11 @@ export function ScanOptions({
  */
 export function ScanCommandText({ command, issued }: { command: string; issued: boolean }) {
   return (
-    <TextInput
-      value={command}
-      multiline
-      fullWidth
-      copyable={issued}
-      copyTooltipText="Copy command"
-      slotProps={{
-        input: { readOnly: true, sx: { fontFamily: "monospace", fontSize: "0.8125rem" } },
-        htmlInput: { "aria-label": "Scan command" },
-      }}
+    <CommandBlock
+      display={command}
+      copyLabel="scan command"
+      analyticsId="shadow-scan-command"
+      showCopyButton={issued}
     />
   );
 }

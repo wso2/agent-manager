@@ -352,6 +352,28 @@ vi.mock("@agent-management-platform/feature-management", () => ({
 vi.mock("@agent-management-platform/shared-component", async () => {
   const React = await import("react");
   return {
+    CommandBlock: ({
+      display,
+      copyLabel,
+      showCopyButton = true,
+    }: {
+      display: string;
+      copyLabel: string;
+      showCopyButton?: boolean;
+    }) => (
+      <div>
+        <pre data-testid="command-block">{display}</pre>
+        {showCopyButton && (
+          <button
+            type="button"
+            aria-label={`Copy ${copyLabel}`}
+            onClick={() => void navigator.clipboard.writeText(display)}
+          >
+            Copy
+          </button>
+        )}
+      </div>
+    ),
     ResourceListShell: ({
       isEmpty,
       isSearchEmpty,
@@ -2160,11 +2182,9 @@ type RunnerMutateOptions = {
   onSuccess: (r: ShadowRunnerScanResponse) => void;
   onError: (e: unknown) => void;
 };
-// The command in its read-only box, as one line: its " \\" line continuations joined.
+// The command as shown, as one line: its " \\" line continuations joined.
 const shownCommand = () =>
-  (
-    screen.getByRole("textbox", { name: "Scan command" }) as HTMLTextAreaElement
-  ).value.replace(/ \\\n\s*/g, " ");
+  (screen.getByTestId("command-block").textContent ?? "").replace(/ \\\n\s*/g, " ");
 // The clipboard the copy buttons write to (jsdom has none).
 const mockClipboard = () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -2230,9 +2250,8 @@ describe("GenerateCommandDialog", () => {
     const opts = hoisted.generate.mock.lastCall?.[1] as MutateOptions;
     act(() => opts.onSuccess(issuedScan()));
     expect(shownCommand()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN|--add-host/);
-    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
-    const box = screen.getByRole("textbox", { name: "Scan command" }) as HTMLTextAreaElement;
-    expect(writeText).toHaveBeenLastCalledWith(box.value);
+    fireEvent.click(screen.getByRole("button", { name: "Copy scan command" }));
+    expect(writeText).toHaveBeenLastCalledWith(screen.getByTestId("command-block").textContent);
   });
 
   it("never shows a command again after closing, and closes only with Close", () => {
@@ -2571,7 +2590,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(commandText()).not.toMatch(/AMP_URL|AMP_SCAN_TOKEN/);
     expect(commandText()).toContain('-v "$PWD:/out" <scanner-image> scan');
     // Placeholders do not run: nothing to copy yet.
-    expect(screen.queryByRole("button", { name: "Copy command" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy scan command" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: /Organization or user account/ }), {
       target: { value: "acme" },
     });
@@ -2632,7 +2651,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     act(() => created.onSuccess({ id: "c9", name: "GitHub connection" }));
     const opts = hoisted.generate.mock.lastCall?.[1] as RunnerMutateOptions;
     act(() => opts.onSuccess(issuedScan()));
-    fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy scan command" }));
     expect(writeText).toHaveBeenCalledTimes(1);
     const copied = String(writeText.mock.lastCall?.[0]);
     expect(copied).toContain("ghcr.io/wso2/scanner:1.0 scan \\\n");

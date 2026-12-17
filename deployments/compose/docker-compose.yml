@@ -173,6 +173,9 @@ services:
       AMP_DATA_DIR: /var/lib/agent-manager
       # Replaces amp.yaml's list (see x-modules).
       AMP_MODULES: *modules
+      # Shadow AI Discovery: the image of the source code scan command. The command
+      # runs on this machine's Docker, so it uses the image built from this checkout.
+      MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE: ${SHADOW_SCANNER_IMAGE:-amp-agent-discovery-scanner:dev}
       # What amp.yaml reads of .env (${env:STACK_...}).
       STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
       STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
