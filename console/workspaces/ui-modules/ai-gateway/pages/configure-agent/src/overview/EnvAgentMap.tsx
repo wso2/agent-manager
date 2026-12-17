@@ -34,7 +34,6 @@ import {
   AgentMapSkeleton,
   NESTED_CARD_SX,
   useAgentOverviewActions,
-  useAgentSetupState,
   type AgentMapResource,
 } from "@agent-management-platform/shared-component";
 import type {
@@ -49,7 +48,11 @@ import {
   servesA2A,
 } from "@agent-management-platform/views";
 import { summarizeAgentCard } from "./agentCardSummary";
-import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
+import {
+  buildAddLLMProviderHref,
+  buildLLMProviderViewHref,
+  buildMCPProxyViewHref,
+} from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
 
 interface EnvAgentMapProps {
@@ -79,8 +82,8 @@ function getMCPProxyName(config?: ProviderConfig): string | undefined {
 const bindingOf = (config: AgentModelConfigListItem) =>
   Object.values(config.envMappings ?? {})[0];
 
-// Shorter than the map's own default, so it lines up with the Evaluations and Traces
-// card beside it on the overview.
+// The least the map takes, shorter than its own default. Beside the overview's side cards it
+// grows to end level with them.
 const MAP_HEIGHT = 440;
 
 /** The configs that are bound to something. */
@@ -90,12 +93,11 @@ const bound = (configs: AgentModelConfigListItem[]) =>
 /**
  * The agent's overview, per environment, as a map (see AgentMap): the A2A interfaces and
  * skills from its agent card, and the LLM providers and MCP servers deployed to this
- * environment. Stays out of the way while the first-run checklist is showing.
+ * environment. For an agent with none of them yet, it is where each is added.
  */
 export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvAgentMapProps) {
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("agent");
-  const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
   // Buttons other modules add, such as observability's "Configure instrumentation".
   const actions = useAgentOverviewActions({
     orgId, projectId, agentId, envId, external, variant: "outlined",
@@ -184,7 +186,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   }, [agent, agentId, identityProviders, isA2A]);
 
   const onAddModel = useCallback(
-    () => navigate(buildConfigureTabHref(orgId, projectId, agentId, "llm")),
+    () => navigate(buildAddLLMProviderHref(orgId, projectId, agentId)),
     [navigate, orgId, projectId, agentId],
   );
   const onAddMcpServer = useCallback(
@@ -196,15 +198,6 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     [navigate, orgId, projectId, agentId, envId],
   );
 
-  // While the setup state is still being worked out, the page would otherwise show an empty
-  // card: show the map's shape instead. Once it settles, either the setup checklist shows
-  // ("needed", and this panel steps aside) or the map does.
-  if (status === "loading") {
-    return <AgentMapSkeleton height={MAP_HEIGHT} sx={NESTED_CARD_SX} />;
-  }
-  if (status !== "done") {
-    return null;
-  }
   // An A2A agent can add an interface from the map: in the interfaces' place while it has no
   // card yet (registering one), else below them.
   // Only once the card is known: registering is for an agent with no card yet.
@@ -219,11 +212,11 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   ].filter(Boolean);
 
   if (modelsLoading || mcpLoading || cardLoading) {
-    return <AgentMapSkeleton height={MAP_HEIGHT} sx={NESTED_CARD_SX} />;
+    return <AgentMapSkeleton height={MAP_HEIGHT} fill sx={NESTED_CARD_SX} />;
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ flex: 1 }}>
       {failed.length > 0 && (
         <Alert severity="error" variant="outlined">
           Unable to load the agent&apos;s {failed.join(" and ")}. Try again later.
@@ -240,6 +233,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         onAddInterface={canAddInterface ? onAddInterface : undefined}
         actions={actions ?? undefined}
         height={MAP_HEIGHT}
+        fill
         sx={NESTED_CARD_SX}
       />
     </Stack>

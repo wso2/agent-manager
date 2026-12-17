@@ -21,6 +21,8 @@ import { Box, Card, Divider, Skeleton, Stack, type SxProps, type Theme } from "@
 export interface AgentMapSkeletonProps {
   /** Canvas height, as on AgentMap. */
   height?: number;
+  /** As on AgentMap. */
+  fill?: boolean;
   sx?: SxProps<Theme>;
 }
 
@@ -41,13 +43,17 @@ const circles = (count: number) =>
  * AgentMap while its data loads: the same card, header and canvas, with the map's
  * shape (interfaces, the agent, skills, then LLM providers and MCP servers) in grey.
  */
-export function AgentMapSkeleton({ height = 640, sx }: AgentMapSkeletonProps) {
+export function AgentMapSkeleton({ height = 640, fill = false, sx }: AgentMapSkeletonProps) {
   return (
     <Card
       variant="outlined"
       aria-busy="true"
       aria-label="Loading the agent map"
-      sx={[{ overflow: "hidden" }, ...(Array.isArray(sx) ? sx : [sx])]}
+      sx={[
+        { overflow: "hidden" },
+        fill && { flex: 1, display: "flex", flexDirection: "column" },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
     >
       <Stack direction="row" alignItems="center" spacing={2} sx={{ px: 2.5, py: 1, minHeight: 40 }}>
         <Skeleton variant="text" width={110} height={28} />
@@ -60,7 +66,7 @@ export function AgentMapSkeleton({ height = 640, sx }: AgentMapSkeletonProps) {
         alignItems="center"
         justifyContent="center"
         spacing={8}
-        sx={{ height, px: 4, overflow: "hidden" }}
+        sx={{ ...(fill ? { flex: 1, minHeight: height } : { height }), px: 4, overflow: "hidden" }}
       >
         <Stack direction="row" alignItems="center" justifyContent="center" spacing={10}>
           <Stack spacing={1.5}>

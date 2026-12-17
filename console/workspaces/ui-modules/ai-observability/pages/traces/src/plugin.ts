@@ -66,14 +66,13 @@ export const tracesPlugin: PluginManifest = {
   contributions: [
     {
       // Agent overview, per environment: recent traces and latency, in the side column
-      // beside the agent map, in one card below Evaluations (2), above Cost (5).
+      // beside the agent map, in a card of its own below Evaluations (2), above Cost (5).
       type: "panel",
       id: "overview-observability",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 3,
       width: "side",
       row: "activity",
-      card: "activity-signals",
       useActivation: useObservabilityPlaneServes,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
     },

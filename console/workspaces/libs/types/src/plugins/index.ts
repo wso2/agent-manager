@@ -258,10 +258,10 @@ export interface PluginPanelContribution extends PluginContributionBase {
    *   one without a partner takes the full row.
    * - "main" and "side": the two columns of a row, two thirds and one third.
    *   Panels with the same `row` share a row: its "main" panels stack in the
-   *   main column and its "side" panels in the side column. The side column is
-   *   one card, its panels sections of it split by dividers, so a "side" panel
-   *   draws no card of its own. A column with nothing to show gives its width
-   *   to the other.
+   *   main column and its "side" panels in the side column. The page gives each
+   *   "side" panel its card (see `card`), so it draws none of its own. A "main"
+   *   panel can grow (`flex: 1`) to the side column's height. A column with
+   *   nothing to show gives its width to the other.
    */
   width?: PanelWidth;
   /**
@@ -446,9 +446,9 @@ export const PLUGIN_MOUNT_POINTS = {
   /** Agent identity access contributions. No props; use route-scoped agent hooks. */
   agentIdentityAccess: "agent-identity-access",
   /**
-   * Buttons in the headers of an externally hosted agent's overview (the agent map's and
-   * the first-run checklist's), in `order`: an action a module offers on the agent, such
-   * as setting up its traces. With none, the headers show no action.
+   * Buttons in the header of an externally hosted agent's map, on its overview, in
+   * `order`: an action a module offers on the agent, such as setting up its traces. With
+   * none, the header shows no action.
    * Props: AgentOverviewActionProps.
    */
   agentOverviewActions: "agent-overview-actions",

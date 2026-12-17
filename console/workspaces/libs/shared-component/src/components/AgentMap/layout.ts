@@ -44,7 +44,9 @@ const BOTTOM_OFFSET = 130;
 const LABEL_TO_ITEMS = 100;
 const BUS_ABOVE_ITEMS = 36;
 /** The MCP servers title starts this far right of the wire coming down from Tools. */
-const TOOLS_TITLE_MARGIN = 24;
+const TITLE_MARGIN = 24;
+/** Room for the LLM providers title, which ends left of its wire. */
+const MODELS_TITLE_W = 160;
 /** Column titles ("INTERFACES · 5") sit this far above the first row. */
 const TITLE_ABOVE_COLUMN = 44;
 /** Items shown per list before the rest fold into a "+N" node. */
@@ -237,10 +239,14 @@ export function buildAgentMapLayout(
     onAdd: (() => void) | undefined,
   ) => {
     if (groupCount(shown, hidden, onAdd) === 0) return;
-    // The wire from Tools comes straight down at its handle; the MCP servers title starts to
-    // the right of it so the wire never runs through the title.
+    // Each wire comes straight down at its handle, and a group with few items sits close to
+    // it: the LLM providers title ends left of its wire and the MCP servers title starts
+    // right of its own, so a wire never runs through a title.
+    const modelsHandleX = agentX + AGENT_W * 0.25;
     const toolsHandleX = agentX + AGENT_W * 0.75;
-    const labelX = group === "tools" ? Math.max(groupX, toolsHandleX + TOOLS_TITLE_MARGIN) : groupX;
+    const labelX = group === "tools"
+      ? Math.max(groupX, toolsHandleX + TITLE_MARGIN)
+      : Math.min(groupX, modelsHandleX - TITLE_MARGIN - MODELS_TITLE_W);
     nodes.push({
       id: `label:${group}`,
       type: "groupLabel",
@@ -277,7 +283,11 @@ export function buildAgentMapLayout(
         id,
         type: "add",
         position: { x: slotX(next), y: itemsY },
-        data: { label: "Add", onClick: onAdd, variant: "circle" },
+        data: {
+          label: group === "models" ? "Add LLM" : "Add MCP server",
+          onClick: onAdd,
+          variant: "circle",
+        },
       });
       wire(id);
     }

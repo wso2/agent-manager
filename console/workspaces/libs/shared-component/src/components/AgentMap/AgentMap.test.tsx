@@ -100,7 +100,7 @@ describe("AgentMap", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Open openai-gpt4o" }));
     expect(onOpen).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add LLM" }));
     expect(onAddModel).toHaveBeenCalled();
   });
 
@@ -115,7 +115,7 @@ describe("AgentMap", () => {
     expect(open).toHaveAttribute("tabindex", "0");
     fireEvent.keyDown(open, { key: "Enter" });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Add" }), { key: " " });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Add LLM" }), { key: " " });
     expect(onAddModel).toHaveBeenCalledTimes(1);
   });
 
