@@ -30,6 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -38,6 +39,39 @@ import (
 type LLMProxyService struct {
 	proxyRepo    gwrepo.LLMProxyRepository
 	providerRepo gwrepo.LLMProviderRepository
+	guard        *ImportGuard
+}
+
+// WithImportGuard makes the service keep a proxy that a gateway created to its description.
+func (s *LLMProxyService) WithImportGuard(g *ImportGuard) *LLMProxyService {
+	s.guard = g
+	return s
+}
+
+// Imported reports whether a gateway still manages the proxy. It may clean up a detached import, so a caller runs it
+// before it opens a transaction or reads the placement it acts on.
+func (s *LLMProxyService) Imported(ctx context.Context, ouID string, proxyID uuid.UUID) (bool, error) {
+	return s.imported(ctx, ouID, proxyID)
+}
+
+// imported reports whether a gateway still manages the proxy. It runs before any transaction, as it may clean up.
+func (s *LLMProxyService) imported(ctx context.Context, ouID string, proxyID uuid.UUID) (bool, error) {
+	if s.guard == nil {
+		return false, nil
+	}
+	return s.guard.Imported(ctx, ouID, proxyID)
+}
+
+// ImportMarks are the marks of the proxies that a gateway created and still manages, by proxy, found with one lookup.
+func (s *LLMProxyService) ImportMarks(ctx context.Context, ouID string, proxies ...*gwmodels.LLMProxy) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {
+	if s.guard == nil {
+		return map[uuid.UUID]gwmodels.ImportedArtifact{}, nil
+	}
+	ids := make([]uuid.UUID, 0, len(proxies))
+	for _, p := range proxies {
+		ids = append(ids, p.UUID)
+	}
+	return s.guard.ImportedOf(ctx, ouID, ids)
 }
 
 // NewLLMProxyService creates a new LLM proxy service
@@ -182,6 +216,19 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 
 // Update updates an existing LLM proxy
 func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
+	return s.update(ctx, uuid.Nil, proxyID, ouID, updates)
+}
+
+// UpdateChecked is Update for the proxy with the id the caller checked; one that took the handle since is not found.
+func (s *LLMProxyService) UpdateChecked(
+	ctx context.Context, id uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
+) (*gwmodels.LLMProxy, error) {
+	return s.update(ctx, id, proxyID, ouID, updates)
+}
+
+func (s *LLMProxyService) update(
+	ctx context.Context, want uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
+) (*gwmodels.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, httpx.ErrInvalidInput
 	}
@@ -194,8 +241,16 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 		}
 		return nil, fmt.Errorf("failed to get existing proxy: %w", err)
 	}
-	if existing == nil {
+	if existing == nil || (want != uuid.Nil && existing.UUID != want) {
 		return nil, gwerr.ErrLLMProxyNotFound
+	}
+	imported, err := s.imported(ctx, ouID, existing.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check the proxy's origin: %w", err)
+	}
+	if imported {
+		// The gateway owns everything but the description, so nothing else is checked or written.
+		return s.updateDescription(ctx, existing.UUID, proxyID, ouID, updates.Description)
 	}
 
 	// Validate provider if specified
@@ -259,6 +314,27 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	return updated, nil
 }
 
+// updateDescription saves only the description of a proxy a gateway created and returns the stored proxy.
+// The save goes by the id that was checked, so a proxy that took the handle since is never written.
+func (s *LLMProxyService) updateDescription(
+	ctx context.Context, id uuid.UUID, proxyID, ouID, description string,
+) (*gwmodels.LLMProxy, error) {
+	if err := s.proxyRepo.UpdateDescription(ctx, id, ouID, description); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrLLMProxyNotFound
+		}
+		return nil, fmt.Errorf("failed to update proxy: %w", err)
+	}
+	updated, err := s.proxyRepo.GetByIDCtx(ctx, proxyID, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch updated proxy: %w", err)
+	}
+	if updated == nil || updated.UUID != id {
+		return nil, gwerr.ErrLLMProxyNotFound
+	}
+	return updated, nil
+}
+
 // preserveUpstreamAuthCredential preserves existing upstream auth credentials when not provided in update
 func preserveUpstreamAuthCredential(existing, updated *gwmodels.UpstreamAuth) *gwmodels.UpstreamAuth {
 	if updated == nil {
@@ -318,6 +394,19 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	if projectUUID != "" && proxy.ProjectUUID.String() != projectUUID {
 		return gwerr.ErrLLMProxyNotFound
 	}
+	imported, err := s.imported(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return fmt.Errorf("check the proxy's origin: %w", err)
+	}
+	if imported {
+		// A gateway still running the proxy keeps it; the check is repeated under the lock below.
+		if deploymentService == nil {
+			return errors.New("deleting an imported proxy needs the deployment service")
+		}
+		if err := requireImportUndeployed(ctx, deploymentService.deploymentRepo, ouID, proxy.UUID); err != nil {
+			return err
+		}
+	}
 	if deploymentService == nil {
 		return proxyDeleteError(s.proxyRepo.DeleteInProject(ctx, proxyID, ouID, proxy.ProjectUUID.String()))
 	}
@@ -325,7 +414,21 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 	// transaction.
 	ref := proxyPlacement(proxy, proxyID, ouID, uuid.Nil).ArtifactRef
 	return proxyDeleteError(deploymentService.tx(ctx, func(tx *gorm.DB) error {
-		events, err := deploymentService.core.PrepareDelete(ctx, tx, ref)
+		if imported {
+			// A push can record the import as deployed after the check above, even from a gateway with no status row
+			// yet; every import locks the proxy row first, so this waits for it.
+			if err := lockLLMProxy(ctx, tx, proxy.UUID); err != nil {
+				return err
+			}
+			if err := deploymentService.deploymentRepo.LockStatusRows(ctx, tx, ouID, []uuid.UUID{proxy.UUID}); err != nil {
+				return err
+			}
+			if err := requireImportUndeployed(ctx, deploymentService.deploymentRepo.WithTx(tx), ouID, proxy.UUID); err != nil {
+				return err
+			}
+		}
+		// An import tells only the gateways it was sent to, which is none: its gateway owns the runtime copy.
+		events, err := prepareDeleteEvents(ctx, tx, deploymentService.core, ref, imported)
 		if err != nil {
 			return err
 		}
@@ -337,6 +440,9 @@ func (s *LLMProxyService) deleteProxy(ctx context.Context, proxyID, ouID, projec
 }
 
 func proxyDeleteError(err error) error {
+	if errors.Is(err, gwerr.ErrArtifactDeployed) {
+		return err
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return gwerr.ErrLLMProxyNotFound
 	}
@@ -373,4 +479,16 @@ func (s *LLMProxyService) ListByProvider(ctx context.Context, ouID, providerID s
 	}
 
 	return proxies, totalCount, nil
+}
+
+// lockLLMProxy locks the proxy's row for the rest of tx; a proxy that is gone is gwerr.ErrLLMProxyNotFound.
+func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
+	n, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id = ?", id)
+	if err != nil {
+		return fmt.Errorf("failed to lock LLM proxy %s: %w", id, err)
+	}
+	if n == 0 {
+		return gwerr.ErrLLMProxyNotFound
+	}
+	return nil
 }

@@ -23,6 +23,8 @@ package gwsecret
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -37,6 +39,13 @@ import (
 // Paths of the upstream credential of each kind of row.
 func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
 func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
+
+// MCPEndpoint is the path of an MCP proxy endpoint's upstream credential. The path names the endpoint by its
+// handle, hashed because handles are free text, so it survives a rewrite of the endpoint's row.
+func MCPEndpoint(proxyID uuid.UUID, handle string) string {
+	sum := sha256.Sum256([]byte(handle))
+	return "mcp-proxies/" + proxyID.String() + "/endpoints/" + hex.EncodeToString(sum[:16]) + "/upstream-auth"
+}
 
 var errNoStore = errors.New("ai-gateway: the secret store is not available before the module is activated")
 
@@ -64,6 +73,15 @@ func (st *Store) get() (modkit.Secrets, error) {
 
 // In returns the store writing through tx.
 func (st *Store) In(tx *gorm.DB) modkit.Secrets { return txStore{st: st, tx: tx} }
+
+// WithCredentialTransaction runs fn in the transaction of the store behind st; see modkit.WithSecretTransaction.
+func (st *Store) WithCredentialTransaction(ctx context.Context, db *gorm.DB, fn func(context.Context, *gorm.DB) error) error {
+	s, err := st.get()
+	if err != nil {
+		return err
+	}
+	return modkit.WithSecretTransaction(ctx, db, s, fn)
+}
 
 func (st *Store) Put(ctx context.Context, orgID, path, value string) error {
 	return st.In(nil).Put(ctx, orgID, path, value)

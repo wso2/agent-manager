@@ -69,6 +69,9 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)
+	// An organization's own LLM provider template, which the gateway fetches on an llmprovidertemplate.created or
+	// .updated event and on its full sync.
+	rr.HandleFuncWithValidation("GET /llm-provider-templates/{templateHandle}", ctrl.GetLLMProviderTemplate)
 
 	// LLM Proxy endpoints
 	rr.HandleFuncWithValidation("GET /llm-proxies/{proxyId}", ctrl.GetLLMProxy)

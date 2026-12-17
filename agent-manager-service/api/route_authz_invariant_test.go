@@ -105,6 +105,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
+	{"observabilityQueryRoutes", "HandleFunc", "route.method route.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
+		"configured console origins and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"mcpRoutes", "Handle", "mcpPath"}: "observability-query's MCP server, in the amp-observability binary, never linked into amp: " +
 		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
@@ -151,6 +155,7 @@ var unguardedRouteAllowlist = map[routeKey]string{
 
 var gatewayInternalRoutes = []string{
 	"GET /llm-providers/api-keys",
+	"GET /model-endpoints/api-keys",
 	"GET /llm-proxies/api-keys",
 	"GET /apis/api-keys",
 	"GET /apis/{apiId}",
@@ -165,9 +170,12 @@ var gatewayInternalRoutes = []string{
 	"POST /gateways/{gatewayId}/manifest",
 	"POST /gateways/{gatewayId}/pricing",
 	"GET /llm-providers/{providerId}",
+	"GET /llm-provider-templates/{templateHandle}",
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
+	"GET /models/{modelId}",
+	"GET /model-endpoints/{endpointId}",
 	// Authenticated by the gateway's api-key inside the handler, and scoped to the secrets the calling gateway's
 	// own deployed artifacts refer to.
 	"GET /secrets",
@@ -249,6 +257,9 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.MCPProxyConfigureGuardrail":           "NOT ENFORCED: no route consults it",
 	"gwperm.MCPProxyConnect":                      "NOT ENFORCED: no route consults it since probing an MCP server moved to the core's fetch-server-info",
 	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
+
+	"gwperm.ModelGatewayDeploy": "ENFORCED IN THE CONTROLLER: a gateway-config PUT whose gateways list differs from the " +
+		"placement needs it on top of ModelGatewayUpdate; the route alone cannot tell whether the placement changes.",
 
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +

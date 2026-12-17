@@ -77,9 +77,10 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 			w.listed[l.Handle] = l
 			return nil
 		},
-		DeleteFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string) error {
+		DeleteFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string) (bool, error) {
+			_, existed := w.listed[handle]
 			delete(w.listed, handle)
-			return nil
+			return existed, nil
 		},
 		PutContentFunc: func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, handle string, archive []byte) error {
 			w.content[handle] = archive
@@ -91,10 +92,11 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 		CreatePlansFunc: func(context.Context, portalclient.Target, []portalclient.Plan) error { return nil },
 		UpdatePlansFunc: func(context.Context, portalclient.Target, []portalclient.Plan) error { return nil },
 	}
+	goldID := newID().String()
 	svc := NewPublishingService(portals, NewPublicationRepository(db.GetDB()),
 		func() (mcpcatalogv1.Catalog, bool) { return w.catalog, true }, stubCredentials{}, client, discardLogger())
 	svc.(*publishingService).SetPlans(func(context.Context, string, []string) (map[string]ListingPlan, error) {
-		return map[string]ListingPlan{"gold": {Handle: "gold", Name: "Gold", Usable: true}}, nil
+		return map[string]ListingPlan{"gold": {ID: goldID, Handle: "gold", Name: "Gold", Usable: true}}, nil
 	})
 	RegisterMCPRoutes(muxRouter{w.mux}, NewMCPController(svc))
 	return w
@@ -103,7 +105,7 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 // call sends body to a route below the proxy's listing on the portal and checks the status.
 func (w *publishingWorld) call(t *testing.T, method, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
-	return w.send(t, httptest.NewRequest(method, "/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki"+path, strings.NewReader(body)), want)
+	return w.send(t, httptest.NewRequest(method, "/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki"+path, strings.NewReader(body)), want)
 }
 
 func (w *publishingWorld) send(t *testing.T, r *http.Request, want int) *httptest.ResponseRecorder {
@@ -123,7 +125,7 @@ func (w *publishingWorld) thumbnail(t *testing.T, part string, data []byte, want
 	_, err = file.Write(data)
 	require.NoError(t, err)
 	require.NoError(t, mw.Close())
-	r := httptest.NewRequest(http.MethodPut, "/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki/draft/thumbnail", &buf)
+	r := httptest.NewRequest(http.MethodPut, "/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/draft/thumbnail", &buf)
 	r.Header.Set("Content-Type", mw.FormDataContentType())
 	w.send(t, r, want)
 }
@@ -138,13 +140,12 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	w := newPublishingWorld(t)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusNotFound)
 	w.call(t, http.MethodGet, "/publication", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusConflict)
-	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusNotFound)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusConflict)
 
 	draft := decodeBody(t, w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK))
 	assert.Empty(t, draft["productionUrl"], "a new draft holds only what was sent")
-	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", draft["endpointUrl"])
 	assert.Equal(t, map[string]any{"tools": 0.0, "resources": 0.0, "prompts": 0.0}, draft["definition"])
 	assert.Equal(t, "HIDDEN", draft["agentVisibility"])
 
@@ -165,8 +166,8 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	assert.Equal(t, pngBytes, thumb.Body.Bytes())
 
 	// Published for the first time, then found on the portal and in the API.
-	published := w.call(t, http.MethodPost, "/publish", "", http.StatusCreated)
-	assert.Equal(t, "/api/v1/api-portals/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
+	published := w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusCreated)
+	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
 	first := decodeBody(t, published)
 	assert.Equal(t, StatusPublished, first["status"])
 	assert.Equal(t, []string{"partners"}, w.listed["deepwiki"].Labels)
@@ -183,7 +184,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// A second draft without labels: the portal is told to use its default view.
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2"}`, http.StatusOK)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest)
 	w.call(t, http.MethodPut, "/draft/definition", twoTools, http.StatusNoContent)
 	w.call(t, http.MethodPut, "/draft/landing-page", "x", http.StatusNoContent)
 	w.call(t, http.MethodGet, "/draft/landing-page", "", http.StatusOK)
@@ -193,15 +194,15 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	list := decodeBody(t, rec)
 	assert.EqualValues(t, 1, list["count"])
 	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", list["gatewayUrl"])
-	second := decodeBody(t, w.call(t, http.MethodPost, "/publish", "", http.StatusOK))
+	second := decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusOK))
 	assert.Equal(t, "DeepWiki 2", second["displayName"])
 	assert.Equal(t, []string{defaultView}, w.listed["deepwiki"].Labels)
 
-	deprecated := decodeBody(t, w.call(t, http.MethodPost, "/deprecate", "", http.StatusOK))
+	deprecated := decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusOK))
 	assert.Equal(t, StatusDeprecated, deprecated["status"])
-	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusConflict)
 
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusNoContent)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusNoContent)
 	assert.Empty(t, w.listed)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusOK)
 }
@@ -230,5 +231,5 @@ func TestPublishingRoutesDefinitionNotSet(t *testing.T) {
 	w := newPublishingWorld(t)
 	w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK)
 	w.call(t, http.MethodGet, "/draft/definition", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest)
 }

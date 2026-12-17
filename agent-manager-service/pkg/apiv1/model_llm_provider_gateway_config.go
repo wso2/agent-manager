@@ -22,7 +22,9 @@ type LlmProviderGatewayConfig struct {
 	// API context path (must start with /, no trailing slash). An absent one is /.
 	Context *string `json:"context,omitempty"`
 	// Virtual host the provider is served on; the gateway's own when absent.
-	Vhost         *string                `json:"vhost,omitempty"`
+	Vhost *string `json:"vhost,omitempty"`
+	// How gateways serve the provider. route (the default) gives it its own API route, used by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure      *string                `json:"exposure,omitempty"`
 	Resilience    *Resilience            `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl      `json:"accessControl,omitempty"`
 	RateLimiting  *LLMRateLimitingConfig `json:"rateLimiting,omitempty"`
@@ -120,6 +122,38 @@ func (o *LlmProviderGatewayConfig) HasVhost() bool {
 // SetVhost gets a reference to the given string and assigns it to the Vhost field.
 func (o *LlmProviderGatewayConfig) SetVhost(v string) {
 	o.Vhost = &v
+}
+
+// GetExposure returns the Exposure field value if set, zero value otherwise.
+func (o *LlmProviderGatewayConfig) GetExposure() string {
+	if o == nil || IsNil(o.Exposure) {
+		var ret string
+		return ret
+	}
+	return *o.Exposure
+}
+
+// GetExposureOk returns a tuple with the Exposure field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *LlmProviderGatewayConfig) GetExposureOk() (*string, bool) {
+	if o == nil || IsNil(o.Exposure) {
+		return nil, false
+	}
+	return o.Exposure, true
+}
+
+// HasExposure returns a boolean if a field has been set.
+func (o *LlmProviderGatewayConfig) HasExposure() bool {
+	if o != nil && !IsNil(o.Exposure) {
+		return true
+	}
+
+	return false
+}
+
+// SetExposure gets a reference to the given string and assigns it to the Exposure field.
+func (o *LlmProviderGatewayConfig) SetExposure(v string) {
+	o.Exposure = &v
 }
 
 // GetResilience returns the Resilience field value if set, zero value otherwise.
@@ -393,6 +427,9 @@ func (o LlmProviderGatewayConfig) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.Vhost) {
 		toSerialize["vhost"] = o.Vhost
+	}
+	if !IsNil(o.Exposure) {
+		toSerialize["exposure"] = o.Exposure
 	}
 	if !IsNil(o.Resilience) {
 		toSerialize["resilience"] = o.Resilience

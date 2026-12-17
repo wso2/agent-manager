@@ -76,6 +76,7 @@ type Gateway struct {
 	AgentGateway                 *gwsvc.AgentGatewayService
 	IdentityDirectory            *gwsvc.IdentityDirectory
 	Notifications                *gwsvc.Notifications
+	MCPProbe                     *gwsvc.MCPProbe
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store

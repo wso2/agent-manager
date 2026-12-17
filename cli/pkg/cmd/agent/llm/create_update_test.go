@@ -78,7 +78,7 @@ func Test_runUpdate_keepsProviderWhenOmitted(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	spec := specOf(put)
-	if spec["providerName"] != "openai" || spec["description"] != "new text" {
+	if spec["provider"] != "openai" || spec["description"] != "new text" {
 		t.Errorf("spec = %v, want stored provider and new description", spec)
 	}
 }

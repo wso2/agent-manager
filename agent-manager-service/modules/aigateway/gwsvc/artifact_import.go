@@ -42,6 +42,11 @@ const (
 	msgUnsupportedKind = "kind %q is not supported by Agent Control Plane"
 	// msgImportFailed is what the gateway gets for any error that is not an item error; the error is logged.
 	msgImportFailed = "import failed"
+	// bindingRepairTimeout bounds one proxy's binding repair, as a console edit's does.
+	bindingRepairTimeout = 2 * time.Minute
+	// importProbeBudget is how long one push may spend probing MCP servers, well inside the internal server's
+	// write timeout.
+	importProbeBudget = 30 * time.Second
 )
 
 // importKindOrder imports templates first, then providers, LLM proxies and MCP, so what an item refers to is
@@ -91,6 +96,8 @@ type importInput struct {
 	SourceLabel   string
 	UpdatedAt     time.Time
 	Snapshot      *importSnapshot
+	// ProbeUntil is when the push stops asking MCP servers what they offer.
+	ProbeUntil time.Time
 }
 
 // importOutcome is what an importer did with an item: the id the gateway records for it, or the error.
@@ -99,14 +106,16 @@ type importOutcome struct {
 	Err error
 	// SyncProxies asks for the proxies over the provider with this ID to take its API-key settings.
 	SyncProxies bool
+	// RepairBindings asks for the agents already promoted into the environments of the MCP proxy to be bound to it.
+	RepairBindings bool
 }
 
 // kindImporter imports one pushed kind.
 type kindImporter interface {
 	// kind is the pushed kind: "LlmProviderTemplate", "LlmProvider", "LlmProxy" or "Mcp".
 	kind() string
-	// unchanged reports that the pre-read already holds this revision for this gateway.
-	unchanged(in importInput) bool
+	// unchanged reports that the pre-read already holds this revision for this gateway, with the id the item reports.
+	unchanged(ctx context.Context, in importInput) (id string, ok bool)
 	// apply imports a deployed, pending or failed item.
 	apply(ctx context.Context, in importInput) importOutcome
 	// remove records an undeployed item.
@@ -129,11 +138,21 @@ type ArtifactImportService struct {
 	imports         gwrepo.GatewayImportRepository
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository
 	providers       gwrepo.LLMProviderRepository
+	llmProxies      gwrepo.LLMProxyRepository
 	gateways        *PlatformGatewayService
+	mcp             *MCPProxyService
+	core            modkit.CoreAPI
+	secrets         modkit.Secrets
 	logger          *slog.Logger
 	importers       map[string]kindImporter // by pushed kind
 	// proxySync brings the proxies provisioned over a provider in line with its API-key settings; nil skips it.
 	proxySync func(ctx context.Context, providerID uuid.UUID, ouID string)
+	// bindingRepair binds the agents already promoted into an MCP proxy's environments to it; nil skips it.
+	bindingRepair func(ctx context.Context, ouID, proxyHandle string)
+	// probe asks an imported organization MCP server what it offers; nil probes nothing.
+	probe *MCPProbe
+	// background runs a push's follow-up work; nil runs it in a goroutine of its own.
+	background func(func())
 }
 
 // NewArtifactImportService creates the import service. Each kind importer registers itself in importers.
@@ -144,17 +163,44 @@ func NewArtifactImportService(
 	imports gwrepo.GatewayImportRepository,
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
 	providers gwrepo.LLMProviderRepository,
+	llmProxies gwrepo.LLMProxyRepository,
 	gateways *PlatformGatewayService,
+	mcp *MCPProxyService,
+	core modkit.CoreAPI,
+	secrets modkit.Secrets,
 	logger *slog.Logger,
 ) *ArtifactImportService {
 	s := &ArtifactImportService{
 		db: db, managed: managed, deployments: deployments, imports: imports, templateConfigs: templateConfigs,
-		providers: providers, gateways: gateways, logger: logger, importers: map[string]kindImporter{},
+		providers: providers, llmProxies: llmProxies, gateways: gateways, mcp: mcp, core: core, secrets: secrets,
+		logger: logger, importers: map[string]kindImporter{},
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
 	s.register(newModelEndpointImporter(s))
 	s.register(newModelImporter(s))
+	s.register(&llmProxyImporter{svc: s})
+	s.register(&mcpImporter{svc: s})
+	return s
+}
+
+// WithMCPProbe has an organization MCP import store what its server offers, as the console's register flow does.
+func (s *ArtifactImportService) WithMCPProbe(probe *MCPProbe) *ArtifactImportService {
+	s.probe = probe
+	return s
+}
+
+// WithBindingRepair has an MCP import bind the agents already promoted into the environments its proxy reaches, as a
+// console edit of the proxy does.
+func (s *ArtifactImportService) WithBindingRepair(agents AgentConfigurationService) *ArtifactImportService {
+	s.bindingRepair = func(ctx context.Context, ouID, proxyHandle string) {
+		ctx, cancel := context.WithTimeout(ctx, bindingRepairTimeout)
+		defer cancel()
+		if err := agents.ReconcileMCPBindingsForProxy(ctx, ouID, proxyHandle); err != nil {
+			s.logger.WarnContext(ctx, "Failed to bind agents to an imported MCP proxy",
+				"ouID", ouID, "proxy", proxyHandle, "error", err)
+		}
+	}
 	return s
 }
 
@@ -231,18 +277,22 @@ func (s *ArtifactImportService) Import(
 
 	// The snapshot predates the push, so it can't vouch for a handle an earlier item of the push wrote.
 	written := map[[2]string]bool{}
+	probeUntil := time.Now().Add(importProbeBudget)
 	var resync []uuid.UUID
+	var repair []string
 	for _, p := range pushed {
 		imp := s.importers[p.kind]
 		in := importInput{
 			OUID: ouID, Gateway: gw, EnvironmentID: envID, Handle: p.handle, Config: p.Configuration, Status: p.status,
 			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
-			UpdatedAt: p.UpdatedAt, Snapshot: snapshot,
+			UpdatedAt: p.UpdatedAt, Snapshot: snapshot, ProbeUntil: probeUntil,
 		}
 		key := [2]string{p.kind, p.handle}
-		if !p.removal && !written[key] && imp.unchanged(in) {
-			report(p, snapshot.rowID(p.kind, p.handle), nil)
-			continue
+		if !p.removal && !written[key] {
+			if id, same := imp.unchanged(ctx, in); same {
+				report(p, id, nil)
+				continue
+			}
 		}
 		written[key] = true
 		var out importOutcome
@@ -255,15 +305,33 @@ func (s *ArtifactImportService) Import(
 		if out.SyncProxies {
 			resync = append(resync, uuid.MustParse(out.ID))
 		}
+		if out.RepairBindings && out.Err == nil {
+			repair = append(repair, p.handle)
+		}
 	}
-	if len(resync) > 0 && s.proxySync != nil {
-		// Detached and best-effort, as a console edit's sync runs, and one provider at a time so that a large push
-		// does not start a sync per provider at once.
-		go func(ctx context.Context) {
+	if s.proxySync == nil {
+		resync = nil
+	}
+	if s.bindingRepair == nil {
+		repair = nil
+	}
+	if len(resync) > 0 || len(repair) > 0 {
+		// Detached and best-effort, as a console edit's follow-up runs, and one artifact at a time so that a large
+		// push does not start one per artifact at once.
+		detached := context.WithoutCancel(ctx)
+		work := func() {
 			for _, id := range resync {
-				s.proxySync(ctx, id, ouID)
+				s.proxySync(detached, id, ouID)
 			}
-		}(context.WithoutCancel(ctx))
+			for _, handle := range repair {
+				s.bindingRepair(detached, ouID, handle)
+			}
+		}
+		if s.background != nil {
+			s.background(work)
+		} else {
+			go work()
+		}
 	}
 	return resp
 }

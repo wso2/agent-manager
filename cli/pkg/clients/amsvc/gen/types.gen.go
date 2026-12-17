@@ -18,27 +18,72 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
-// Defines values for A2AProxyResponseStatus.
+// Defines values for A2aProxyDocumentApiVersion.
 const (
-	A2AProxyResponseStatusDEPLOYED    A2AProxyResponseStatus = "DEPLOYED"
-	A2AProxyResponseStatusDEPLOYING   A2AProxyResponseStatus = "DEPLOYING"
-	A2AProxyResponseStatusFAILED      A2AProxyResponseStatus = "FAILED"
-	A2AProxyResponseStatusUNDEPLOYED  A2AProxyResponseStatus = "UNDEPLOYED"
-	A2AProxyResponseStatusUNDEPLOYING A2AProxyResponseStatus = "UNDEPLOYING"
+	A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 A2aProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the A2AProxyResponseStatus enum.
-func (e A2AProxyResponseStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the A2aProxyDocumentApiVersion enum.
+func (e A2aProxyDocumentApiVersion) Valid() bool {
 	switch e {
-	case A2AProxyResponseStatusDEPLOYED:
+	case A2aProxyDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
-	case A2AProxyResponseStatusDEPLOYING:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxyDocumentKind.
+const (
+	A2aProxy A2aProxyDocumentKind = "A2aProxy"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxyDocumentKind enum.
+func (e A2aProxyDocumentKind) Valid() bool {
+	switch e {
+	case A2aProxy:
 		return true
-	case A2AProxyResponseStatusFAILED:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxySpecProtocol.
+const (
+	A2a A2aProxySpecProtocol = "a2a"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxySpecProtocol enum.
+func (e A2aProxySpecProtocol) Valid() bool {
+	switch e {
+	case A2a:
 		return true
-	case A2AProxyResponseStatusUNDEPLOYED:
+	default:
+		return false
+	}
+}
+
+// Defines values for A2aProxyStatusState.
+const (
+	A2aProxyStatusStateDEPLOYED    A2aProxyStatusState = "DEPLOYED"
+	A2aProxyStatusStateDEPLOYING   A2aProxyStatusState = "DEPLOYING"
+	A2aProxyStatusStateFAILED      A2aProxyStatusState = "FAILED"
+	A2aProxyStatusStateUNDEPLOYED  A2aProxyStatusState = "UNDEPLOYED"
+	A2aProxyStatusStateUNDEPLOYING A2aProxyStatusState = "UNDEPLOYING"
+)
+
+// Valid indicates whether the value is a known member of the A2aProxyStatusState enum.
+func (e A2aProxyStatusState) Valid() bool {
+	switch e {
+	case A2aProxyStatusStateDEPLOYED:
 		return true
-	case A2AProxyResponseStatusUNDEPLOYING:
+	case A2aProxyStatusStateDEPLOYING:
+		return true
+	case A2aProxyStatusStateFAILED:
+		return true
+	case A2aProxyStatusStateUNDEPLOYED:
+		return true
+	case A2aProxyStatusStateUNDEPLOYING:
 		return true
 	default:
 		return false
@@ -57,33 +102,6 @@ func (e APIKeySecurityIn) Valid() bool {
 	case APIKeySecurityInHeader:
 		return true
 	case APIKeySecurityInQuery:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for APIPortalConnectionCheckResponseFailure.
-const (
-	Rejected         APIPortalConnectionCheckResponseFailure = "rejected"
-	Tls              APIPortalConnectionCheckResponseFailure = "tls"
-	Unauthorized     APIPortalConnectionCheckResponseFailure = "unauthorized"
-	UnexpectedStatus APIPortalConnectionCheckResponseFailure = "unexpected_status"
-	Unreachable      APIPortalConnectionCheckResponseFailure = "unreachable"
-)
-
-// Valid indicates whether the value is a known member of the APIPortalConnectionCheckResponseFailure enum.
-func (e APIPortalConnectionCheckResponseFailure) Valid() bool {
-	switch e {
-	case Rejected:
-		return true
-	case Tls:
-		return true
-	case Unauthorized:
-		return true
-	case UnexpectedStatus:
-		return true
-	case Unreachable:
 		return true
 	default:
 		return false
@@ -978,6 +996,27 @@ func (e EvaluatorResponseType) Valid() bool {
 	}
 }
 
+// Defines values for EvaluatorScoreSummaryLevel.
+const (
+	EvaluatorScoreSummaryLevelAgent EvaluatorScoreSummaryLevel = "agent"
+	EvaluatorScoreSummaryLevelLlm   EvaluatorScoreSummaryLevel = "llm"
+	EvaluatorScoreSummaryLevelTrace EvaluatorScoreSummaryLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorScoreSummaryLevel enum.
+func (e EvaluatorScoreSummaryLevel) Valid() bool {
+	switch e {
+	case EvaluatorScoreSummaryLevelAgent:
+		return true
+	case EvaluatorScoreSummaryLevelLlm:
+		return true
+	case EvaluatorScoreSummaryLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EventDeliveryResponseStatus.
 const (
 	EventDeliveryResponseStatusDelivered EventDeliveryResponseStatus = "delivered"
@@ -1602,6 +1641,24 @@ func (e LlmProviderDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for LlmProviderGatewayConfigExposure.
+const (
+	None  LlmProviderGatewayConfigExposure = "none"
+	Route LlmProviderGatewayConfigExposure = "route"
+)
+
+// Valid indicates whether the value is a known member of the LlmProviderGatewayConfigExposure enum.
+func (e LlmProviderGatewayConfigExposure) Valid() bool {
+	switch e {
+	case None:
+		return true
+	case Route:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmProviderTemplateDocumentApiVersion.
 const (
 	LlmProviderTemplateDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderTemplateDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1923,6 +1980,120 @@ func (e McpServerDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for ModelDocumentApiVersion.
+const (
+	ModelDocumentApiVersionAiControlPlaneChoreolabsComv1 ModelDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the ModelDocumentApiVersion enum.
+func (e ModelDocumentApiVersion) Valid() bool {
+	switch e {
+	case ModelDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelDocumentKind.
+const (
+	ModelDocumentKindModel ModelDocumentKind = "Model"
+)
+
+// Valid indicates whether the value is a known member of the ModelDocumentKind enum.
+func (e ModelDocumentKind) Valid() bool {
+	switch e {
+	case ModelDocumentKindModel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelEndpointDocumentApiVersion.
+const (
+	ModelEndpointDocumentApiVersionAiControlPlaneChoreolabsComv1 ModelEndpointDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the ModelEndpointDocumentApiVersion enum.
+func (e ModelEndpointDocumentApiVersion) Valid() bool {
+	switch e {
+	case ModelEndpointDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelEndpointDocumentKind.
+const (
+	ModelEndpoint ModelEndpointDocumentKind = "ModelEndpoint"
+)
+
+// Valid indicates whether the value is a known member of the ModelEndpointDocumentKind enum.
+func (e ModelEndpointDocumentKind) Valid() bool {
+	switch e {
+	case ModelEndpoint:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelEndpointSpecInboundFormat.
+const (
+	Anthropic ModelEndpointSpecInboundFormat = "anthropic"
+	Gemini    ModelEndpointSpecInboundFormat = "gemini"
+	Openai    ModelEndpointSpecInboundFormat = "openai"
+)
+
+// Valid indicates whether the value is a known member of the ModelEndpointSpecInboundFormat enum.
+func (e ModelEndpointSpecInboundFormat) Valid() bool {
+	switch e {
+	case Anthropic:
+		return true
+	case Gemini:
+		return true
+	case Openai:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelRoutingPolicyName.
+const (
+	ModelRoundRobin         ModelRoutingPolicyName = "model-round-robin"
+	ModelWeightedRoundRobin ModelRoutingPolicyName = "model-weighted-round-robin"
+)
+
+// Valid indicates whether the value is a known member of the ModelRoutingPolicyName enum.
+func (e ModelRoutingPolicyName) Valid() bool {
+	switch e {
+	case ModelRoundRobin:
+		return true
+	case ModelWeightedRoundRobin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ModelRoutingPolicyVersion.
+const (
+	V1 ModelRoutingPolicyVersion = "v1"
+)
+
+// Valid indicates whether the value is a known member of the ModelRoutingPolicyVersion enum.
+func (e ModelRoutingPolicyVersion) Valid() bool {
+	switch e {
+	case V1:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ModuleDisabledResponseCode.
 const (
 	ModuleDisabledResponseCodeModuleDisabled ModuleDisabledResponseCode = "module_disabled"
@@ -1932,6 +2103,24 @@ const (
 func (e ModuleDisabledResponseCode) Valid() bool {
 	switch e {
 	case ModuleDisabledResponseCodeModuleDisabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorLatestRunStatus.
+const (
+	MonitorLatestRunStatusFailed  MonitorLatestRunStatus = "failed"
+	MonitorLatestRunStatusSuccess MonitorLatestRunStatus = "success"
+)
+
+// Valid indicates whether the value is a known member of the MonitorLatestRunStatus enum.
+func (e MonitorLatestRunStatus) Valid() bool {
+	switch e {
+	case MonitorLatestRunStatusFailed:
+		return true
+	case MonitorLatestRunStatusSuccess:
 		return true
 	default:
 		return false
@@ -2129,13 +2318,13 @@ func (e SubscriptionPlanConditionType) Valid() bool {
 
 // Defines values for SubscriptionPlanDocumentApiVersion.
 const (
-	SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+	AiControlPlaneChoreolabsComv1 SubscriptionPlanDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanDocumentApiVersion enum.
 func (e SubscriptionPlanDocumentApiVersion) Valid() bool {
 	switch e {
-	case SubscriptionPlanDocumentApiVersionAiControlPlaneChoreolabsComv1:
+	case AiControlPlaneChoreolabsComv1:
 		return true
 	default:
 		return false
@@ -2354,19 +2543,19 @@ func (e ListOrgEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListEventTypesParamsScope.
 const (
-	Agent   ListEventTypesParamsScope = "agent"
-	Org     ListEventTypesParamsScope = "org"
-	Project ListEventTypesParamsScope = "project"
+	ListEventTypesParamsScopeAgent   ListEventTypesParamsScope = "agent"
+	ListEventTypesParamsScopeOrg     ListEventTypesParamsScope = "org"
+	ListEventTypesParamsScopeProject ListEventTypesParamsScope = "project"
 )
 
 // Valid indicates whether the value is a known member of the ListEventTypesParamsScope enum.
 func (e ListEventTypesParamsScope) Valid() bool {
 	switch e {
-	case Agent:
+	case ListEventTypesParamsScopeAgent:
 		return true
-	case Org:
+	case ListEventTypesParamsScopeOrg:
 		return true
-	case Project:
+	case ListEventTypesParamsScopeProject:
 		return true
 	default:
 		return false
@@ -2385,6 +2574,21 @@ func (e ListGatewaysParamsStatus) Valid() bool {
 	case ACTIVE:
 		return true
 	case INACTIVE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListAvailableLLMPoliciesParamsFor.
+const (
+	ListAvailableLLMPoliciesParamsForModel ListAvailableLLMPoliciesParamsFor = "model"
+)
+
+// Valid indicates whether the value is a known member of the ListAvailableLLMPoliciesParamsFor enum.
+func (e ListAvailableLLMPoliciesParamsFor) Valid() bool {
+	switch e {
+	case ListAvailableLLMPoliciesParamsForModel:
 		return true
 	default:
 		return false
@@ -2474,16 +2678,16 @@ func (e ListEvaluatorsParamsSource) Valid() bool {
 
 // Defines values for GetModelPricesParamsSort.
 const (
-	Model    GetModelPricesParamsSort = "model"
-	Provider GetModelPricesParamsSort = "provider"
+	GetModelPricesParamsSortModel    GetModelPricesParamsSort = "model"
+	GetModelPricesParamsSortProvider GetModelPricesParamsSort = "provider"
 )
 
 // Valid indicates whether the value is a known member of the GetModelPricesParamsSort enum.
 func (e GetModelPricesParamsSort) Valid() bool {
 	switch e {
-	case Model:
+	case GetModelPricesParamsSortModel:
 		return true
-	case Provider:
+	case GetModelPricesParamsSortProvider:
 		return true
 	default:
 		return false
@@ -2538,23 +2742,15 @@ func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	}
 }
 
-// A2AProxyResponse How an external agent is published through the environment's ingress gateway.
-type A2AProxyResponse struct {
-	// GatewayUrl The agent's base URL on the environment's ingress gateway, where its card is served at /.well-known/agent-card.json once DEPLOYED. Empty while no ingress gateway is mapped to the environment.
-	GatewayUrl string `json:"gatewayUrl"`
+// A2AProxyListResponse defines model for A2AProxyListResponse.
+type A2AProxyListResponse struct {
+	// Count Number of items in this page.
+	Count int32              `json:"count"`
+	List  []A2aProxyDocument `json:"list"`
 
-	// Status The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see statusReason). An environment with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-	Status A2AProxyResponseStatus `json:"status"`
-
-	// StatusReason Why the status is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting for, or "no gateway in this environment". Empty when there is nothing to say.
-	StatusReason string `json:"statusReason"`
-
-	// UpstreamAuthHeader The header the gateway adds upstream; empty when none. A non-empty header means a secret is stored. The secret itself is never returned.
-	UpstreamAuthHeader string `json:"upstreamAuthHeader"`
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
 }
-
-// A2AProxyResponseStatus The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see statusReason). An environment with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-type A2AProxyResponseStatus string
 
 // A2AProxyUpstreamAuth A static header the gateway adds to every call to the agent, card fetch included.
 type A2AProxyUpstreamAuth struct {
@@ -2563,6 +2759,67 @@ type A2AProxyUpstreamAuth struct {
 
 	// Value Header value: at most 8192 bytes, with no quote, "%", control character (including line breaks and tabs) or "{{". Omit it to keep the stored secret.
 	Value *string `json:"value,omitempty"`
+}
+
+// A2aProxyDocument An A2A proxy in a project, as a document: an external agent routed through the ingress gateway. metadata.name is the proxy's handle; today it is always the name of the agent in spec.agent.
+type A2aProxyDocument struct {
+	ApiVersion A2aProxyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind     A2aProxyDocumentKind    `json:"kind"`
+	Metadata GatewayDocumentMetadata `json:"metadata"`
+	Spec     A2aProxySpec            `json:"spec"`
+
+	// Status Observed state of the proxy's publication. Server-populated and ignored on input.
+	Status *A2aProxyStatus `json:"status,omitempty"`
+}
+
+// A2aProxyDocumentApiVersion defines model for A2aProxyDocument.ApiVersion.
+type A2aProxyDocumentApiVersion string
+
+// A2aProxyDocumentKind Must match the route; never ignored.
+type A2aProxyDocumentKind string
+
+// A2aProxySpec defines model for A2aProxySpec.
+type A2aProxySpec struct {
+	// Agent Handle of the external agent the proxy fronts. Required, must equal metadata.name, and cannot change. The gateway routes are derived from the agent's registered card URL.
+	Agent string `json:"agent"`
+
+	// DisplayName The agent's display name; ignored on input.
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Protocol The protocol the proxy speaks. Only a2a is supported.
+	Protocol *A2aProxySpecProtocol `json:"protocol,omitempty"`
+
+	// Upstream How the gateway calls the agent.
+	Upstream *A2aProxyUpstream `json:"upstream,omitempty"`
+}
+
+// A2aProxySpecProtocol The protocol the proxy speaks. Only a2a is supported.
+type A2aProxySpecProtocol string
+
+// A2aProxyStatus Observed state of the proxy's publication. Server-populated and ignored on input.
+type A2aProxyStatus struct {
+	// GatewayUrl The agent's base URL on the ingress gateway, where its card is served at /.well-known/agent-card.json once DEPLOYED. Absent while no ingress gateway is mapped.
+	GatewayUrl *string `json:"gatewayUrl,omitempty"`
+
+	// Reason Why the state is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting for, or "no gateway in this environment". Absent when there is nothing to say.
+	Reason *string `json:"reason,omitempty"`
+
+	// State The agent's deployment status on the ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see reason). With no ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+	State *A2aProxyStatusState `json:"state,omitempty"`
+
+	// UpdateTimestamp When the proxy last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// A2aProxyStatusState The agent's deployment status on the ingress gateway. DEPLOYING until the gateway acknowledges the deployment, including while it waits for an input (see reason). With no ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+type A2aProxyStatusState string
+
+// A2aProxyUpstream How the gateway calls the agent.
+type A2aProxyUpstream struct {
+	// Auth A static header the gateway adds to every call to the agent, card fetch included.
+	Auth *A2AProxyUpstreamAuth `json:"auth,omitempty"`
 }
 
 // AIHubDocumentMetadata defines model for AIHubDocumentMetadata.
@@ -2619,19 +2876,6 @@ type APIKeySecurity struct {
 
 // APIKeySecurityIn Where the API key is located
 type APIKeySecurityIn string
-
-// APIPortalConnectionCheckResponse defines model for APIPortalConnectionCheckResponse.
-type APIPortalConnectionCheckResponse struct {
-	// Failure Why the call failed; absent when ok.
-	Failure *APIPortalConnectionCheckResponseFailure `json:"failure,omitempty"`
-
-	// Message What the call showed, and what to fix when it failed.
-	Message string `json:"message"`
-	Ok      bool   `json:"ok"`
-}
-
-// APIPortalConnectionCheckResponseFailure Why the call failed; absent when ok.
-type APIPortalConnectionCheckResponseFailure string
 
 // AgentCard An A2A Agent Card, as the agent or the gateway serves it.
 type AgentCard map[string]interface{}
@@ -3078,8 +3322,8 @@ type AgentModelConfigSpec struct {
 	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// ProviderName Handle of the LLM provider this configuration binds to.
-	ProviderName string `json:"providerName"`
+	// Provider Handle of the LLM provider this configuration binds to.
+	Provider string `json:"provider"`
 }
 
 // AgentProvisioning How the agent runs. Fixed at creation.
@@ -3135,9 +3379,6 @@ type AgentPublicationDraftResponse struct {
 	CardUrl     string `json:"cardUrl"`
 	Description string `json:"description"`
 	DisplayName string `json:"displayName"`
-
-	// EndpointUrl The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the gateway doesn't serve it; empty when neither was known.
-	EndpointUrl string `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -3205,7 +3446,6 @@ type AgentPublicationResponse struct {
 	CardUrl     string `json:"cardUrl"`
 	Description string `json:"description"`
 	DisplayName string `json:"displayName"`
-	EndpointUrl string `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -3442,12 +3682,12 @@ type ApiPortalSpec struct {
 	// clears it.
 	PublicUrl *string `json:"publicUrl,omitempty"`
 
-	// SharedKey A portal access key created in the portal (Settings → Portal Access
+	// SharedKey An access key created in the portal (Settings → Access
 	// Keys), 64 hex characters; the portal files every call made with it
 	// under the portal organization the key belongs to. The portal's
 	// instance key from its config.toml is also accepted. Kept in the
 	// secret store, never returned. On update, a new key replaces the
-	// stored one: use a key of the same Portal Access Key (a rotation).
+	// stored one: use a key of the same Access Key (a rotation).
 	// As in Platform API, the URL and the key can change while listings
 	// are live: they must still reach the same portal organization, or
 	// its listings stay behind there.
@@ -4240,6 +4480,9 @@ type DeploymentSummary struct {
 	// GatewayName Gateway name/identifier
 	GatewayName string `json:"gatewayName"`
 
+	// Reason Set for Models and model endpoints: why the status is what it is, when there is something to say. It starts with a code, optionally followed by ": " and the gateway's detail. FAILED: the gateway's error code (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the gateway's detail when it sends one, e.g. "MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint 'partners' has no transformer for provider 'anthropic-prod'"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model: NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a provider or policy change), e.g. "NOT_SERVED_ON_ENDPOINTS: partners: <why>"; it clears when the gateway serves it on all of them again. Also why a redeploy is waiting.
+	Reason *string `json:"reason,omitempty"`
+
 	// Status The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 	Status DeploymentSummaryStatus `json:"status"`
 
@@ -4289,6 +4532,17 @@ type DocumentStatus struct {
 
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// EndpointModels additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models), MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the provider).
+type EndpointModels struct {
+	Models *[]struct {
+		// Model The Model's handle (metadata.name)
+		Model string `json:"model"`
+
+		// Reason Why the endpoint could not serve it (MODEL_ENDPOINT_UNSERVABLE)
+		Reason *string `json:"reason,omitempty"`
+	} `json:"models,omitempty"`
 }
 
 // EnvProviderConfiguration defines model for EnvProviderConfiguration.
@@ -4419,6 +4673,24 @@ type EvaluatorResponseLevel string
 
 // EvaluatorResponseType Python code, or a prompt an LLM judge answers.
 type EvaluatorResponseType string
+
+// EvaluatorScoreSummary defines model for EvaluatorScoreSummary.
+type EvaluatorScoreSummary struct {
+	// Aggregations "mean" is always present: a number from 0 to 1, or null when nothing was scored.
+	Aggregations map[string]interface{} `json:"aggregations"`
+
+	// Count Every trace or span the evaluator was given, skipped and failed ones included.
+	Count int `json:"count"`
+
+	// EvaluatorName The evaluator's display name in the monitor.
+	EvaluatorName string                     `json:"evaluatorName"`
+	FailedCount   int                        `json:"failedCount"`
+	Level         EvaluatorScoreSummaryLevel `json:"level"`
+	SkippedCount  int                        `json:"skippedCount"`
+}
+
+// EvaluatorScoreSummaryLevel defines model for EvaluatorScoreSummary.Level.
+type EvaluatorScoreSummaryLevel string
 
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
@@ -4818,6 +5090,14 @@ type GatewayListResponse struct {
 
 	// Pagination Where this page sits in the collection.
 	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// GatewayPolicy A gateway policy, as on the gateway's Model kind (not the path-scoped LLMPolicy).
+type GatewayPolicy struct {
+	ExecutionCondition *string                 `json:"executionCondition,omitempty"`
+	Name               string                  `json:"name"`
+	Params             *map[string]interface{} `json:"params,omitempty"`
+	Version            string                  `json:"version"`
 }
 
 // GatewayRegistrationDocument A gateway to register; as GatewayDocument, with spec.endpoint required.
@@ -5582,6 +5862,12 @@ type LLMProviderListResponse struct {
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
 
+// LLMProviderModelsOnlyResponse The handles of the LLM providers with no API route of their own, which only Models call.
+type LLMProviderModelsOnlyResponse struct {
+	// Handles Provider handles, in handle order.
+	Handles []string `json:"handles"`
+}
+
 // LLMProviderTemplateAuth defines model for LLMProviderTemplateAuth.
 type LLMProviderTemplateAuth struct {
 	// Header Header name for authentication
@@ -5613,6 +5899,9 @@ type LLMProviderTemplateMetadata struct {
 
 	// LogoUrl URL of the provider logo
 	LogoUrl *string `json:"logoUrl,omitempty"`
+
+	// Openapi OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into each provider created from it that brings no specification of its own. Never sent to gateways, and left out of list responses; read a single template to get it.
+	Openapi *string `json:"openapi,omitempty"`
 
 	// OpenapiSpecUrl URL to the OpenAPI specification for the provider
 	OpenapiSpecUrl *string `json:"openapiSpecUrl,omitempty"`
@@ -5743,6 +6032,9 @@ type LlmProviderGatewayConfig struct {
 	// Context API context path (must start with /, no trailing slash). An absent one is /.
 	Context *string `json:"context,omitempty"`
 
+	// Exposure How gateways serve the provider. route (the default) gives it its own API route, used by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+	Exposure *LlmProviderGatewayConfigExposure `json:"exposure,omitempty"`
+
 	// Gateways Handles (metadata.name) of the gateways the provider is placed on; a read returns handles too. A UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from the placement needs ai_gateway:llm_provider_gateway:deploy as well. An unknown gateway, or one listed twice, is refused with 400 before anything is written. A gateway that fails to deploy or undeploy is reported in warnings, and the settings are still saved.
 	Gateways *[]string `json:"gateways,omitempty"`
 
@@ -5765,6 +6057,9 @@ type LlmProviderGatewayConfig struct {
 	// Warnings The gateways a PUT failed to deploy the provider to or remove it from.
 	Warnings *[]string `json:"warnings,omitempty"`
 }
+
+// LlmProviderGatewayConfigExposure How gateways serve the provider. route (the default) gives it its own API route, used by LLM proxies and agents, and by Models through that route so its policies apply. none makes it Models only: no route, policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+type LlmProviderGatewayConfigExposure string
 
 // LlmProviderSpec defines model for LlmProviderSpec.
 type LlmProviderSpec struct {
@@ -5974,7 +6269,7 @@ type MCPProxyPublicationDraftRequest struct {
 	// Owners Contacts the portal shows with the listing.
 	Owners *ListingOwners `json:"owners,omitempty"`
 
-	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
+	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; the listings response's gatewayUrl is the one to offer.
 	ProductionUrl *string `json:"productionUrl,omitempty"`
 
 	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
@@ -5996,9 +6291,6 @@ type MCPProxyPublicationDraftResponse struct {
 	Definition      MCPDefinitionSummary                            `json:"definition"`
 	Description     string                                          `json:"description"`
 	DisplayName     string                                          `json:"displayName"`
-
-	// EndpointUrl The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
-	EndpointUrl string `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -6048,7 +6340,6 @@ type MCPProxyPublicationResponse struct {
 	Definition      MCPDefinitionSummary                       `json:"definition"`
 	Description     string                                     `json:"description"`
 	DisplayName     string                                     `json:"displayName"`
-	EndpointUrl     string                                     `json:"endpointUrl"`
 
 	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
 	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
@@ -6434,6 +6725,185 @@ type McpServerUpstream struct {
 	Url string `json:"url"`
 }
 
+// ModelDocument A Model as a document. metadata.name is its handle (also its name on gateways), spec.displayName its label.
+type ModelDocument struct {
+	ApiVersion ModelDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind ModelDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     ModelSpec        `json:"spec"`
+
+	// Status Observed state. Server-populated and ignored on input.
+	Status *ModelStatus `json:"status,omitempty"`
+}
+
+// ModelDocumentApiVersion defines model for ModelDocument.ApiVersion.
+type ModelDocumentApiVersion string
+
+// ModelDocumentKind Must match the route; never ignored.
+type ModelDocumentKind string
+
+// ModelEndpointBaseUrl defines model for ModelEndpointBaseUrl.
+type ModelEndpointBaseUrl struct {
+	GatewayId   string  `json:"gatewayId"`
+	GatewayName *string `json:"gatewayName,omitempty"`
+	Url         string  `json:"url"`
+}
+
+// ModelEndpointConflictResponse defines model for ModelEndpointConflictResponse.
+type ModelEndpointConflictResponse struct {
+	// AdditionalData additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models), MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the provider).
+	AdditionalData *EndpointModels `json:"additionalData,omitempty"`
+
+	// Code Machine-readable error code for programmatic handling
+	Code string `json:"code"`
+
+	// Message User-friendly error message for display in UI
+	Message string `json:"message"`
+
+	// Reason Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
+	Reason *string `json:"reason,omitempty"`
+}
+
+// ModelEndpointDocument A model endpoint as a document. metadata.name is its handle; `openai` is the built-in one.
+type ModelEndpointDocument struct {
+	ApiVersion ModelEndpointDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind ModelEndpointDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata  `json:"metadata"`
+	Spec     ModelEndpointSpec `json:"spec"`
+
+	// Status Observed state. Server-populated and ignored on input.
+	Status *ModelEndpointStatus `json:"status,omitempty"`
+}
+
+// ModelEndpointDocumentApiVersion defines model for ModelEndpointDocument.ApiVersion.
+type ModelEndpointDocumentApiVersion string
+
+// ModelEndpointDocumentKind Must match the route; never ignored.
+type ModelEndpointDocumentKind string
+
+// ModelEndpointGatewayConfig The AI Gateway's settings of a core model endpoint: how gateways check its callers, convert its requests to each provider's format, and which gateways it is placed on.
+type ModelEndpointGatewayConfig struct {
+	// BaseUrls Where clients call the endpoint, per gateway
+	BaseUrls *[]ModelEndpointBaseUrl `json:"baseUrls,omitempty"`
+
+	// Deployments The endpoint's state on each gateway it is placed on.
+	Deployments *[]DeploymentSummary `json:"deployments,omitempty"`
+
+	// Gateways Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
+	Gateways *[]string `json:"gateways,omitempty"`
+
+	// Policies Endpoint-wide policies (rate limits shared by every Model), after authentication
+	Policies *[]GatewayPolicy `json:"policies,omitempty"`
+
+	// Security On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and the endpoint takes no API keys.
+	Security *ModelEndpointSecurity `json:"security,omitempty"`
+
+	// Transformers Absent on a PUT, the five openai-to-* entries for an openai endpoint, none otherwise.
+	Transformers *[]ModelEndpointTransformer `json:"transformers,omitempty"`
+
+	// Warnings The gateways a PUT failed to deploy the endpoint to or remove it from.
+	Warnings *[]string `json:"warnings,omitempty"`
+}
+
+// ModelEndpointListResponse defines model for ModelEndpointListResponse.
+type ModelEndpointListResponse struct {
+	Count int32                   `json:"count"`
+	List  []ModelEndpointDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
+}
+
+// ModelEndpointSecurity On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI SDKs send. Off serves the endpoint without authentication, and the endpoint takes no API keys.
+type ModelEndpointSecurity struct {
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// ModelEndpointSpec defines model for ModelEndpointSpec.
+type ModelEndpointSpec struct {
+	// Context Base path clients call, one per endpoint in the organization; /openai/v1 and the paths under it are the built-in endpoint's.
+	Context     string  `json:"context"`
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// InboundFormat Wire format clients send
+	InboundFormat *ModelEndpointSpecInboundFormat `json:"inboundFormat,omitempty"`
+	Version       string                          `json:"version"`
+}
+
+// ModelEndpointSpecInboundFormat Wire format clients send
+type ModelEndpointSpecInboundFormat string
+
+// ModelEndpointStatus Observed state. Server-populated and ignored on input.
+type ModelEndpointStatus struct {
+	// BuiltIn True for `openai`, which every gateway that serves Models provisions itself; users cannot change it. Once a gateway pushes it, it is managed by the AI Gateway, and status.managed names the gateway.
+	BuiltIn *bool `json:"builtIn,omitempty"`
+
+	// CreatedBy Subject that created the endpoint, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// Managed Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
+	// ModelCount How many of the organization's Models name the endpoint
+	ModelCount *int32 `json:"modelCount,omitempty"`
+
+	// UpdateTimestamp When the endpoint last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// ModelEndpointTransformer Converts the endpoint's inbound format to a provider's. Exactly one of provider or template. A provider whose template is the inbound format needs none.
+type ModelEndpointTransformer struct {
+	Params *map[string]interface{} `json:"params,omitempty"`
+
+	// Provider Applies to this LLM provider, by handle (wins over a template entry)
+	Provider *string `json:"provider,omitempty"`
+
+	// Template Applies to providers on this template
+	Template *string `json:"template,omitempty"`
+
+	// Type Transformer policy, or `none`
+	Type string `json:"type"`
+
+	// Version Required unless type is none
+	Version *string `json:"version,omitempty"`
+}
+
+// ModelGatewayConfig The AI Gateway's settings of a core Model: its policies and the gateways it is placed on. The Model's name, targets, endpoints and routing are the core's (PUT /models/{modelId}); a deployment combines these settings with them when a gateway pulls it, so a change of either redeploys the Model everywhere it is placed.
+type ModelGatewayConfig struct {
+	// Deployments The Model's state on each gateway it is placed on.
+	Deployments *[]DeploymentSummary `json:"deployments,omitempty"`
+
+	// FaultPolicies Run only when a request for this Model fails.
+	FaultPolicies *[]GatewayPolicy `json:"faultPolicies,omitempty"`
+
+	// Gateways Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from the placement needs ai_gateway:model_gateway:deploy as well. One gateway per environment: two gateways of one environment are refused with 409, and so is another gateway of an environment the Model is placed in. An unknown gateway, or one listed twice, is refused with 400 before anything is written. Each gateway must already serve the Model's endpoints and target providers; a gateway that then fails to deploy is reported in warnings, and the settings are still saved.
+	Gateways *[]string `json:"gateways,omitempty"`
+
+	// Policies Run after the endpoint's policies, before routing (guardrails, token limits).
+	Policies *[]GatewayPolicy `json:"policies,omitempty"`
+
+	// Warnings The gateways a PUT failed to deploy the Model to or remove it from.
+	Warnings *[]string `json:"warnings,omitempty"`
+}
+
+// ModelListResponse defines model for ModelListResponse.
+type ModelListResponse struct {
+	Count int32           `json:"count"`
+	List  []ModelDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination Pagination `json:"pagination"`
+}
+
 // ModelPrice One model's price. Prices are USD per 1M tokens as exact decimal strings; null where the price file had none.
 type ModelPrice struct {
 	CachedInputPer1M nullable.Nullable[string] `json:"cachedInputPer1M,omitempty"`
@@ -6457,6 +6927,66 @@ type ModelPriceList struct {
 
 	// UpdatedAt When a price was last added or changed; null with no prices
 	UpdatedAt nullable.Nullable[time.Time] `json:"updatedAt,omitempty"`
+}
+
+// ModelRouting Chooses a target per request. Required with 2+ targets.
+type ModelRouting struct {
+	// Params The router's own parameters. Model fields name targets by alias or name.
+	Params *map[string]interface{} `json:"params,omitempty"`
+	Policy struct {
+		// Name Routing policy. Only the routers gateways ship at v1.
+		Name    ModelRoutingPolicyName    `json:"name"`
+		Version ModelRoutingPolicyVersion `json:"version"`
+	} `json:"policy"`
+}
+
+// ModelRoutingPolicyName Routing policy. Only the routers gateways ship at v1.
+type ModelRoutingPolicyName string
+
+// ModelRoutingPolicyVersion defines model for ModelRouting.Policy.Version.
+type ModelRoutingPolicyVersion string
+
+// ModelSpec defines model for ModelSpec.
+type ModelSpec struct {
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Endpoints Handles of the model endpoints that serve the Model. Omitted or empty, it is ["openai"], the built-in one.
+	Endpoints *[]string `json:"endpoints,omitempty"`
+
+	// ModelName The name clients send in `model`. Unique in the organization; case-sensitive.
+	ModelName string `json:"modelName"`
+
+	// Routing Chooses a target per request. Required with 2+ targets.
+	Routing *ModelRouting `json:"routing,omitempty"`
+
+	// Targets The LLM providers that serve the Model, each with the model name it knows. The first is the default.
+	Targets []ModelTarget `json:"targets"`
+	Version string        `json:"version"`
+}
+
+// ModelStatus Observed state. Server-populated and ignored on input.
+type ModelStatus struct {
+	// CreatedBy Subject that created the Model, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// Managed Present when a module manages the resource, keeping it in sync with an outside system such as a gateway. Only the editable fields may change, the resource cannot be deleted, and an administrator may detach it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
+	// UpdateTimestamp When the Model last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// ModelTarget One LLM provider plus the model name it knows.
+type ModelTarget struct {
+	// Alias Short name routing params use for this target; defaults to name. Required on at least one of two targets that share a name.
+	Alias *string `json:"alias,omitempty"`
+
+	// Name Model name sent to the provider. For Azure OpenAI, the deployment name.
+	Name string `json:"name"`
+
+	// Provider The LLM provider's handle (metadata.name).
+	Provider string `json:"provider"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -6483,6 +7013,24 @@ type MonitorEvaluator struct {
 	Identifier string `json:"identifier"`
 }
 
+// MonitorLatestRun The last run of the monitor that observability-query reported, with its totals. It is
+// absent until a run has ended. The monitor's other runs are read from observability-query.
+type MonitorLatestRun struct {
+	CompletedAt  time.Time `json:"completedAt"`
+	ErrorMessage *string   `json:"errorMessage,omitempty"`
+	Id           string    `json:"id"`
+
+	// Scores The run's totals for each evaluator.
+	Scores     []EvaluatorScoreSummary `json:"scores"`
+	StartedAt  *time.Time              `json:"startedAt,omitempty"`
+	Status     MonitorLatestRunStatus  `json:"status"`
+	TraceEnd   time.Time               `json:"traceEnd"`
+	TraceStart time.Time               `json:"traceStart"`
+}
+
+// MonitorLatestRunStatus defines model for MonitorLatestRun.Status.
+type MonitorLatestRunStatus string
+
 // MonitorListResponse defines model for MonitorListResponse.
 type MonitorListResponse struct {
 	Monitors []MonitorResponse `json:"monitors"`
@@ -6500,13 +7048,21 @@ type MonitorResponse struct {
 	Id          string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
-	IntervalMinutes *int    `json:"intervalMinutes,omitempty"`
-	Name            string  `json:"name"`
-	ProjectName     string  `json:"projectName"`
-	SamplingRate    float64 `json:"samplingRate"`
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// LatestRun The last run of the monitor that observability-query reported, with its totals. It is
+	// absent until a run has ended. The monitor's other runs are read from observability-query.
+	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
+	Name      string            `json:"name"`
+
+	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
+	// while it is stopped, before its first run ends, and once that time has passed.
+	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
+	ProjectName  string     `json:"projectName"`
+	SamplingRate float64    `json:"samplingRate"`
 
 	// Status A future monitor is Active while started and Suspended while stopped. A past monitor
-	// is Active.
+	// is Failed once the run over its window failed, and Active otherwise.
 	Status     MonitorResponseStatus `json:"status"`
 	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
 	TraceStart *time.Time            `json:"traceStart,omitempty"`
@@ -6514,7 +7070,7 @@ type MonitorResponse struct {
 }
 
 // MonitorResponseStatus A future monitor is Active while started and Suspended while stopped. A past monitor
-// is Active.
+// is Failed once the run over its window failed, and Active otherwise.
 type MonitorResponseStatus string
 
 // MonitorResponseType defines model for MonitorResponse.Type.
@@ -6926,6 +7482,9 @@ type ResourceStatus struct {
 	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
 
+	// Managed Present when a module manages the resource. On an LLM or MCP proxy it means the proxy was created on a gateway: only the description is editable, and a module proxy can be deleted once the gateway no longer runs it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
@@ -7043,12 +7602,6 @@ type SecuritySummary struct {
 
 	// Enabled Whether security is enabled
 	Enabled *bool `json:"enabled,omitempty"`
-}
-
-// SetA2AProxyRequest defines model for SetA2AProxyRequest.
-type SetA2AProxyRequest struct {
-	// UpstreamAuth A static header the gateway adds to every call to the agent, card fetch included.
-	UpstreamAuth *A2AProxyUpstreamAuth `json:"upstreamAuth,omitempty"`
 }
 
 // SetAgentCardSourceRequest defines model for SetAgentCardSourceRequest.
@@ -7377,7 +7930,9 @@ type UpstreamConfig struct {
 
 // UpstreamEndpoint defines model for UpstreamEndpoint.
 type UpstreamEndpoint struct {
-	Auth *UpstreamAuth `json:"auth,omitempty"`
+	// ApiVersion Provider API version sent with the requests Models make, for a provider whose API takes one in each request
+	ApiVersion *string       `json:"apiVersion,omitempty"`
+	Auth       *UpstreamAuth `json:"auth,omitempty"`
 
 	// Ref Reference to endpoint configuration
 	Ref *string `json:"ref,omitempty"`
@@ -7492,9 +8047,6 @@ type ListingIfMatch = string
 // ListingIfNoneMatch defines model for ListingIfNoneMatch.
 type ListingIfNoneMatch = string
 
-// LiveListingIfMatch defines model for LiveListingIfMatch.
-type LiveListingIfMatch = string
-
 // ObservabilityAgentName defines model for ObservabilityAgentName.
 type ObservabilityAgentName = string
 
@@ -7512,6 +8064,12 @@ type ObservabilityOffset = int
 
 // ObservabilityProject defines model for ObservabilityProject.
 type ObservabilityProject = string
+
+// ObservabilityRunId defines model for ObservabilityRunId.
+type ObservabilityRunId = openapi_types.UUID
+
+// StatusChangeIfMatch defines model for StatusChangeIfMatch.
+type StatusChangeIfMatch = string
 
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
@@ -7545,6 +8103,42 @@ type ObservabilityUnauthorized = ObservabilityErrorResponse
 
 // SubscriptionPlanError defines model for SubscriptionPlanError.
 type SubscriptionPlanError = SubscriptionPlanErrorResponse
+
+// ListA2AProxiesParams defines parameters for ListA2AProxies.
+type ListA2AProxiesParams struct {
+	// Project Handle of the project the proxies belong to.
+	Project string `form:"project" json:"project"`
+
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
+type DeleteA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// GetA2AProxyParams defines parameters for GetA2AProxy.
+type GetA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// UpdateA2AProxyParams defines parameters for UpdateA2AProxy.
+type UpdateA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
+
+// RefreshA2AProxyParams defines parameters for RefreshA2AProxy.
+type RefreshA2AProxyParams struct {
+	// Project Handle of the project the proxy belongs to.
+	Project string `form:"project" json:"project"`
+}
 
 // ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
 type ListAgentIdentityGroupsParams struct {
@@ -7603,30 +8197,6 @@ type GetAgentParams struct {
 // UpdateAgentParams defines parameters for UpdateAgent.
 type UpdateAgentParams struct {
 	// Project Project handle.
-	Project string `form:"project" json:"project"`
-}
-
-// DeleteA2AProxyParams defines parameters for DeleteA2AProxy.
-type DeleteA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// GetA2AProxyParams defines parameters for GetA2AProxy.
-type GetA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// SetA2AProxyParams defines parameters for SetA2AProxy.
-type SetA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
-	Project string `form:"project" json:"project"`
-}
-
-// RefreshA2AProxyParams defines parameters for RefreshA2AProxy.
-type RefreshA2AProxyParams struct {
-	// Project Handle of the project the agent belongs to.
 	Project string `form:"project" json:"project"`
 }
 
@@ -7909,13 +8479,16 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
-// DeprecateAgentParams defines parameters for DeprecateAgent.
-type DeprecateAgentParams struct {
+// ChangeAgentPublicationStatusParams defines parameters for ChangeAgentPublicationStatus.
+type ChangeAgentPublicationStatusParams struct {
 	// Project Project handle.
 	Project string `form:"project" json:"project"`
 
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+	// Action What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+	Action string `form:"action" json:"action"`
+
+	// IfMatch The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a draft. Without it the change is made whatever the listing's revision is.
+	IfMatch *StatusChangeIfMatch `json:"If-Match,omitempty"`
 }
 
 // GetAgentPublicationDraftParams defines parameters for GetAgentPublicationDraft.
@@ -8028,28 +8601,13 @@ type GetAgentPublicationThumbnailParams struct {
 	Project string `form:"project" json:"project"`
 }
 
-// PublishAgentParams defines parameters for PublishAgent.
-type PublishAgentParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
+// ChangeMCPProxyPublicationStatusParams defines parameters for ChangeMCPProxyPublicationStatus.
+type ChangeMCPProxyPublicationStatusParams struct {
+	// Action What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+	Action string `form:"action" json:"action"`
 
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// UnpublishAgentParams defines parameters for UnpublishAgent.
-type UnpublishAgentParams struct {
-	// Project Project handle.
-	Project string `form:"project" json:"project"`
-
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
-type DeprecateMCPProxyParams struct {
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+	// IfMatch The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a draft. Without it the change is made whatever the listing's revision is.
+	IfMatch *StatusChangeIfMatch `json:"If-Match,omitempty"`
 }
 
 // SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
@@ -8100,18 +8658,6 @@ type SaveMCPProxyPublicationDraftThumbnailMultipartBody struct {
 type SaveMCPProxyPublicationDraftThumbnailParams struct {
 	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
 	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// PublishMCPProxyParams defines parameters for PublishMCPProxy.
-type PublishMCPProxyParams struct {
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
-}
-
-// UnpublishMCPProxyParams defines parameters for UnpublishMCPProxy.
-type UnpublishMCPProxyParams struct {
-	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
-	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
 }
 
 // ListBudgetsParams defines parameters for ListBudgets.
@@ -8316,9 +8862,15 @@ type ListLLMProvidersParams struct {
 
 // ListAvailableLLMPoliciesParams defines parameters for ListAvailableLLMPolicies.
 type ListAvailableLLMPoliciesParams struct {
+	// For What the policies are for. model lists the policies a Model takes, its rate limits included.
+	For *ListAvailableLLMPoliciesParamsFor `form:"for,omitempty" json:"for,omitempty"`
+
 	// ProviderId When set, scope the result to the gateways this LLM provider is deployed to, instead of every active gateway in the organization.
 	ProviderId *openapi_types.UUID `form:"providerId,omitempty" json:"providerId,omitempty"`
 }
+
+// ListAvailableLLMPoliciesParamsFor defines parameters for ListAvailableLLMPolicies.
+type ListAvailableLLMPoliciesParamsFor string
 
 // GetLLMProviderDeploymentsParams defines parameters for GetLLMProviderDeployments.
 type GetLLMProviderDeploymentsParams struct {
@@ -8443,6 +8995,30 @@ type ListMCPServersParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListModelEndpointsParams defines parameters for ListModelEndpoints.
+type ListModelEndpointsParams struct {
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListModelsParams defines parameters for ListModels.
+type ListModelsParams struct {
+	// Limit Maximum number of results to return
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Provider Only the Models with a target on this LLM provider (its handle)
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+
+	// Endpoint Only the Models that name this model endpoint (its handle)
+	Endpoint *string `form:"endpoint,omitempty" json:"endpoint,omitempty"`
+}
+
 // ListOAuth2KeysParams defines parameters for ListOAuth2Keys.
 type ListOAuth2KeysParams struct {
 	// IdentityProvider Only keys on this identity provider (its metadata.name).
@@ -8487,6 +9063,12 @@ type GetMonitorParams struct {
 
 // UpdateMonitorParams defines parameters for UpdateMonitor.
 type UpdateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// RerunMonitorRunParams defines parameters for RerunMonitorRun.
+type RerunMonitorRunParams struct {
 	// Project The name of the agent's project.
 	Project ObservabilityProject `form:"project" json:"project"`
 }
@@ -8626,6 +9208,12 @@ type ListWebhookSecretsParams struct {
 	ReferenceId *string `form:"referenceId,omitempty" json:"referenceId,omitempty"`
 }
 
+// CreateA2AProxyJSONRequestBody defines body for CreateA2AProxy for application/json ContentType.
+type CreateA2AProxyJSONRequestBody = A2aProxyDocument
+
+// UpdateA2AProxyJSONRequestBody defines body for UpdateA2AProxy for application/json ContentType.
+type UpdateA2AProxyJSONRequestBody = A2aProxyDocument
+
 // CreateAgentIdentityGroupJSONRequestBody defines body for CreateAgentIdentityGroup for application/json ContentType.
 type CreateAgentIdentityGroupJSONRequestBody = AgentIdentityGroupRequest
 
@@ -8655,9 +9243,6 @@ type CreateAgentJSONRequestBody = AgentDocument
 
 // UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
 type UpdateAgentJSONRequestBody = AgentDocument
-
-// SetA2AProxyJSONRequestBody defines body for SetA2AProxy for application/json ContentType.
-type SetA2AProxyJSONRequestBody = SetA2AProxyRequest
 
 // SetAgentCardSourceJSONRequestBody defines body for SetAgentCardSource for application/json ContentType.
 type SetAgentCardSourceJSONRequestBody = SetAgentCardSourceRequest
@@ -8851,6 +9436,30 @@ type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
 // UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
 type UpdateMCPServerJSONRequestBody = McpServerDocument
 
+// CreateModelEndpointJSONRequestBody defines body for CreateModelEndpoint for application/json ContentType.
+type CreateModelEndpointJSONRequestBody = ModelEndpointDocument
+
+// UpdateModelEndpointJSONRequestBody defines body for UpdateModelEndpoint for application/json ContentType.
+type UpdateModelEndpointJSONRequestBody = ModelEndpointDocument
+
+// CreateModelEndpointAPIKeyJSONRequestBody defines body for CreateModelEndpointAPIKey for application/json ContentType.
+type CreateModelEndpointAPIKeyJSONRequestBody = CreateLLMAPIKeyRequest
+
+// RotateModelEndpointAPIKeyJSONRequestBody defines body for RotateModelEndpointAPIKey for application/json ContentType.
+type RotateModelEndpointAPIKeyJSONRequestBody = RotateLLMAPIKeyRequest
+
+// UpdateModelEndpointGatewayConfigJSONRequestBody defines body for UpdateModelEndpointGatewayConfig for application/json ContentType.
+type UpdateModelEndpointGatewayConfigJSONRequestBody = ModelEndpointGatewayConfig
+
+// CreateModelJSONRequestBody defines body for CreateModel for application/json ContentType.
+type CreateModelJSONRequestBody = ModelDocument
+
+// UpdateModelJSONRequestBody defines body for UpdateModel for application/json ContentType.
+type UpdateModelJSONRequestBody = ModelDocument
+
+// UpdateModelGatewayConfigJSONRequestBody defines body for UpdateModelGatewayConfig for application/json ContentType.
+type UpdateModelGatewayConfigJSONRequestBody = ModelGatewayConfig
+
 // CreateOAuth2KeyJSONRequestBody defines body for CreateOAuth2Key for application/json ContentType.
 type CreateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
 
@@ -8960,6 +9569,14 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 		delete(object, "gateways")
 	}
 
+	if raw, found := object["managed"]; found {
+		err = json.Unmarshal(raw, &a.Managed)
+		if err != nil {
+			return fmt.Errorf("error reading 'managed': %w", err)
+		}
+		delete(object, "managed")
+	}
+
 	if raw, found := object["updateTimestamp"]; found {
 		err = json.Unmarshal(raw, &a.UpdateTimestamp)
 		if err != nil {
@@ -9013,6 +9630,13 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 		object["gateways"], err = json.Marshal(a.Gateways)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.Managed != nil {
+		object["managed"], err = json.Marshal(a.Managed)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'managed': %w", err)
 		}
 	}
 

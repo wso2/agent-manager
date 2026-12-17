@@ -5937,9 +5937,16 @@ paths:
       tags:
         - LLM Providers
       summary: List available LLM guardrail policies
-      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization.
+      description: Returns full guardrail policy definitions (including parameter schemas) reported by active gateways in the organization. When providerId is given, the result is scoped to the gateways that provider is currently deployed to; otherwise it covers every active gateway in the organization. With for=model, the list is the policies a Model takes instead, which also include its rate limits (token-based-ratelimit and basic-ratelimit).
       operationId: listAvailableLLMPolicies
       parameters:
+        - name: for
+          in: query
+          required: false
+          description: What the policies are for. model lists the policies a Model takes, its rate limits included.
+          schema:
+            type: string
+            enum: [model]
         - name: providerId
           in: query
           required: false
@@ -5964,6 +5971,46 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Provider not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /llm-providers/models-only/handles:
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - LLM Providers
+      summary: List the Models-only LLM providers
+      description: >-
+        Returns the handles of the organization's LLM providers whose gateway config sets exposure to none: they
+        have no API route of their own and only Models call them. Every other provider, including one with no
+        gateway config, has its own route.
+      operationId: listModelsOnlyLLMProviders
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The Models-only providers' handles
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMProviderModelsOnlyResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
           content:
             application/json:
               schema:
@@ -6054,7 +6101,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProviderGatewayConfig"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
           content:
             application/json:
               schema:
@@ -6078,7 +6126,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The settings clash with another artifact on a gateway
+          description: >-
+            The settings clash with another artifact on a gateway; exposure none was asked for while LLM proxies use
+            the provider's route (PROVIDER_ROUTE_IN_USE); the change would take the provider off a gateway its Models
+            are placed on (PROVIDER_USED_BY_MODELS)
           content:
             application/json:
               schema:
@@ -6171,7 +6222,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProxyDocument"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
           content:
             application/json:
               schema:
@@ -6189,7 +6241,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Proxy already exists
+          description: Proxy already exists, or its provider is Models only and has no route (PROVIDER_MODELS_ONLY)
           content:
             application/json:
               schema:
@@ -6345,13 +6397,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProxyDocument"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Its provider is Models only and has no route (PROVIDER_MODELS_ONLY)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway and only its description can be edited here (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -6389,6 +6454,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The proxy was created on a gateway that still runs it; remove it there first (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -6661,6 +6732,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway and only its description can be edited here (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -6720,7 +6797,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings, or it is a project proxy whose agent still exists
+          description: MCP proxy has agent mappings, it is a project proxy whose agent still exists, or it was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -6794,6 +6871,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy not found
           content:
@@ -6853,6 +6936,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -6872,6 +6961,12 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Scope deleted
+        "403":
+          description: The proxy was created on a gateway, which manages its scopes (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: MCP proxy or scope not found
           content:
@@ -7570,6 +7665,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The proxy was created on a gateway, which manages its deployments (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Proxy, deployment, or gateway not found
           content:
@@ -8212,7 +8313,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Missing the environment tier permission
+          description: >-
+            Missing the environment tier permission, or `ai_gateway:a2a_proxy:update` when the agent is routed through the gateway
           content:
             application/json:
               schema:
@@ -8256,7 +8358,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Missing the environment tier permission
+          description: >-
+            Missing the environment tier permission, or `ai_gateway:a2a_proxy:delete` when the agent is routed through the gateway, since removing the source also removes its A2A proxy
           content:
             application/json:
               schema:
@@ -8280,26 +8383,128 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /agents/{agentName}/a2a-proxy:
-    parameters: *agentCardPathParams
+  /a2a-proxies:
+    post:
+      x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.created
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was created.
+      tags:
+        - A2A Proxies
+      summary: Route an external agent through the gateway
+      description: >-
+        Creates an A2A proxy for the external agent named by spec.agent, in the project named by the
+        `ai-control-plane.choreolabs.com/project-id` annotation. metadata.name must equal spec.agent.
+        The agent is published through the ingress gateway, with routes derived from its registered card
+        URL. External agents only.
+      operationId: createA2AProxy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/A2aProxyDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: Created; the gateway publication is queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
+        "400":
+          description: >-
+            Invalid document or upstream auth, the agent is not an external agent, or the gateway cannot
+            fetch the card from the registered URL (it must end in /.well-known/agent-card.json with no query)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Missing the environment tier permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent already has an A2A proxy, or no card URL is registered for it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The audit trail is unavailable; nothing was changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     get:
       x-amp-module: ai-gateway
       tags:
-        - A2A Proxy
-      summary: Get how an external agent is routed through the environment's gateway
-      description: >-
-        Reports the gateway publication of a proxied environment. The upstream secret is never
-        returned; a non-empty upstreamAuthHeader means one is stored.
-      operationId: getA2AProxy
+        - A2A Proxies
+      summary: List the A2A proxies in a project
+      description: Retrieve a paginated list of the A2A proxies in a project, ordered by name.
+      operationId: listA2AProxies
+      parameters:
+        - name: project
+          in: query
+          required: true
+          description: Handle of the project the proxies belong to.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Proxy state
+          description: Successfully retrieved the A2A proxies
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/A2AProxyResponse"
+                $ref: "#/components/schemas/A2AProxyListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
           content:
@@ -8307,7 +8512,58 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /a2a-proxies/{proxyName}:
+    parameters: &a2aProxyPathParams
+      - name: proxyName
+        in: path
+        required: true
+        description: Handle of the A2A proxy (metadata.name), which is the name of the agent it fronts
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Handle of the project the proxy belongs to.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - A2A Proxies
+      summary: Get an A2A proxy
+      description: >-
+        Reports the proxy and its publication on the gateway. The upstream secret is never returned; a
+        non-empty spec.upstream.auth.header means one is stored.
+      operationId: getA2AProxy
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Successfully retrieved the A2A proxy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -8320,29 +8576,44 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     put:
       x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.updated
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was updated.
       tags:
-        - A2A Proxy
-      summary: Route an external agent through the environment's gateway, or change its upstream auth
+        - A2A Proxies
+      summary: Update an A2A proxy
       description: >-
-        Publishes the agent through the environment's ingress gateway, with routes derived from its
-        registered card URL. Omitting upstreamAuth clears the stored credential; upstreamAuth without
-        a value keeps the stored secret; a value replaces it. External agents only.
-      operationId: setA2AProxy
+        Replaces the proxy's upstream auth and republishes it. Omitting spec.upstream.auth clears the
+        stored credential; an auth without a value keeps the stored secret; a value replaces it.
+        metadata.name and spec.agent must name the proxy in the path.
+      operationId: updateA2AProxy
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SetA2AProxyRequest"
+              $ref: "#/components/schemas/A2aProxyDocument"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
-        "202":
+        "200":
           description: Saved; the gateway publication is queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/A2aProxyDocument"
         "400":
           description: >-
-            Invalid upstream auth, the agent is not an external agent, or the gateway cannot fetch
-            the card from the registered URL (it must end in /.well-known/agent-card.json with no query)
+            Invalid document or upstream auth, the agent is not an external agent, or the gateway cannot
+            fetch the card from the registered URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -8354,13 +8625,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: Agent or environment not found
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: No card URL is registered for the environment
+          description: No card URL is registered for the agent
           content:
             application/json:
               schema:
@@ -8379,20 +8650,31 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
     delete:
       x-amp-module: ai-gateway
+      x-amp-event:
+        type: ai-gateway.a2a_proxy.deleted
+        scope: project
+        category: AI Gateway
+        description: An A2A proxy was deleted.
       tags:
-        - A2A Proxy
-      summary: Stop routing an external agent through the environment's gateway
+        - A2A Proxies
+      summary: Delete an A2A proxy
       description: >-
-        Removes the agent from the gateway, discards the stored upstream secret and fetches the
-        agent's own card again. The environment's API keys are kept.
+        Removes the agent from the gateway, discards the stored upstream secret and fetches the agent's
+        own card again. The agent's API keys are kept.
       operationId: deleteA2AProxy
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: The environment is direct again
+          description: The agent is direct again
         "400":
           description: The agent is not an external agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
           content:
             application/json:
               schema:
@@ -8404,7 +8686,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -8422,13 +8704,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /agents/{agentName}/a2a-proxy/refresh:
-    parameters: *agentCardPathParams
+  /a2a-proxies/{proxyName}/refresh:
+    parameters: *a2aProxyPathParams
     post:
       x-amp-module: ai-gateway
       tags:
-        - A2A Proxy
-      summary: Re-derive a proxied agent's routes from its card and republish it
+        - A2A Proxies
+      summary: Re-derive an A2A proxy's routes from its card and republish it
       operationId: refreshA2AProxy
       responses:
         "501":
@@ -8441,6 +8723,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Missing the environment tier permission
           content:
@@ -8448,7 +8736,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: The environment is not proxied, or the agent or environment does not exist
+          description: The proxy, its agent or its project does not exist
           content:
             application/json:
               schema:
@@ -9363,11 +9651,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A module manages the resource (MANAGED_BY_MODULE), or A module still uses the provider; the message names what
+          description: >-
+            A module manages the resource (MANAGED_BY_MODULE); a module still uses the provider, the message names what;
+            or Models target the provider (LLM_PROVIDER_USED_BY_MODELS), additionalData.models names them
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
         "500":
           description: Internal server error
           content:
@@ -9422,6 +9712,1077 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /models:
+    get:
+      tags:
+        - Models
+      summary: List Models
+      description: >-
+        One page of the organization's Models, oldest first. A Model is the name clients send in `model`, served by
+        one or more LLM provider targets. Serving it on gateways is the AI Gateway's part
+        (GET /models/{modelId}/gateway-config).
+      operationId: listModels
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+        - name: provider
+          in: query
+          description: Only the Models with a target on this LLM provider (its handle)
+          schema:
+            type: string
+        - name: endpoint
+          in: query
+          description: Only the Models that name this model endpoint (its handle)
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of Models
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      x-amp-event:
+        type: model.created
+        scope: org
+        category: Models
+        description: A Model was added.
+      tags:
+        - Models
+      summary: Create a Model
+      description: >-
+        Create a Model; metadata.name is its handle. Its targets name the organization's LLM providers, and its
+        endpoints the model endpoints that serve it. When spec.endpoints is omitted or empty, the built-in `openai`
+        serves it; a nonempty list is kept as given. Nothing is deployed:
+        the AI Gateway places it on gateways (PUT /models/{modelId}/gateway-config), and needs neither a gateway nor
+        the module to create it.
+      operationId: createModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelDocument"
+      responses:
+        "201":
+          description: Model created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDocument"
+        "400":
+          description: Invalid document, an unknown provider or model endpoint, or invalid routing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The handle is taken (MODEL_EXISTS), or another Model has the modelName (MODEL_NAME_IN_USE)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /models/{modelId}:
+    parameters:
+      - name: modelId
+        in: path
+        required: true
+        description: Model handle (metadata.name)
+        schema:
+          type: string
+    get:
+      tags:
+        - Models
+      summary: Get a Model
+      operationId: getModel
+      responses:
+        "200":
+          description: The Model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      x-amp-event:
+        type: model.updated
+        scope: org
+        category: Models
+        description: A Model was updated.
+      tags:
+        - Models
+      summary: Update a Model
+      description: >-
+        Replace a Model's spec; its handle cannot change. While the AI Gateway is on, it is asked first whether the
+        change still works on the gateways the Model is placed on, and refuses one that does not with a 409; the
+        gateways it is placed on are then redeployed.
+      operationId: updateModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelDocument"
+      responses:
+        "200":
+          description: Model updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDocument"
+        "400":
+          description: Invalid document, an unknown provider or model endpoint, or invalid routing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            Another Model has the modelName (MODEL_NAME_IN_USE); a module manages the Model and the update changes a
+            field it owns (MANAGED_FIELD_LOCKED), the message names the fields; or the AI Gateway refuses the change on
+            a gateway the Model is placed on (PREREQUISITE_NOT_DEPLOYED, PROVIDER_ROUTE_CLOSED,
+            MODEL_ENDPOINT_UNSERVABLE); nothing is saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-event:
+        type: model.deleted
+        scope: org
+        category: Models
+        description: A Model was deleted.
+      tags:
+        - Models
+      summary: Delete a Model
+      description: >-
+        Delete a Model. The AI Gateway removes it from the gateways it is placed on afterwards.
+      operationId: deleteModel
+      responses:
+        "204":
+          description: Model deleted
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            A module manages the Model (MANAGED_BY_MODULE), or a module still uses the Model; the message names what
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints:
+    get:
+      tags:
+        - Models
+      summary: List model endpoints
+      description: >-
+        The organization's model endpoints: the APIs clients call to reach Models. The built-in `openai` endpoint,
+        which every gateway that serves Models provisions itself, comes first.
+      operationId: listModelEndpoints
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of results to return
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Number of results to skip
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page of model endpoints
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointListResponse"
+        "400":
+          description: Invalid request parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      x-amp-event:
+        type: model_endpoint.created
+        scope: org
+        category: Models
+        description: A model endpoint was added.
+      tags:
+        - Models
+      summary: Create a model endpoint
+      description: >-
+        Create a model endpoint; metadata.name is its handle, and `openai` is the built-in one's. Its security,
+        transformers and placement are the AI Gateway's (PUT /model-endpoints/{endpointId}/gateway-config).
+      operationId: createModelEndpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelEndpointDocument"
+      responses:
+        "201":
+          description: Model endpoint created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointDocument"
+        "400":
+          description: Invalid document, or the reserved handle or context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The handle is taken (MODEL_ENDPOINT_EXISTS), or another endpoint of the organization has the context
+            (MODEL_ENDPOINT_CONTEXT_TAKEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}:
+    parameters:
+      - name: endpointId
+        in: path
+        required: true
+        description: Model endpoint handle (metadata.name)
+        schema:
+          type: string
+    get:
+      tags:
+        - Models
+      summary: Get a model endpoint
+      operationId: getModelEndpoint
+      responses:
+        "200":
+          description: The model endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      x-amp-event:
+        type: model_endpoint.updated
+        scope: org
+        category: Models
+        description: A model endpoint was updated.
+      tags:
+        - Models
+      summary: Update a model endpoint
+      description: >-
+        Replace a model endpoint's spec; its handle cannot change, and the built-in `openai` cannot be changed.
+        While the AI Gateway is on, it is asked first whether the change still serves the Models placed with the
+        endpoint, and refuses one that does not with a 409.
+      operationId: updateModelEndpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelEndpointDocument"
+      responses:
+        "200":
+          description: Model endpoint updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointDocument"
+        "400":
+          description: Invalid document, or the built-in endpoint or reserved context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            A module manages the endpoint and the update changes a field it owns (MANAGED_FIELD_LOCKED), the message
+            names the fields; another endpoint of the organization has the context (MODEL_ENDPOINT_CONTEXT_TAKEN); or
+            the AI Gateway refuses the change (MODEL_ENDPOINT_UNSERVABLE); nothing is saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-event:
+        type: model_endpoint.deleted
+        scope: org
+        category: Models
+        description: A model endpoint was deleted.
+      tags:
+        - Models
+      summary: Delete a model endpoint
+      description: >-
+        Delete a model endpoint. Deleting the built-in `openai` is refused with 400. An endpoint that Models still
+        name is refused with 409 MODEL_ENDPOINT_IN_USE, as is one a module still uses. The AI Gateway removes it from
+        the gateways it is placed on afterwards.
+      operationId: deleteModelEndpoint
+      responses:
+        "204":
+          description: Model endpoint deleted
+        "400":
+          description: The built-in endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            A module manages the endpoint (MANAGED_BY_MODULE); Models name the endpoint (MODEL_ENDPOINT_IN_USE,
+            additionalData.models); or a module still uses it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /models/{modelId}/detach:
+    parameters:
+      - name: modelId
+        in: path
+        required: true
+        description: Model handle (metadata.name)
+        schema:
+          type: string
+    post:
+      tags:
+        - Models
+      summary: Detach a managed Model
+      description: >-
+        End a module's management of the Model: it stays, as a Model users may change or delete, and a later
+        import of the same name from the module's source is refused as a clash. For when the source can no longer
+        remove it. Answers 404 when no module manages it.
+      operationId: detachModel
+      responses:
+        "200":
+          description: Detached; the Model as it now stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDocument"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller lacks the model:delete permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The Model does not exist, or no module manages it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /models/{modelId}/gateway-config:
+    parameters:
+      - name: modelId
+        in: path
+        required: true
+        description: Model handle (metadata.name)
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Get a Model's gateway settings
+      description: >-
+        The AI Gateway's settings of the Model, the gateways it is placed on and its state on each. A Model the
+        gateway has no settings of yet answers the defaults, placed nowhere.
+      operationId: getModelGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The Model's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Set a Model's gateway settings
+      description: >-
+        Replace the AI Gateway's settings of the Model and, with gateways, its placement. A setting the body omits
+        is cleared. gateways is the exception: omitted, it keeps the placement and redeploys the Model there with the
+        new settings; an empty list undeploys it everywhere.
+      operationId: updateModelGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The Model's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelGatewayConfig"
+        "400":
+          description: Invalid settings, or an unknown gateway
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden; changing the placement needs ai_gateway:model_gateway:deploy as well
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            A gateway cannot serve the Model (PREREQUISITE_NOT_DEPLOYED, PROVIDER_ROUTE_CLOSED,
+            MODEL_ENDPOINT_UNSERVABLE), or two gateways of one environment (GATEWAY_PLACEMENT); nothing is
+            saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/detach:
+    parameters:
+      - name: endpointId
+        in: path
+        required: true
+        description: Model endpoint handle (metadata.name)
+        schema:
+          type: string
+    post:
+      tags:
+        - Models
+      summary: Detach a managed model endpoint
+      description: >-
+        End a module's management of the endpoint: it stays, as an endpoint users may change or delete, and a later
+        import of the same name from the module's source is refused as a clash. For when the source can no longer
+        remove it. Answers 404 when no module manages it. The built-in `openai` endpoint cannot be detached.
+      operationId: detachModelEndpoint
+      responses:
+        "200":
+          description: Detached; the endpoint as it now stands
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointDocument"
+        "400":
+          description: The endpoint is the built-in `openai`, which cannot be released
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller lacks the model_endpoint:delete permission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: The endpoint does not exist, or no module manages it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/gateway-config:
+    parameters:
+      - name: endpointId
+        in: path
+        required: true
+        description: Model endpoint handle (metadata.name)
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Get a model endpoint's gateway settings
+      description: >-
+        The AI Gateway's settings of the endpoint, the gateways it is placed on, and where clients call it on each.
+        The built-in `openai` is on every gateway that serves Models, and its settings are the gateways' own.
+      operationId: getModelEndpointGatewayConfig
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The endpoint's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointGatewayConfig"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Set a model endpoint's gateway settings
+      description: >-
+        Replace the AI Gateway's settings of the endpoint and, with gateways, its placement; as for a Model, gateways
+        omitted keeps the placement. The built-in `openai` cannot be changed.
+      operationId: updateModelEndpointGatewayConfig
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelEndpointGatewayConfig"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The endpoint's gateway settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointGatewayConfig"
+        "400":
+          description: Invalid settings, an unknown gateway, or the built-in endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Forbidden; changing the placement needs ai_gateway:model_gateway:deploy as well
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The endpoint would stop serving a Model placed with it (MODEL_ENDPOINT_UNSERVABLE, additionalData.models),
+            its context is taken on a gateway, or two gateways of one environment (GATEWAY_PLACEMENT); nothing is saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelEndpointConflictResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/api-keys:
+    parameters:
+      - name: endpointId
+        in: path
+        required: true
+        description: Model endpoint handle (metadata.name) or UUID
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: List a model endpoint's API keys
+      description: >-
+        The keys clients send to the endpoint, masked. A key lets its holder call every Model the endpoint serves.
+      operationId: listModelEndpointAPIKeys
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The endpoint's keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListAPIKeysResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Create a model endpoint API key
+      description: >-
+        Create a key and send it to the gateways the endpoint is on. The key is in the response only. Creating a key
+        with the name of an existing one replaces its value.
+      operationId: createModelEndpointAPIKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLLMAPIKeyRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: The new key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateLLMAPIKeyResponse"
+        "400":
+          description: Invalid request, or the organization has no gateways
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The endpoint doesn't check API keys: its security is off (ENDPOINT_KEY_UNCHECKABLE); or it is the built-in
+            openai endpoint and no gateway has reported it yet (MODEL_ENDPOINT_NOT_IMPORTED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /model-endpoints/{endpointId}/api-keys/{keyName}:
+    parameters:
+      - name: endpointId
+        in: path
+        required: true
+        description: Model endpoint handle (metadata.name) or UUID
+        schema:
+          type: string
+      - name: keyName
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Rotate a model endpoint API key
+      operationId: rotateModelEndpointAPIKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateLLMAPIKeyRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The new key value
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateLLMAPIKeyResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint or key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+        # "409":
+        #   description: An agent's key, managed from its model configuration (AGENT_MANAGED_KEY)
+        #   content:
+        #     application/json:
+        #       schema:
+        #         $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      x-amp-module: ai-gateway
+      tags:
+        - Models
+      summary: Revoke a model endpoint API key
+      operationId: revokeModelEndpointAPIKey
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Revoked
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Model endpoint or key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+        # "409":
+        #   description: An agent's key, managed from its model configuration (AGENT_MANAGED_KEY)
+        #   content:
+        #     application/json:
+        #       schema:
+        #         $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+  # /models/{modelId}/consumers:
+  #   parameters:
+  #     - name: modelId
+  #       in: path
+  #       required: true
+  #       description: Model handle (metadata.name)
+  #       schema:
+  #         type: string
+  #   get:
+  #     x-amp-module: ai-gateway
+  #     tags:
+  #       - Models
+  #     summary: List the agents bound to a Model
+  #     description: The agent model configurations that call the Model, with the endpoint each calls.
+  #     operationId: listModelConsumers
+  #     responses:
+  #       "501":
+  #         $ref: "#/components/responses/ModuleDisabled"
+  #       "200":
+  #         description: The Model's consumers
+  #         content:
+  #           application/json:
+  #             schema:
+  #               $ref: "#/components/schemas/ModelConsumerListResponse"
+  #       "401":
+  #         description: Unauthorized
+  #         content:
+  #           application/json:
+  #             schema:
+  #               $ref: "#/components/schemas/ErrorResponse"
+  #       "404":
+  #         description: Model not found
+  #         content:
+  #           application/json:
+  #             schema:
+  #               $ref: "#/components/schemas/ErrorResponse"
+  #       "500":
+  #         description: Internal server error
+  #         content:
+  #           application/json:
+  #             schema:
+  #               $ref: "#/components/schemas/ErrorResponse"
   /mcp-servers:
     get:
       tags:
@@ -10043,7 +11404,7 @@ paths:
           description: Deleted
         default:
           $ref: "#/components/responses/AIHubError"
-  /api-portals:
+  /ai-hubs:
     get:
       x-amp-module: ai-hub
       tags:
@@ -10126,7 +11487,7 @@ paths:
         Saves where an API portal is and the shared key it trusts this control
         plane by (spec.sharedKey, kept in the secret store and never returned).
         metadata.name is the new portal's handle. Registering does not contact
-        the portal; check the connection to find a wrong URL or key.
+        the portal; a wrong URL or key shows when a listing is published.
       operationId: createAPIPortal
       requestBody:
         required: true
@@ -10173,7 +11534,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}:
+  /ai-hubs/{portalHandle}:
     parameters:
       - name: portalHandle
         in: path
@@ -10333,62 +11694,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/check-connection:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-          minLength: 3
-          maxLength: 40
-          pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-    post:
-      x-amp-module: ai-hub
-      tags:
-        - API Portals
-      summary: Check the connection to an API portal
-      description: |
-        Calls the portal once with its access key and reports whether it
-        answered and accepted it. Nothing is written to the portal; its events
-        are set up by the portal's admin, with a webhook secret from
-        /webhook-secrets.
-      operationId: checkAPIPortalConnection
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: The outcome of the call; ok is false when it failed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/APIPortalConnectionCheckResponse"
-        "400":
-          description: Invalid request, such as a handle or search that isn't text
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "404":
-          description: API portal not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The API portal kept changing while it was read; try again
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft:
     parameters:
       - name: portalHandle
         in: path
@@ -10507,7 +11813,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -10611,7 +11917,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition:
     parameters:
       - name: portalHandle
         in: path
@@ -10720,7 +12026,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -10867,7 +12173,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -11006,7 +12312,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication:
     parameters:
       - name: portalHandle
         in: path
@@ -11056,7 +12362,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11103,7 +12409,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11153,7 +12459,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -11205,7 +12511,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -11253,7 +12559,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publish:
+  /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/change-status:
     parameters:
       - name: portalHandle
         in: path
@@ -11267,35 +12573,48 @@ paths:
         description: MCP proxy handle
         schema:
           type: string
+      - name: action
+        in: query
+        required: true
+        description: >-
+          What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+        schema:
+          type: string
+          enum: [PUBLISH, UNPUBLISH, DEPRECATE]
     post:
       x-amp-module: ai-hub
       x-amp-event:
-        type: ai-hub.publication.published
+        type: ai-hub.publication.status_changed
         scope: org
         category: AI Hub
-        description: An MCP proxy was published to an AI Hub, or its listing was updated.
+        description: An MCP proxy was published to an AI Hub (or its listing updated), taken off one, or its listing deprecated; `action` in the data says which.
       tags:
         - API Portals
-      summary: Publish the draft listing of an MCP proxy to a portal
+      summary: Publish, unpublish or deprecate an MCP proxy's listing on a portal
       description: |
-        Pushes the draft to the portal and makes it the published listing.
-        The first publish creates the listing (201); a later one updates it
-        (200). A listing the portal already has under the
-        proxy's handle is updated, whoever made it.
-      operationId: publishMCPProxy
+        Changes the listing on the portal, as `action` says:
+
+        - `PUBLISH` pushes the draft to the portal and makes it the published
+          listing. The first publish creates the listing (201); a later one
+          updates it (200) and lifts a deprecation. A listing the portal already has under the proxy's handle is updated, whoever made it.
+        - `UNPUBLISH` deletes the listing on the portal and keeps it here as a
+          draft, so it can be published again (204).
+        - `DEPRECATE` marks the published listing as deprecated on the portal
+          (200). It stays listed, marked as deprecated, until it is unpublished.
+      operationId: changeMCPProxyPublicationStatus
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/StatusChangeIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Listing updated on the portal
+          description: PUBLISH updated the listing on the portal, or DEPRECATE deprecated it
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "201":
-          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          description: PUBLISH, the first from this control plane (the portal may already have had a listing with this handle, which is updated)
           headers:
             Location:
               description: The published listing
@@ -11305,75 +12624,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
-        "400":
-          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named), or the MCP proxy belongs to a project
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal, MCP proxy or draft not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: proxyId
-        in: path
-        required: true
-        description: MCP proxy handle
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.publication.unpublished
-        scope: org
-        category: AI Hub
-        description: An MCP proxy was taken off an AI Hub.
-      tags:
-        - API Portals
-      summary: Remove an MCP proxy's listing from a portal
-      description: |
-        Deletes the listing on the portal and keeps it here as a draft, so it
-        can be published again.
-      operationId: unpublishMCPProxy
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: Listing removed
+          description: UNPUBLISH removed the listing
         "400":
-          description: The MCP proxy belongs to a project
+          description: >-
+            `action` is missing or unknown; or the MCP proxy belongs to a project; or, for PUBLISH, the draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named)
           content:
             application/json:
               schema:
@@ -11381,85 +12636,15 @@ paths:
         "412":
           $ref: "#/components/responses/ListingChanged"
         "404":
-          description: API portal or MCP proxy not found
+          description: >-
+            API portal or MCP proxy not found, or, for PUBLISH, there is no draft
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/deprecate:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: proxyId
-        in: path
-        required: true
-        description: MCP proxy handle
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.publication.deprecated
-        scope: org
-        category: AI Hub
-        description: An MCP proxy's listing on an AI Hub was marked deprecated.
-      tags:
-        - API Portals
-      summary: Deprecate an MCP proxy's listing on a portal
-      description: |
-        Marks the published listing as deprecated on the portal. It stays
-        listed, marked as deprecated, until it is unpublished; publishing the
-        draft again lifts the deprecation.
-      operationId: deprecateMCPProxy
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: Listing deprecated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MCPProxyPublicationResponse"
-        "400":
-          description: The MCP proxy belongs to a project
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal or MCP proxy not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          description: >-
+            For PUBLISH: the portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push. For UNPUBLISH and DEPRECATE: it is not published there, or it is already deprecated (DEPRECATE), or the portal refused the change (for example, the listing has subscriptions). For any action: the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -11518,7 +12703,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft:
     parameters:
       - name: portalHandle
         in: path
@@ -11644,7 +12829,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/definition:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -11755,7 +12940,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -11908,7 +13093,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/draft/landing-page:
+  /ai-hubs/{portalHandle}/agents/{agentName}/draft/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -12053,7 +13238,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication:
     parameters:
       - name: portalHandle
         in: path
@@ -12109,7 +13294,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/definition:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/definition:
     parameters:
       - name: portalHandle
         in: path
@@ -12162,7 +13347,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/thumbnail:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/thumbnail:
     parameters:
       - name: portalHandle
         in: path
@@ -12220,7 +13405,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publication/landing-page:
+  /ai-hubs/{portalHandle}/agents/{agentName}/publication/landing-page:
     parameters:
       - name: portalHandle
         in: path
@@ -12274,7 +13459,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/publish:
+  /ai-hubs/{portalHandle}/agents/{agentName}/change-status:
     parameters:
       - name: portalHandle
         in: path
@@ -12294,37 +13479,48 @@ paths:
         description: Project handle.
         schema:
           type: string
+      - name: action
+        in: query
+        required: true
+        description: >-
+          What to do with the listing on the portal: PUBLISH, UNPUBLISH or DEPRECATE.
+        schema:
+          type: string
+          enum: [PUBLISH, UNPUBLISH, DEPRECATE]
     post:
       x-amp-module: ai-hub
       x-amp-event:
-        type: ai-hub.agent_publication.published
+        type: ai-hub.agent_publication.status_changed
         scope: agent
         category: AI Hub
-        description: An agent was published to an AI Hub, or its listing was updated.
+        description: An agent was published to an AI Hub (or its listing updated), taken off one, or its listing deprecated; `action` in the data says which.
       tags:
         - API Portals
-      summary: Publish the draft listing of an agent to a portal
+      summary: Publish, unpublish or deprecate an agent's listing on a portal
       description: |
-        Pushes the draft to the portal and makes it the published listing.
-        The first publish creates the listing (201); a later one updates it
-        (200). The listing's handle is the agent's name, with a short piece of
-        its ID added when another agent's listing on this portal holds that
-        name; it is fixed at the first draft. A listing the portal already has
-        under that handle is updated, whoever made it.
-      operationId: publishAgent
+        Changes the listing on the portal, as `action` says:
+
+        - `PUBLISH` pushes the draft to the portal and makes it the published
+          listing. The first publish creates the listing (201); a later one
+          updates it (200) and lifts a deprecation. The listing's handle is the agent's name, which is unique in the organization. A listing the portal already has under that handle is updated, whoever made it.
+        - `UNPUBLISH` deletes the listing on the portal and keeps it here as a
+          draft, so it can be published again (204).
+        - `DEPRECATE` marks the published listing as deprecated on the portal
+          (200). It stays listed, marked as deprecated, until it is unpublished.
+      operationId: changeAgentPublicationStatus
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/StatusChangeIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "200":
-          description: Listing updated on the portal
+          description: PUBLISH updated the listing on the portal, or DEPRECATE deprecated it
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentPublicationResponse"
         "201":
-          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          description: PUBLISH, the first from this control plane (the portal may already have had a listing with this handle, which is updated)
           headers:
             Location:
               description: The published listing
@@ -12334,81 +13530,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AgentPublicationResponse"
-        "400":
-          description: The draft cannot be published (it has no Agent Card or no production URL), or the agent does not serve A2A, or the project query parameter is missing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal, agent or draft not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: The portal refused the listing, or it does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or another agent's listing has the draft's handle (API_PORTAL_LISTING_HANDLE_TAKEN; save the draft again), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/unpublish:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: agentName
-        in: path
-        required: true
-        description: Agent name
-        schema:
-          type: string
-      - name: project
-        in: query
-        required: true
-        description: Project handle.
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.agent_publication.unpublished
-        scope: agent
-        category: AI Hub
-        description: An agent was taken off an AI Hub.
-      tags:
-        - API Portals
-      summary: Remove an agent's listing from a portal
-      description: |
-        Deletes the listing on the portal and keeps it here as a draft, so it
-        can be published again.
-      operationId: unpublishAgent
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "204":
-          description: Listing removed
+          description: UNPUBLISH removed the listing
         "400":
-          description: The agent does not serve A2A, or the project query parameter is missing
+          description: >-
+            `action` or the project query parameter is missing, or `action` is unknown; or, for PUBLISH and DEPRECATE, the agent does not serve A2A; or, for PUBLISH, the draft cannot be published (it has no Agent Card or no production URL)
           content:
             application/json:
               schema:
@@ -12416,91 +13542,15 @@ paths:
         "412":
           $ref: "#/components/responses/ListingChanged"
         "404":
-          description: API portal or agent not found
+          description: >-
+            API portal or agent not found, or, for PUBLISH, there is no draft
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "503":
-          description: The portal could not be reached or refused the shared key
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-  /api-portals/{portalHandle}/agents/{agentName}/deprecate:
-    parameters:
-      - name: portalHandle
-        in: path
-        required: true
-        description: API portal handle
-        schema:
-          type: string
-      - name: agentName
-        in: path
-        required: true
-        description: Agent name
-        schema:
-          type: string
-      - name: project
-        in: query
-        required: true
-        description: Project handle.
-        schema:
-          type: string
-    post:
-      x-amp-module: ai-hub
-      x-amp-event:
-        type: ai-hub.agent_publication.deprecated
-        scope: agent
-        category: AI Hub
-        description: An agent's listing on an AI Hub was marked deprecated.
-      tags:
-        - API Portals
-      summary: Deprecate an agent's listing on a portal
-      description: |
-        Marks the published listing as deprecated on the portal. It stays
-        listed, marked as deprecated, until it is unpublished; publishing the
-        draft again lifts the deprecation.
-      operationId: deprecateAgent
-      parameters:
-        - $ref: "#/components/parameters/LiveListingIfMatch"
-      responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
-        "200":
-          description: Listing deprecated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AgentPublicationResponse"
-        "400":
-          description: The agent does not serve A2A, or the project query parameter is missing
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "412":
-          $ref: "#/components/responses/ListingChanged"
-        "404":
-          description: API portal or agent not found
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PortalErrorResponse"
-        "409":
-          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          description: >-
+            For PUBLISH: the portal refused the listing, or the draft changed during the push. For UNPUBLISH and DEPRECATE: it is not published there, or it is already deprecated (DEPRECATE), or the portal refused the change (for example, the listing has subscriptions). For any action: the portal does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -13026,6 +14076,36 @@ paths:
           $ref: "#/components/responses/ObservabilityResourceNotFound"
         "409":
           $ref: "#/components/responses/ObservabilityConflict"
+  /observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityRunId"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Run a monitor again over one of its runs' window
+      description: |
+        Asks the observability plane for a new run over the named run's time window, with
+        that run's evaluators and their settings. The request is passed to the plane as a
+        message, which waits while the plane is away; the plane skips it when it has no such
+        run, or when the monitor already has 5 runs waiting to start. Recorded in the audit
+        log as `monitor:rerun`.
+      operationId: rerunMonitorRun
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "202":
+          description: The rerun was passed to the plane
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
   /observability/judge-connection:
     get:
       x-amp-module: observability
@@ -13751,13 +14831,14 @@ components:
         the change is made whatever the listing's revision is.
       schema:
         type: string
-    LiveListingIfMatch:
+    StatusChangeIfMatch:
       name: If-Match
       in: header
       required: false
       description: >-
-        The published listing's ETag (GET .../publication), also when there is a draft. Without it the published
-        listing is changed whatever its revision is.
+        The ETag the change is based on. For PUBLISH, the draft's or, while there is no draft, the published
+        listing's; for UNPUBLISH and DEPRECATE, the published listing's (GET .../publication), also when there is a
+        draft. Without it the change is made whatever the listing's revision is.
       schema:
         type: string
     ListingIfNoneMatch:
@@ -13821,6 +14902,14 @@ components:
       description: The monitor's name.
       schema:
         type: string
+    ObservabilityRunId:
+      name: runId
+      in: path
+      required: true
+      description: The ID of one of the monitor's runs.
+      schema:
+        type: string
+        format: uuid
     ObservabilityEvaluatorIdentifier:
       name: identifier
       in: path
@@ -15800,17 +16889,50 @@ components:
     AgentModelConfigSpec:
       type: object
       required:
-        - providerName
+        - provider
+      # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+      # description: Binds either an LLM provider (provider) or a Model (model); exactly one.
+      # oneOf:
+      #   - title: Provider binding
+      #     required:
+      #       - provider
+      #   - title: Model binding
+      #     required:
+      #       - model
       properties:
         description:
           type: string
           description: Description of the configuration.
-        providerName:
+        provider:
           type: string
           description: Handle of the LLM provider this configuration binds to.
           example: openai-gpt4
+        # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+        # model:
+        #   type: string
+        #   description: >-
+        #     Handle (metadata.name) of the Model this configuration binds to. The Model must be placed on a gateway the
+        #     agent can reach. AMP issues the agent an API key on the model endpoint it calls (endpoint); the agent
+        #     sends the Model's spec.modelName in the request body's `model`. An unknown Model is 404 MODEL_NOT_FOUND;
+        #     a Model on no gateway is 409 MODEL_NOT_AVAILABLE. On update (external agents), another Model on the same
+        #     endpoint keeps the agent's key; another endpoint gets a new key on that endpoint, returned once in
+        #     status.authInfo, and the old key is revoked. A Model binding can't become a provider binding, or the
+        #     reverse (400): delete and create instead.
+        #   example: chat-standard
+        # endpoint:
+        #   type: string
+        #   description: With model, the model endpoint the agent calls. Defaults to openai.
+        #   example: openai
         configuration:
           $ref: "#/components/schemas/EnvProviderConfiguration"
+        # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+        # configuration:
+        #   description: >-
+        #     Per-agent policies and resilience, set on the agent's own LLM proxy. Provider bindings (provider) only: a
+        #     Model binding has no per-agent route, so a non-empty configuration with model is refused with 400 before
+        #     anything is created.
+        #   allOf:
+        #     - $ref: "#/components/schemas/EnvProviderConfiguration"
         environmentVariables:
           $ref: "#/components/schemas/AgentConfigEnvironmentVariables"
     AgentMcpConfigDocument:
@@ -16425,6 +17547,21 @@ components:
           format: date-time
           nullable: true
           description: Optional expiration timestamp if set.
+        # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+        # managedBy:
+        #   type: object
+        #   description: >-
+        #     Set on a model endpoint key AMP issued to an agent's model configuration: the key is managed from that
+        #     configuration, and the endpoint's own key routes refuse to rotate or revoke it (409 AGENT_MANAGED_KEY).
+        #   required: [agentName, configurationName]
+        #   properties:
+        #     agentName:
+        #       type: string
+        #     configurationName:
+        #       type: string
+        #     projectName:
+        #       type: string
+        #       description: The agent's project.
     StoredAPIKey:
       type: object
       required:
@@ -16600,43 +17737,105 @@ components:
           type: string
           maxLength: 2048
           description: Public http(s) URL of the agent card, normally ending in /.well-known/agent-card.json.
-    A2AProxyResponse:
+    A2aProxyDocument:
       type: object
-      description: How an external agent is published through the environment's ingress gateway.
+      description: >-
+        An A2A proxy in a project, as a document: an external agent routed through the ingress gateway.
+        metadata.name is the proxy's handle; today it is always the name of the agent in spec.agent.
       required:
-        - status
-        - statusReason
-        - upstreamAuthHeader
-        - gatewayUrl
+        - apiVersion
+        - kind
+        - metadata
+        - spec
       properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - A2aProxy
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/A2aProxySpec"
         status:
+          $ref: "#/components/schemas/A2aProxyStatus"
+    A2aProxySpec:
+      type: object
+      required:
+        - agent
+      properties:
+        displayName:
+          type: string
+          readOnly: true
+          description: The agent's display name; ignored on input.
+        protocol:
+          type: string
+          enum:
+            - a2a
+          default: a2a
+          description: The protocol the proxy speaks. Only a2a is supported.
+        agent:
+          type: string
+          description: >-
+            Handle of the external agent the proxy fronts. Required, must equal metadata.name, and
+            cannot change. The gateway routes are derived from the agent's registered card URL.
+          example: triage-bot
+        upstream:
+          $ref: "#/components/schemas/A2aProxyUpstream"
+    A2aProxyUpstream:
+      type: object
+      description: How the gateway calls the agent.
+      properties:
+        auth:
+          $ref: "#/components/schemas/A2AProxyUpstreamAuth"
+    A2aProxyStatus:
+      type: object
+      readOnly: true
+      description: Observed state of the proxy's publication. Server-populated and ignored on input.
+      properties:
+        state:
           type: string
           enum: [DEPLOYING, DEPLOYED, UNDEPLOYING, UNDEPLOYED, FAILED]
           description: >-
-            The agent's deployment status on the environment's ingress gateway. DEPLOYING until the gateway
-            acknowledges the deployment, including while it waits for an input (see statusReason). An environment
-            with no ingress gateway is UNDEPLOYED with statusReason "no gateway in this environment".
-        statusReason:
+            The agent's deployment status on the ingress gateway. DEPLOYING until the gateway
+            acknowledges the deployment, including while it waits for an input (see reason). With no
+            ingress gateway it is UNDEPLOYED with reason "no gateway in this environment".
+        reason:
           type: string
           description: >-
-            Why the status is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is waiting
-            for, or "no gateway in this environment". Empty when there is nothing to say.
-        upstreamAuthHeader:
-          type: string
-          description: >-
-            The header the gateway adds upstream; empty when none. A non-empty header means a
-            secret is stored. The secret itself is never returned.
+            Why the state is what it is: the gateway's error code, DEPLOYMENT_TIMEOUT, what a deploy is
+            waiting for, or "no gateway in this environment". Absent when there is nothing to say.
         gatewayUrl:
           type: string
           description: >-
-            The agent's base URL on the environment's ingress gateway, where its card is served at
-            /.well-known/agent-card.json once DEPLOYED. Empty while no ingress gateway is mapped to
-            the environment.
-    SetA2AProxyRequest:
+            The agent's base URL on the ingress gateway, where its card is served at
+            /.well-known/agent-card.json once DEPLOYED. Absent while no ingress gateway is mapped.
+        updateTimestamp:
+          type: string
+          format: date-time
+          readOnly: true
+          description: When the proxy last changed.
+    A2AProxyListResponse:
       type: object
+      required:
+        - count
+        - list
+        - pagination
       properties:
-        upstreamAuth:
-          $ref: "#/components/schemas/A2AProxyUpstreamAuth"
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/A2aProxyDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
     A2AProxyUpstreamAuth:
       type: object
       description: A static header the gateway adds to every call to the agent, card fetch included.
@@ -17293,6 +18492,15 @@ components:
         vhost:
           type: string
           description: Virtual host the provider is served on; the gateway's own when absent.
+        exposure:
+          type: string
+          description: >-
+            How gateways serve the provider. route (the default) gives it its own API route, used by LLM proxies and
+            agents, and by Models through that route so its policies apply. none makes it Models only: no route,
+            policies, rate limits, guardrails or API keys; Models call the vendor directly with its credential.
+          enum:
+            - route
+            - none
         resilience:
           $ref: "#/components/schemas/Resilience"
         accessControl:
@@ -17836,6 +19044,13 @@ components:
           format: uri
           description: URL to the OpenAPI specification for the provider
           example: https://api.openai.com/openapi.json
+        openapi:
+          type: string
+          maxLength: 10485760
+          description: >-
+            OpenAPI specification of the provider's API (YAML or JSON), kept with the template and copied into
+            each provider created from it that brings no specification of its own. Never sent to gateways, and
+            left out of list responses; read a single template to get it.
     LLMProviderTemplateAuth:
       type: object
       properties:
@@ -17868,6 +19083,11 @@ components:
         ref:
           type: string
           description: Reference to endpoint configuration
+        apiVersion:
+          type: string
+          description: >-
+            Provider API version sent with the requests Models make, for a provider whose API takes one in each
+            request
         auth:
           $ref: "#/components/schemas/UpstreamAuth"
     Resilience:
@@ -17983,6 +19203,16 @@ components:
           type: object
           additionalProperties: true
           description: Policy parameters
+    LLMProviderModelsOnlyResponse:
+      type: object
+      description: The handles of the LLM providers with no API route of their own, which only Models call.
+      required: [handles]
+      properties:
+        handles:
+          type: array
+          description: Provider handles, in handle order.
+          items:
+            type: string
     LLMPolicyAvailabilityResponse:
       type: object
       required:
@@ -18974,6 +20204,523 @@ components:
           format: date-time
           readOnly: true
           description: When the resource last changed.
+    ModelDocument:
+      type: object
+      description: A Model as a document. metadata.name is its handle (also its name on gateways), spec.displayName its label.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - Model
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/ModelSpec"
+        status:
+          $ref: "#/components/schemas/ModelStatus"
+    ModelSpec:
+      type: object
+      required:
+        - displayName
+        - version
+        - modelName
+        - targets
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: "^[a-zA-Z0-9\\-_\\. ]+$"
+          example: Chat Standard
+        description:
+          type: string
+          maxLength: 512
+        version:
+          type: string
+          pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
+          example: v1.0
+        modelName:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The name clients send in `model`. Unique in the organization; case-sensitive.
+          example: chat-standard
+        endpoints:
+          type: array
+          description: >-
+            Handles of the model endpoints that serve the Model. Omitted or empty, it is ["openai"], the built-in
+            one.
+          maxItems: 64
+          uniqueItems: true
+          items:
+            type: string
+          default:
+            - openai
+        targets:
+          type: array
+          minItems: 1
+          description: The LLM providers that serve the Model, each with the model name it knows. The first is the default.
+          items:
+            $ref: "#/components/schemas/ModelTarget"
+        routing:
+          $ref: "#/components/schemas/ModelRouting"
+    ModelTarget:
+      type: object
+      description: One LLM provider plus the model name it knows.
+      required:
+        - provider
+        - name
+      properties:
+        provider:
+          type: string
+          description: The LLM provider's handle (metadata.name).
+          example: openai-prod
+        name:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Model name sent to the provider. For Azure OpenAI, the deployment name.
+          example: gpt-4o-mini
+        alias:
+          type: string
+          pattern: "^[a-zA-Z0-9\\-_]+$"
+          maxLength: 100
+          description: Short name routing params use for this target; defaults to name. Required on at least one of two targets that share a name.
+          example: primary
+    ModelRouting:
+      type: object
+      description: Chooses a target per request. Required with 2+ targets.
+      required:
+        - policy
+      properties:
+        policy:
+          type: object
+          required:
+            - name
+            - version
+          properties:
+            name:
+              type: string
+              description: Routing policy. Only the routers gateways ship at v1.
+              enum:
+                - model-round-robin
+                - model-weighted-round-robin
+            version:
+              type: string
+              enum:
+                - v1
+              example: v1
+        params:
+          type: object
+          additionalProperties: true
+          description: The router's own parameters. Model fields name targets by alias or name.
+          example:
+            models:
+              - model: primary
+                weight: 3
+              - model: azure
+                weight: 1
+    ModelStatus:
+      type: object
+      readOnly: true
+      description: Observed state. Server-populated and ignored on input.
+      properties:
+        createdBy:
+          type: string
+          description: Subject that created the Model, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          description: When the Model last changed.
+        managed:
+          $ref: "#/components/schemas/ManagedStatus"
+    ModelListResponse:
+      type: object
+      required:
+        - count
+        - list
+        - pagination
+      properties:
+        count:
+          type: integer
+          format: int32
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    ModelEndpointDocument:
+      type: object
+      description: A model endpoint as a document. metadata.name is its handle; `openai` is the built-in one.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - ModelEndpoint
+        metadata:
+          $ref: "#/components/schemas/DocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/ModelEndpointSpec"
+        status:
+          $ref: "#/components/schemas/ModelEndpointStatus"
+    ModelEndpointSpec:
+      type: object
+      required:
+        - displayName
+        - version
+        - context
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: "^[a-zA-Z0-9\\-_\\. ]+$"
+          example: Partner Model Endpoint
+        description:
+          type: string
+          maxLength: 512
+        version:
+          type: string
+          pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
+          example: v1.0
+        context:
+          type: string
+          description: >-
+            Base path clients call, one per endpoint in the organization; /openai/v1 and the paths under it are the
+            built-in endpoint's.
+          maxLength: 200
+          pattern: "^\\/([a-zA-Z0-9_\\-\\/]*[^\\/])?$"
+          example: "/partners/v1"
+        inboundFormat:
+          type: string
+          description: Wire format clients send
+          enum:
+            - openai
+            - anthropic
+            - gemini
+          default: openai
+    ModelEndpointStatus:
+      type: object
+      readOnly: true
+      description: Observed state. Server-populated and ignored on input.
+      properties:
+        createdBy:
+          type: string
+          description: Subject that created the endpoint, when known.
+        updateTimestamp:
+          type: string
+          format: date-time
+          description: When the endpoint last changed.
+        builtIn:
+          type: boolean
+          description: >-
+            True for `openai`, which every gateway that serves Models provisions itself; users cannot change it. Once
+            a gateway pushes it, it is managed by the AI Gateway, and status.managed names the gateway.
+        modelCount:
+          type: integer
+          format: int32
+          description: How many of the organization's Models name the endpoint
+        managed:
+          $ref: "#/components/schemas/ManagedStatus"
+    ModelEndpointListResponse:
+      type: object
+      required:
+        - count
+        - list
+        - pagination
+      properties:
+        count:
+          type: integer
+          format: int32
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelEndpointDocument"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    ModelGatewayConfig:
+      type: object
+      description: >-
+        The AI Gateway's settings of a core Model: its policies and the gateways it is placed on. The Model's name,
+        targets, endpoints and routing are the core's (PUT /models/{modelId}); a deployment combines these settings
+        with them when a gateway pulls it, so a change of either redeploys the Model everywhere it is placed.
+      properties:
+        policies:
+          type: array
+          description: Run after the endpoint's policies, before routing (guardrails, token limits).
+          items:
+            $ref: "#/components/schemas/GatewayPolicy"
+        faultPolicies:
+          type: array
+          description: Run only when a request for this Model fails.
+          items:
+            $ref: "#/components/schemas/GatewayPolicy"
+        gateways:
+          type: array
+          description: >-
+            Handles (metadata.name) of the gateways the Model is placed on; a read returns handles too. Absent on a
+            PUT leaves the placement alone; an empty list undeploys it everywhere. Declaring a list that differs from
+            the placement needs ai_gateway:model_gateway:deploy as well. One gateway per environment: two gateways of
+            one environment are refused with 409, and so is another gateway of an environment the Model is placed in.
+            An unknown gateway, or one listed twice, is refused with 400 before anything is written. Each gateway
+            must already serve the Model's endpoints and target providers; a gateway that then fails to deploy is
+            reported in warnings, and the settings are still saved.
+          uniqueItems: true
+          items:
+            type: string
+        deployments:
+          type: array
+          readOnly: true
+          description: The Model's state on each gateway it is placed on.
+          items:
+            $ref: "#/components/schemas/DeploymentSummary"
+        warnings:
+          type: array
+          readOnly: true
+          description: The gateways a PUT failed to deploy the Model to or remove it from.
+          items:
+            type: string
+    ModelEndpointGatewayConfig:
+      type: object
+      description: >-
+        The AI Gateway's settings of a core model endpoint: how gateways check its callers, convert its requests to
+        each provider's format, and which gateways it is placed on.
+      properties:
+        security:
+          $ref: "#/components/schemas/ModelEndpointSecurity"
+        transformers:
+          type: array
+          maxItems: 128
+          description: Absent on a PUT, the five openai-to-* entries for an openai endpoint, none otherwise.
+          items:
+            $ref: "#/components/schemas/ModelEndpointTransformer"
+        policies:
+          type: array
+          description: Endpoint-wide policies (rate limits shared by every Model), after authentication
+          items:
+            $ref: "#/components/schemas/GatewayPolicy"
+        gateways:
+          type: array
+          description: Handles (metadata.name) of the gateways the endpoint is placed on; works as on a Model.
+          uniqueItems: true
+          items:
+            type: string
+        deployments:
+          type: array
+          readOnly: true
+          description: The endpoint's state on each gateway it is placed on.
+          items:
+            $ref: "#/components/schemas/DeploymentSummary"
+        baseUrls:
+          type: array
+          readOnly: true
+          description: Where clients call the endpoint, per gateway
+          items:
+            $ref: "#/components/schemas/ModelEndpointBaseUrl"
+        warnings:
+          type: array
+          readOnly: true
+          description: The gateways a PUT failed to deploy the endpoint to or remove it from.
+          items:
+            type: string
+    GatewayPolicy:
+      type: object
+      description: A gateway policy, as on the gateway's Model kind (not the path-scoped LLMPolicy).
+      required:
+        - name
+        - version
+      properties:
+        name:
+          type: string
+          example: token-based-ratelimit
+        version:
+          type: string
+          pattern: "^v\\d+$"
+          example: v1
+        params:
+          type: object
+          additionalProperties: true
+        executionCondition:
+          type: string
+    ModelEndpointTransformer:
+      type: object
+      description: >-
+        Converts the endpoint's inbound format to a provider's. Exactly one of provider or template. A provider whose
+        template is the inbound format needs none.
+      required:
+        - type
+      properties:
+        provider:
+          type: string
+          description: Applies to this LLM provider, by handle (wins over a template entry)
+        template:
+          type: string
+          description: Applies to providers on this template
+          example: anthropic
+        type:
+          type: string
+          description: Transformer policy, or `none`
+          example: openai-to-anthropic-transformer
+        version:
+          type: string
+          pattern: "^v\\d+$"
+          description: Required unless type is none
+        params:
+          type: object
+          additionalProperties: true
+    ModelEndpointSecurity:
+      type: object
+      description: >-
+        On by default. When enabled the endpoint checks API keys sent as `Authorization: Bearer <key>`, what OpenAI
+        SDKs send. Off serves the endpoint without authentication, and the endpoint takes no API keys.
+      properties:
+        enabled:
+          type: boolean
+          default: true
+    ModelEndpointBaseUrl:
+      type: object
+      required:
+        - gatewayId
+        - url
+      properties:
+        gatewayId:
+          type: string
+        gatewayName:
+          type: string
+        url:
+          type: string
+          example: https://gw.example.com/openai/v1
+    ModelEndpointConflictResponse:
+      description: >-
+        A 409 about a model endpoint or an LLM provider. For MODEL_ENDPOINT_IN_USE, MODEL_ENDPOINT_UNSERVABLE and
+        LLM_PROVIDER_USED_BY_MODELS, additionalData.models lists the Models concerned; other conflict codes carry the
+        generic error shape.
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            additionalData:
+              $ref: "#/components/schemas/EndpointModels"
+    EndpointModels:
+      type: object
+      description: >-
+        additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models),
+        MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the
+        provider).
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            required:
+              - model
+            properties:
+              model:
+                type: string
+                description: The Model's handle (metadata.name)
+              reason:
+                type: string
+                description: Why the endpoint could not serve it (MODEL_ENDPOINT_UNSERVABLE)
+    # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+    # ModelConsumerListResponse:
+    #   type: object
+    #   required:
+    #     - consumers
+    #     - total
+    #   properties:
+    #     consumers:
+    #       type: array
+    #       items:
+    #         $ref: "#/components/schemas/ModelConsumerItem"
+    #     total:
+    #       type: integer
+    #       format: int32
+    #       description: Total number of consumers
+    # ModelConsumerItem:
+    #   type: object
+    #   description: An agent model configuration bound to the Model.
+    #   required:
+    #     - consumerType
+    #     - consumerName
+    #     - projectName
+    #     - configurationName
+    #     - endpointName
+    #   properties:
+    #     consumerType:
+    #       type: string
+    #       enum:
+    #         - agent
+    #       description: The kind of consumer; always an agent
+    #     consumerName:
+    #       type: string
+    #       description: Name of the agent
+    #     projectName:
+    #       type: string
+    #       description: The agent's project
+    #     configurationName:
+    #       type: string
+    #       description: The agent model configuration (metadata.name) that binds the Model
+    #     endpointName:
+    #       type: string
+    #       description: The model endpoint the agent calls
+    #     apiKeyName:
+    #       type: string
+    #       description: The model endpoint key AMP issued the configuration (managed from the configuration)
+    # [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
+    # BoundAgentBindings:
+    #   type: object
+    #   description: >-
+    #     additionalData of a 409 MODEL_IN_USE / MODEL_ENDPOINT_IN_USE about bound agents: an edit that would break
+    #     them (repeat with force=true to apply it), or moving or undeploying the Model, which would cut them off (not
+    #     forceable).
+    #   properties:
+    #     affectedBindings:
+    #       type: array
+    #       items:
+    #         type: object
+    #         required:
+    #           - agentName
+    #           - projectName
+    #           - configurationName
+    #           - model
+    #           - endpoint
+    #         properties:
+    #           agentName:
+    #             type: string
+    #           projectName:
+    #             type: string
+    #             description: The agent's project
+    #           configurationName:
+    #             type: string
+    #           model:
+    #             type: string
+    #             description: The Model's handle (metadata.name)
+    #           endpoint:
+    #             type: string
+    #             description: The model endpoint the agent calls
     ManagedDocumentStatus:
       type: object
       readOnly: true
@@ -19050,6 +20797,12 @@ components:
           items:
             type: string
           type: array
+        managed:
+          description: >-
+            Present when a module manages the resource. On an LLM or MCP proxy it means the proxy was created on a gateway:
+            only the description is editable, and a module proxy can be deleted once the gateway no longer runs it.
+          allOf:
+            - $ref: "#/components/schemas/ManagedStatus"
       readOnly: true
       type: object
     DeploymentSummary:
@@ -19085,6 +20838,17 @@ components:
         vhost:
           description: Gateway virtual host
           example: api.prod.example.com
+          type: string
+        reason:
+          description: >-
+            Set for Models and model endpoints: why the status is what it is, when there is something to say. It
+            starts with a code, optionally followed by ": " and the gateway's detail. FAILED: the gateway's error code
+            (for a Model, MODEL_ROUTE_ACCESS_DENIED or MODEL_VALIDATION_FAILED; GATEWAY_PROCESSING_ERROR), with the
+            gateway's detail when it sends one, e.g. "MODEL_VALIDATION_FAILED: spec.endpoints[1]: model endpoint
+            'partners' has no transformer for provider 'anthropic-prod'"; or DEPLOYMENT_TIMEOUT. DEPLOYED Model:
+            NOT_SERVED_ON_ENDPOINTS when the gateway left the Model off some of its endpoints after the deploy (a
+            provider or policy change), e.g. "NOT_SERVED_ON_ENDPOINTS: partners: <why>"; it clears when the gateway
+            serves it on all of them again. Also why a redeploy is waiting.
           type: string
       required:
         - gatewayId
@@ -19450,12 +21214,12 @@ components:
           pattern: "^[0-9a-fA-F]{64}$"
           writeOnly: true
           description: |
-            A portal access key created in the portal (Settings → Portal Access
+            An access key created in the portal (Settings → Access
             Keys), 64 hex characters; the portal files every call made with it
             under the portal organization the key belongs to. The portal's
             instance key from its config.toml is also accepted. Kept in the
             secret store, never returned. On update, a new key replaces the
-            stored one: use a key of the same Portal Access Key (a rotation).
+            stored one: use a key of the same Access Key (a rotation).
             As in Platform API, the URL and the key can change while listings
             are live: they must still reach the same portal organization, or
             its listings stay behind there.
@@ -19490,19 +21254,6 @@ components:
             $ref: "#/components/schemas/ApiPortalDocument"
         pagination:
           $ref: "#/components/schemas/Pagination"
-    APIPortalConnectionCheckResponse:
-      type: object
-      required: [ok, message]
-      properties:
-        ok:
-          type: boolean
-        failure:
-          type: string
-          enum: [unreachable, tls, unauthorized, rejected, unexpected_status]
-          description: Why the call failed; absent when ok.
-        message:
-          type: string
-          description: What the call showed, and what to fix when it failed.
     MCPProxyPublicationDraftRequest:
       type: object
       required: [displayName, version]
@@ -19524,7 +21275,7 @@ components:
           description: >-
             The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only
             the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it
-            out shows none; endpointUrl is the gateway URL to offer.
+            out shows none; the listings response's gatewayUrl is the one to offer.
         sandboxUrl:
           type: string
           maxLength: 255
@@ -19625,7 +21376,7 @@ components:
             additionalProperties: true
     MCPProxyPublicationDraftResponse:
       type: object
-      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
+      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19637,9 +21388,6 @@ components:
           type: string
         description:
           type: string
-        endpointUrl:
-          type: string
-          description: The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
         productionUrl:
           type: string
           description: The production URL the listing shows, as saved; empty for none.
@@ -19685,7 +21433,7 @@ components:
           format: date-time
     MCPProxyPublicationResponse:
       type: object
-      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
+      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19698,8 +21446,6 @@ components:
         version:
           type: string
         description:
-          type: string
-        endpointUrl:
           type: string
         productionUrl:
           type: string
@@ -19876,7 +21622,7 @@ components:
             $ref: "#/components/schemas/AgentCardSkill"
     AgentPublicationDraftResponse:
       type: object
-      required: [portalHandle, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, agentCard, updatedBy, updatedAt]
+      required: [portalHandle, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, cardUrl, agentCard, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19890,11 +21636,6 @@ components:
           type: string
         description:
           type: string
-        endpointUrl:
-          type: string
-          description: >-
-            The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the
-            gateway doesn't serve it; empty when neither was known.
         productionUrl:
           type: string
           description: The A2A endpoint the listing shows, as saved; empty for none.
@@ -19938,7 +21679,7 @@ components:
           format: date-time
     AgentPublicationResponse:
       type: object
-      required: [portalHandle, portalName, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, status, agentCard, viewUrl, updatedBy, updatedAt]
+      required: [portalHandle, portalName, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, productionUrl, sandboxUrl, cardUrl, status, agentCard, viewUrl, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -19953,8 +21694,6 @@ components:
         version:
           type: string
         description:
-          type: string
-        endpointUrl:
           type: string
         productionUrl:
           type: string
@@ -20386,10 +22125,73 @@ components:
           x-enum-varnames: [MonitorResponseStatusActive, MonitorResponseStatusSuspended, MonitorResponseStatusFailed, MonitorResponseStatusUnknown]
           description: |
             A future monitor is Active while started and Suspended while stopped. A past monitor
-            is Active.
+            is Failed once the run over its window failed, and Active otherwise.
+        latestRun:
+          $ref: "#/components/schemas/MonitorLatestRun"
+        nextRunTime:
+          type: string
+          format: date-time
+          description: |
+            When a started future monitor runs next, as its plane last reported; left out
+            while it is stopped, before its first run ends, and once that time has passed.
         createdAt:
           type: string
           format: date-time
+    MonitorLatestRun:
+      type: object
+      description: |
+        The last run of the monitor that observability-query reported, with its totals. It is
+        absent until a run has ended. The monitor's other runs are read from observability-query.
+      required: [id, traceStart, traceEnd, completedAt, status, scores]
+      properties:
+        id:
+          type: string
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [success, failed]
+          x-enum-varnames: [MonitorLatestRunStatusSuccess, MonitorLatestRunStatusFailed]
+        errorMessage:
+          type: string
+        scores:
+          type: array
+          maxItems: 50
+          description: The run's totals for each evaluator.
+          items:
+            $ref: "#/components/schemas/EvaluatorScoreSummary"
+    EvaluatorScoreSummary:
+      type: object
+      required: [evaluatorName, level, count, skippedCount, failedCount, aggregations]
+      properties:
+        evaluatorName:
+          type: string
+          description: The evaluator's display name in the monitor.
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [EvaluatorScoreSummaryLevelTrace, EvaluatorScoreSummaryLevelAgent, EvaluatorScoreSummaryLevelLlm]
+        count:
+          type: integer
+          description: Every trace or span the evaluator was given, skipped and failed ones included.
+        skippedCount:
+          type: integer
+        failedCount:
+          type: integer
+        aggregations:
+          type: object
+          additionalProperties: true
+          description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored.'
     MonitorListResponse:
       type: object
       required: [monitors, total]

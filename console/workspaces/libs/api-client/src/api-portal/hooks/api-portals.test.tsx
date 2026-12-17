@@ -33,7 +33,6 @@ const api = vi.hoisted(() => ({
   createAPIPortal: vi.fn(),
   updateAPIPortal: vi.fn(),
   deleteAPIPortal: vi.fn(),
-  checkAPIPortalConnection: vi.fn(),
   getPortalWebhookSecret: vi.fn(),
   createWebhookSecret: vi.fn(),
   rotateWebhookSecret: vi.fn(),
@@ -103,14 +102,6 @@ describe("queries", () => {
     expect(hook.result.current.data).toMatchObject({ handle: "partners", status: "active" });
   });
 
-  it("useAPIPortalConnection reads the check once, and does not retry a refusal", async () => {
-    api.checkAPIPortalConnection.mockResolvedValue({ ok: false, failure: "unauthorized", message: "refused" });
-    const hook = await render(() => hooks.useAPIPortalConnection(portalParams));
-    await waitFor(() => hook.result.current.data !== undefined);
-    expect(hook.result.current.data).toEqual({ ok: false, failure: "unauthorized", message: "refused" });
-    expect(api.checkAPIPortalConnection).toHaveBeenCalledTimes(1);
-  });
-
   it("usePortalWebhookSecret finds the portal's secret by the portal's id", async () => {
     api.getPortalWebhookSecret.mockResolvedValue(null);
     const hook = await render(() => hooks.usePortalWebhookSecret(portalSecretParams));
@@ -125,8 +116,6 @@ describe("queries", () => {
       () => hooks.useListAPIPortals(org, { enabled: false }), "listAPIPortals"],
     ["useGetAPIPortal without a handle",
       () => hooks.useGetAPIPortal({ orgName: "acme", portalHandle: "" }), "getAPIPortal"],
-    ["useAPIPortalConnection without a handle",
-      () => hooks.useAPIPortalConnection({ orgName: "acme", portalHandle: "" }), "checkAPIPortalConnection"],
     ["usePortalWebhookSecret without a portal id",
       () => hooks.usePortalWebhookSecret({ orgName: "acme", portalId: "" }), "getPortalWebhookSecret"],
     ["usePortalWebhookSecret when switched off",
@@ -149,7 +138,7 @@ type Mutation = { mutateAsync: (v: unknown) => Promise<unknown> };
 
 describe("mutations", () => {
   const keys = [
-    ["api-portals", org], ["api-portal", portalParams], ["api-portal-connection", portalParams],
+    ["api-portals", org], ["api-portal", portalParams],
     ["webhook-secret", secretParams],
   ] as const;
 
@@ -174,20 +163,17 @@ describe("mutations", () => {
     });
     expect(out).toMatchObject({ handle: "partners" });
     expect(invalidated).toEqual([["api-portals", org]]);
-    // A handle reused soon after a delete never shows the old portal or its connection.
+    // A handle reused soon after a delete never shows the old portal.
     expect(client.getQueryData(["api-portal", portalParams])).toMatchObject({ id: "u1" });
-    expect(client.getQueryData(["api-portal-connection", portalParams])).toBeUndefined();
   });
 
-  it("useUpdateAPIPortal refreshes the list and the portal, and drops its old connection check", async () => {
+  it("useUpdateAPIPortal refreshes the list and the portal", async () => {
     api.updateAPIPortal.mockResolvedValue(portalDoc);
-    const { invalidated, client } = await mutate(hooks.useUpdateAPIPortal, {
+    const { invalidated } = await mutate(hooks.useUpdateAPIPortal, {
       params: portalParams, body: { name: "Partners EU" },
     });
     expect(api.updateAPIPortal.mock.calls[0][1]).toMatchObject({ metadata: { name: "partners" } });
     expect(invalidated).toEqual([["api-portals", org], ["api-portal", portalParams]]);
-    // A check made with the old URL or key is gone, so the page checks the new one.
-    expect(client.getQueryData(["api-portal-connection", portalParams])).toBeUndefined();
   });
 
   it("useDeleteAPIPortal refreshes the list and the webhook secret, and forgets the portal", async () => {
@@ -196,7 +182,6 @@ describe("mutations", () => {
     expect(api.deleteAPIPortal).toHaveBeenCalledWith(portalParams, ui.getToken);
     expect(invalidated).toEqual([["api-portals", org], ["webhook-secret", secretParams]]);
     expect(client.getQueryData(["api-portal", portalParams])).toBeUndefined();
-    expect(client.getQueryData(["api-portal-connection", portalParams])).toBeUndefined();
   });
 
   it.each([

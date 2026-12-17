@@ -170,6 +170,66 @@ CREATE TABLE mcp_servers (
     CONSTRAINT ck_mcp_servers_5 CHECK (server_info IS NULL OR json_valid(server_info))
 );
 
+CREATE TABLE models (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    version TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    routing TEXT,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_models PRIMARY KEY (id),
+    CONSTRAINT uq_models_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_models_org_id_model_name UNIQUE (org_id, model_name),
+    CONSTRAINT uq_models_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT ck_models_1 CHECK (routing IS NULL OR json_valid(routing))
+);
+
+CREATE TABLE model_targets (
+    model_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    org_id TEXT NOT NULL,
+    provider_id TEXT NOT NULL,
+    upstream_name TEXT NOT NULL,
+    alias TEXT,
+    CONSTRAINT pk_model_targets PRIMARY KEY (model_id, position),
+    CONSTRAINT fk_model_targets_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
+
+CREATE TABLE model_endpoint_refs (
+    model_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    org_id TEXT NOT NULL,
+    endpoint_handle TEXT NOT NULL,
+    CONSTRAINT pk_model_endpoint_refs PRIMARY KEY (model_id, position),
+    CONSTRAINT uq_model_endpoint_refs_model_id_endpoint_handle UNIQUE (model_id, endpoint_handle),
+    CONSTRAINT fk_model_endpoint_refs_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_model_endpoint_refs_org_id_endpoint_handle ON model_endpoint_refs (org_id, endpoint_handle);
+
+CREATE TABLE model_endpoints (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    version TEXT NOT NULL,
+    context TEXT NOT NULL,
+    inbound_format TEXT NOT NULL,
+    created_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
+    CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_model_endpoints_org_id_context UNIQUE (org_id, context),
+    CONSTRAINT ck_model_endpoints_1 CHECK (inbound_format IN ('openai', 'anthropic', 'gemini'))
+);
+
 CREATE TABLE subscription_plans (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

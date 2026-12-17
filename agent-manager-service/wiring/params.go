@@ -71,6 +71,8 @@ type AppParams struct {
 	LLMProviderTemplateController controllers.LLMProviderTemplateController
 	// LLMProviderController serves the LLM providers.
 	LLMProviderController controllers.LLMProviderController
+	// ModelController serves the Models and model endpoints.
+	ModelController controllers.ModelController
 	// MCPServerController serves the MCP servers.
 	MCPServerController controllers.MCPServerController
 	// SubscriptionPlanController serves the subscription plans.

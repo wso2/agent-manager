@@ -225,7 +225,7 @@ spec:
 			fmt.Fprintf(&b, `    - metadata:
         name: %[1]s
       spec:
-        providerName: %[1]s          # the LLM provider folder, or one already on the server
+        provider: %[1]s              # the LLM provider folder, or one already on the server
         environmentVariables:        # names the agent reads its binding from
           - key: url
             name: %[2]s

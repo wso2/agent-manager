@@ -595,6 +595,44 @@ func TestAppendMCPAPIKeyAuthPolicy(t *testing.T) {
 		}
 	})
 
+	t.Run("an api-key-auth policy of the proxy's own is kept as the key check", func(t *testing.T) {
+		condition := "request.path.startsWith('/admin')"
+		own := []gwmodels.MCPPolicy{{
+			Name: apiKeyAuthPolicyName, Version: "v1", ExecutionCondition: &condition,
+			Params: map[string]interface{}{"key": "X-API-Key", "in": "header"},
+		}}
+		out, err := appendMCPAPIKeyAuthPolicy(own, &gwmodels.SecurityConfig{
+			Enabled: boolPtr(true),
+			APIKey:  &gwmodels.APIKeySecurity{Enabled: boolPtr(true), Key: "X-API-Key", In: "header"},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(out) != 1 || out[0].ExecutionCondition == nil || *out[0].ExecutionCondition != condition {
+			t.Errorf("expected the conditional policy alone, got %+v", out)
+		}
+	})
+
+	t.Run("an own policy for another key is replaced by the security's", func(t *testing.T) {
+		own := []gwmodels.MCPPolicy{{
+			Name: apiKeyAuthPolicyName, Version: "v1", Params: map[string]interface{}{"key": "X-Old", "in": "header"},
+		}}
+		out, err := appendMCPAPIKeyAuthPolicy(own, &gwmodels.SecurityConfig{
+			Enabled: boolPtr(true),
+			APIKey:  &gwmodels.APIKeySecurity{Enabled: boolPtr(true), Key: "X-New", In: "header"},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(out) != 2 || out[1].Params["key"] != "X-New" {
+			t.Errorf("expected the security's key appended, got %+v", out)
+		}
+		merged := mergeMCPPoliciesForDeployment(out)
+		if len(merged) != 1 || merged[0].Params["key"] != "X-New" {
+			t.Errorf("expected one api-key-auth policy for X-New after the merge, got %+v", merged)
+		}
+	})
+
 	t.Run("empty key returns error", func(t *testing.T) {
 		_, err := appendMCPAPIKeyAuthPolicy(nil, &gwmodels.SecurityConfig{
 			Enabled: boolPtr(true),

@@ -25,6 +25,7 @@ const hoisted = vi.hoisted(() => ({
   remove: { mutate: vi.fn() },
   fetchInfo: { mutateAsync: vi.fn(), isPending: false },
   runtimeConfig: { data: { modules: ["ai-gateway"] } as { modules?: string[] } },
+  proxies: [] as { id: string; mcpServer: string }[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -35,6 +36,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useDeleteMCPServer: () => hoisted.remove,
   useFetchMCPServerInfo: () => hoisted.fetchInfo,
   useRuntimeConfig: () => hoisted.runtimeConfig,
+  useListAllMCPProxies: () => ({ data: { list: hoisted.proxies }, isLoading: false }),
 }));
 
 import { renderWithProviders } from "../__test__/renderWithProviders";
@@ -66,6 +68,7 @@ const managed = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.proxies = [];
   hoisted.server = { data: server, isLoading: false, error: null };
   hoisted.update.mutateAsync.mockResolvedValue(server);
   hoisted.runtimeConfig = { data: { modules: ["ai-gateway"] } };
@@ -174,6 +177,27 @@ describe("ViewMCPServer", () => {
     expect(
       screen.getByText("at /org/acme/mcp-proxies/add?mcpServer=orders"),
     ).toBeInTheDocument();
+  });
+
+  it("opens the server's proxy instead of offering to create one", () => {
+    hoisted.proxies = [
+      { id: "orders-proxy", mcpServer: "orders" },
+      { id: "other-proxy", mcpServer: "other" },
+    ];
+    renderPage();
+    expect(screen.queryByRole("button", { name: "Create MCP proxy" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View MCP proxy" }));
+    expect(screen.getByText("at /org/acme/mcp-proxies/view/orders-proxy")).toBeInTheDocument();
+  });
+
+  it("opens the proxies list when the server has several proxies", () => {
+    hoisted.proxies = [
+      { id: "orders-a", mcpServer: "orders" },
+      { id: "orders-b", mcpServer: "orders" },
+    ];
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "View MCP proxies" }));
+    expect(screen.getByText("at /org/acme/mcp-proxies")).toBeInTheDocument();
   });
 
   it("offers no proxy creation while the AI Gateway module is off", () => {

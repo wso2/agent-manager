@@ -37,6 +37,11 @@ export interface LLMProviderTemplateMetadata {
   endpointUrl?: string;
   logoUrl?: string;
   openapiSpecUrl?: string;
+  /**
+   * An uploaded OpenAPI specification (YAML or JSON), kept with the template and copied into new
+   * providers on it. Only a single template's read returns it; a list leaves it out.
+   */
+  openapi?: string;
   auth?: LLMProviderTemplateAuth;
 }
 

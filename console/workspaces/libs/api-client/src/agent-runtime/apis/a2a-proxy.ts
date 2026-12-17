@@ -16,41 +16,69 @@
  * under the License.
  */
 
-import type {
-  A2AProxyPathParams,
-  A2AProxyResponse,
-  SetA2AProxyRequest,
+import {
+  projectAnnotations,
+  type A2AProxy,
+  type A2AProxyPathParams,
+  type SetA2AProxyRequest,
 } from "@agent-management-platform/types";
 import {
-  agentGatewayPath,
   agentRequestOptions,
+  encodeRequired,
   httpDELETE,
   httpGET,
   httpPOST,
   httpPUT,
+  SERVICE_BASE,
 } from "../../shared/utils";
 
+const PROXIES = `${SERVICE_BASE}/a2a-proxies`;
+
+// A proxy is named after its agent.
 function a2aProxyPath(params: A2AProxyPathParams, suffix = ""): string {
-  return agentGatewayPath(params, `/a2a-proxy${suffix}`);
+  return `${PROXIES}/${encodeRequired(params.agentName, "agentName")}${suffix}`;
+}
+
+/** The agent's A2aProxy document carrying a routing save. */
+export function a2aProxyDocument(params: A2AProxyPathParams, body: SetA2AProxyRequest): A2AProxy {
+  const agent = params.agentName ?? "";
+  return {
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    kind: "A2aProxy",
+    metadata: { name: agent, annotations: projectAnnotations(params.projName ?? "") },
+    spec: { agent, ...(body.upstreamAuth ? { upstream: { auth: body.upstreamAuth } } : {}) },
+  };
 }
 
 // A direct environment answers 404, which the http helpers throw with status 404.
 export async function getA2AProxy(
   params: A2AProxyPathParams,
   getToken?: () => Promise<string>,
-): Promise<A2AProxyResponse> {
+): Promise<A2AProxy> {
   const token = getToken ? await getToken() : undefined;
   const res = await httpGET(a2aProxyPath(params), agentRequestOptions(params, token));
   return res.json();
 }
 
-export async function setA2AProxy(
+/** Routes a direct agent through the gateway; the project is named in the document. */
+export async function createA2AProxy(
   params: A2AProxyPathParams,
   body: SetA2AProxyRequest,
   getToken?: () => Promise<string>,
 ): Promise<void> {
   const token = getToken ? await getToken() : undefined;
-  await httpPUT(a2aProxyPath(params), body, agentRequestOptions(params, token));
+  await httpPOST(PROXIES, a2aProxyDocument(params, body), { token });
+}
+
+export async function updateA2AProxy(
+  params: A2AProxyPathParams,
+  body: SetA2AProxyRequest,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  await httpPUT(
+    a2aProxyPath(params), a2aProxyDocument(params, body), agentRequestOptions(params, token),
+  );
 }
 
 export async function deleteA2AProxy(

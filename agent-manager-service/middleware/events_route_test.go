@@ -251,6 +251,14 @@ func TestWithEvents_ProjectFromQueryOrAnnotation(t *testing.T) {
 	require.Len(t, pub.got, 1)
 	assert.Equal(t, "p2", pub.got[0].Project, "a project read from the body is annotated by the handler")
 
+	pub = serveRouteEventAt(t, "POST /m/testmod/agents", "/x?project=other", nil,
+		func(w http.ResponseWriter, r *http.Request) {
+			modkit.EventProject(r.Context(), "p3")
+			w.WriteHeader(http.StatusCreated)
+		})
+	require.Len(t, pub.got, 1)
+	assert.Equal(t, "p3", pub.got[0].Project, "a module's project wins over the query")
+
 	pub = serveRouteEventAt(t, "PUT /m/testmod/projects/{projName}/agents/{agentName}", "/x?project=other",
 		map[string]string{"projName": "p1", "agentName": "a1"}, ok)
 	require.Len(t, pub.got, 1)

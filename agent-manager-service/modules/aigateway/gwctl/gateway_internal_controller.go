@@ -42,6 +42,7 @@ import (
 // GatewayInternalController defines interface for gateway internal API HTTP handlers
 type GatewayInternalController interface {
 	GetLLMProvider(w http.ResponseWriter, r *http.Request)
+	GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request)
 	GetLLMProxy(w http.ResponseWriter, r *http.Request)
 	GetMCPProxy(w http.ResponseWriter, r *http.Request)
 	GetAgent(w http.ResponseWriter, r *http.Request)
@@ -76,6 +77,7 @@ type gatewayInternalController struct {
 	plans                  *gwsvc.SubscriptionPlans
 	subscriptionArtifacts  gwsvc.SubscriptionArtifacts
 	importService          *gwsvc.ArtifactImportService
+	templateConfigs        *gwsvc.LLMProviderTemplateConfigService
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -89,6 +91,7 @@ func NewGatewayInternalController(
 	plans *gwsvc.SubscriptionPlans,
 	subscriptionArtifacts gwsvc.SubscriptionArtifacts,
 	importService *gwsvc.ArtifactImportService,
+	templateConfigs *gwsvc.LLMProviderTemplateConfigService,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
@@ -100,6 +103,51 @@ func NewGatewayInternalController(
 		plans:                  plans,
 		subscriptionArtifacts:  subscriptionArtifacts,
 		importService:          importService,
+		templateConfigs:        templateConfigs,
+	}
+}
+
+// GetLLMProviderTemplate handles GET /api/internal/v1/llm-provider-templates/{templateHandle}. A gateway fetches it
+// on an llmprovidertemplate.created or .updated event (sent when the template or its gateway settings change, and
+// before each deploy of a provider on it) and on its full sync. It answers with a ZIP holding one entry,
+// llm-provider-template-{handle}.yaml: the organization's own template as an LlmProviderTemplate. The organization
+// is the authenticated gateway's; built-in and unknown handles are 404.
+func (c *gatewayInternalController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	log := logger.GetLogger(ctx)
+
+	identity, ok := c.authenticateGateway(w, r, "internal-read")
+	if !ok {
+		return
+	}
+	handle := r.PathValue("templateHandle")
+	if handle == "" {
+		http.Error(w, "Template handle is required", http.StatusBadRequest)
+		return
+	}
+
+	manifest, err := c.templateConfigs.Manifest(ctx, identity.OUID, handle)
+	if err != nil {
+		if errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound) {
+			http.Error(w, "LLM provider template not found", http.StatusNotFound)
+			return
+		}
+		log.Error("Failed to get LLM provider template", "templateHandle", handle, "error", err)
+		http.Error(w, "Failed to get LLM provider template", http.StatusInternalServerError)
+		return
+	}
+	zipData, err := gwutil.CreateLLMProviderTemplateYamlZip(map[string]string{handle: manifest})
+	if err != nil {
+		log.Error("Failed to create ZIP file for LLM provider template", "templateHandle", handle, "error", err)
+		http.Error(w, "Failed to create LLM provider template package", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"llm-provider-template-%s.zip\"", handle))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(zipData)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(zipData); err != nil {
+		log.Error("Failed to write ZIP response", "templateHandle", handle, "error", err)
 	}
 }
 

@@ -11,6 +11,11 @@ on:
       - "tools.mk"
       - ".github/workflows/api-spec-breaking-changes.yaml"
 
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
 permissions:

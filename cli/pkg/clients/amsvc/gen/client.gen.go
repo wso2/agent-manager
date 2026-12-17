@@ -92,6 +92,28 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 
 // The interface specification for the client above.
 type ClientInterface interface {
+	// ListA2AProxies request
+	ListA2AProxies(ctx context.Context, params *ListA2AProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateA2AProxyWithBody request with any body
+	CreateA2AProxyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateA2AProxy(ctx context.Context, body CreateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteA2AProxy request
+	DeleteA2AProxy(ctx context.Context, proxyName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetA2AProxy request
+	GetA2AProxy(ctx context.Context, proxyName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateA2AProxyWithBody request with any body
+	UpdateA2AProxyWithBody(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateA2AProxy(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, body UpdateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RefreshA2AProxy request
+	RefreshA2AProxy(ctx context.Context, proxyName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListAgentIdentityAgents request
 	ListAgentIdentityAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -183,20 +205,6 @@ type ClientInterface interface {
 	UpdateAgentWithBody(ctx context.Context, agentName string, params *UpdateAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateAgent(ctx context.Context, agentName string, params *UpdateAgentParams, body UpdateAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeleteA2AProxy request
-	DeleteA2AProxy(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetA2AProxy request
-	GetA2AProxy(ctx context.Context, agentName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// SetA2AProxyWithBody request with any body
-	SetA2AProxyWithBody(ctx context.Context, agentName string, params *SetA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	SetA2AProxy(ctx context.Context, agentName string, params *SetA2AProxyParams, body SetA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// RefreshA2AProxy request
-	RefreshA2AProxy(ctx context.Context, agentName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentCard request
 	GetAgentCard(ctx context.Context, agentName string, params *GetAgentCardParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -359,8 +367,8 @@ type ClientInterface interface {
 
 	UpdateAPIPortal(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DeprecateAgent request
-	DeprecateAgent(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ChangeAgentPublicationStatus request
+	ChangeAgentPublicationStatus(ctx context.Context, portalHandle string, agentName string, params *ChangeAgentPublicationStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentPublicationDraft request
 	GetAgentPublicationDraft(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -408,17 +416,8 @@ type ClientInterface interface {
 	// GetAgentPublicationThumbnail request
 	GetAgentPublicationThumbnail(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PublishAgent request
-	PublishAgent(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UnpublishAgent request
-	UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CheckAPIPortalConnection request
-	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// DeprecateMCPProxy request
-	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ChangeMCPProxyPublicationStatus request
+	ChangeMCPProxyPublicationStatus(ctx context.Context, portalHandle string, proxyId string, params *ChangeMCPProxyPublicationStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraft request
 	GetMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -476,12 +475,6 @@ type ClientInterface interface {
 
 	// GetMCPProxyPublicationThumbnail request
 	GetMCPProxyPublicationThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// PublishMCPProxy request
-	PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// UnpublishMCPProxy request
-	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetJWKS request
 	GetJWKS(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -756,6 +749,9 @@ type ClientInterface interface {
 
 	CreateLLMProvider(ctx context.Context, body CreateLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListModelsOnlyLLMProviders request
+	ListModelsOnlyLLMProviders(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListAvailableLLMPolicies request
 	ListAvailableLLMPolicies(ctx context.Context, params *ListAvailableLLMPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -934,6 +930,82 @@ type ClientInterface interface {
 	// DetachMCPServer request
 	DetachMCPServer(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListModelEndpoints request
+	ListModelEndpoints(ctx context.Context, params *ListModelEndpointsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateModelEndpointWithBody request with any body
+	CreateModelEndpointWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateModelEndpoint(ctx context.Context, body CreateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteModelEndpoint request
+	DeleteModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetModelEndpoint request
+	GetModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateModelEndpointWithBody request with any body
+	UpdateModelEndpointWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateModelEndpoint(ctx context.Context, endpointId string, body UpdateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListModelEndpointAPIKeys request
+	ListModelEndpointAPIKeys(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateModelEndpointAPIKeyWithBody request with any body
+	CreateModelEndpointAPIKeyWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateModelEndpointAPIKey(ctx context.Context, endpointId string, body CreateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeModelEndpointAPIKey request
+	RevokeModelEndpointAPIKey(ctx context.Context, endpointId string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RotateModelEndpointAPIKeyWithBody request with any body
+	RotateModelEndpointAPIKeyWithBody(ctx context.Context, endpointId string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	RotateModelEndpointAPIKey(ctx context.Context, endpointId string, keyName string, body RotateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DetachModelEndpoint request
+	DetachModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetModelEndpointGatewayConfig request
+	GetModelEndpointGatewayConfig(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateModelEndpointGatewayConfigWithBody request with any body
+	UpdateModelEndpointGatewayConfigWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateModelEndpointGatewayConfig(ctx context.Context, endpointId string, body UpdateModelEndpointGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListModels request
+	ListModels(ctx context.Context, params *ListModelsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateModelWithBody request with any body
+	CreateModelWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateModel(ctx context.Context, body CreateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteModel request
+	DeleteModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetModel request
+	GetModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateModelWithBody request with any body
+	UpdateModelWithBody(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateModel(ctx context.Context, modelId string, body UpdateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DetachModel request
+	DetachModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetModelGatewayConfig request
+	GetModelGatewayConfig(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateModelGatewayConfigWithBody request with any body
+	UpdateModelGatewayConfigWithBody(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	UpdateModelGatewayConfig(ctx context.Context, modelId string, body UpdateModelGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListOAuth2Keys request
 	ListOAuth2Keys(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -976,6 +1048,9 @@ type ClientInterface interface {
 	UpdateMonitorWithBody(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RerunMonitorRun request
+	RerunMonitorRun(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId ObservabilityRunId, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// StartMonitor request
 	StartMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1150,6 +1225,102 @@ type ClientInterface interface {
 
 	// DeleteWebhookSecretVersion request
 	DeleteWebhookSecretVersion(ctx context.Context, webhookSecretId string, version int, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+func (c *Client) ListA2AProxies(ctx context.Context, params *ListA2AProxiesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListA2AProxiesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateA2AProxyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateA2AProxyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateA2AProxy(ctx context.Context, body CreateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateA2AProxyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteA2AProxy(ctx context.Context, proxyName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteA2AProxyRequest(c.Server, proxyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetA2AProxy(ctx context.Context, proxyName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetA2AProxyRequest(c.Server, proxyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateA2AProxyWithBody(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateA2AProxyRequestWithBody(c.Server, proxyName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateA2AProxy(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, body UpdateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateA2AProxyRequest(c.Server, proxyName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RefreshA2AProxy(ctx context.Context, proxyName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRefreshA2AProxyRequest(c.Server, proxyName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 func (c *Client) ListAgentIdentityAgents(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1550,66 +1721,6 @@ func (c *Client) UpdateAgentWithBody(ctx context.Context, agentName string, para
 
 func (c *Client) UpdateAgent(ctx context.Context, agentName string, params *UpdateAgentParams, body UpdateAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateAgentRequest(c.Server, agentName, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeleteA2AProxy(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteA2AProxyRequest(c.Server, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) GetA2AProxy(ctx context.Context, agentName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetA2AProxyRequest(c.Server, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) SetA2AProxyWithBody(ctx context.Context, agentName string, params *SetA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSetA2AProxyRequestWithBody(c.Server, agentName, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) SetA2AProxy(ctx context.Context, agentName string, params *SetA2AProxyParams, body SetA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSetA2AProxyRequest(c.Server, agentName, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) RefreshA2AProxy(ctx context.Context, agentName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewRefreshA2AProxyRequest(c.Server, agentName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2328,8 +2439,8 @@ func (c *Client) UpdateAPIPortal(ctx context.Context, portalHandle string, body 
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeprecateAgent(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeprecateAgentRequest(c.Server, portalHandle, agentName, params)
+func (c *Client) ChangeAgentPublicationStatus(ctx context.Context, portalHandle string, agentName string, params *ChangeAgentPublicationStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeAgentPublicationStatusRequest(c.Server, portalHandle, agentName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2532,44 +2643,8 @@ func (c *Client) GetAgentPublicationThumbnail(ctx context.Context, portalHandle 
 	return c.Client.Do(req)
 }
 
-func (c *Client) PublishAgent(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPublishAgentRequest(c.Server, portalHandle, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUnpublishAgentRequest(c.Server, portalHandle, agentName, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCheckAPIPortalConnectionRequest(c.Server, portalHandle)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId, params)
+func (c *Client) ChangeMCPProxyPublicationStatus(ctx context.Context, portalHandle string, proxyId string, params *ChangeMCPProxyPublicationStatusParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChangeMCPProxyPublicationStatusRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2810,30 +2885,6 @@ func (c *Client) GetMCPProxyPublicationSyncedDefinition(ctx context.Context, por
 
 func (c *Client) GetMCPProxyPublicationThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetMCPProxyPublicationThumbnailRequest(c.Server, portalHandle, proxyId)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPublishMCPProxyRequest(c.Server, portalHandle, proxyId, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4032,6 +4083,18 @@ func (c *Client) CreateLLMProvider(ctx context.Context, body CreateLLMProviderJS
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListModelsOnlyLLMProviders(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListModelsOnlyLLMProvidersRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListAvailableLLMPolicies(ctx context.Context, params *ListAvailableLLMPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListAvailableLLMPoliciesRequest(c.Server, params)
 	if err != nil {
@@ -4812,6 +4875,342 @@ func (c *Client) DetachMCPServer(ctx context.Context, mcpServerId string, reqEdi
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListModelEndpoints(ctx context.Context, params *ListModelEndpointsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListModelEndpointsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModelEndpointWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelEndpointRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModelEndpoint(ctx context.Context, body CreateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelEndpointRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteModelEndpointRequest(c.Server, endpointId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetModelEndpointRequest(c.Server, endpointId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelEndpointWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelEndpointRequestWithBody(c.Server, endpointId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelEndpoint(ctx context.Context, endpointId string, body UpdateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelEndpointRequest(c.Server, endpointId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListModelEndpointAPIKeys(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListModelEndpointAPIKeysRequest(c.Server, endpointId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModelEndpointAPIKeyWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelEndpointAPIKeyRequestWithBody(c.Server, endpointId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModelEndpointAPIKey(ctx context.Context, endpointId string, body CreateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelEndpointAPIKeyRequest(c.Server, endpointId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeModelEndpointAPIKey(ctx context.Context, endpointId string, keyName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeModelEndpointAPIKeyRequest(c.Server, endpointId, keyName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateModelEndpointAPIKeyWithBody(ctx context.Context, endpointId string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateModelEndpointAPIKeyRequestWithBody(c.Server, endpointId, keyName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RotateModelEndpointAPIKey(ctx context.Context, endpointId string, keyName string, body RotateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRotateModelEndpointAPIKeyRequest(c.Server, endpointId, keyName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DetachModelEndpoint(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachModelEndpointRequest(c.Server, endpointId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetModelEndpointGatewayConfig(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetModelEndpointGatewayConfigRequest(c.Server, endpointId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelEndpointGatewayConfigWithBody(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelEndpointGatewayConfigRequestWithBody(c.Server, endpointId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelEndpointGatewayConfig(ctx context.Context, endpointId string, body UpdateModelEndpointGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelEndpointGatewayConfigRequest(c.Server, endpointId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListModels(ctx context.Context, params *ListModelsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListModelsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModelWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateModel(ctx context.Context, body CreateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateModelRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteModelRequest(c.Server, modelId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetModelRequest(c.Server, modelId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelWithBody(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelRequestWithBody(c.Server, modelId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModel(ctx context.Context, modelId string, body UpdateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelRequest(c.Server, modelId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DetachModel(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDetachModelRequest(c.Server, modelId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetModelGatewayConfig(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetModelGatewayConfigRequest(c.Server, modelId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelGatewayConfigWithBody(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelGatewayConfigRequestWithBody(c.Server, modelId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UpdateModelGatewayConfig(ctx context.Context, modelId string, body UpdateModelGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateModelGatewayConfigRequest(c.Server, modelId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListOAuth2Keys(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListOAuth2KeysRequest(c.Server, params)
 	if err != nil {
@@ -4994,6 +5393,18 @@ func (c *Client) UpdateMonitorWithBody(ctx context.Context, agentName Observabil
 
 func (c *Client) UpdateMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateMonitorRequest(c.Server, agentName, monitorName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RerunMonitorRun(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId ObservabilityRunId, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRerunMonitorRunRequest(c.Server, agentName, monitorName, runId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -5758,6 +6169,344 @@ func (c *Client) DeleteWebhookSecretVersion(ctx context.Context, webhookSecretId
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListA2AProxiesRequest generates requests for ListA2AProxies
+func NewListA2AProxiesRequest(server string, params *ListA2AProxiesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateA2AProxyRequest calls the generic CreateA2AProxy builder with application/json body
+func NewCreateA2AProxyRequest(server string, body CreateA2AProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateA2AProxyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateA2AProxyRequestWithBody generates requests for CreateA2AProxy with any type of body
+func NewCreateA2AProxyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteA2AProxyRequest generates requests for DeleteA2AProxy
+func NewDeleteA2AProxyRequest(server string, proxyName string, params *DeleteA2AProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyName", proxyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetA2AProxyRequest generates requests for GetA2AProxy
+func NewGetA2AProxyRequest(server string, proxyName string, params *GetA2AProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyName", proxyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateA2AProxyRequest calls the generic UpdateA2AProxy builder with application/json body
+func NewUpdateA2AProxyRequest(server string, proxyName string, params *UpdateA2AProxyParams, body UpdateA2AProxyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateA2AProxyRequestWithBody(server, proxyName, params, "application/json", bodyReader)
+}
+
+// NewUpdateA2AProxyRequestWithBody generates requests for UpdateA2AProxy with any type of body
+func NewUpdateA2AProxyRequestWithBody(server string, proxyName string, params *UpdateA2AProxyParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyName", proxyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRefreshA2AProxyRequest generates requests for RefreshA2AProxy
+func NewRefreshA2AProxyRequest(server string, proxyName string, params *RefreshA2AProxyParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyName", proxyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/a2a-proxies/%s/refresh", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewListAgentIdentityAgentsRequest generates requests for ListAgentIdentityAgents
@@ -6884,227 +7633,6 @@ func NewUpdateAgentRequestWithBody(server string, agentName string, params *Upda
 	}
 
 	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewDeleteA2AProxyRequest generates requests for DeleteA2AProxy
-func NewDeleteA2AProxyRequest(server string, agentName string, params *DeleteA2AProxyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/a2a-proxy", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewGetA2AProxyRequest generates requests for GetA2AProxy
-func NewGetA2AProxyRequest(server string, agentName string, params *GetA2AProxyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/a2a-proxy", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("GET", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewSetA2AProxyRequest calls the generic SetA2AProxy builder with application/json body
-func NewSetA2AProxyRequest(server string, agentName string, params *SetA2AProxyParams, body SetA2AProxyJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewSetA2AProxyRequestWithBody(server, agentName, params, "application/json", bodyReader)
-}
-
-// NewSetA2AProxyRequestWithBody generates requests for SetA2AProxy with any type of body
-func NewSetA2AProxyRequestWithBody(server string, agentName string, params *SetA2AProxyParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/a2a-proxy", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("PUT", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewRefreshA2AProxyRequest generates requests for RefreshA2AProxy
-func NewRefreshA2AProxyRequest(server string, agentName string, params *RefreshA2AProxyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/agents/%s/a2a-proxy/refresh", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
 
 	return req, nil
 }
@@ -9560,7 +10088,7 @@ func NewListAPIPortalsRequest(server string, params *ListAPIPortalsParams) (*htt
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals")
+	operationPath := fmt.Sprintf("/ai-hubs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9684,7 +10212,7 @@ func NewCreateAPIPortalRequestWithBody(server string, contentType string, body i
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals")
+	operationPath := fmt.Sprintf("/ai-hubs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9720,7 +10248,7 @@ func NewDeleteAPIPortalRequest(server string, portalHandle string) (*http.Reques
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9754,7 +10282,7 @@ func NewGetAPIPortalRequest(server string, portalHandle string) (*http.Request, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9799,7 +10327,7 @@ func NewUpdateAPIPortalRequestWithBody(server string, portalHandle string, conte
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s", pathParam0)
+	operationPath := fmt.Sprintf("/ai-hubs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9819,8 +10347,8 @@ func NewUpdateAPIPortalRequestWithBody(server string, portalHandle string, conte
 	return req, nil
 }
 
-// NewDeprecateAgentRequest generates requests for DeprecateAgent
-func NewDeprecateAgentRequest(server string, portalHandle string, agentName string, params *DeprecateAgentParams) (*http.Request, error) {
+// NewChangeAgentPublicationStatusRequest generates requests for ChangeAgentPublicationStatus
+func NewChangeAgentPublicationStatusRequest(server string, portalHandle string, agentName string, params *ChangeAgentPublicationStatusParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9842,7 +10370,7 @@ func NewDeprecateAgentRequest(server string, portalHandle string, agentName stri
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/deprecate", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/change-status", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9856,6 +10384,18 @@ func NewDeprecateAgentRequest(server string, portalHandle string, agentName stri
 		queryValues := queryURL.Query()
 
 		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "action", params.Action, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 			return nil, err
 		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
 			return nil, err
@@ -9916,7 +10456,7 @@ func NewGetAgentPublicationDraftRequest(server string, portalHandle string, agen
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -9986,7 +10526,7 @@ func NewSaveAgentPublicationDraftRequestWithBody(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10073,7 +10613,7 @@ func NewGetAgentPublicationDraftDefinitionRequest(server string, portalHandle st
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10143,7 +10683,7 @@ func NewReplaceAgentPublicationDraftDefinitionRequestWithBody(server string, por
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10219,7 +10759,7 @@ func NewDeleteAgentPublicationDraftLandingPageRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10293,7 +10833,7 @@ func NewGetAgentPublicationDraftLandingPageRequest(server string, portalHandle s
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10352,7 +10892,7 @@ func NewSaveAgentPublicationDraftLandingPageRequestWithBody(server string, porta
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10428,7 +10968,7 @@ func NewDeleteAgentPublicationDraftThumbnailRequest(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10502,7 +11042,7 @@ func NewGetAgentPublicationDraftThumbnailRequest(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10561,7 +11101,7 @@ func NewSaveAgentPublicationDraftThumbnailRequestWithBody(server string, portalH
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10637,7 +11177,7 @@ func NewGetAgentPublicationRequest(server string, portalHandle string, agentName
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10696,7 +11236,7 @@ func NewGetAgentPublicationDefinitionRequest(server string, portalHandle string,
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10755,7 +11295,7 @@ func NewGetAgentPublicationLandingPageRequest(server string, portalHandle string
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10814,7 +11354,7 @@ func NewGetAgentPublicationThumbnailRequest(server string, portalHandle string, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/agents/%s/publication/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -10850,190 +11390,8 @@ func NewGetAgentPublicationThumbnailRequest(server string, portalHandle string, 
 	return req, nil
 }
 
-// NewPublishAgentRequest generates requests for PublishAgent
-func NewPublishAgentRequest(server string, portalHandle string, agentName string, params *PublishAgentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publish", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.IfMatch != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("If-Match", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewUnpublishAgentRequest generates requests for UnpublishAgent
-func NewUnpublishAgentRequest(server string, portalHandle string, agentName string, params *UnpublishAgentParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/unpublish", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		queryValues := queryURL.Query()
-
-		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-			return nil, err
-		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
-			return nil, err
-		} else {
-			for k, v := range parsed {
-				for _, v2 := range v {
-					queryValues.Add(k, v2)
-				}
-			}
-		}
-
-		queryURL.RawQuery = queryValues.Encode()
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.IfMatch != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("If-Match", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewCheckAPIPortalConnectionRequest generates requests for CheckAPIPortalConnection
-func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/check-connection", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewDeprecateMCPProxyRequest generates requests for DeprecateMCPProxy
-func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string, params *DeprecateMCPProxyParams) (*http.Request, error) {
+// NewChangeMCPProxyPublicationStatusRequest generates requests for ChangeMCPProxyPublicationStatus
+func NewChangeMCPProxyPublicationStatusRequest(server string, portalHandle string, proxyId string, params *ChangeMCPProxyPublicationStatusParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -11055,7 +11413,7 @@ func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/deprecate", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/change-status", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11063,6 +11421,24 @@ func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId str
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "action", params.Action, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
@@ -11111,7 +11487,7 @@ func NewGetMCPProxyPublicationDraftRequest(server string, portalHandle string, p
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11163,7 +11539,7 @@ func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11232,7 +11608,7 @@ func NewGetMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11284,7 +11660,7 @@ func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11342,7 +11718,7 @@ func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHa
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11398,7 +11774,7 @@ func NewGetMCPProxyPublicationDraftLandingPageRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11439,7 +11815,7 @@ func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, po
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11497,7 +11873,7 @@ func NewGetMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portal
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11549,7 +11925,7 @@ func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server st
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11607,7 +11983,7 @@ func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHand
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11663,7 +12039,7 @@ func NewGetMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11704,7 +12080,7 @@ func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, port
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11762,7 +12138,7 @@ func NewGetMCPProxyPublicationRequest(server string, portalHandle string, proxyI
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11803,7 +12179,7 @@ func NewGetMCPProxyPublicationDefinitionRequest(server string, portalHandle stri
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11844,7 +12220,7 @@ func NewGetMCPProxyPublicationLandingPageRequest(server string, portalHandle str
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/landing-page", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/landing-page", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11885,7 +12261,7 @@ func NewGetMCPProxyPublicationSyncedDefinitionRequest(server string, portalHandl
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/synced-definition", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/synced-definition", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11926,7 +12302,7 @@ func NewGetMCPProxyPublicationThumbnailRequest(server string, portalHandle strin
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/thumbnail", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/ai-hubs/%s/mcp-proxies/%s/publication/thumbnail", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -11939,118 +12315,6 @@ func NewGetMCPProxyPublicationThumbnailRequest(server string, portalHandle strin
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewPublishMCPProxyRequest generates requests for PublishMCPProxy
-func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId string, params *PublishMCPProxyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publish", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.IfMatch != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("If-Match", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewUnpublishMCPProxyRequest generates requests for UnpublishMCPProxy
-func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string, params *UnpublishMCPProxyParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/unpublish", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.IfMatch != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("If-Match", headerParam0)
-		}
-
 	}
 
 	return req, nil
@@ -15494,6 +15758,33 @@ func NewCreateLLMProviderRequestWithBody(server string, contentType string, body
 	return req, nil
 }
 
+// NewListModelsOnlyLLMProvidersRequest generates requests for ListModelsOnlyLLMProviders
+func NewListModelsOnlyLLMProvidersRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/llm-providers/models-only/handles")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListAvailableLLMPoliciesRequest generates requests for ListAvailableLLMPolicies
 func NewListAvailableLLMPoliciesRequest(server string, params *ListAvailableLLMPoliciesParams) (*http.Request, error) {
 	var err error
@@ -15515,6 +15806,22 @@ func NewListAvailableLLMPoliciesRequest(server string, params *ListAvailableLLMP
 
 	if params != nil {
 		queryValues := queryURL.Query()
+
+		if params.For != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "for", *params.For, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
 
 		if params.ProviderId != nil {
 
@@ -17797,6 +18104,884 @@ func NewDetachMCPServerRequest(server string, mcpServerId string) (*http.Request
 	return req, nil
 }
 
+// NewListModelEndpointsRequest generates requests for ListModelEndpoints
+func NewListModelEndpointsRequest(server string, params *ListModelEndpointsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateModelEndpointRequest calls the generic CreateModelEndpoint builder with application/json body
+func NewCreateModelEndpointRequest(server string, body CreateModelEndpointJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateModelEndpointRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateModelEndpointRequestWithBody generates requests for CreateModelEndpoint with any type of body
+func NewCreateModelEndpointRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteModelEndpointRequest generates requests for DeleteModelEndpoint
+func NewDeleteModelEndpointRequest(server string, endpointId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetModelEndpointRequest generates requests for GetModelEndpoint
+func NewGetModelEndpointRequest(server string, endpointId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateModelEndpointRequest calls the generic UpdateModelEndpoint builder with application/json body
+func NewUpdateModelEndpointRequest(server string, endpointId string, body UpdateModelEndpointJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateModelEndpointRequestWithBody(server, endpointId, "application/json", bodyReader)
+}
+
+// NewUpdateModelEndpointRequestWithBody generates requests for UpdateModelEndpoint with any type of body
+func NewUpdateModelEndpointRequestWithBody(server string, endpointId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListModelEndpointAPIKeysRequest generates requests for ListModelEndpointAPIKeys
+func NewListModelEndpointAPIKeysRequest(server string, endpointId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateModelEndpointAPIKeyRequest calls the generic CreateModelEndpointAPIKey builder with application/json body
+func NewCreateModelEndpointAPIKeyRequest(server string, endpointId string, body CreateModelEndpointAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateModelEndpointAPIKeyRequestWithBody(server, endpointId, "application/json", bodyReader)
+}
+
+// NewCreateModelEndpointAPIKeyRequestWithBody generates requests for CreateModelEndpointAPIKey with any type of body
+func NewCreateModelEndpointAPIKeyRequestWithBody(server string, endpointId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/api-keys", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRevokeModelEndpointAPIKeyRequest generates requests for RevokeModelEndpointAPIKey
+func NewRevokeModelEndpointAPIKeyRequest(server string, endpointId string, keyName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRotateModelEndpointAPIKeyRequest calls the generic RotateModelEndpointAPIKey builder with application/json body
+func NewRotateModelEndpointAPIKeyRequest(server string, endpointId string, keyName string, body RotateModelEndpointAPIKeyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRotateModelEndpointAPIKeyRequestWithBody(server, endpointId, keyName, "application/json", bodyReader)
+}
+
+// NewRotateModelEndpointAPIKeyRequestWithBody generates requests for RotateModelEndpointAPIKey with any type of body
+func NewRotateModelEndpointAPIKeyRequestWithBody(server string, endpointId string, keyName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "keyName", keyName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/api-keys/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDetachModelEndpointRequest generates requests for DetachModelEndpoint
+func NewDetachModelEndpointRequest(server string, endpointId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/detach", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetModelEndpointGatewayConfigRequest generates requests for GetModelEndpointGatewayConfig
+func NewGetModelEndpointGatewayConfigRequest(server string, endpointId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/gateway-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateModelEndpointGatewayConfigRequest calls the generic UpdateModelEndpointGatewayConfig builder with application/json body
+func NewUpdateModelEndpointGatewayConfigRequest(server string, endpointId string, body UpdateModelEndpointGatewayConfigJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateModelEndpointGatewayConfigRequestWithBody(server, endpointId, "application/json", bodyReader)
+}
+
+// NewUpdateModelEndpointGatewayConfigRequestWithBody generates requests for UpdateModelEndpointGatewayConfig with any type of body
+func NewUpdateModelEndpointGatewayConfigRequestWithBody(server string, endpointId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "endpointId", endpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/model-endpoints/%s/gateway-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListModelsRequest generates requests for ListModels
+func NewListModelsRequest(server string, params *ListModelsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Offset != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "offset", *params.Offset, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Provider != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "provider", *params.Provider, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Endpoint != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endpoint", *params.Endpoint, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateModelRequest calls the generic CreateModel builder with application/json body
+func NewCreateModelRequest(server string, body CreateModelJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateModelRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateModelRequestWithBody generates requests for CreateModel with any type of body
+func NewCreateModelRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteModelRequest generates requests for DeleteModel
+func NewDeleteModelRequest(server string, modelId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetModelRequest generates requests for GetModel
+func NewGetModelRequest(server string, modelId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateModelRequest calls the generic UpdateModel builder with application/json body
+func NewUpdateModelRequest(server string, modelId string, body UpdateModelJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateModelRequestWithBody(server, modelId, "application/json", bodyReader)
+}
+
+// NewUpdateModelRequestWithBody generates requests for UpdateModel with any type of body
+func NewUpdateModelRequestWithBody(server string, modelId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDetachModelRequest generates requests for DetachModel
+func NewDetachModelRequest(server string, modelId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s/detach", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetModelGatewayConfigRequest generates requests for GetModelGatewayConfig
+func NewGetModelGatewayConfigRequest(server string, modelId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s/gateway-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUpdateModelGatewayConfigRequest calls the generic UpdateModelGatewayConfig builder with application/json body
+func NewUpdateModelGatewayConfigRequest(server string, modelId string, body UpdateModelGatewayConfigJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateModelGatewayConfigRequestWithBody(server, modelId, "application/json", bodyReader)
+}
+
+// NewUpdateModelGatewayConfigRequestWithBody generates requests for UpdateModelGatewayConfig with any type of body
+func NewUpdateModelGatewayConfigRequestWithBody(server string, modelId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "modelId", modelId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/models/%s/gateway-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListOAuth2KeysRequest generates requests for ListOAuth2Keys
 func NewListOAuth2KeysRequest(server string, params *ListOAuth2KeysParams) (*http.Request, error) {
 	var err error
@@ -18405,6 +19590,72 @@ func NewUpdateMonitorRequestWithBody(server string, agentName ObservabilityAgent
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRerunMonitorRunRequest generates requests for RerunMonitorRun
+func NewRerunMonitorRunRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId ObservabilityRunId, params *RerunMonitorRunParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "runId", runId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s/runs/%s/rerun", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -20847,6 +22098,28 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
+	// ListA2AProxiesWithResponse request
+	ListA2AProxiesWithResponse(ctx context.Context, params *ListA2AProxiesParams, reqEditors ...RequestEditorFn) (*ListA2AProxiesResp, error)
+
+	// CreateA2AProxyWithBodyWithResponse request with any body
+	CreateA2AProxyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateA2AProxyResp, error)
+
+	CreateA2AProxyWithResponse(ctx context.Context, body CreateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateA2AProxyResp, error)
+
+	// DeleteA2AProxyWithResponse request
+	DeleteA2AProxyWithResponse(ctx context.Context, proxyName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*DeleteA2AProxyResp, error)
+
+	// GetA2AProxyWithResponse request
+	GetA2AProxyWithResponse(ctx context.Context, proxyName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*GetA2AProxyResp, error)
+
+	// UpdateA2AProxyWithBodyWithResponse request with any body
+	UpdateA2AProxyWithBodyWithResponse(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateA2AProxyResp, error)
+
+	UpdateA2AProxyWithResponse(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, body UpdateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateA2AProxyResp, error)
+
+	// RefreshA2AProxyWithResponse request
+	RefreshA2AProxyWithResponse(ctx context.Context, proxyName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*RefreshA2AProxyResp, error)
+
 	// ListAgentIdentityAgentsWithResponse request
 	ListAgentIdentityAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error)
 
@@ -20938,20 +22211,6 @@ type ClientWithResponsesInterface interface {
 	UpdateAgentWithBodyWithResponse(ctx context.Context, agentName string, params *UpdateAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAgentResp, error)
 
 	UpdateAgentWithResponse(ctx context.Context, agentName string, params *UpdateAgentParams, body UpdateAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAgentResp, error)
-
-	// DeleteA2AProxyWithResponse request
-	DeleteA2AProxyWithResponse(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*DeleteA2AProxyResp, error)
-
-	// GetA2AProxyWithResponse request
-	GetA2AProxyWithResponse(ctx context.Context, agentName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*GetA2AProxyResp, error)
-
-	// SetA2AProxyWithBodyWithResponse request with any body
-	SetA2AProxyWithBodyWithResponse(ctx context.Context, agentName string, params *SetA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetA2AProxyResp, error)
-
-	SetA2AProxyWithResponse(ctx context.Context, agentName string, params *SetA2AProxyParams, body SetA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetA2AProxyResp, error)
-
-	// RefreshA2AProxyWithResponse request
-	RefreshA2AProxyWithResponse(ctx context.Context, agentName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*RefreshA2AProxyResp, error)
 
 	// GetAgentCardWithResponse request
 	GetAgentCardWithResponse(ctx context.Context, agentName string, params *GetAgentCardParams, reqEditors ...RequestEditorFn) (*GetAgentCardResp, error)
@@ -21114,8 +22373,8 @@ type ClientWithResponsesInterface interface {
 
 	UpdateAPIPortalWithResponse(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error)
 
-	// DeprecateAgentWithResponse request
-	DeprecateAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*DeprecateAgentResp, error)
+	// ChangeAgentPublicationStatusWithResponse request
+	ChangeAgentPublicationStatusWithResponse(ctx context.Context, portalHandle string, agentName string, params *ChangeAgentPublicationStatusParams, reqEditors ...RequestEditorFn) (*ChangeAgentPublicationStatusResp, error)
 
 	// GetAgentPublicationDraftWithResponse request
 	GetAgentPublicationDraftWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftResp, error)
@@ -21163,17 +22422,8 @@ type ClientWithResponsesInterface interface {
 	// GetAgentPublicationThumbnailWithResponse request
 	GetAgentPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationThumbnailResp, error)
 
-	// PublishAgentWithResponse request
-	PublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*PublishAgentResp, error)
-
-	// UnpublishAgentWithResponse request
-	UnpublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*UnpublishAgentResp, error)
-
-	// CheckAPIPortalConnectionWithResponse request
-	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
-
-	// DeprecateMCPProxyWithResponse request
-	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
+	// ChangeMCPProxyPublicationStatusWithResponse request
+	ChangeMCPProxyPublicationStatusWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ChangeMCPProxyPublicationStatusParams, reqEditors ...RequestEditorFn) (*ChangeMCPProxyPublicationStatusResp, error)
 
 	// GetMCPProxyPublicationDraftWithResponse request
 	GetMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftResp, error)
@@ -21231,12 +22481,6 @@ type ClientWithResponsesInterface interface {
 
 	// GetMCPProxyPublicationThumbnailWithResponse request
 	GetMCPProxyPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationThumbnailResp, error)
-
-	// PublishMCPProxyWithResponse request
-	PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error)
-
-	// UnpublishMCPProxyWithResponse request
-	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
 
 	// GetJWKSWithResponse request
 	GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error)
@@ -21511,6 +22755,9 @@ type ClientWithResponsesInterface interface {
 
 	CreateLLMProviderWithResponse(ctx context.Context, body CreateLLMProviderJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLLMProviderResp, error)
 
+	// ListModelsOnlyLLMProvidersWithResponse request
+	ListModelsOnlyLLMProvidersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListModelsOnlyLLMProvidersResp, error)
+
 	// ListAvailableLLMPoliciesWithResponse request
 	ListAvailableLLMPoliciesWithResponse(ctx context.Context, params *ListAvailableLLMPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableLLMPoliciesResp, error)
 
@@ -21689,6 +22936,82 @@ type ClientWithResponsesInterface interface {
 	// DetachMCPServerWithResponse request
 	DetachMCPServerWithResponse(ctx context.Context, mcpServerId string, reqEditors ...RequestEditorFn) (*DetachMCPServerResp, error)
 
+	// ListModelEndpointsWithResponse request
+	ListModelEndpointsWithResponse(ctx context.Context, params *ListModelEndpointsParams, reqEditors ...RequestEditorFn) (*ListModelEndpointsResp, error)
+
+	// CreateModelEndpointWithBodyWithResponse request with any body
+	CreateModelEndpointWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelEndpointResp, error)
+
+	CreateModelEndpointWithResponse(ctx context.Context, body CreateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelEndpointResp, error)
+
+	// DeleteModelEndpointWithResponse request
+	DeleteModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*DeleteModelEndpointResp, error)
+
+	// GetModelEndpointWithResponse request
+	GetModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*GetModelEndpointResp, error)
+
+	// UpdateModelEndpointWithBodyWithResponse request with any body
+	UpdateModelEndpointWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelEndpointResp, error)
+
+	UpdateModelEndpointWithResponse(ctx context.Context, endpointId string, body UpdateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelEndpointResp, error)
+
+	// ListModelEndpointAPIKeysWithResponse request
+	ListModelEndpointAPIKeysWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*ListModelEndpointAPIKeysResp, error)
+
+	// CreateModelEndpointAPIKeyWithBodyWithResponse request with any body
+	CreateModelEndpointAPIKeyWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelEndpointAPIKeyResp, error)
+
+	CreateModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, body CreateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelEndpointAPIKeyResp, error)
+
+	// RevokeModelEndpointAPIKeyWithResponse request
+	RevokeModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, keyName string, reqEditors ...RequestEditorFn) (*RevokeModelEndpointAPIKeyResp, error)
+
+	// RotateModelEndpointAPIKeyWithBodyWithResponse request with any body
+	RotateModelEndpointAPIKeyWithBodyWithResponse(ctx context.Context, endpointId string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateModelEndpointAPIKeyResp, error)
+
+	RotateModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, keyName string, body RotateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateModelEndpointAPIKeyResp, error)
+
+	// DetachModelEndpointWithResponse request
+	DetachModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*DetachModelEndpointResp, error)
+
+	// GetModelEndpointGatewayConfigWithResponse request
+	GetModelEndpointGatewayConfigWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*GetModelEndpointGatewayConfigResp, error)
+
+	// UpdateModelEndpointGatewayConfigWithBodyWithResponse request with any body
+	UpdateModelEndpointGatewayConfigWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelEndpointGatewayConfigResp, error)
+
+	UpdateModelEndpointGatewayConfigWithResponse(ctx context.Context, endpointId string, body UpdateModelEndpointGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelEndpointGatewayConfigResp, error)
+
+	// ListModelsWithResponse request
+	ListModelsWithResponse(ctx context.Context, params *ListModelsParams, reqEditors ...RequestEditorFn) (*ListModelsResp, error)
+
+	// CreateModelWithBodyWithResponse request with any body
+	CreateModelWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelResp, error)
+
+	CreateModelWithResponse(ctx context.Context, body CreateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelResp, error)
+
+	// DeleteModelWithResponse request
+	DeleteModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*DeleteModelResp, error)
+
+	// GetModelWithResponse request
+	GetModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*GetModelResp, error)
+
+	// UpdateModelWithBodyWithResponse request with any body
+	UpdateModelWithBodyWithResponse(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelResp, error)
+
+	UpdateModelWithResponse(ctx context.Context, modelId string, body UpdateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelResp, error)
+
+	// DetachModelWithResponse request
+	DetachModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*DetachModelResp, error)
+
+	// GetModelGatewayConfigWithResponse request
+	GetModelGatewayConfigWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*GetModelGatewayConfigResp, error)
+
+	// UpdateModelGatewayConfigWithBodyWithResponse request with any body
+	UpdateModelGatewayConfigWithBodyWithResponse(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelGatewayConfigResp, error)
+
+	UpdateModelGatewayConfigWithResponse(ctx context.Context, modelId string, body UpdateModelGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelGatewayConfigResp, error)
+
 	// ListOAuth2KeysWithResponse request
 	ListOAuth2KeysWithResponse(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*ListOAuth2KeysResp, error)
 
@@ -21731,6 +23054,9 @@ type ClientWithResponsesInterface interface {
 	UpdateMonitorWithBodyWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error)
 
 	UpdateMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *UpdateMonitorParams, body UpdateMonitorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMonitorResp, error)
+
+	// RerunMonitorRunWithResponse request
+	RerunMonitorRunWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId ObservabilityRunId, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*RerunMonitorRunResp, error)
 
 	// StartMonitorWithResponse request
 	StartMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*StartMonitorResp, error)
@@ -21905,6 +23231,174 @@ type ClientWithResponsesInterface interface {
 
 	// DeleteWebhookSecretVersionWithResponse request
 	DeleteWebhookSecretVersionWithResponse(ctx context.Context, webhookSecretId string, version int, reqEditors ...RequestEditorFn) (*DeleteWebhookSecretVersionResp, error)
+}
+
+type ListA2AProxiesResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *A2AProxyListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListA2AProxiesResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListA2AProxiesResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateA2AProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *A2aProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateA2AProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateA2AProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteA2AProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteA2AProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteA2AProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetA2AProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *A2aProxyDocument
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetA2AProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetA2AProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateA2AProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *A2aProxyDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateA2AProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateA2AProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RefreshA2AProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RefreshA2AProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RefreshA2AProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
 }
 
 type ListAgentIdentityAgentsResp struct {
@@ -22496,113 +23990,6 @@ func (r UpdateAgentResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateAgentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeleteA2AProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r DeleteA2AProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r DeleteA2AProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type GetA2AProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *A2AProxyResponse
-	JSON401      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r GetA2AProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetA2AProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type SetA2AProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *ErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r SetA2AProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r SetA2AProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type RefreshA2AProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *ErrorResponse
-	JSON403      *ErrorResponse
-	JSON404      *ErrorResponse
-	JSON500      *ErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r RefreshA2AProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r RefreshA2AProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -23741,10 +25128,11 @@ func (r UpdateAPIPortalResp) StatusCode() int {
 	return 0
 }
 
-type DeprecateAgentResp struct {
+type ChangeAgentPublicationStatusResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *AgentPublicationResponse
+	JSON201      *AgentPublicationResponse
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
@@ -23755,7 +25143,7 @@ type DeprecateAgentResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r DeprecateAgentResp) Status() string {
+func (r ChangeAgentPublicationStatusResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -23763,7 +25151,7 @@ func (r DeprecateAgentResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r DeprecateAgentResp) StatusCode() int {
+func (r ChangeAgentPublicationStatusResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -24137,95 +25525,11 @@ func (r GetAgentPublicationThumbnailResp) StatusCode() int {
 	return 0
 }
 
-type PublishAgentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *AgentPublicationResponse
-	JSON201      *AgentPublicationResponse
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON412      *ListingChanged
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *PortalErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r PublishAgentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PublishAgentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UnpublishAgentResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON412      *ListingChanged
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *PortalErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UnpublishAgentResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UnpublishAgentResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type CheckAPIPortalConnectionResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *APIPortalConnectionCheckResponse
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-}
-
-// Status returns HTTPResponse.Status
-func (r CheckAPIPortalConnectionResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CheckAPIPortalConnectionResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type DeprecateMCPProxyResp struct {
+type ChangeMCPProxyPublicationStatusResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *MCPProxyPublicationResponse
+	JSON201      *MCPProxyPublicationResponse
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
@@ -24236,7 +25540,7 @@ type DeprecateMCPProxyResp struct {
 }
 
 // Status returns HTTPResponse.Status
-func (r DeprecateMCPProxyResp) Status() string {
+func (r ChangeMCPProxyPublicationStatusResp) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -24244,7 +25548,7 @@ func (r DeprecateMCPProxyResp) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r DeprecateMCPProxyResp) StatusCode() int {
+func (r ChangeMCPProxyPublicationStatusResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -24692,64 +25996,6 @@ func (r GetMCPProxyPublicationThumbnailResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r GetMCPProxyPublicationThumbnailResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type PublishMCPProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *MCPProxyPublicationResponse
-	JSON201      *MCPProxyPublicationResponse
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON412      *ListingChanged
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *PortalErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r PublishMCPProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PublishMCPProxyResp) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type UnpublishMCPProxyResp struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON400      *PortalErrorResponse
-	JSON404      *PortalErrorResponse
-	JSON409      *PortalErrorResponse
-	JSON412      *ListingChanged
-	JSON500      *PortalErrorResponse
-	JSON501      *ModuleDisabled
-	JSON503      *PortalErrorResponse
-}
-
-// Status returns HTTPResponse.Status
-func (r UnpublishMCPProxyResp) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r UnpublishMCPProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -26666,6 +27912,32 @@ func (r CreateLLMProviderResp) StatusCode() int {
 	return 0
 }
 
+type ListModelsOnlyLLMProvidersResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LLMProviderModelsOnlyResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListModelsOnlyLLMProvidersResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListModelsOnlyLLMProvidersResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListAvailableLLMPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -26699,7 +27971,7 @@ type DeleteLLMProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
 	JSON500      *ErrorResponse
 }
 
@@ -27106,6 +28378,7 @@ type DeleteLLMProxyResp struct {
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -27159,7 +28432,9 @@ type UpdateLLMProxyResp struct {
 	JSON200      *LlmProxyDocument
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -27321,6 +28596,7 @@ type RestoreLLMProxyDeploymentResp struct {
 	JSON200      *LLMDeploymentResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -27482,6 +28758,7 @@ type UpdateMCPProxyResp struct {
 	JSON200      *McpProxyDocument
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -27686,6 +28963,7 @@ type CreateMCPProxyScopeResp struct {
 	HTTPResponse *http.Response
 	JSON201      *McpProxyScopeDocument
 	JSON400      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON501      *ModuleDisabled
@@ -27710,6 +28988,7 @@ func (r CreateMCPProxyScopeResp) StatusCode() int {
 type DeleteMCPProxyScopeResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -27735,6 +29014,7 @@ type UpdateMCPProxyScopeResp struct {
 	HTTPResponse *http.Response
 	JSON200      *McpProxyScopeDocument
 	JSON400      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -27931,6 +29211,533 @@ func (r DetachMCPServerResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r DetachMCPServerResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListModelEndpointsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListModelEndpointsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListModelEndpointsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateModelEndpointResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ModelEndpointDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateModelEndpointResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateModelEndpointResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteModelEndpointResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteModelEndpointResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteModelEndpointResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetModelEndpointResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointDocument
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetModelEndpointResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetModelEndpointResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateModelEndpointResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateModelEndpointResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateModelEndpointResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListModelEndpointAPIKeysResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ListAPIKeysResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListModelEndpointAPIKeysResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListModelEndpointAPIKeysResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateModelEndpointAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *CreateLLMAPIKeyResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateModelEndpointAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateModelEndpointAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeModelEndpointAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeModelEndpointAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeModelEndpointAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RotateModelEndpointAPIKeyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *CreateLLMAPIKeyResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RotateModelEndpointAPIKeyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RotateModelEndpointAPIKeyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DetachModelEndpointResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachModelEndpointResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachModelEndpointResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetModelEndpointGatewayConfigResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointGatewayConfig
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetModelEndpointGatewayConfigResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetModelEndpointGatewayConfigResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateModelEndpointGatewayConfigResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelEndpointGatewayConfig
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateModelEndpointGatewayConfigResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateModelEndpointGatewayConfigResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListModelsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelListResponse
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r ListModelsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListModelsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateModelResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *ModelDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateModelResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateModelResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteModelResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteModelResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteModelResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetModelResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelDocument
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r GetModelResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetModelResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateModelResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelDocument
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateModelResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateModelResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DetachModelResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelDocument
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DetachModelResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DetachModelResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetModelGatewayConfigResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelGatewayConfig
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetModelGatewayConfigResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetModelGatewayConfigResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UpdateModelGatewayConfigResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ModelGatewayConfig
+	JSON400      *ErrorResponse
+	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
+	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateModelGatewayConfigResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateModelGatewayConfigResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -28234,6 +30041,32 @@ func (r UpdateMonitorResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateMonitorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RerunMonitorRunResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RerunMonitorRunResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RerunMonitorRunResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -29419,6 +31252,76 @@ func (r DeleteWebhookSecretVersionResp) StatusCode() int {
 	return 0
 }
 
+// ListA2AProxiesWithResponse request returning *ListA2AProxiesResp
+func (c *ClientWithResponses) ListA2AProxiesWithResponse(ctx context.Context, params *ListA2AProxiesParams, reqEditors ...RequestEditorFn) (*ListA2AProxiesResp, error) {
+	rsp, err := c.ListA2AProxies(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListA2AProxiesResp(rsp)
+}
+
+// CreateA2AProxyWithBodyWithResponse request with arbitrary body returning *CreateA2AProxyResp
+func (c *ClientWithResponses) CreateA2AProxyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateA2AProxyResp, error) {
+	rsp, err := c.CreateA2AProxyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateA2AProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateA2AProxyWithResponse(ctx context.Context, body CreateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateA2AProxyResp, error) {
+	rsp, err := c.CreateA2AProxy(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateA2AProxyResp(rsp)
+}
+
+// DeleteA2AProxyWithResponse request returning *DeleteA2AProxyResp
+func (c *ClientWithResponses) DeleteA2AProxyWithResponse(ctx context.Context, proxyName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*DeleteA2AProxyResp, error) {
+	rsp, err := c.DeleteA2AProxy(ctx, proxyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteA2AProxyResp(rsp)
+}
+
+// GetA2AProxyWithResponse request returning *GetA2AProxyResp
+func (c *ClientWithResponses) GetA2AProxyWithResponse(ctx context.Context, proxyName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*GetA2AProxyResp, error) {
+	rsp, err := c.GetA2AProxy(ctx, proxyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetA2AProxyResp(rsp)
+}
+
+// UpdateA2AProxyWithBodyWithResponse request with arbitrary body returning *UpdateA2AProxyResp
+func (c *ClientWithResponses) UpdateA2AProxyWithBodyWithResponse(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateA2AProxyResp, error) {
+	rsp, err := c.UpdateA2AProxyWithBody(ctx, proxyName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateA2AProxyResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateA2AProxyWithResponse(ctx context.Context, proxyName string, params *UpdateA2AProxyParams, body UpdateA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateA2AProxyResp, error) {
+	rsp, err := c.UpdateA2AProxy(ctx, proxyName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateA2AProxyResp(rsp)
+}
+
+// RefreshA2AProxyWithResponse request returning *RefreshA2AProxyResp
+func (c *ClientWithResponses) RefreshA2AProxyWithResponse(ctx context.Context, proxyName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*RefreshA2AProxyResp, error) {
+	rsp, err := c.RefreshA2AProxy(ctx, proxyName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRefreshA2AProxyResp(rsp)
+}
+
 // ListAgentIdentityAgentsWithResponse request returning *ListAgentIdentityAgentsResp
 func (c *ClientWithResponses) ListAgentIdentityAgentsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAgentIdentityAgentsResp, error) {
 	rsp, err := c.ListAgentIdentityAgents(ctx, reqEditors...)
@@ -29713,50 +31616,6 @@ func (c *ClientWithResponses) UpdateAgentWithResponse(ctx context.Context, agent
 		return nil, err
 	}
 	return ParseUpdateAgentResp(rsp)
-}
-
-// DeleteA2AProxyWithResponse request returning *DeleteA2AProxyResp
-func (c *ClientWithResponses) DeleteA2AProxyWithResponse(ctx context.Context, agentName string, params *DeleteA2AProxyParams, reqEditors ...RequestEditorFn) (*DeleteA2AProxyResp, error) {
-	rsp, err := c.DeleteA2AProxy(ctx, agentName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeleteA2AProxyResp(rsp)
-}
-
-// GetA2AProxyWithResponse request returning *GetA2AProxyResp
-func (c *ClientWithResponses) GetA2AProxyWithResponse(ctx context.Context, agentName string, params *GetA2AProxyParams, reqEditors ...RequestEditorFn) (*GetA2AProxyResp, error) {
-	rsp, err := c.GetA2AProxy(ctx, agentName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetA2AProxyResp(rsp)
-}
-
-// SetA2AProxyWithBodyWithResponse request with arbitrary body returning *SetA2AProxyResp
-func (c *ClientWithResponses) SetA2AProxyWithBodyWithResponse(ctx context.Context, agentName string, params *SetA2AProxyParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetA2AProxyResp, error) {
-	rsp, err := c.SetA2AProxyWithBody(ctx, agentName, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseSetA2AProxyResp(rsp)
-}
-
-func (c *ClientWithResponses) SetA2AProxyWithResponse(ctx context.Context, agentName string, params *SetA2AProxyParams, body SetA2AProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*SetA2AProxyResp, error) {
-	rsp, err := c.SetA2AProxy(ctx, agentName, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseSetA2AProxyResp(rsp)
-}
-
-// RefreshA2AProxyWithResponse request returning *RefreshA2AProxyResp
-func (c *ClientWithResponses) RefreshA2AProxyWithResponse(ctx context.Context, agentName string, params *RefreshA2AProxyParams, reqEditors ...RequestEditorFn) (*RefreshA2AProxyResp, error) {
-	rsp, err := c.RefreshA2AProxy(ctx, agentName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseRefreshA2AProxyResp(rsp)
 }
 
 // GetAgentCardWithResponse request returning *GetAgentCardResp
@@ -30274,13 +32133,13 @@ func (c *ClientWithResponses) UpdateAPIPortalWithResponse(ctx context.Context, p
 	return ParseUpdateAPIPortalResp(rsp)
 }
 
-// DeprecateAgentWithResponse request returning *DeprecateAgentResp
-func (c *ClientWithResponses) DeprecateAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*DeprecateAgentResp, error) {
-	rsp, err := c.DeprecateAgent(ctx, portalHandle, agentName, params, reqEditors...)
+// ChangeAgentPublicationStatusWithResponse request returning *ChangeAgentPublicationStatusResp
+func (c *ClientWithResponses) ChangeAgentPublicationStatusWithResponse(ctx context.Context, portalHandle string, agentName string, params *ChangeAgentPublicationStatusParams, reqEditors ...RequestEditorFn) (*ChangeAgentPublicationStatusResp, error) {
+	rsp, err := c.ChangeAgentPublicationStatus(ctx, portalHandle, agentName, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseDeprecateAgentResp(rsp)
+	return ParseChangeAgentPublicationStatusResp(rsp)
 }
 
 // GetAgentPublicationDraftWithResponse request returning *GetAgentPublicationDraftResp
@@ -30425,40 +32284,13 @@ func (c *ClientWithResponses) GetAgentPublicationThumbnailWithResponse(ctx conte
 	return ParseGetAgentPublicationThumbnailResp(rsp)
 }
 
-// PublishAgentWithResponse request returning *PublishAgentResp
-func (c *ClientWithResponses) PublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*PublishAgentResp, error) {
-	rsp, err := c.PublishAgent(ctx, portalHandle, agentName, params, reqEditors...)
+// ChangeMCPProxyPublicationStatusWithResponse request returning *ChangeMCPProxyPublicationStatusResp
+func (c *ClientWithResponses) ChangeMCPProxyPublicationStatusWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ChangeMCPProxyPublicationStatusParams, reqEditors ...RequestEditorFn) (*ChangeMCPProxyPublicationStatusResp, error) {
+	rsp, err := c.ChangeMCPProxyPublicationStatus(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParsePublishAgentResp(rsp)
-}
-
-// UnpublishAgentWithResponse request returning *UnpublishAgentResp
-func (c *ClientWithResponses) UnpublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*UnpublishAgentResp, error) {
-	rsp, err := c.UnpublishAgent(ctx, portalHandle, agentName, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUnpublishAgentResp(rsp)
-}
-
-// CheckAPIPortalConnectionWithResponse request returning *CheckAPIPortalConnectionResp
-func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error) {
-	rsp, err := c.CheckAPIPortalConnection(ctx, portalHandle, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCheckAPIPortalConnectionResp(rsp)
-}
-
-// DeprecateMCPProxyWithResponse request returning *DeprecateMCPProxyResp
-func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
-	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseDeprecateMCPProxyResp(rsp)
+	return ParseChangeMCPProxyPublicationStatusResp(rsp)
 }
 
 // GetMCPProxyPublicationDraftWithResponse request returning *GetMCPProxyPublicationDraftResp
@@ -30636,24 +32468,6 @@ func (c *ClientWithResponses) GetMCPProxyPublicationThumbnailWithResponse(ctx co
 		return nil, err
 	}
 	return ParseGetMCPProxyPublicationThumbnailResp(rsp)
-}
-
-// PublishMCPProxyWithResponse request returning *PublishMCPProxyResp
-func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error) {
-	rsp, err := c.PublishMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePublishMCPProxyResp(rsp)
-}
-
-// UnpublishMCPProxyWithResponse request returning *UnpublishMCPProxyResp
-func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
-	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseUnpublishMCPProxyResp(rsp)
 }
 
 // GetJWKSWithResponse request returning *GetJWKSResp
@@ -31523,6 +33337,15 @@ func (c *ClientWithResponses) CreateLLMProviderWithResponse(ctx context.Context,
 	return ParseCreateLLMProviderResp(rsp)
 }
 
+// ListModelsOnlyLLMProvidersWithResponse request returning *ListModelsOnlyLLMProvidersResp
+func (c *ClientWithResponses) ListModelsOnlyLLMProvidersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListModelsOnlyLLMProvidersResp, error) {
+	rsp, err := c.ListModelsOnlyLLMProviders(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListModelsOnlyLLMProvidersResp(rsp)
+}
+
 // ListAvailableLLMPoliciesWithResponse request returning *ListAvailableLLMPoliciesResp
 func (c *ClientWithResponses) ListAvailableLLMPoliciesWithResponse(ctx context.Context, params *ListAvailableLLMPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableLLMPoliciesResp, error) {
 	rsp, err := c.ListAvailableLLMPolicies(ctx, params, reqEditors...)
@@ -32091,6 +33914,250 @@ func (c *ClientWithResponses) DetachMCPServerWithResponse(ctx context.Context, m
 	return ParseDetachMCPServerResp(rsp)
 }
 
+// ListModelEndpointsWithResponse request returning *ListModelEndpointsResp
+func (c *ClientWithResponses) ListModelEndpointsWithResponse(ctx context.Context, params *ListModelEndpointsParams, reqEditors ...RequestEditorFn) (*ListModelEndpointsResp, error) {
+	rsp, err := c.ListModelEndpoints(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListModelEndpointsResp(rsp)
+}
+
+// CreateModelEndpointWithBodyWithResponse request with arbitrary body returning *CreateModelEndpointResp
+func (c *ClientWithResponses) CreateModelEndpointWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelEndpointResp, error) {
+	rsp, err := c.CreateModelEndpointWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelEndpointResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateModelEndpointWithResponse(ctx context.Context, body CreateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelEndpointResp, error) {
+	rsp, err := c.CreateModelEndpoint(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelEndpointResp(rsp)
+}
+
+// DeleteModelEndpointWithResponse request returning *DeleteModelEndpointResp
+func (c *ClientWithResponses) DeleteModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*DeleteModelEndpointResp, error) {
+	rsp, err := c.DeleteModelEndpoint(ctx, endpointId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteModelEndpointResp(rsp)
+}
+
+// GetModelEndpointWithResponse request returning *GetModelEndpointResp
+func (c *ClientWithResponses) GetModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*GetModelEndpointResp, error) {
+	rsp, err := c.GetModelEndpoint(ctx, endpointId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetModelEndpointResp(rsp)
+}
+
+// UpdateModelEndpointWithBodyWithResponse request with arbitrary body returning *UpdateModelEndpointResp
+func (c *ClientWithResponses) UpdateModelEndpointWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelEndpointResp, error) {
+	rsp, err := c.UpdateModelEndpointWithBody(ctx, endpointId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelEndpointResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateModelEndpointWithResponse(ctx context.Context, endpointId string, body UpdateModelEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelEndpointResp, error) {
+	rsp, err := c.UpdateModelEndpoint(ctx, endpointId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelEndpointResp(rsp)
+}
+
+// ListModelEndpointAPIKeysWithResponse request returning *ListModelEndpointAPIKeysResp
+func (c *ClientWithResponses) ListModelEndpointAPIKeysWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*ListModelEndpointAPIKeysResp, error) {
+	rsp, err := c.ListModelEndpointAPIKeys(ctx, endpointId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListModelEndpointAPIKeysResp(rsp)
+}
+
+// CreateModelEndpointAPIKeyWithBodyWithResponse request with arbitrary body returning *CreateModelEndpointAPIKeyResp
+func (c *ClientWithResponses) CreateModelEndpointAPIKeyWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelEndpointAPIKeyResp, error) {
+	rsp, err := c.CreateModelEndpointAPIKeyWithBody(ctx, endpointId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelEndpointAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, body CreateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelEndpointAPIKeyResp, error) {
+	rsp, err := c.CreateModelEndpointAPIKey(ctx, endpointId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelEndpointAPIKeyResp(rsp)
+}
+
+// RevokeModelEndpointAPIKeyWithResponse request returning *RevokeModelEndpointAPIKeyResp
+func (c *ClientWithResponses) RevokeModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, keyName string, reqEditors ...RequestEditorFn) (*RevokeModelEndpointAPIKeyResp, error) {
+	rsp, err := c.RevokeModelEndpointAPIKey(ctx, endpointId, keyName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeModelEndpointAPIKeyResp(rsp)
+}
+
+// RotateModelEndpointAPIKeyWithBodyWithResponse request with arbitrary body returning *RotateModelEndpointAPIKeyResp
+func (c *ClientWithResponses) RotateModelEndpointAPIKeyWithBodyWithResponse(ctx context.Context, endpointId string, keyName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RotateModelEndpointAPIKeyResp, error) {
+	rsp, err := c.RotateModelEndpointAPIKeyWithBody(ctx, endpointId, keyName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateModelEndpointAPIKeyResp(rsp)
+}
+
+func (c *ClientWithResponses) RotateModelEndpointAPIKeyWithResponse(ctx context.Context, endpointId string, keyName string, body RotateModelEndpointAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateModelEndpointAPIKeyResp, error) {
+	rsp, err := c.RotateModelEndpointAPIKey(ctx, endpointId, keyName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRotateModelEndpointAPIKeyResp(rsp)
+}
+
+// DetachModelEndpointWithResponse request returning *DetachModelEndpointResp
+func (c *ClientWithResponses) DetachModelEndpointWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*DetachModelEndpointResp, error) {
+	rsp, err := c.DetachModelEndpoint(ctx, endpointId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachModelEndpointResp(rsp)
+}
+
+// GetModelEndpointGatewayConfigWithResponse request returning *GetModelEndpointGatewayConfigResp
+func (c *ClientWithResponses) GetModelEndpointGatewayConfigWithResponse(ctx context.Context, endpointId string, reqEditors ...RequestEditorFn) (*GetModelEndpointGatewayConfigResp, error) {
+	rsp, err := c.GetModelEndpointGatewayConfig(ctx, endpointId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetModelEndpointGatewayConfigResp(rsp)
+}
+
+// UpdateModelEndpointGatewayConfigWithBodyWithResponse request with arbitrary body returning *UpdateModelEndpointGatewayConfigResp
+func (c *ClientWithResponses) UpdateModelEndpointGatewayConfigWithBodyWithResponse(ctx context.Context, endpointId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelEndpointGatewayConfigResp, error) {
+	rsp, err := c.UpdateModelEndpointGatewayConfigWithBody(ctx, endpointId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelEndpointGatewayConfigResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateModelEndpointGatewayConfigWithResponse(ctx context.Context, endpointId string, body UpdateModelEndpointGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelEndpointGatewayConfigResp, error) {
+	rsp, err := c.UpdateModelEndpointGatewayConfig(ctx, endpointId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelEndpointGatewayConfigResp(rsp)
+}
+
+// ListModelsWithResponse request returning *ListModelsResp
+func (c *ClientWithResponses) ListModelsWithResponse(ctx context.Context, params *ListModelsParams, reqEditors ...RequestEditorFn) (*ListModelsResp, error) {
+	rsp, err := c.ListModels(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListModelsResp(rsp)
+}
+
+// CreateModelWithBodyWithResponse request with arbitrary body returning *CreateModelResp
+func (c *ClientWithResponses) CreateModelWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateModelResp, error) {
+	rsp, err := c.CreateModelWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelResp(rsp)
+}
+
+func (c *ClientWithResponses) CreateModelWithResponse(ctx context.Context, body CreateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateModelResp, error) {
+	rsp, err := c.CreateModel(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateModelResp(rsp)
+}
+
+// DeleteModelWithResponse request returning *DeleteModelResp
+func (c *ClientWithResponses) DeleteModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*DeleteModelResp, error) {
+	rsp, err := c.DeleteModel(ctx, modelId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteModelResp(rsp)
+}
+
+// GetModelWithResponse request returning *GetModelResp
+func (c *ClientWithResponses) GetModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*GetModelResp, error) {
+	rsp, err := c.GetModel(ctx, modelId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetModelResp(rsp)
+}
+
+// UpdateModelWithBodyWithResponse request with arbitrary body returning *UpdateModelResp
+func (c *ClientWithResponses) UpdateModelWithBodyWithResponse(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelResp, error) {
+	rsp, err := c.UpdateModelWithBody(ctx, modelId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateModelWithResponse(ctx context.Context, modelId string, body UpdateModelJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelResp, error) {
+	rsp, err := c.UpdateModel(ctx, modelId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelResp(rsp)
+}
+
+// DetachModelWithResponse request returning *DetachModelResp
+func (c *ClientWithResponses) DetachModelWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*DetachModelResp, error) {
+	rsp, err := c.DetachModel(ctx, modelId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDetachModelResp(rsp)
+}
+
+// GetModelGatewayConfigWithResponse request returning *GetModelGatewayConfigResp
+func (c *ClientWithResponses) GetModelGatewayConfigWithResponse(ctx context.Context, modelId string, reqEditors ...RequestEditorFn) (*GetModelGatewayConfigResp, error) {
+	rsp, err := c.GetModelGatewayConfig(ctx, modelId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetModelGatewayConfigResp(rsp)
+}
+
+// UpdateModelGatewayConfigWithBodyWithResponse request with arbitrary body returning *UpdateModelGatewayConfigResp
+func (c *ClientWithResponses) UpdateModelGatewayConfigWithBodyWithResponse(ctx context.Context, modelId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateModelGatewayConfigResp, error) {
+	rsp, err := c.UpdateModelGatewayConfigWithBody(ctx, modelId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelGatewayConfigResp(rsp)
+}
+
+func (c *ClientWithResponses) UpdateModelGatewayConfigWithResponse(ctx context.Context, modelId string, body UpdateModelGatewayConfigJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateModelGatewayConfigResp, error) {
+	rsp, err := c.UpdateModelGatewayConfig(ctx, modelId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateModelGatewayConfigResp(rsp)
+}
+
 // ListOAuth2KeysWithResponse request returning *ListOAuth2KeysResp
 func (c *ClientWithResponses) ListOAuth2KeysWithResponse(ctx context.Context, params *ListOAuth2KeysParams, reqEditors ...RequestEditorFn) (*ListOAuth2KeysResp, error) {
 	rsp, err := c.ListOAuth2Keys(ctx, params, reqEditors...)
@@ -32228,6 +34295,15 @@ func (c *ClientWithResponses) UpdateMonitorWithResponse(ctx context.Context, age
 		return nil, err
 	}
 	return ParseUpdateMonitorResp(rsp)
+}
+
+// RerunMonitorRunWithResponse request returning *RerunMonitorRunResp
+func (c *ClientWithResponses) RerunMonitorRunWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId ObservabilityRunId, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*RerunMonitorRunResp, error) {
+	rsp, err := c.RerunMonitorRun(ctx, agentName, monitorName, runId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRerunMonitorRunResp(rsp)
 }
 
 // StartMonitorWithResponse request returning *StartMonitorResp
@@ -32780,6 +34856,414 @@ func (c *ClientWithResponses) DeleteWebhookSecretVersionWithResponse(ctx context
 		return nil, err
 	}
 	return ParseDeleteWebhookSecretVersionResp(rsp)
+}
+
+// ParseListA2AProxiesResp parses an HTTP response from a ListA2AProxiesWithResponse call
+func ParseListA2AProxiesResp(rsp *http.Response) (*ListA2AProxiesResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListA2AProxiesResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest A2AProxyListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateA2AProxyResp parses an HTTP response from a CreateA2AProxyWithResponse call
+func ParseCreateA2AProxyResp(rsp *http.Response) (*CreateA2AProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateA2AProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest A2aProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteA2AProxyResp parses an HTTP response from a DeleteA2AProxyWithResponse call
+func ParseDeleteA2AProxyResp(rsp *http.Response) (*DeleteA2AProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteA2AProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetA2AProxyResp parses an HTTP response from a GetA2AProxyWithResponse call
+func ParseGetA2AProxyResp(rsp *http.Response) (*GetA2AProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetA2AProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest A2aProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateA2AProxyResp parses an HTTP response from a UpdateA2AProxyWithResponse call
+func ParseUpdateA2AProxyResp(rsp *http.Response) (*UpdateA2AProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateA2AProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest A2aProxyDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRefreshA2AProxyResp parses an HTTP response from a RefreshA2AProxyWithResponse call
+func ParseRefreshA2AProxyResp(rsp *http.Response) (*RefreshA2AProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RefreshA2AProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseListAgentIdentityAgentsResp parses an HTTP response from a ListAgentIdentityAgentsWithResponse call
@@ -33869,243 +36353,6 @@ func ParseUpdateAgentResp(rsp *http.Response) (*UpdateAgentResp, error) {
 			return nil, err
 		}
 		response.JSON500 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeleteA2AProxyResp parses an HTTP response from a DeleteA2AProxyWithResponse call
-func ParseDeleteA2AProxyResp(rsp *http.Response) (*DeleteA2AProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeleteA2AProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetA2AProxyResp parses an HTTP response from a GetA2AProxyWithResponse call
-func ParseGetA2AProxyResp(rsp *http.Response) (*GetA2AProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetA2AProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest A2AProxyResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseSetA2AProxyResp parses an HTTP response from a SetA2AProxyWithResponse call
-func ParseSetA2AProxyResp(rsp *http.Response) (*SetA2AProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &SetA2AProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseRefreshA2AProxyResp parses an HTTP response from a RefreshA2AProxyWithResponse call
-func ParseRefreshA2AProxyResp(rsp *http.Response) (*RefreshA2AProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &RefreshA2AProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
 
 	}
 
@@ -36532,15 +38779,15 @@ func ParseUpdateAPIPortalResp(rsp *http.Response) (*UpdateAPIPortalResp, error) 
 	return response, nil
 }
 
-// ParseDeprecateAgentResp parses an HTTP response from a DeprecateAgentWithResponse call
-func ParseDeprecateAgentResp(rsp *http.Response) (*DeprecateAgentResp, error) {
+// ParseChangeAgentPublicationStatusResp parses an HTTP response from a ChangeAgentPublicationStatusWithResponse call
+func ParseChangeAgentPublicationStatusResp(rsp *http.Response) (*ChangeAgentPublicationStatusResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &DeprecateAgentResp{
+	response := &ChangeAgentPublicationStatusResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -36552,6 +38799,13 @@ func ParseDeprecateAgentResp(rsp *http.Response) (*DeprecateAgentResp, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AgentPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest PortalErrorResponse
@@ -37384,226 +39638,15 @@ func ParseGetAgentPublicationThumbnailResp(rsp *http.Response) (*GetAgentPublica
 	return response, nil
 }
 
-// ParsePublishAgentResp parses an HTTP response from a PublishAgentWithResponse call
-func ParsePublishAgentResp(rsp *http.Response) (*PublishAgentResp, error) {
+// ParseChangeMCPProxyPublicationStatusResp parses an HTTP response from a ChangeMCPProxyPublicationStatusWithResponse call
+func ParseChangeMCPProxyPublicationStatusResp(rsp *http.Response) (*ChangeMCPProxyPublicationStatusResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &PublishAgentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest AgentPublicationResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest AgentPublicationResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
-		var dest ListingChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON412 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUnpublishAgentResp parses an HTTP response from a UnpublishAgentWithResponse call
-func ParseUnpublishAgentResp(rsp *http.Response) (*UnpublishAgentResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UnpublishAgentResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
-		var dest ListingChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON412 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseCheckAPIPortalConnectionResp parses an HTTP response from a CheckAPIPortalConnectionWithResponse call
-func ParseCheckAPIPortalConnectionResp(rsp *http.Response) (*CheckAPIPortalConnectionResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CheckAPIPortalConnectionResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest APIPortalConnectionCheckResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseDeprecateMCPProxyResp parses an HTTP response from a DeprecateMCPProxyWithResponse call
-func ParseDeprecateMCPProxyResp(rsp *http.Response) (*DeprecateMCPProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &DeprecateMCPProxyResp{
+	response := &ChangeMCPProxyPublicationStatusResp{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -37615,6 +39658,13 @@ func ParseDeprecateMCPProxyResp(rsp *http.Response) (*DeprecateMCPProxyResp, err
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MCPProxyPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest PortalErrorResponse
@@ -38617,156 +40667,6 @@ func ParseGetMCPProxyPublicationThumbnailResp(rsp *http.Response) (*GetMCPProxyP
 			return nil, err
 		}
 		response.JSON501 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParsePublishMCPProxyResp parses an HTTP response from a PublishMCPProxyWithResponse call
-func ParsePublishMCPProxyResp(rsp *http.Response) (*PublishMCPProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PublishMCPProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MCPProxyPublicationResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest MCPProxyPublicationResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
-		var dest ListingChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON412 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseUnpublishMCPProxyResp parses an HTTP response from a UnpublishMCPProxyWithResponse call
-func ParseUnpublishMCPProxyResp(rsp *http.Response) (*UnpublishMCPProxyResp, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &UnpublishMCPProxyResp{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
-		var dest ListingChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON412 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON500 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest PortalErrorResponse
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
 
 	}
 
@@ -42519,6 +44419,60 @@ func ParseCreateLLMProviderResp(rsp *http.Response) (*CreateLLMProviderResp, err
 	return response, nil
 }
 
+// ParseListModelsOnlyLLMProvidersResp parses an HTTP response from a ListModelsOnlyLLMProvidersWithResponse call
+func ParseListModelsOnlyLLMProvidersResp(rsp *http.Response) (*ListModelsOnlyLLMProvidersResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListModelsOnlyLLMProvidersResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LLMProviderModelsOnlyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListAvailableLLMPoliciesResp parses an HTTP response from a ListAvailableLLMPoliciesWithResponse call
 func ParseListAvailableLLMPoliciesResp(rsp *http.Response) (*ListAvailableLLMPoliciesResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -42616,7 +44570,7 @@ func ParseDeleteLLMProviderResp(rsp *http.Response) (*DeleteLLMProviderResp, err
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
+		var dest ModelEndpointConflictResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -43544,6 +45498,13 @@ func ParseDeleteLLMProxyResp(rsp *http.Response) (*DeleteLLMProxyResp, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -43659,12 +45620,26 @@ func ParseUpdateLLMProxyResp(rsp *http.Response) (*UpdateLLMProxyResp, error) {
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -44025,6 +46000,13 @@ func ParseRestoreLLMProxyDeploymentResp(rsp *http.Response) (*RestoreLLMProxyDep
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -44383,6 +46365,13 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -44788,6 +46777,13 @@ func ParseCreateMCPProxyScopeResp(rsp *http.Response) (*CreateMCPProxyScopeResp,
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -44828,6 +46824,13 @@ func ParseDeleteMCPProxyScopeResp(rsp *http.Response) (*DeleteMCPProxyScopeResp,
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -44874,6 +46877,13 @@ func ParseUpdateMCPProxyScopeResp(rsp *http.Response) (*UpdateMCPProxyScopeResp,
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -45266,6 +47276,1135 @@ func ParseDetachMCPServerResp(rsp *http.Response) (*DetachMCPServerResp, error) 
 			return nil, err
 		}
 		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListModelEndpointsResp parses an HTTP response from a ListModelEndpointsWithResponse call
+func ParseListModelEndpointsResp(rsp *http.Response) (*ListModelEndpointsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListModelEndpointsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateModelEndpointResp parses an HTTP response from a CreateModelEndpointWithResponse call
+func ParseCreateModelEndpointResp(rsp *http.Response) (*CreateModelEndpointResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateModelEndpointResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ModelEndpointDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteModelEndpointResp parses an HTTP response from a DeleteModelEndpointWithResponse call
+func ParseDeleteModelEndpointResp(rsp *http.Response) (*DeleteModelEndpointResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteModelEndpointResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ModelEndpointConflictResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetModelEndpointResp parses an HTTP response from a GetModelEndpointWithResponse call
+func ParseGetModelEndpointResp(rsp *http.Response) (*GetModelEndpointResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetModelEndpointResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateModelEndpointResp parses an HTTP response from a UpdateModelEndpointWithResponse call
+func ParseUpdateModelEndpointResp(rsp *http.Response) (*UpdateModelEndpointResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateModelEndpointResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ModelEndpointConflictResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListModelEndpointAPIKeysResp parses an HTTP response from a ListModelEndpointAPIKeysWithResponse call
+func ParseListModelEndpointAPIKeysResp(rsp *http.Response) (*ListModelEndpointAPIKeysResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListModelEndpointAPIKeysResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ListAPIKeysResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateModelEndpointAPIKeyResp parses an HTTP response from a CreateModelEndpointAPIKeyWithResponse call
+func ParseCreateModelEndpointAPIKeyResp(rsp *http.Response) (*CreateModelEndpointAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateModelEndpointAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeModelEndpointAPIKeyResp parses an HTTP response from a RevokeModelEndpointAPIKeyWithResponse call
+func ParseRevokeModelEndpointAPIKeyResp(rsp *http.Response) (*RevokeModelEndpointAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeModelEndpointAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRotateModelEndpointAPIKeyResp parses an HTTP response from a RotateModelEndpointAPIKeyWithResponse call
+func ParseRotateModelEndpointAPIKeyResp(rsp *http.Response) (*RotateModelEndpointAPIKeyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RotateModelEndpointAPIKeyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CreateLLMAPIKeyResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDetachModelEndpointResp parses an HTTP response from a DetachModelEndpointWithResponse call
+func ParseDetachModelEndpointResp(rsp *http.Response) (*DetachModelEndpointResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachModelEndpointResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetModelEndpointGatewayConfigResp parses an HTTP response from a GetModelEndpointGatewayConfigWithResponse call
+func ParseGetModelEndpointGatewayConfigResp(rsp *http.Response) (*GetModelEndpointGatewayConfigResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetModelEndpointGatewayConfigResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointGatewayConfig
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateModelEndpointGatewayConfigResp parses an HTTP response from a UpdateModelEndpointGatewayConfigWithResponse call
+func ParseUpdateModelEndpointGatewayConfigResp(rsp *http.Response) (*UpdateModelEndpointGatewayConfigResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateModelEndpointGatewayConfigResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelEndpointGatewayConfig
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ModelEndpointConflictResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListModelsResp parses an HTTP response from a ListModelsWithResponse call
+func ParseListModelsResp(rsp *http.Response) (*ListModelsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListModelsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateModelResp parses an HTTP response from a CreateModelWithResponse call
+func ParseCreateModelResp(rsp *http.Response) (*CreateModelResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateModelResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest ModelDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteModelResp parses an HTTP response from a DeleteModelWithResponse call
+func ParseDeleteModelResp(rsp *http.Response) (*DeleteModelResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteModelResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetModelResp parses an HTTP response from a GetModelWithResponse call
+func ParseGetModelResp(rsp *http.Response) (*GetModelResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetModelResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateModelResp parses an HTTP response from a UpdateModelWithResponse call
+func ParseUpdateModelResp(rsp *http.Response) (*UpdateModelResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateModelResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDetachModelResp parses an HTTP response from a DetachModelWithResponse call
+func ParseDetachModelResp(rsp *http.Response) (*DetachModelResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DetachModelResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetModelGatewayConfigResp parses an HTTP response from a GetModelGatewayConfigWithResponse call
+func ParseGetModelGatewayConfigResp(rsp *http.Response) (*GetModelGatewayConfigResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetModelGatewayConfigResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelGatewayConfig
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUpdateModelGatewayConfigResp parses an HTTP response from a UpdateModelGatewayConfigWithResponse call
+func ParseUpdateModelGatewayConfigResp(rsp *http.Response) (*UpdateModelGatewayConfigResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateModelGatewayConfigResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ModelGatewayConfig
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
 
 	}
 
@@ -45972,6 +49111,60 @@ func ParseUpdateMonitorResp(rsp *http.Response) (*UpdateMonitorResp, error) {
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRerunMonitorRunResp parses an HTTP response from a RerunMonitorRunWithResponse call
+func ParseRerunMonitorRunResp(rsp *http.Response) (*RerunMonitorRunResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RerunMonitorRunResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled

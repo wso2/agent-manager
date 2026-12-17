@@ -185,7 +185,7 @@ export function APIPortalsList() {
         emptyState={{
           illustration: <Store size={64} />,
           title: "No AI Hubs yet",
-          description: "Add one with its URL and a Portal Access Key from the portal's Settings.",
+          description: "Add one with its URL and an Access Key from the portal's Settings.",
           action: addButton,
         }}
         searchEmptyState={{

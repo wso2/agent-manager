@@ -48,7 +48,7 @@ type APIClient struct {
 
 	// API Services
 
-	A2AProxyAPI *A2AProxyAPIService
+	A2AProxiesAPI *A2AProxiesAPIService
 
 	APIPortalsAPI *APIPortalsAPIService
 
@@ -112,6 +112,8 @@ type APIClient struct {
 
 	MCPServersAPI *MCPServersAPIService
 
+	ModelsAPI *ModelsAPIService
+
 	MonitorsAPI *MonitorsAPIService
 
 	OAuth2KeysAPI *OAuth2KeysAPIService
@@ -139,7 +141,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.common.client = c
 
 	// API Services
-	c.A2AProxyAPI = (*A2AProxyAPIService)(&c.common)
+	c.A2AProxiesAPI = (*A2AProxiesAPIService)(&c.common)
 	c.APIPortalsAPI = (*APIPortalsAPIService)(&c.common)
 	c.AgentAPIKeysAPI = (*AgentAPIKeysAPIService)(&c.common)
 	c.AgentCardAPI = (*AgentCardAPIService)(&c.common)
@@ -171,6 +173,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.ModelsAPI = (*ModelsAPIService)(&c.common)
 	c.MonitorsAPI = (*MonitorsAPIService)(&c.common)
 	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
 	c.SettingsAPI = (*SettingsAPIService)(&c.common)

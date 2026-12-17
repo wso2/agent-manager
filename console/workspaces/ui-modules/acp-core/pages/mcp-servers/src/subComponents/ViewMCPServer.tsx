@@ -23,6 +23,7 @@ import {
   useRuntimeConfig,
   useFetchMCPServerInfo,
   useGetMCPServer,
+  useListAllMCPProxies,
   useUpdateMCPServer,
 } from "@agent-management-platform/api-client";
 import {
@@ -78,6 +79,7 @@ import {
   RefreshCw,
   SquarePen,
   Trash,
+  Waypoints,
 } from "@wso2/oxygen-ui-icons-react";
 import { CapabilityAccordions } from "./UpstreamServerInfo";
 import { UnsavedChangesBar } from "./UnsavedChangesBar";
@@ -170,9 +172,13 @@ function MCPServerDetails({
   const canUpdate = useFeatureAccess("mcp_server_update");
   const canFetch = useFeatureAccess("mcp_server_create");
   const { data: runtimeConfig } = useRuntimeConfig();
-  const canCreateProxy =
-    useFeatureAccess("mcp_proxy_write") &&
-    Boolean(runtimeConfig?.modules?.includes("ai-gateway"));
+  const gatewayOn = Boolean(runtimeConfig?.modules?.includes("ai-gateway"));
+  const canCreateProxy = useFeatureAccess("mcp_proxy_write") && gatewayOn;
+  const canReadProxy = useFeatureAccess("mcp_proxy_read") && gatewayOn;
+  const { data: proxyList, isLoading: proxiesLoading } = useListAllMCPProxies({
+    orgName: canReadProxy ? orgId : "",
+  });
+  const linkedProxies = (proxyList?.list ?? []).filter((p) => p.mcpServer === server.id);
   const { canWrite: canDelete } = useResourceAccess("mcp_server");
   const { addConfirmation } = useConfirmationDialog();
   const update = useUpdateMCPServer();
@@ -306,6 +312,12 @@ function MCPServerDetails({
     absoluteRouteMap.children.org.children.mcpProxies.children.add.path,
     { orgId },
   )}?mcpServer=${encodeURIComponent(server.id)}`;
+  // One proxy opens it; several open the proxies list.
+  const mcpProxies = absoluteRouteMap.children.org.children.mcpProxies;
+  const viewProxyPath =
+    linkedProxies.length === 1 && linkedProxies[0].id
+      ? generatePath(mcpProxies.children.view.path, { orgId, proxyId: linkedProxies[0].id })
+      : generatePath(mcpProxies.path, { orgId });
   const editPath = generatePath(
     absoluteRouteMap.children.org.children.mcpServers.children.view.children.edit.path,
     { orgId, mcpServerId: server.id },
@@ -384,7 +396,15 @@ function MCPServerDetails({
             spacing={2}
             sx={{ alignSelf: "stretch", flexShrink: 0 }}
           >
-            {canCreateProxy ? (
+            {canReadProxy && linkedProxies.length > 0 ? (
+              <Button
+                variant="outlined"
+                startIcon={<Waypoints size={16} />}
+                onClick={() => navigate(viewProxyPath, { state: returnToState(location) })}
+              >
+                {linkedProxies.length === 1 ? "View MCP proxy" : "View MCP proxies"}
+              </Button>
+            ) : canCreateProxy && !(canReadProxy && proxiesLoading) ? (
               <Button
                 variant="contained"
                 startIcon={<Plus size={16} />}

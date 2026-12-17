@@ -60,6 +60,12 @@ export interface PortalsPublishCardProps {
   onRetryListings?: () => void;
   /** The caller may publish. */
   canPublish: boolean;
+  /**
+   * A listing can be started on a portal that has none (default true). False greys out
+   * Configure & publish there, e.g. while an agent's card can't be read; existing listings
+   * stay reachable.
+   */
+  canStartListing?: boolean;
   /** The caller may list the organization's portals; else only portals with a listing show. */
   canReadPortals: boolean;
   /** Opens the listing page for a portal, where the item is published. */
@@ -109,6 +115,7 @@ export function PortalsPublishCard({
   listingsError,
   onRetryListings,
   canPublish,
+  canStartListing = true,
   canReadPortals,
   onOpenListing,
 }: PortalsPublishCardProps) {
@@ -312,6 +319,7 @@ export function PortalsPublishCard({
                             fullWidth
                             sx={{ whiteSpace: "nowrap" }}
                             onClick={() => onOpenListing(row.handle)}
+                            disabled={!row.listing && !canStartListing}
                             aria-label={`Configure & publish on ${row.name}`}
                           >
                             Configure & publish

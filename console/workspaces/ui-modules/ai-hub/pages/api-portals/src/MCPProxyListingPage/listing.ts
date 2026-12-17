@@ -101,20 +101,52 @@ export function countEntries(def: MCPProxyDefinition | undefined): number {
   );
 }
 
-/** An entry's content with its keys sorted, so entries compare the same however stored. */
-function stableJSON(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJSON).join(",")}]`;
-  if (value && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJSON(v)}`).join(",")}}`;
+/** Text stableJSON writes as it is: brackets, commas and keys. */
+class Verbatim {
+  constructor(readonly text: string) {}
+}
+
+/**
+ * An entry's content with its keys sorted, so entries compare the same however stored.
+ * It walks the value with its own stack, not by recursion, so content nested however deeply
+ * (an Agent Card is written by whoever runs the agent) can't overflow the call stack.
+ */
+export function stableJSON(value: unknown): string {
+  const out: (string | undefined)[] = [];
+  // Popped last-in first-out: each container pushes its closing bracket first, then its
+  // members in reverse.
+  const work: unknown[] = [value];
+  while (work.length > 0) {
+    const item = work.pop();
+    if (item instanceof Verbatim) {
+      out.push(item.text);
+    } else if (Array.isArray(item)) {
+      work.push(new Verbatim("]"));
+      for (let i = item.length - 1; i >= 0; i--) {
+        work.push(item[i]);
+        if (i > 0) work.push(new Verbatim(","));
+      }
+      work.push(new Verbatim("["));
+    } else if (item && typeof item === "object") {
+      const entries = Object.entries(item as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      work.push(new Verbatim("}"));
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const [k, v] = entries[i];
+        work.push(v, new Verbatim(`${i > 0 ? "," : ""}${JSON.stringify(k)}:`));
+      }
+      work.push(new Verbatim("{"));
+    } else {
+      // As JSON.stringify writes it; undefined in an array is written as nothing.
+      out.push(JSON.stringify(item));
+    }
   }
-  return JSON.stringify(value);
+  return out.join("");
 }
 
 /** How an entry of the MCP server differs from what the listing was last synced with. */
-export type ServerChangeKind = "new" | "changed" | "removed";
+type ServerChangeKind = "new" | "changed" | "removed";
 
 export interface ServerChange {
   kind: ListingKind;
@@ -151,18 +183,6 @@ export function serverChanges(
     }
   }
   return out;
-}
-
-/**
- * Whether the MCP server now offers an entirely different set (for example, after its
- * endpoint changed): both offer something, and no entry is in both.
- */
-export function isNewEntrySet(synced: MCPProxyDefinition, server: MCPProxyDefinition): boolean {
-  if (countEntries(synced) === 0 || countEntries(server) === 0) return false;
-  return LISTING_KINDS.every((kind) => {
-    const was = byKey(kind, synced[kind]);
-    return (server[kind] ?? []).every((entry) => !was.has(entryKey(kind, entry)));
-  });
 }
 
 /**

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -641,11 +642,13 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 	opts := append([]audit.Option{
 		audit.ResourceNamed(resource, ref.ID, name), audit.Org(ref.OrgID), audit.Detail("module", module),
 	}, details...)
+	// The read accompanies the request that needed the credential; it does not describe it, so it must not stand in
+	// for that request's own record (a gateway's secret:read or deployment:sync, say).
 	if err != nil {
-		audit.Record(ctx, action, append(opts, audit.Result(err))...)
+		audit.RecordAncillary(ctx, action, append(opts, audit.Result(err))...)
 		return "", err
 	}
-	if err := audit.RecordSync(ctx, action, opts...); err != nil {
+	if err := audit.RecordSyncAncillary(ctx, action, opts...); err != nil {
 		return "", fmt.Errorf("refusing to read the credential: %w", err)
 	}
 	return value, nil
@@ -675,3 +678,136 @@ func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetCo
 
 // Managed is not bound to a module here: the host binds it, so a module never writes as nobody.
 func (c *coreReadAPI) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
+
+// models are the organization's Models, oldest first, narrowed by where. A read: it never creates the
+// organization.
+func (c *coreReadAPI) models(ctx context.Context, orgID, where string, args ...any) ([]modkit.Model, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	// One snapshot, as a GET reads Models: each Model with its own targets and endpoints.
+	var rows []*models.ModelResponse
+	err := dbx.ReadSnapshot(c.db.WithContext(ctx), func(tx *gorm.DB) error {
+		var err error
+		rows, err = (&modelRepo{db: c.db}).rows(ctx, tx, org, ModelFilter{}, where, args...)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]modkit.Model, 0, len(rows))
+	for _, m := range rows {
+		out = append(out, ModelForModules(m))
+	}
+	return out, nil
+}
+
+func oneModel(rows []modkit.Model, err error) (modkit.Model, error) {
+	if err != nil {
+		return modkit.Model{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.Model{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// GetModel is the organization's Model with the handle.
+func (c *coreReadAPI) GetModel(ctx context.Context, orgID, handle string) (modkit.Model, error) {
+	return oneModel(c.models(ctx, orgID, "handle = ?", handle))
+}
+
+// GetModelByID is the organization's Model with the id.
+func (c *coreReadAPI) GetModelByID(ctx context.Context, orgID, id string) (modkit.Model, error) {
+	ids, err := parseIDs(id)
+	if err != nil {
+		return modkit.Model{}, err
+	}
+	return oneModel(c.models(ctx, orgID, "id = ?", ids[0]))
+}
+
+// ListModels lists the organization's Models, oldest first.
+func (c *coreReadAPI) ListModels(ctx context.Context, orgID string) ([]modkit.Model, error) {
+	return c.models(ctx, orgID, "")
+}
+
+// ListModelsTargeting lists the organization's Models with a target on the provider, oldest first, through the
+// model_targets provider index.
+func (c *coreReadAPI) ListModelsTargeting(ctx context.Context, orgID, providerID string) ([]modkit.Model, error) {
+	ids, err := parseIDs(providerID)
+	if err != nil {
+		return nil, err
+	}
+	org, ok := orgRows(orgID)
+	if !ok {
+		return nil, nil
+	}
+	return c.models(ctx, orgID, "id IN (?)",
+		c.db.Table("model_targets").Select("model_id").Where("org_id = ? AND provider_id = ?", org, ids[0]))
+}
+
+// modelEndpoints are the built-in endpoint and the organization's, oldest first, narrowed by where; the built-in
+// one is kept when keep says so.
+func (c *coreReadAPI) modelEndpoints(ctx context.Context, orgID string, keep func(*modkit.ModelEndpoint) bool, where string, args ...any) ([]modkit.ModelEndpoint, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var rows []models.ModelEndpoint
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	// The built-in endpoint comes first: its stand-in until a gateway pushes it, then the pushed row, so a lookup by
+	// handle finds the stored endpoint and its id. Which of the two is decided from the rows read above.
+	out := []modkit.ModelEndpoint{}
+	builtIn := models.BuiltInModelEndpoint(orgID)
+	if b := ModelEndpointForModules(&builtIn); keep(&b) && !slices.ContainsFunc(rows, func(e models.ModelEndpoint) bool {
+		return e.Handle == models.BuiltInModelEndpointHandle
+	}) {
+		out = append(out, b)
+	}
+	for i := range rows {
+		e := ModelEndpointForModules(modelEndpointResponse(&rows[i]))
+		if e.BuiltIn {
+			out = append([]modkit.ModelEndpoint{e}, out...)
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func oneModelEndpoint(rows []modkit.ModelEndpoint, err error) (modkit.ModelEndpoint, error) {
+	if err != nil {
+		return modkit.ModelEndpoint{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.ModelEndpoint{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// GetModelEndpoint is the endpoint with the handle, the built-in one included.
+func (c *coreReadAPI) GetModelEndpoint(ctx context.Context, orgID, handle string) (modkit.ModelEndpoint, error) {
+	return oneModelEndpoint(c.modelEndpoints(ctx, orgID, func(e *modkit.ModelEndpoint) bool { return e.Handle == handle },
+		"handle = ?", handle))
+}
+
+// GetModelEndpointByID is the organization's endpoint with the id; the built-in one has none.
+func (c *coreReadAPI) GetModelEndpointByID(ctx context.Context, orgID, id string) (modkit.ModelEndpoint, error) {
+	ids, err := parseIDs(id)
+	if err != nil {
+		return modkit.ModelEndpoint{}, err
+	}
+	return oneModelEndpoint(c.modelEndpoints(ctx, orgID, func(*modkit.ModelEndpoint) bool { return false }, "id = ?", ids[0]))
+}
+
+// ListModelEndpoints lists the built-in endpoint and then the organization's, oldest first.
+func (c *coreReadAPI) ListModelEndpoints(ctx context.Context, orgID string) ([]modkit.ModelEndpoint, error) {
+	return c.modelEndpoints(ctx, orgID, func(*modkit.ModelEndpoint) bool { return true }, "")
+}

@@ -160,7 +160,7 @@ func TestPortalUpdateFromDocument(t *testing.T) {
 // The handlers refuse a bad body before they reach a service, so a controller
 // without services is enough here.
 func TestAPIPortalRoutesRefuseBadDocuments(t *testing.T) {
-	c := NewController(nil, nil)
+	c := NewController(nil)
 	cases := []struct {
 		name    string
 		handler http.HandlerFunc
@@ -181,7 +181,7 @@ func TestAPIPortalRoutesRefuseBadDocuments(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(tc.method, "/api-portals/partners", strings.NewReader(tc.body))
+			r := httptest.NewRequest(tc.method, "/ai-hubs/partners", strings.NewReader(tc.body))
 			r.SetPathValue(PathParamPortalHandle, "partners")
 			w := httptest.NewRecorder()
 			tc.handler(w, r)

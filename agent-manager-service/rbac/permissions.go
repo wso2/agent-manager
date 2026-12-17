@@ -134,6 +134,16 @@ const (
 	MCPServerRead   Permission = "mcp_server:read"
 	MCPServerUpdate Permission = "mcp_server:update"
 	MCPServerDelete Permission = "mcp_server:delete"
+
+	ModelCreate Permission = "model:create"
+	ModelRead   Permission = "model:read"
+	ModelUpdate Permission = "model:update"
+	ModelDelete Permission = "model:delete"
+
+	ModelEndpointCreate Permission = "model_endpoint:create"
+	ModelEndpointRead   Permission = "model_endpoint:read"
+	ModelEndpointUpdate Permission = "model_endpoint:update"
+	ModelEndpointDelete Permission = "model_endpoint:delete"
 )
 
 // Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.

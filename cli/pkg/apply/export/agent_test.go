@@ -34,7 +34,7 @@ const (
 	modelsKey   = "GET /agents/triage-bot/model-configs"
 	mcpsKey     = "GET /agents/triage-bot/mcp-configs"
 	cardKey     = "GET /agents/triage-bot/agent-card"
-	a2aProxyKey = "GET /agents/triage-bot/a2a-proxy"
+	a2aProxyKey = "GET /a2a-proxies/triage-bot"
 )
 
 func agentServerDoc() map[string]any {
@@ -68,7 +68,7 @@ func modelCfg(name, uid, provider string) map[string]any {
 		"apiVersion": v1, "kind": "AgentModelConfig",
 		"metadata": map[string]any{"name": name, "uid": uid, "creationTimestamp": ts,
 			"annotations": map[string]any{apply.AnnotationProject: "triage", apply.AnnotationAgent: "triage-bot"}},
-		"spec": map[string]any{"providerName": provider, "description": name + " model",
+		"spec": map[string]any{"provider": provider, "description": name + " model",
 			"environmentVariables": []any{map[string]any{"key": "url", "name": strings.ToUpper(name) + "_URL"}}},
 		"status": map[string]any{"url": "https://gw/" + name, "authInfo": map[string]any{"type": "api-key", "value": "gw-key"}},
 	}
@@ -96,7 +96,15 @@ func card(source, url string) map[string]any {
 }
 
 func proxyResp(header string) map[string]any {
-	return map[string]any{"gatewayUrl": "https://gw", "status": "DEPLOYED", "statusReason": "", "upstreamAuthHeader": header}
+	spec := map[string]any{"agent": "triage-bot", "protocol": "a2a"}
+	if header != "" {
+		spec["upstream"] = map[string]any{"auth": map[string]any{"header": header}}
+	}
+	return map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "A2aProxy",
+		"metadata": map[string]any{"name": "triage-bot"}, "spec": spec,
+		"status": map[string]any{"state": "DEPLOYED", "gatewayUrl": "https://gw"},
+	}
 }
 
 // fullAgentRoutes serves an agent with every optional part present.
@@ -143,19 +151,18 @@ func TestAgentExport(t *testing.T) {
 				"corsConfig":               map[string]any{"enabled": true, "allowOrigin": []any{"https://app.example"}},
 			},
 			"modelConfigs": []any{
-				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{"providerName": "openai-main", "description": "fast model",
+				map[string]any{"metadata": map[string]any{"name": "fast"}, "spec": map[string]any{"provider": "openai-main", "description": "fast model",
 					"environmentVariables": []any{map[string]any{"key": "url", "name": "FAST_URL"}}}},
-				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{"providerName": "openai-main", "description": "smart model",
+				map[string]any{"metadata": map[string]any{"name": "smart"}, "spec": map[string]any{"provider": "openai-main", "description": "smart model",
 					"environmentVariables": []any{map[string]any{"key": "url", "name": "SMART_URL"}}}},
 			},
 			"mcpConfigs": []any{
 				map[string]any{"metadata": map[string]any{"name": "docs"}, "spec": map[string]any{"proxyName": "docs-mcp"}},
 			},
-			"a2a": map[string]any{
-				"cardUrl": "https://agent.example/card.json",
-				"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X-Upstream-Key",
-					"value": "${env:CHOREO_AM_TRIAGE_BOT_A2A_AUTH}"}},
-			},
+			"a2a": map[string]any{"cardUrl": "https://agent.example/card.json"},
+			"a2aProxy": map[string]any{"spec": map[string]any{"upstream": map[string]any{"auth": map[string]any{
+				"header": "X-Upstream-Key", "value": "${env:CHOREO_AM_TRIAGE_BOT_A2A_AUTH}",
+			}}}},
 		},
 	}}
 	if !reflect.DeepEqual(res.Placeholders, []string{"CHOREO_AM_TRIAGE_BOT_A2A_AUTH"}) {
@@ -234,9 +241,8 @@ func TestAgentExportProxyWithoutHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a2a := sub(t, docs[0], "spec", "a2a")
-	if !reflect.DeepEqual(a2a["proxy"], map[string]any{}) {
-		t.Errorf("proxy = %#v, want an empty mapping (proxied, no upstream auth)", a2a["proxy"])
+	if p := sub(t, docs[0], "spec", "a2aProxy"); !reflect.DeepEqual(p, map[string]any{}) {
+		t.Errorf("a2aProxy = %#v, want an empty mapping (proxied, no upstream auth)", p)
 	}
 }
 
