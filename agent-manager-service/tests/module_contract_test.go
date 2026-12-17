@@ -535,16 +535,12 @@ func TestModuleContract(t *testing.T) {
 		code, _ = ping(wrong)
 		assert.Equal(t, http.StatusForbidden, code, "a token without the route's scope")
 
-		// An agent token is signed with the same key, but is no workload token.
-		createAgent(t, "tokened")
-		code, body = w.call(t, w.full, http.MethodPost, agentPath("tokened", "/token"), map[string]any{})
-		require.Equal(t, http.StatusOK, code, string(body))
-		var agentToken struct {
-			Token string `json:"token"`
-		}
-		require.NoError(t, json.Unmarshal(body, &agentToken))
-		code, _ = ping(agentToken.Token)
-		assert.Equal(t, http.StatusUnauthorized, code, "an agent token")
+		// A token signed with the same key under another issuer is no workload token.
+		sameKey := signLikeTheCore(t, jwt.MapClaims{
+			"iss": config.GetConfig().JWTSigning.Issuer, "sub": "run:direct", "exp": time.Now().Add(time.Minute).Unix(),
+		})
+		code, _ = ping(sameKey)
+		assert.Equal(t, http.StatusUnauthorized, code, "a token of another issuer")
 
 		code, body = heartbeat(issued.CredentialID+".wrong", testmod.PingerProtocol)
 		assert.Equal(t, http.StatusUnauthorized, code)
@@ -648,7 +644,7 @@ func (w moduleWorld) signerJWKS() (any, error) {
 }
 
 func mustAgentTokens() services.AgentTokenManagerService {
-	s, err := services.NewAgentTokenManagerService(nil, config.GetConfig().JWTSigning, slog.New(slog.DiscardHandler))
+	s, err := services.NewAgentTokenManagerService(config.GetConfig().JWTSigning, slog.New(slog.DiscardHandler))
 	if err != nil {
 		panic(err)
 	}

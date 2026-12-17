@@ -27,6 +27,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,38 +71,44 @@ func reaches(t *testing.T, c *http.Client, url string) error {
 	return nil
 }
 
-func TestCoreClientRefusesASelfSignedCertificateByDefault(t *testing.T) {
-	srv := selfSignedServer(t)
-	c, err := CoreClient(srv.URL, false)
+// client is an HTTP client that checks certificates as CoreTLS says for the server at url.
+func client(t *testing.T, url string, skipVerify bool) *http.Client {
+	t.Helper()
+	cfg, err := CoreTLS("wss"+strings.TrimPrefix(url, "https")+"/connect", skipVerify)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}}
+}
+
+func TestCoreTLSRefusesASelfSignedCertificateByDefault(t *testing.T) {
+	srv := selfSignedServer(t)
 	var unknown x509.UnknownAuthorityError
-	if err := reaches(t, c, srv.URL); !errors.As(err, &unknown) {
+	if err := reaches(t, client(t, srv.URL, false), srv.URL); !errors.As(err, &unknown) {
 		t.Errorf("a self-signed certificate = %v, want an unknown authority", err)
 	}
 }
 
-func TestCoreClientSkipsTheCheckOnlyWhenTold(t *testing.T) {
+func TestCoreTLSSkipsTheCheckOnlyWhenTold(t *testing.T) {
 	srv := selfSignedServer(t)
-	c, err := CoreClient(srv.URL, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := reaches(t, c, srv.URL); err != nil {
+	if err := reaches(t, client(t, srv.URL, true), srv.URL); err != nil {
 		t.Errorf("a self-signed certificate with the check skipped: %v", err)
 	}
 }
 
-func TestCoreClientRefusals(t *testing.T) {
+func TestCoreTLSRefusals(t *testing.T) {
 	for name, url := range map[string]string{
-		"http":    "http://amp-api:9243/api/internal/v1/workloads/heartbeat",
-		"no host": "https:///heartbeat",
-		"a login": "https://u:p@amp-api:9243/",
-		"garbage": "://",
+		"ws":       "ws://amp-api:9243/api/internal/v1/ws/observability/connect",
+		"https":    "https://amp-api:9243/api/internal/v1/ws/observability/connect",
+		"no host":  "wss:///connect",
+		"a login":  "wss://u:p@amp-api:9243/",
+		"a query":  "wss://amp-api:9243/connect?credential=x",
+		"a hash":   "wss://amp-api:9243/connect#x",
+		"garbage":  "://",
+		"no value": "",
 	} {
 		for _, skip := range []bool{false, true} {
-			if _, err := CoreClient(url, skip); err == nil {
+			if _, err := CoreTLS(url, skip); err == nil {
 				t.Errorf("%s (skip %v): accepted", name, skip)
 			}
 		}

@@ -32,7 +32,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -703,9 +702,7 @@ func TestQueryServiceReadsOnlyTheTokensOrganization(t *testing.T) {
 func (e testEnv) queryService(t *testing.T) (core querytest.Signer, get func(path, token string) (int, []byte)) {
 	t.Helper()
 	core = querytest.NewSigner(t, "k1")
-	path := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, path, core)
-	keys, err := query.LoadKeys(path)
+	keys, err := query.ParseKeys(querytest.KeySet(t, core))
 	if err != nil {
 		t.Fatal(err)
 	}

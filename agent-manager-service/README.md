@@ -91,9 +91,7 @@ The service reads its settings from one file, `amp.yaml` (`--config`, else `$AMP
 | `JWT_SIGNING_PRIVATE_KEY_PATH`     | Path to RSA private key for JWT signing                   |
 | `JWT_SIGNING_PUBLIC_KEYS_CONFIG`   | Path to JSON config file containing public keys           |
 | `JWT_SIGNING_ACTIVE_KEY_ID`        | Key ID for active signing key                             |
-| `JWT_SIGNING_DEFAULT_EXPIRY`       | Default token expiry duration (e.g., "8760h" for 1 year)  |
-| `JWT_SIGNING_ISSUER`               | Issuer claim for JWT tokens                               |
-| `JWT_SIGNING_DEFAULT_ENVIRONMENT`  | Default environment for token claims                      |
+| `JWT_SIGNING_ISSUER`               | Issuer the API gateway trusts the signing key under       |
 
 
 
@@ -207,24 +205,8 @@ A module is a Go package under `modules/<name>` that implements `modkit.Module` 
 
 The API is documented using OpenAPI 3.0 specification in `docs/api_v1_openapi.yaml`.
 
-### Agent Token Authentication
+### Signing key
 
-The service provides JWT-based authentication for external agents:
-
-- **Token Generation**: `POST /api/v1/agents/{agentName}/token?project={projName}`
-  - Generate a signed JWT token for an agent
-  - Required parameter: `project` (query). Optional parameters: `environment` (query), `expires_in` (body)
-  - Returns a Bearer token with configurable expiry
-
-- **JWKS Endpoint**: `GET /auth/external/jwks.json`
-  - Public endpoint for retrieving JSON Web Key Set
-  - Used by clients to verify JWT signatures
-  - No authentication required
-
-Tokens include claims for:
-- Component UID
-- Environment UID
-- Project UID
-- Standard JWT claims (iss, sub, exp, iat, nbf)
+`GET /auth/external/jwks.json` serves the public keys of the service's signing key, with no sign-in. File login's tokens are checked against it.
 
 

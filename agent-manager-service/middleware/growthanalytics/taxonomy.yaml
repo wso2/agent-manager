@@ -820,9 +820,10 @@ features:
     description: "Generate the runtime token, or regenerate the tracing token, an agent workload uses to authenticate to the control plane."
     category: "security-access"
     tier: "core"
-    status: "stable"
+    status: "deprecated"
     availability:
       introduced_in: "1.0.0"
+      deprecated_in: "2026.12.0"
     tracking:
       event_name: "amp.security-access.agent-token"
       event_category: "engagement"

@@ -275,7 +275,7 @@ type FileAuthConfig struct {
 	UsersPath string
 	// Issuer is the "iss" claim stamped on login tokens. It MUST differ from
 	// JWTSigning.Issuer: the API gateway binds a key manager to an issuer, so
-	// sharing one would let a login token pass as an agent token.
+	// sharing one would let the gateway accept a login token.
 	Issuer string
 	// Audience is the "aud" claim stamped on login tokens.
 	Audience string
@@ -398,12 +398,9 @@ type JWTSigningConfig struct {
 	PublicKeysConfigPath string
 	// ActiveKeyID is the key ID (kid) to use for signing tokens
 	ActiveKeyID string
-	// DefaultExpiryDuration is the default token expiry duration (e.g., "8760h" for 1 year)
-	DefaultExpiryDuration string
-	// Issuer is the issuer claim for the JWT
+	// Issuer is the issuer the API gateway trusts this key under; login tokens
+	// must use another.
 	Issuer string
-	// DefaultEnvironment is the default environment to use for token claims
-	DefaultEnvironment string
 }
 
 // PublicKeyConfig represents a single public key configuration in the JSON file

@@ -271,9 +271,6 @@ var actionOverrides = map[string]Action{
 	"DELETE /agents/{agentName}/identities":     "agent-identity:revoke-secret",
 	"POST /agents/{agentName}/identities/retry": "agent-identity:retry-provisioning",
 
-	// One permission, several operations — agent tokens.
-	"POST /agents/{agentName}/token": "agent-token:mint",
-
 	// The privilege-escalation path. All four are gated by role:update, and
 	// telling them apart is the whole point of an audit trail.
 	"POST /identities/roles/{roleID}/permissions/add":    "role:grant-permission",

@@ -22,13 +22,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"regexp"
 	"time"
 
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -38,8 +36,8 @@ const (
 	// observability-query reports every 30 seconds.
 	staleReport = 90 * time.Second
 	// staleKeys is how long before its report observability-query may have
-	// last loaded or fetched the keys good before Health says so; it fetches
-	// them every 5 minutes.
+	// last fetched the keys that check user tokens good before Health says
+	// so; it fetches them every 5 minutes.
 	staleKeys = 10 * time.Minute
 	// keepReports is how long an instance's last report is kept: an instance
 	// silent for longer, such as a replaced container, is forgotten.
@@ -50,12 +48,12 @@ const (
 const (
 	noReport      = "observability-query has not reported yet"
 	reportIsStale = "observability-query has not reported in the last 90 seconds"
-	keysAreStale  = "observability-query has not fetched the older of amp-api's keys and the identity provider's in the last 10 minutes: a key added or removed may not be in use yet"
+	keysAreStale  = "observability-query has not fetched the keys that check user tokens in the last 10 minutes: a key added or removed may not be in use yet"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
 // Health's lines from observability-query's report: the collector, which
-// sends no heartbeat, and the keys observability-query keeps for it.
+// opens no channel, and the keys observability-query keeps for it.
 const (
 	collector = "otel-collector"
 	keysLine  = "keys"
@@ -83,53 +81,39 @@ type reports struct {
 	log *slog.Logger
 }
 
-// report serves POST /internal/report: the reporting instance's view of the
-// trace store, kept until its next report. A negative keys age is kept as 0.
-func (h reports) report(w http.ResponseWriter, r *http.Request) {
-	wl, ok := modkit.WorkloadFrom(r.Context())
-	if !ok || wl.Name != QueryWorkload {
-		writeError(w, http.StatusForbidden, "only observability-query reports the trace store's health")
-		return
-	}
+// report handles a plane's health.report: the instance's view of the trace store, kept until its next one.
+func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Message) error {
 	var rep obsproto.Report
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInternalBody)).Decode(&rep); err != nil ||
-		!storeName.MatchString(rep.Store) ||
+	if err := json.Unmarshal(msg.Body, &rep); err != nil || !storeName.MatchString(rep.Store) ||
 		(rep.Error != "" && rep.Error != obsproto.ErrorUnreachable && rep.Error != obsproto.ErrorTimeout) {
-		writeError(w, http.StatusBadRequest, "not a health report")
-		return
+		return errors.New("not a health report")
 	}
 	row := healthReport{
-		Instance: wl.Instance, Store: rep.Store, StoreReachable: rep.StoreReachable,
+		Instance: from.instance, Store: rep.Store, StoreReachable: rep.StoreReachable,
 		KeysFileAgeSeconds: max(rep.KeysFileAgeSeconds, 0), Error: rep.Error, ReportedAt: dbx.Now(),
-	}
-	if row.Instance == "" {
-		row.Instance = "default"
 	}
 	if rep.NewestSpan != nil {
 		t := rep.NewestSpan.UTC().Truncate(time.Microsecond)
 		row.NewestSpan = &t
 	}
-	db := h.db().WithContext(r.Context())
+	db := h.db().WithContext(ctx)
 	if _, err := dbx.Upsert(db, &row, func(db *gorm.DB) error {
 		return db.Model(&healthReport{}).Where("instance = ?", row.Instance).Updates(map[string]any{
 			"store": row.Store, "store_reachable": row.StoreReachable, "newest_span": row.NewestSpan,
 			"keys_file_age_seconds": row.KeysFileAgeSeconds, "error": row.Error, "reported_at": row.ReportedAt,
 		}).Error
 	}); err != nil {
-		h.log.ErrorContext(r.Context(), "observability: keeping a health report failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "keeping the report failed")
-		return
+		return fmt.Errorf("keeping the report: %w", err)
 	}
 	if err := db.Where("reported_at < ?", row.ReportedAt.Add(-keepReports)).Delete(&healthReport{}).Error; err != nil {
-		h.log.WarnContext(r.Context(), "observability: removing old health reports failed", "error", err)
+		h.log.WarnContext(ctx, "observability: removing old health reports failed", "error", err)
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // health is the newest report: the store, whether it answered, its newest
-// span of the last day, how long ago the older of amp-api's keys and the
-// identity provider's were last loaded or fetched good, a line each for the
-// collector and the keys, and notes for what looks wrong. The core adds the
+// span of the last day, how long ago the keys that check user tokens were
+// last fetched good, a line each for the collector and the keys, and notes for what looks wrong. The core adds the
 // workload registry: the module is degraded while no observability-query
 // instance is connected.
 func (h reports) health(ctx context.Context, now time.Time) map[string]any {
@@ -190,17 +174,18 @@ func collectorLine(r healthReport, now time.Time) string {
 	}
 }
 
-// keysAgeLine says when the keys were last loaded or fetched good; past a
-// stale report, only as it was reported.
+// keysAgeLine says when the keys were last fetched good, or, before the first
+// good fetch, observability-query started; past a stale report, only as it
+// was reported.
 func keysAgeLine(r healthReport, now time.Time) string {
-	line := "loaded or fetched " + age(keysFileAge(r, now)) + " ago"
+	line := "fetched, or observability-query started, " + age(keysFileAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}
 	return line
 }
 
-// keysFileAge is how long ago the keys were last loaded or fetched good when
+// keysFileAge is how long ago the keys were last fetched good when
 // reported, plus the time since a report that isn't stale; past that they may
 // have been fetched since.
 func keysFileAge(r healthReport, now time.Time) time.Duration {

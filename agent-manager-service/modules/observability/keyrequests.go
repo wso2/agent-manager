@@ -1,0 +1,358 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package observability
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+)
+
+// keyRequestsTable holds the calls waiting for a span key.
+const keyRequestsTable = "mod_observability_key_requests"
+
+const (
+	// permAgentTokenManage is the core permission the core's agent key route
+	// checks; a span key needs the same.
+	permAgentTokenManage = "agent:token_manage"
+	// auditSpanKeyCreate is the span key route's audit action.
+	auditSpanKeyCreate = "span_key:create"
+	// keyWait is how long the span key route waits for the data plane.
+	keyWait = 10 * time.Second
+	// keyPoll is how often a waiting call reads its row.
+	keyPoll = 200 * time.Millisecond
+	// keyRequestMaxAge is the age past which a key request is dropped: no call waits that long.
+	keyRequestMaxAge = time.Minute
+	// maxSpanKeyBody caps the span key route's body.
+	maxSpanKeyBody = 4 << 10
+	// maxWaitingKeyRequests caps an organization's waiting key requests: its
+	// rows' slots run from 0 to one less.
+	maxWaitingKeyRequests = 20
+	// defaultKeyLifetime is a span key's lifetime when the caller names none,
+	// as the core's agent key's default.
+	defaultKeyLifetime = 90 * 24 * time.Hour
+	// maxSealedKey caps a returned sealed key, base64url.
+	maxSealedKey = 8 << 10
+	// defaultEnvironment is the only environment; span keys name it.
+	defaultEnvironment = "default"
+)
+
+// keyRequest is a call waiting for a span key; SealedKey is the signed key sealed to a pair only that call holds.
+type keyRequest struct {
+	ID        string    `gorm:"column:id;primaryKey"`
+	OrgID     string    `gorm:"column:org_id"`
+	Slot      int       `gorm:"column:slot"`
+	PlaneID   string    `gorm:"column:plane_id"`
+	SealedKey *string   `gorm:"column:sealed_key"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+func (keyRequest) TableName() string { return keyRequestsTable }
+
+// keyRequests asks the agent's plane for span keys on the channel and waits for each, sealed, in the call's row.
+type keyRequests struct {
+	db   func() *gorm.DB
+	core modkit.CoreAPI
+	hub  *hub
+	log  *slog.Logger
+	wait time.Duration
+	poll time.Duration
+}
+
+var _ spankeyv1.Issuer = keyRequests{}
+
+// AgentKey writes a key request for the agent and waits for its key.
+func (k keyRequests) AgentKey(ctx context.Context, req spankeyv1.AgentKeyRequest) (spankeyv1.Key, error) {
+	key, _, err := k.agentKey(ctx, req)
+	return key, err
+}
+
+// agentKey is AgentKey, also returning the agent it looked up.
+func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest) (spankeyv1.Key, modkit.Agent, error) {
+	lifetime := req.Lifetime
+	if lifetime == 0 {
+		lifetime = defaultKeyLifetime
+	}
+	switch {
+	case !isUUID(req.OrgID):
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the caller names no organization", spankeyv1.ErrInvalid)
+	case req.Project == "" || req.Agent == "":
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: a project and an agent are required", spankeyv1.ErrInvalid)
+	case lifetime < time.Second || lifetime > obsproto.MaxKeyLifetime:
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the lifetime must be from a second to 10 years", spankeyv1.ErrInvalid)
+	}
+	org, err := k.core.GetOrg(ctx, req.OrgID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return spankeyv1.Key{}, modkit.Agent{}, spankeyv1.ErrNotFound
+	}
+	if err != nil {
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("looking up the organization: %w", err)
+	}
+	agent, err := k.core.GetAgentByName(ctx, req.OrgID, req.Project, req.Agent)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return spankeyv1.Key{}, modkit.Agent{}, spankeyv1.ErrNotFound
+	}
+	if err != nil {
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("looking up the agent: %w", err)
+	}
+	env, err := k.core.GetEnvironmentByName(ctx, req.OrgID, defaultEnvironment)
+	if err != nil {
+		return spankeyv1.Key{}, agent, fmt.Errorf("looking up the default environment: %w", err)
+	}
+	pair, err := obsproto.NewSealPair()
+	if err != nil {
+		return spankeyv1.Key{}, agent, err
+	}
+	now := dbx.Now()
+	row := keyRequest{ID: uuid.NewString(), OrgID: req.OrgID, PlaneID: planeFor(req.OrgID), CreatedAt: now}
+	ask := obsproto.KeySign{
+		Kind:  obsproto.KeyKindAgent,
+		OrgID: req.OrgID, ProjectID: agent.ProjectID, AgentID: agent.ID, EnvironmentID: env.ID,
+		Organization: org.Handle, Project: agent.ProjectName, Agent: agent.Name,
+		LifetimeSeconds: int64(lifetime / time.Second), SealKey: pair.Public(),
+	}
+	if err := k.insert(ctx, row); err != nil {
+		return spankeyv1.Key{}, agent, err
+	}
+	defer k.drop(ctx, row.ID)
+	if err := k.hub.queue(ctx, row.PlaneID, outbound{ID: row.ID, Kind: obsproto.KindKeySign, Body: ask, Expires: now.Add(k.wait)}); err != nil {
+		return spankeyv1.Key{}, agent, fmt.Errorf("asking the data plane: %w", err)
+	}
+	token, err := k.await(ctx, row.ID, pair)
+	if err != nil {
+		return spankeyv1.Key{}, agent, err
+	}
+	key, err := checkKey(token, ask)
+	if err != nil {
+		k.log.ErrorContext(ctx, "observability: the data plane returned a span key that doesn't name the agent",
+			"request", row.ID, "org", ask.OrgID, "agent", ask.AgentID, "error", err)
+		return spankeyv1.Key{}, agent, errors.New("the data plane returned a key for another agent")
+	}
+	k.log.InfoContext(ctx, "observability: made a span key", "request", row.ID, "org", ask.OrgID,
+		"project", ask.Project, "agent", ask.Agent, "expiresAt", key.ExpiresAt)
+	return key, agent, nil
+}
+
+// insert writes row into a free slot of its organization, after dropping
+// the organization's requests older than a minute; with every slot taken it
+// returns ErrBusy. The unique (org_id, slot) holds the cap across concurrent
+// calls and amp-api copies: a slot another call took in between is skipped.
+func (k keyRequests) insert(ctx context.Context, row keyRequest) error {
+	db := k.db().WithContext(ctx)
+	if err := db.Where("org_id = ? AND created_at < ?", row.OrgID, row.CreatedAt.Add(-keyRequestMaxAge)).
+		Delete(&keyRequest{}).Error; err != nil {
+		return fmt.Errorf("dropping old key requests: %w", err)
+	}
+	var slots []int
+	if err := db.Model(&keyRequest{}).Where("org_id = ?", row.OrgID).Pluck("slot", &slots).Error; err != nil {
+		return fmt.Errorf("reading waiting key requests: %w", err)
+	}
+	taken := make(map[int]bool, len(slots))
+	for _, s := range slots {
+		taken[s] = true
+	}
+	for slot := range maxWaitingKeyRequests {
+		if taken[slot] {
+			continue
+		}
+		row.Slot = slot
+		inserted, err := dbx.InsertIfAbsent(db, &row)
+		if err != nil {
+			return fmt.Errorf("writing the key request: %w", err)
+		}
+		if inserted {
+			return nil
+		}
+	}
+	return spankeyv1.ErrBusy
+}
+
+// await reads the row until its sealed key is there, then opens it; it gives
+// up when ctx ends or the wait runs out.
+func (k keyRequests) await(ctx context.Context, id string, pair obsproto.SealPair) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, k.wait)
+	defer cancel()
+	t := time.NewTicker(k.poll)
+	defer t.Stop()
+	for {
+		var row keyRequest
+		err := k.db().WithContext(ctx).Select("sealed_key").Where("id = ?", id).Take(&row).Error
+		switch {
+		case ctx.Err() != nil:
+			return "", spankeyv1.ErrNoAnswer
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return "", spankeyv1.ErrNoAnswer
+		case err != nil:
+			return "", fmt.Errorf("reading the key request: %w", err)
+		case row.SealedKey != nil:
+			key, err := pair.Open(id, *row.SealedKey)
+			if err != nil {
+				return "", err
+			}
+			return string(key), nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", spankeyv1.ErrNoAnswer
+		case <-t.C:
+		}
+	}
+}
+
+// drop deletes the request's row and its message, even when the caller has gone.
+func (k keyRequests) drop(ctx context.Context, id string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := k.db().WithContext(ctx).Where("id = ?", id).Delete(&keyRequest{}).Error; err != nil {
+		k.log.ErrorContext(ctx, "observability: deleting a key request failed; the organization's next one drops it after a minute",
+			"request", id, "error", err)
+	}
+	if err := k.hub.drop(ctx, id); err != nil {
+		k.log.ErrorContext(ctx, "observability: deleting a key request's message failed; it is dropped unsent once expired",
+			"request", id, "error", err)
+	}
+}
+
+// signed handles a plane's key.signed: the sealed key goes into the waiting call's row, once.
+func (k keyRequests) signed(ctx context.Context, from *planeConn, msg obsproto.Message) error {
+	var answer obsproto.KeySigned
+	if err := json.Unmarshal(msg.Body, &answer); err != nil || !isUUID(answer.ID) || !isBase64URL(answer.SealedKey) {
+		return errors.New("not a request's ID and its sealed key")
+	}
+	err := k.db().WithContext(ctx).Model(&keyRequest{}).
+		Where("id = ? AND plane_id = ? AND sealed_key IS NULL", answer.ID, from.plane).
+		Update("sealed_key", answer.SealedKey).Error
+	if err != nil {
+		return fmt.Errorf("keeping a sealed key: %w", err)
+	}
+	return nil
+}
+
+// checkKey reads the times of token, a key the data plane signed, and checks
+// that it names the requested agent. The signature is the collector's to check.
+func checkKey(token string, ask obsproto.KeySign) (spankeyv1.Key, error) {
+	var c struct {
+		jwt.RegisteredClaims
+		OrgID       string `json:"org_id"`
+		ProjectUID  string `json:"project_uid"`
+		AgentUID    string `json:"component_uid"`
+		Environment string `json:"environment_uid"`
+	}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, &c); err != nil {
+		return spankeyv1.Key{}, errors.New("not a JWT")
+	}
+	if c.OrgID != ask.OrgID || c.ProjectUID != ask.ProjectID || c.AgentUID != ask.AgentID ||
+		c.Environment != ask.EnvironmentID || c.Issuer != obsproto.AgentKeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
+		return spankeyv1.Key{}, errors.New("its claims don't match the request")
+	}
+	return spankeyv1.Key{Token: token, IssuedAt: c.IssuedAt.Time, ExpiresAt: c.ExpiresAt.Time}, nil
+}
+
+// spanKeyBody is the span key route's body: only the lifetime.
+type spanKeyBody struct {
+	ExpiresIn string `json:"expires_in"`
+}
+
+// spanKeyResponse is a span key, as the core's agent key route answers.
+type spanKeyResponse struct {
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expires_at"`
+	IssuedAt  int64  `json:"issued_at"`
+	TokenType string `json:"token_type"`
+}
+
+// createSpanKey serves POST /observability/agents/{agentName}/span-key: a
+// span key for an agent of the caller's organization, signed by the data
+// plane, returned once. The organization is the caller's token's.
+func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	project, agentName := r.URL.Query().Get("project"), r.PathValue("agentName")
+	if project == "" {
+		writeError(w, http.StatusBadRequest, "the project query parameter is required")
+		return
+	}
+	var body spanKeyBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSpanKeyBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "the body may hold only expires_in")
+		return
+	}
+	var lifetime time.Duration
+	if body.ExpiresIn != "" {
+		d, err := time.ParseDuration(body.ExpiresIn)
+		if err != nil || d <= 0 {
+			writeError(w, http.StatusBadRequest, "expires_in must be a positive Go duration, such as 720h")
+			return
+		}
+		lifetime = d
+	}
+	orgID := modkit.OrgID(ctx)
+	modkit.AuditDetail(ctx, "agentName", agentName)
+	key, agent, err := k.agentKey(ctx, spankeyv1.AgentKeyRequest{
+		OrgID: orgID, Project: project, Agent: agentName, Lifetime: lifetime,
+	})
+	if agent.ID != "" {
+		modkit.AuditResource(ctx, "agent", agent.ID, agent.Name)
+	}
+	switch {
+	case errors.Is(err, spankeyv1.ErrInvalid):
+		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), spankeyv1.ErrInvalid.Error()+": "))
+	case errors.Is(err, spankeyv1.ErrNotFound):
+		writeError(w, http.StatusNotFound, "agent "+agentName+" was not found in project "+project)
+	case errors.Is(err, spankeyv1.ErrBusy):
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusTooManyRequests, "too many span keys are waiting for this organization; try again")
+	case errors.Is(err, spankeyv1.ErrNoAnswer):
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "the observability data plane didn't answer; check that observability-query is running and try again")
+	case err != nil:
+		k.log.ErrorContext(ctx, "observability: making a span key failed", "org", orgID, "agent", agentName, "error", err)
+		writeError(w, http.StatusInternalServerError, "making the span key failed")
+	default:
+		modkit.AuditDetail(ctx, "expiresIn", int64(key.ExpiresAt.Sub(key.IssuedAt)/time.Second))
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, spanKeyResponse{
+			Token: key.Token, ExpiresAt: key.ExpiresAt.Unix(), IssuedAt: key.IssuedAt.Unix(), TokenType: "Bearer",
+		})
+	}
+}
+
+// isBase64URL reports whether s is unpadded base64url of at most maxSealedKey.
+func isBase64URL(s string) bool {
+	if s == "" || len(s) > maxSealedKey {
+		return false
+	}
+	_, err := base64.RawURLEncoding.DecodeString(s)
+	return err == nil
+}
