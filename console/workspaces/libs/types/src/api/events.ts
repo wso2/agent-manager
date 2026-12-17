@@ -139,6 +139,8 @@ export interface EventDestinationListResponse {
 /** A destination as subscriptions below the organization see it, without its settings. */
 export interface EventDestinationSummary {
   id: string;
+  /** Does not change when the destination is renamed: what a monitor names it by. */
+  handle: string;
   name: string;
   kind: DestinationKind;
   service?: string;

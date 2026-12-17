@@ -1025,12 +1025,11 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     gateway_id UUID NOT NULL,
-    public_key VARCHAR(2000) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
-    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+    sent BOOLEAN NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1262,6 +1261,8 @@ CREATE TABLE mod_observability_reports (
     newest_span TIMESTAMPTZ,
     keys_file_age_seconds INTEGER NOT NULL,
     error VARCHAR(32) NOT NULL,
+    runner_asked_age_seconds INTEGER,
+    runs_waiting INTEGER,
     reported_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );
@@ -1300,6 +1301,7 @@ CREATE TABLE mod_observability_monitors (
     trace_end TIMESTAMPTZ,
     sampling_ppm INTEGER NOT NULL,
     started BOOLEAN NOT NULL,
+    alert_channels JSONB NOT NULL,
     created_by VARCHAR(255) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -1316,9 +1318,11 @@ CREATE TABLE mod_observability_monitor_evaluators (
     identifier VARCHAR(128) NOT NULL,
     display_name VARCHAR(128) NOT NULL,
     config JSONB NOT NULL,
+    alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
-    CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE
+    CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 CREATE TABLE mod_observability_judge_connections (
@@ -1347,6 +1351,38 @@ CREATE TABLE mod_observability_last_runs (
     CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (state IN ('success', 'failed'))
 );
+CREATE TABLE mod_observability_planes (
+    id UUID NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    owner_org_id UUID NOT NULL,
+    otlp_endpoint VARCHAR(2048) NOT NULL,
+    gateway_otlp_endpoint VARCHAR(2048) NOT NULL,
+    query_url VARCHAR(2048) NOT NULL,
+    credential_id UUID NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    connected_by VARCHAR(255),
+    connected_at TIMESTAMPTZ NOT NULL,
+    first_opened_at TIMESTAMPTZ,
+    join_code_hash VARCHAR(64),
+    join_code_expires_at TIMESTAMPTZ,
+    store VARCHAR(64),
+    store_reachable BOOLEAN,
+    newest_span TIMESTAMPTZ,
+    report_error VARCHAR(32),
+    reported_at TIMESTAMPTZ,
+    CONSTRAINT pk_mod_observability_planes PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_planes_owner_org_id UNIQUE (owner_org_id),
+    CONSTRAINT uq_mod_observability_planes_subject UNIQUE (subject)
+);
+CREATE TABLE mod_observability_plane_orgs (
+    org_id UUID NOT NULL,
+    plane_id UUID NOT NULL,
+    org_handle VARCHAR(255),
+    joined_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_orgs PRIMARY KEY (org_id),
+    CONSTRAINT fk_mod_observability_plane_orgs_plane_id FOREIGN KEY (plane_id) REFERENCES mod_observability_planes (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_observability_plane_orgs_plane_id ON mod_observability_plane_orgs (plane_id);
 
 -- module shadow-ai-discovery 001_init
 CREATE TABLE mod_shadow_ai_discovery_connections (
@@ -1468,10 +1504,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '4346a88d9c6d0d2c48ba76aa2eedcb0360aca403b3a8fa028e20346cd9fddc09', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6556ddffaf3a39cbe9bc5559f8ba3e8d56ae85491341ca324d61c5fbfb5fbc19', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd8afa4cc04753d0bd8d7c674cc0955c550a1aba7c78054aae72c3f2b197f54c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'b4f7c7166a948ce9b28724554a0f6e266083f468b76f642eaaffa2225a89a9db', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

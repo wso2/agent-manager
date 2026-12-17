@@ -98,6 +98,7 @@ done
 for d in query migrate collector; do
 	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
 done
+check "init: keeps the runner token" grep -q "kubectl get secret amp-observability-query-files -o json >/work/secret.json" <<<"$init"
 check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
 check "init: the encryption key in the same Secret" grep -q -- '--from-file=encryption-key=/tmp/encryption-key' <<<"$init"
 none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
@@ -170,7 +171,13 @@ check "query: the credential's key" grep -q 'key: token' \
 c="$(doc "$def" Deployment amp-observability-collector)"
 check "collector: waits for the keys URL" grep -q 'value: "http://amp-observability-query:8080/keys"' <<<"$c"
 check "collector: its files" grep -q 'secretName: amp-observability-collector-files' <<<"$c"
-none "collector: no gateway port" "$c" 4319
+check "collector: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<"$c"
+check "collector: the gateway port is 4319" grep -q 'containerPort: 4319' <<<"$c"
+cs="$(doc "$def" Service amp-observability-collector)"
+check "collector service: the gateway port" grep -A1 -q 'name: otlp-gateway' <<<"$cs"
+check "collector service: 4319 by default" grep -q 'port: 4319' <<<"$cs"
+check "collector service: a moved gateway port" grep -q 'port: 14319' \
+	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set collector.service.gatewayPort=14319)" Service amp-observability-collector)"
 none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store)-files|signing-key'
 
 # --- the bundled ClickHouse ------------------------------------------------------
@@ -198,7 +205,9 @@ check "external: its URL" grep -qx 'clickhouse.url: https://clickhouse.example.c
 check "external: the host shortcut" grep -qx 'query.core-host: amp.example.com' <<<"$s"
 eint="$(doc "$ext" Job obs-amp-observability-init)"
 check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
+check "external: init takes the scorer's password" grep -q 'take query scorer-password' <<<"$eint"
 none "external: init keeps no generated password" "$eint" 'restore query'
+check "external: init keeps the runner token" grep -q "kubectl get secret obs-amp-observability-query-files -o json >/work/secret.json" <<<"$eint"
 check "external: init may read its Secret" grep -q 'resourceNames: \[clickhouse-logins\]' <<<"$(doc "$ext" Role obs-amp-observability-init)"
 check "ingress: observability-query" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-query)"
 check "ingress: the collector" grep -q 'name: otlp-http' <<<"$(doc "$ext" Ingress obs-amp-observability-collector)"
@@ -216,7 +225,6 @@ refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecure
 refuses "no user keys" config.query.keys-url -f "$defaults" --set 'config.query\.keys-url='
 refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query\.channel-url=wss://x:1/y'
 refuses "a config key with unescaped dots" "not a single value" -f "$defaults" --set config.query.allowed-origins=https://x
-refuses "gateway spans" "no AI Gateway spans" -f "$defaults" --set 'config.collector\.gateway-keys-file=/k'
 refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse\.url=https://ch:8443'
 refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
 refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x

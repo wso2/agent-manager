@@ -438,6 +438,27 @@ func (e AgentPublicationSummaryState) Valid() bool {
 	}
 }
 
+// Defines values for AgentSetupPlane.
+const (
+	AgentSetupPlaneNone   AgentSetupPlane = "none"
+	AgentSetupPlaneOwn    AgentSetupPlane = "own"
+	AgentSetupPlaneShared AgentSetupPlane = "shared"
+)
+
+// Valid indicates whether the value is a known member of the AgentSetupPlane enum.
+func (e AgentSetupPlane) Valid() bool {
+	switch e {
+	case AgentSetupPlaneNone:
+		return true
+	case AgentSetupPlaneOwn:
+		return true
+	case AgentSetupPlaneShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentThunderStatus.
 const (
 	AgentThunderStatusCompleted  AgentThunderStatus = "completed"
@@ -2076,6 +2097,24 @@ const (
 func (e OAuth2KeyDocumentKind) Valid() bool {
 	switch e {
 	case OAuth2Key:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ObservabilityPlaneReportError.
+const (
+	Timeout     ObservabilityPlaneReportError = "timeout"
+	Unreachable ObservabilityPlaneReportError = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneReportError enum.
+func (e ObservabilityPlaneReportError) Valid() bool {
+	switch e {
+	case Timeout:
+		return true
+	case Unreachable:
 		return true
 	default:
 		return false
@@ -3748,13 +3787,30 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
-	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
-	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
-	OtlpEndpoint string `json:"otlpEndpoint"`
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
+	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
-	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
-	QueryUrl string `json:"queryUrl"`
+	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
+	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
+	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
+
+	// Plane The plane that serves the organization: `own` for one it connected or joined,
+	// `shared` for the install's, `none` for neither. With `none` the addresses are
+	// absent and traces can't be sent or read.
+	Plane AgentSetupPlane `json:"plane"`
+
+	// QueryUrl observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	QueryUrl *string `json:"queryUrl,omitempty"`
 }
+
+// AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
+// `shared` for the install's, `none` for neither. With `none` the addresses are
+// absent and traces can't be sent or read.
+type AgentSetupPlane string
 
 // AgentSpec defines model for AgentSpec.
 type AgentSpec struct {
@@ -4402,6 +4458,19 @@ type ConfigResponse struct {
 	Modules []string `json:"modules"`
 }
 
+// ConnectObservabilityPlaneRequest defines model for ConnectObservabilityPlaneRequest.
+type ConnectObservabilityPlaneRequest struct {
+	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+	Name                string `json:"name"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+	QueryUrl string `json:"queryUrl"`
+}
+
 // ConsoleAction One thing a user did in the console UI.
 type ConsoleAction struct {
 	// Action Action name from the console taxonomy, e.g.
@@ -4597,9 +4666,13 @@ type CreateLLMProxyRequest struct {
 
 // CreateMonitorRequest defines model for CreateMonitorRequest.
 type CreateMonitorRequest struct {
-	Description *string            `json:"description,omitempty"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
 
 	// IntervalMinutes A future monitor's interval; 60 when left out.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -5394,6 +5467,9 @@ type GatewaySpanKeyInfo struct {
 
 	// Id Gateway key ID
 	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
@@ -5933,6 +6009,11 @@ type JWK struct {
 type JWKS struct {
 	// Keys Array of JSON Web Keys
 	Keys []JWK `json:"keys"`
+}
+
+// JoinObservabilityPlaneRequest defines model for JoinObservabilityPlaneRequest.
+type JoinObservabilityPlaneRequest struct {
+	Code string `json:"code"`
 }
 
 // JudgeConnectionRequest defines model for JudgeConnectionRequest.
@@ -6969,6 +7050,10 @@ type ModuleDisabledResponseCode string
 
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
+	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+	// an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
+
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
@@ -6986,7 +7071,7 @@ type MonitorLatestRun struct {
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
 	Id           string    `json:"id"`
 
-	// Scores The run's totals for each evaluator.
+	// Scores Each evaluator's totals; empty for a user who may not read scores and traces.
 	Scores     []EvaluatorScoreSummary `json:"scores"`
 	StartedAt  *time.Time              `json:"startedAt,omitempty"`
 	Status     MonitorLatestRunStatus  `json:"status"`
@@ -7005,13 +7090,16 @@ type MonitorListResponse struct {
 
 // MonitorResponse defines model for MonitorResponse.
 type MonitorResponse struct {
-	AgentId     string             `json:"agentId"`
-	AgentName   string             `json:"agentName"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	Id          string             `json:"id"`
+	AgentId   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+
+	// AlertChannels The notification channels, by handle, that the monitor's alerts go to.
+	AlertChannels []string           `json:"alertChannels"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Description   string             `json:"description"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
+	Id            string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -7167,6 +7255,91 @@ type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 }
+
+// ObservabilityPlane An observability plane as its page shows it. Never its credential or a join code.
+type ObservabilityPlane struct {
+	// Connected Whether the plane's channel is open now.
+	Connected   bool      `json:"connected"`
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ConnectedBy The user who connected the plane.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
+	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
+
+	// FirstOpenedAt When the plane first opened its channel. Absent until then.
+	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
+
+	// GatewayOtlpEndpoint The plane's OTLP/gRPC address, as AI gateways reach it.
+	GatewayOtlpEndpoint string             `json:"gatewayOtlpEndpoint"`
+	Id                  openapi_types.UUID `json:"id"`
+
+	// LastSeenAt When the plane was last seen connected.
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	Name       string     `json:"name"`
+
+	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
+	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL, as agents reach it.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// Owner Whether the caller's organization connected the plane, rather than joined it.
+	Owner bool `json:"owner"`
+
+	// QueryUrl The plane's observability-query URL, as browsers reach it.
+	QueryUrl string `json:"queryUrl"`
+
+	// Report The plane's newest report of its trace store's health.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+
+	// Serving Whether the plane serves the caller's organization now. A plane the organization
+	// connected serves it from when the plane first opens its channel.
+	Serving bool `json:"serving"`
+}
+
+// ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
+type ObservabilityPlaneCredential struct {
+	// Credential The credential the plane's observability-query opens its channel with. Shown only
+	// now; amp-api keeps only its hash.
+	Credential string `json:"credential"`
+
+	// Plane An observability plane as its page shows it. Never its credential or a join code.
+	Plane ObservabilityPlane `json:"plane"`
+}
+
+// ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
+type ObservabilityPlaneJoinCode struct {
+	// Code The join code. Shown only now; amp-api keeps only its hash.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ObservabilityPlaneOrganization defines model for ObservabilityPlaneOrganization.
+type ObservabilityPlaneOrganization struct {
+	Handle   *string            `json:"handle,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Owner Whether this organization connected the plane.
+	Owner bool `json:"owner"`
+}
+
+// ObservabilityPlaneReport The plane's newest report of its trace store's health.
+type ObservabilityPlaneReport struct {
+	// Error Why the store didn't answer.
+	Error *ObservabilityPlaneReportError `json:"error,omitempty"`
+
+	// NewestSpan When the newest span of the last day arrived.
+	NewestSpan     *time.Time `json:"newestSpan,omitempty"`
+	ReportedAt     time.Time  `json:"reportedAt"`
+	Store          string     `json:"store"`
+	StoreReachable *bool      `json:"storeReachable,omitempty"`
+}
+
+// ObservabilityPlaneReportError Why the store didn't answer.
+type ObservabilityPlaneReportError string
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -8506,6 +8679,8 @@ type UpdateLLMProxyRequest struct {
 
 // UpdateMonitorRequest defines model for UpdateMonitorRequest.
 type UpdateMonitorRequest struct {
+	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
 	Description     *string             `json:"description,omitempty"`
 	DisplayName     *string             `json:"displayName,omitempty"`
 	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
@@ -10136,6 +10311,12 @@ type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
 
 // SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
 type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
+
+// ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
+type ConnectObservabilityPlaneJSONRequestBody = ConnectObservabilityPlaneRequest
+
+// JoinObservabilityPlaneJSONRequestBody defines body for JoinObservabilityPlane for application/json ContentType.
+type JoinObservabilityPlaneJSONRequestBody = JoinObservabilityPlaneRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

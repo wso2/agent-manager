@@ -142,6 +142,17 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
+                observabilityPlane: {
+                    path: 'observability-plane',
+                    index: true,
+                    children: {
+                        connect: {
+                            path: 'connect',
+                            index: true,
+                            children: {},
+                        },
+                    },
+                },
                 gateways: {
                     path: 'gateways',
                     index: true,

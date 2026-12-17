@@ -122,6 +122,17 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "observabilityPlane": {
+          "path": "/org/:orgId/observability-plane",
+          "wildPath": "/org/:orgId/observability-plane/*",
+          "children": {
+            "connect": {
+              "path": "/org/:orgId/observability-plane/connect",
+              "wildPath": "/org/:orgId/observability-plane/connect/*",
+              "children": {}
+            }
+          }
+        },
         "gateways": {
           "path": "/org/:orgId/gateways",
           "wildPath": "/org/:orgId/gateways/*",

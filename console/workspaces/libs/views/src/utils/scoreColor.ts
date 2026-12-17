@@ -17,11 +17,33 @@
  */
 
 /**
- * Returns a color based on score thresholds:
+ * Where an evaluation score (0–1) turns from one colour to the next, everywhere a
+ * score is shown: monitors, trace scores and the agent overview. At or above
+ * SCORE_GOOD is good; below SCORE_FAIR fails.
+ */
+export const SCORE_GOOD = 0.8;
+export const SCORE_FAIR = 0.6;
+
+/** A score's band: the palette colour it is drawn in. */
+export type ScoreBand = "success" | "warning" | "error";
+
+/** The band of a score between 0 and 1. */
+export function scoreBand(score: number): ScoreBand {
+  if (score >= SCORE_GOOD) return "success";
+  if (score >= SCORE_FAIR) return "warning";
+  return "error";
+}
+
+const BAND_HEX: Record<ScoreBand, string> = {
+  success: "#22c55e",
+  warning: "#f59e0b",
+  error: "#ef4444",
+};
+
+/**
+ * Returns a color based on score thresholds (see SCORE_GOOD, SCORE_FAIR):
  *   >= 0.8 → green, >= 0.6 → amber, < 0.6 → red
  */
 export function scoreColor(score: number): string {
-  if (score >= 0.8) return "#22c55e";
-  if (score >= 0.6) return "#f59e0b";
-  return "#ef4444";
+  return BAND_HEX[scoreBand(score)];
 }

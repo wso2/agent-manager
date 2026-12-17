@@ -24,16 +24,19 @@ type GatewaySpanKeyInfo struct {
 	Id string `json:"id"`
 	// When the key was made
 	CreatedAt time.Time `json:"createdAt"`
+	// True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // NewGatewaySpanKeyInfo instantiates a new GatewaySpanKeyInfo object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewGatewaySpanKeyInfo(id string, createdAt time.Time) *GatewaySpanKeyInfo {
+func NewGatewaySpanKeyInfo(id string, createdAt time.Time, sentOverConnection bool) *GatewaySpanKeyInfo {
 	this := GatewaySpanKeyInfo{}
 	this.Id = id
 	this.CreatedAt = createdAt
+	this.SentOverConnection = sentOverConnection
 	return &this
 }
 
@@ -93,6 +96,30 @@ func (o *GatewaySpanKeyInfo) SetCreatedAt(v time.Time) {
 	o.CreatedAt = v
 }
 
+// GetSentOverConnection returns the SentOverConnection field value
+func (o *GatewaySpanKeyInfo) GetSentOverConnection() bool {
+	if o == nil {
+		var ret bool
+		return ret
+	}
+
+	return o.SentOverConnection
+}
+
+// GetSentOverConnectionOk returns a tuple with the SentOverConnection field value
+// and a boolean to check if the value has been set.
+func (o *GatewaySpanKeyInfo) GetSentOverConnectionOk() (*bool, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.SentOverConnection, true
+}
+
+// SetSentOverConnection sets field value
+func (o *GatewaySpanKeyInfo) SetSentOverConnection(v bool) {
+	o.SentOverConnection = v
+}
+
 func (o GatewaySpanKeyInfo) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -105,6 +132,7 @@ func (o GatewaySpanKeyInfo) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
 	toSerialize["createdAt"] = o.CreatedAt
+	toSerialize["sentOverConnection"] = o.SentOverConnection
 	return toSerialize, nil
 }
 

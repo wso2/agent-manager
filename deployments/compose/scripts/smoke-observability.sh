@@ -21,11 +21,12 @@
 #     1000, and kept when its step runs again;
 #   - observability-query alone mounts its signing folder, observability-init
 #     included, 0700, with its signing key 0600, both owned by 1000; the
-#     collector mounts no keys
-#     file, and reads observability-query's keys URL, which serves one public
-#     key and no private part;
+#     collector mounts no keys file, and reads observability-query's keys
+#     URL, which serves its signing key first, only ES256 keys, and no
+#     private part;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
-#     folder, both owned by 1000, and gateway-runtime can read it;
+#     folder, both owned by 1000, and gateway-runtime can read it; the key
+#     names the gateway key issuer, and the keys URL serves its public key;
 #   - observability-query skips the check of amp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
@@ -40,20 +41,20 @@
 #   - with the bundled gateway, a call it refuses for want of an API key,
 #     carrying that span in traceparent, adds one gateway span under it;
 #   - `amp module health observability` shows observability-query connected,
-#     and no other workload, the store answering and a newest span no older
+#     no connected plane, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
 #     its report;
 #   - the collector refuses (401) no key, a user token, a tampered key, the
 #     key amp-api's own agent key route signs, keys from other issuers or
 #     signed by another key, an expired span key and a key with an unknown kid;
 #   - with amp-api stopped, the user token still reads; with
-#     observability-query stopped, the module is degraded;
+#     observability-query stopped, the channel line says not connected;
 #   - with the module off (amp-api recreated without it in AMP_MODULES), the
 #     span key route answers 501, the keys URL serves no key, so the
 #     collector, restarted to drop the keys it keeps for 5 minutes, refuses
 #     the span key, and reads answer 503; all work again once it is back on;
-#   - no store password, credential, span key or user token, and no private
-#     key, is in any container's logs.
+#   - no store password, credential, span key, gateway key or user token, and
+#     no private key, is in any container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
 # amp-api, and restores its signing keys at the end): an unknown kid makes no
 # one fetch amp-api's keys sooner; while amp-api is down spans are accepted,
@@ -81,8 +82,10 @@
 # (otel) names the store's database.
 #
 # Settings come from the environment, else from .env next to the compose
-# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, GATEWAY_HOST,
-# GATEWAY_PORT and COMPOSE_PROJECT_NAME.
+# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, AMP_GATEWAY_OTLP_URL (the
+# collector's gateway port as the module's setup names it,
+# http://otel-collector:4319), GATEWAY_HOST, GATEWAY_PORT and
+# COMPOSE_PROJECT_NAME.
 # It recreates amp-api with the compose files and the module list it was
 # started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
@@ -117,6 +120,7 @@ OTLP_PORT=$(setting AMP_OTLP_PORT 4318)
 OTLP=http://localhost:$OTLP_PORT
 QUERY_PORT=$(setting AMP_QUERY_PORT 9098)
 QUERY=http://localhost:$QUERY_PORT
+GATEWAY_OTLP=$(setting AMP_GATEWAY_OTLP_URL http://otel-collector:4319)
 GW=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PROJECT=$(setting COMPOSE_PROJECT_NAME amp)
 if [ "$KUBERNETES" = yes ]; then
@@ -412,6 +416,16 @@ status_becomes() {
   done
   printf '%s' "$got"
 }
+# The health report's channel line, waiting up to 60 seconds for one that starts with WANT: WANT.
+channel_becomes() {
+  local _ got=
+  for _ in $(seq 30); do
+    got=$(module_health | sed -n '/^{/,/^}/p' | jq -r '.channel // ""' 2>/dev/null)
+    case "$got" in "$1"*) break ;; esac
+    sleep 2
+  done
+  printf '%s' "$got"
+}
 
 cleanup() {
   if [ "$QUERY_STOPPED" = yes ]; then docker start "$QUERY_C" >/dev/null; healthy "$QUERY_C"; fi
@@ -515,16 +529,21 @@ if [ "$KUBERNETES" = no ]; then
   check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
   check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
   # With the bundled gateway, amp-api writes its key for itself and its group
-  # alone, which gateway-runtime joins.
+  # alone, which gateway-runtime joins. observability-query signed the key and
+  # serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
     check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
     check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
     check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
+    in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+    check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+    GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
+    check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else
-    skip span-key-folder "no gateway-runtime"
-    skip span-key-file "no gateway-runtime"
-    skip gateway-runtime-reads-span-key "no gateway-runtime"
+    for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+      skip "$c" "no gateway-runtime"
+    done
   fi
 
   # --- The schema step ------------------------------------------------------------------
@@ -541,16 +560,20 @@ else
 fi
 
 # --- The keys URL ------------------------------------------------------------------
-# observability-query serves one public key and no private part.
-check keys-url-one-key "1 EC ES256" "$(keys_url | jq -r '"\(.keys | length) \(.keys[0].kty) \(.keys[0].alg)"')"
+# observability-query serves its signing key first, then gateway keys' public
+# keys, all ES256, and no private part.
+check keys-url-signing-key-first "EC ES256" "$(keys_url | jq -r '"\(.keys[0].kty) \(.keys[0].alg)"')"
+check keys-url-only-es256-keys yes "$(keys_url | jq -r 'if all(.keys[]; .kty == "EC" and .alg == "ES256" and (.kid // "") != "") then "yes" else "no" end')"
 check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
 
 # --- The agent ---------------------------------------------------------------------
 signin
 if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
 check setup 200 "$(api "$API/api/v1/observability/setup")"
+check setup-plane shared "$(jq -r '.plane' "$BODY")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
+check setup-gateway-otlp-endpoint "$GATEWAY_OTLP" "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
 check project-create 202 "$(api -X POST "$API/api/v1/projects" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v1/agents" \
@@ -626,8 +649,8 @@ check naming-our-org-reads-none-either no "$(LIST="$LIST&organization=$(claim or
 # --- Health ------------------------------------------------------------------------
 # observability-query reports every 30 seconds; waits for a report with the
 # span sent above.
-check health-query-connected yes "$(yes_no grep -Eq '^observability +ok +observability-query \(required\) +[^- ]' <(module_health))"
-check health-lists-only-query 1 "$(module_health | awk '$1 == "observability" && $2 != "reports:"' | wc -l | tr -d ' ')"
+check health-query-connected yes "$(yes_no grep -Eq '^observability +ok +observability-query +[^- ]' <(module_health))"
+check health-no-connected-plane yes "$(yes_no grep -Eq '^observability +ok +observability-plane +- ' <(module_health))"
 # Both are UTC YYYY-MM-DDTHH:MM:SSZ once the fraction is dropped, so they compare as strings.
 for _ in $(seq 25); do
   HEALTH=$(module_health | sed -n '/^{/,/^}/p')
@@ -710,13 +733,14 @@ if [ "$KUBERNETES" = no ]; then
   healthy "$API_C"
   signin
 
-  # --- observability-query down: the module is degraded ---------------------------------------
+  # --- observability-query down: the channel line says so; no workload is required --------------
   echo "== stopping observability-query"
   docker stop "$QUERY_C" >/dev/null && QUERY_STOPPED=yes
-  check health-degraded-without-query degraded "$(status_becomes degraded)"
+  check health-channel-down-without-query "not connected" "$(channel_becomes "not connected" | cut -c1-13)"
+  check health-status-stays-ok ok "$(status_becomes ok)"
   docker start "$QUERY_C" >/dev/null && QUERY_STOPPED=no
   healthy "$QUERY_C"
-  check health-ok-with-query-back ok "$(status_becomes ok)"
+  check health-channel-back-with-query connected "$(channel_becomes connected)"
 
   # --- The module off: the data plane refuses ---------------------------------------------
   # amp-api recreated without the module in its list: observability-query hears
@@ -857,8 +881,9 @@ else
 fi
 
 # --- No secret in any log -------------------------------------------------------------
-# The store's passwords, observability-query's credential, and every agent key
-# and user token, looked for as fixed strings in every container's logs.
+# The store's passwords, observability-query's credential, every agent key
+# and user token, and the bundled gateway's key, looked for as fixed strings
+# in every container's logs.
 # Adds name to leaks when the logs COMMAND prints hold a secret, and to unread
 # when it fails; the logs are read in full before the search. COMMAND...
 logs_have_secret() {
@@ -883,6 +908,7 @@ check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" 
 check secrets-credential 1 "$(nonblank "$DIR/credential")"
 check secrets-tokens yes "$(yes_no test "$(nonblank "$DIR/tokens")" -gt 0)"
 cat "$DIR/passwords" "$DIR/credential" "$DIR/tokens" | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
+[ ! -s "$DIR/gateway.jwt" ] || cat "$DIR/gateway.jwt" >> "$DIR/secrets"
 leaks="" unread=""
 if [ "$KUBERNETES" = no ]; then
   if containers=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); then

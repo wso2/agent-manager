@@ -111,6 +111,13 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	case lifetime < time.Second || lifetime > obsproto.MaxKeyLifetime:
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the lifetime must be from a second to 10 years", spankeyv1.ErrInvalid)
 	}
+	planeID, err := k.hub.planeFor(ctx, k.db(), req.OrgID)
+	if err != nil {
+		return spankeyv1.Key{}, modkit.Agent{}, err
+	}
+	if planeID == "" {
+		return spankeyv1.Key{}, modkit.Agent{}, spankeyv1.ErrNoPlane
+	}
 	org, err := k.core.GetOrg(ctx, req.OrgID)
 	if errors.Is(err, modkit.ErrNotFound) {
 		return spankeyv1.Key{}, modkit.Agent{}, spankeyv1.ErrNotFound
@@ -134,7 +141,7 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 		return spankeyv1.Key{}, agent, err
 	}
 	now := dbx.Now()
-	row := keyRequest{ID: uuid.NewString(), OrgID: req.OrgID, PlaneID: planeFor(req.OrgID), CreatedAt: now}
+	row := keyRequest{ID: uuid.NewString(), OrgID: req.OrgID, PlaneID: planeID, CreatedAt: now}
 	ask := obsproto.KeySign{
 		Kind:  obsproto.KeyKindAgent,
 		OrgID: req.OrgID, ProjectID: agent.ProjectID, AgentID: agent.ID, EnvironmentID: env.ID,
@@ -330,6 +337,8 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), spankeyv1.ErrInvalid.Error()+": "))
 	case errors.Is(err, spankeyv1.ErrNotFound):
 		writeError(w, http.StatusNotFound, "agent "+agentName+" was not found in project "+project)
+	case errors.Is(err, spankeyv1.ErrNoPlane):
+		writeError(w, http.StatusConflict, errNoPlaneMessage)
 	case errors.Is(err, spankeyv1.ErrBusy):
 		w.Header().Set("Retry-After", "5")
 		writeError(w, http.StatusTooManyRequests, "too many span keys are waiting for this organization; try again")
@@ -347,6 +356,9 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 }
+
+// errNoPlaneMessage answers a call that needs a plane when none serves the organization.
+const errNoPlaneMessage = "no observability plane serves this organization: connect one on the Observability plane page"
 
 // isBase64URL reports whether s is unpadded base64url of at most maxSealedKey.
 func isBase64URL(s string) bool {

@@ -35,16 +35,23 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
-// newSigner is a signer with a new key in a temporary folder, and its file.
+// newSigner is a signer with a new key in a temporary folder, on a new SQLite plane database, and its key file.
 func newSigner(t *testing.T) (*Signer, string) {
 	t.Helper()
+	return newSignerOn(t, planeDB(t))
+}
+
+// newSignerOn is a signer with a new key in a temporary folder, keeping gateway keys in db, and its key file.
+func newSignerOn(t *testing.T, db *gorm.DB) (*Signer, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "signing-key.pem")
-	s, err := LoadSigner(path)
+	s, err := LoadSigner(path, db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +114,7 @@ func TestSignerMakesItsKeyOnceAndKeepsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := LoadSigner(path)
+	again, err := LoadSigner(path, first.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,14 +140,14 @@ func TestSignerRefusesAKeyFileOthersMayRead(t *testing.T) {
 		if err := os.Chmod(path, mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadSigner(path); err == nil || !strings.Contains(err.Error(), "0600") {
+		if _, err := LoadSigner(path, s.db); err == nil || !strings.Contains(err.Error(), "0600") {
 			t.Errorf("a key file of mode %v: %v, want a refusal", mode, err)
 		}
 	}
 	if err := os.Chmod(path, 0o440); err != nil {
 		t.Fatal(err)
 	}
-	if again, err := LoadSigner(path); err != nil || again.kid != s.kid {
+	if again, err := LoadSigner(path, s.db); err != nil || again.kid != s.kid {
 		t.Errorf("a key file its group may read, as a Kubernetes Secret is mounted: %v", err)
 	}
 	dir := t.TempDir()
@@ -153,7 +160,7 @@ func TestSignerRefusesAKeyFileOthersMayRead(t *testing.T) {
 		if err := os.WriteFile(p, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadSigner(p)
+		_, err := LoadSigner(p, s.db)
 		if err == nil || strings.Contains(err.Error(), "secret-file-body") || strings.Contains(err.Error(), string(pemBytes)) {
 			t.Errorf("%s: %v, want a refusal that doesn't print the file", name, err)
 		}

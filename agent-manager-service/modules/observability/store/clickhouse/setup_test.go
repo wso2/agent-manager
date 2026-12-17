@@ -156,7 +156,11 @@ func TestSetupSQLGivesTheUsersFilesLogins(t *testing.T) {
 			assert.Equal(t, hex.EncodeToString(sum[:]), gotLogins["amp_"+name].Hash, name)
 			assert.NotContains(t, string(sql), password)
 		}
-		assert.Contains(t, gotLogins["amp_writer"].Grants, "GRANT INSERT ON "+databaseOr(database)+".otel_traces")
+		db := databaseOr(database)
+		assert.Contains(t, gotLogins["amp_writer"].Grants, "GRANT INSERT ON "+db+".otel_traces")
+		assert.Contains(t, gotLogins["amp_reader"].Grants, "GRANT SELECT ON "+db+".amp_scores")
+		assert.Equal(t, []string{"GRANT INSERT ON " + db + ".amp_scores"}, gotLogins["amp_scorer"].Grants)
+		assert.Contains(t, gotLogins["amp_cleaner"].Grants, "GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON "+db+".amp_scores")
 	}
 }
 

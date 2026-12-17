@@ -598,7 +598,7 @@ export function EvaluatorDetailsDrawer({
                 </Typography>
                 {isLlmJudge && (
                   <Typography variant="caption" color="text.secondary">
-                    LLM provider is configured at the monitor level.
+                    LLM judges call the organization&apos;s judge connection.
                   </Typography>
                 )}
                 {configSchema.length > 0 ? (

@@ -94,8 +94,9 @@ type Channel struct {
 	retry     func(failures int) time.Duration
 	workRetry func(failures int) time.Duration
 
-	// workers and copies are set before Run.
+	// workers, inline and copies are set before Run.
 	workers map[string]*worker
+	inline  map[string]Handler
 	copies  map[string]CopyHandler
 
 	// copying is set between the first and the last message of a full copy; only serve uses it.
@@ -123,7 +124,7 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 	c := &Channel{
 		url: channelURL, credential: credential, instance: instance, version: version, log: log,
 		dialer:  &websocket.Dialer{TLSClientConfig: tlsConfig, HandshakeTimeout: dialTimeout},
-		workers: map[string]*worker{}, copies: map[string]CopyHandler{}, write: make(chan struct{}, 1),
+		workers: map[string]*worker{}, inline: map[string]Handler{}, copies: map[string]CopyHandler{}, write: make(chan struct{}, 1),
 		changed: make(chan struct{}, 1), handled: map[string]time.Time{},
 	}
 	c.retry, c.workRetry = c.retryWait, workBackoff
@@ -132,8 +133,21 @@ func NewChannel(channelURL, credential, instance, version string, tlsConfig *tls
 
 // Handle sets the handler of a kind of message; each kind's messages are handled one at a time, in order.
 func (c *Channel) Handle(kind string, h Handler) {
-	c.workers[kind] = &worker{kind: kind, handle: h, more: make(chan struct{}, 1)}
+	c.workers[kind] = &worker{handle: h, more: make(chan struct{}, 1)}
 }
+
+// HandleInOrder sets one handler for several kinds of message, which share one worker: they are handled one at a time, in the order they came.
+func (c *Channel) HandleInOrder(h Handler, kinds ...string) {
+	w := &worker{handle: h, more: make(chan struct{}, 1)}
+	for _, kind := range kinds {
+		c.workers[kind] = w
+	}
+}
+
+// HandleNow sets the handler of a kind of message that is handled as it is read, before the next message is passed
+// on, so the messages after it see what it changed. It must be quick; a failure has the channel opened again, for a
+// new full copy.
+func (c *Channel) HandleNow(kind string, h Handler) { c.inline[kind] = h }
 
 // HandleCopy sets the handler of one part of the full copy.
 func (c *Channel) HandleCopy(part string, h CopyHandler) { c.copies[part] = h }
@@ -167,8 +181,12 @@ func (c *Channel) ready() bool {
 
 // Run keeps the channel open until ctx ends, waiting a little longer after each failure in a row.
 func (c *Channel) Run(ctx context.Context) {
+	started := map[*worker]bool{}
 	for _, w := range c.workers {
-		go w.run(ctx, c)
+		if !started[w] {
+			started[w] = true
+			go w.run(ctx, c)
+		}
 	}
 	failures := 0
 	for ctx.Err() == nil {
@@ -327,6 +345,16 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 	if msg.Kind == obsproto.KindCopy {
 		return c.applyCopy(ctx, msg)
 	}
+	if h := c.inline[msg.Kind]; h != nil {
+		if err := h(ctx, msg); err != nil {
+			c.log.Warn("observability-query: handling a message from amp-api failed; opening the channel again", "kind", msg.Kind, "error", err)
+			return false
+		}
+		if msg.ID != "" {
+			_ = c.send(ctx, obsproto.Message{ID: msg.ID, Kind: obsproto.KindConfirm})
+		}
+		return true
+	}
 	w := c.workers[msg.Kind]
 	if w == nil && msg.Kind == obsproto.KindConfirm {
 		return true
@@ -479,7 +507,6 @@ type job struct {
 
 // worker runs one kind's handler on its messages, one at a time, in the order they came.
 type worker struct {
-	kind   string
 	handle Handler
 	more   chan struct{}
 
@@ -532,9 +559,9 @@ func (w *worker) run(ctx context.Context, c *Channel) {
 			j.failures++
 			wait := c.workRetry(j.failures)
 			c.log.Warn("observability-query: handling a message from amp-api failed; trying it again later",
-				"kind", w.kind, "message", j.msg.ID, "attempt", j.failures, "retryIn", wait.String(), "error", err)
+				"kind", j.msg.Kind, "message", j.msg.ID, "attempt", j.failures, "retryIn", wait.String(), "error", err)
 			time.AfterFunc(wait, func() { w.add(j) })
-		case j.msg.ID != "" && w.kind != obsproto.KindConfirm:
+		case j.msg.ID != "" && j.msg.Kind != obsproto.KindConfirm:
 			c.finished(j.msg.ID)
 		}
 	}

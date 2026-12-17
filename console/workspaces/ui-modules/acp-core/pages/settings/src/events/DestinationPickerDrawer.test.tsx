@@ -28,6 +28,7 @@ import {
 const destinations: PickableDestination[] = [
   {
     id: "d1",
+    handle: "platform-alerts",
     name: "Platform alerts",
     kind: "notify",
     service: "slack",
@@ -35,7 +36,7 @@ const destinations: PickableDestination[] = [
     availableTo: "All projects",
     description: "acme.slack.com",
   },
-  { id: "d2", name: "CI hook", kind: "webhook", health: "failing" },
+  { id: "d2", handle: "ci-hook", name: "CI hook", kind: "webhook", health: "failing" },
 ];
 
 const props = (over: Partial<DestinationPickerDrawerProps> = {}): DestinationPickerDrawerProps => ({

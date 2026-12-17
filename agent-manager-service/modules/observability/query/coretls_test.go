@@ -17,16 +17,23 @@
 package query
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +118,87 @@ func TestCoreTLSRefusals(t *testing.T) {
 			if _, err := CoreTLS(url, skip); err == nil {
 				t.Errorf("%s (skip %v): accepted", name, skip)
 			}
+		}
+	}
+}
+
+// newCA makes a CA certificate and its key.
+func newCA(t *testing.T, name string) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca, key
+}
+
+// caFolder is a folder holding ca's PEM file, as OBSERVABILITY_CORE_CA_DIR names one.
+func caFolder(t *testing.T, ca *x509.Certificate) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// The plane's Compose folder adds OBSERVABILITY_CORE_CA_DIR to SSL_CERT_DIR. Go reads that variable once per process
+// and only on Linux, so each check runs in a new copy of the test binary.
+func TestCoreTLSTrustsACAInTheCertFolder(t *testing.T) {
+	if url := os.Getenv("QUERY_CA_TEST_URL"); url != "" {
+		err := reaches(t, client(t, url, false), url)
+		if want := os.Getenv("QUERY_CA_TEST_WANT"); (want == "trusted") != (err == nil) {
+			t.Fatalf("want %s, got %v", want, err)
+		}
+		return
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("Go reads SSL_CERT_DIR only on Linux")
+	}
+	ca, caKey := newCA(t, "test company CA")
+	other, _ := newCA(t, "another CA")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "amp-api"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	for want, dir := range map[string]string{"trusted": caFolder(t, ca), "refused": caFolder(t, other)} {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCoreTLSTrustsACAInTheCertFolder$", "-test.count=1", "-test.v")
+		cmd.Env = append(os.Environ(), "SSL_CERT_DIR=/etc/ssl/certs:"+dir, "QUERY_CA_TEST_URL="+srv.URL, "QUERY_CA_TEST_WANT="+want)
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestCoreTLSTrustsACAInTheCertFolder") {
+			t.Errorf("with the folder of the CA that is %s: %v\n%s", want, err, out)
 		}
 	}
 }

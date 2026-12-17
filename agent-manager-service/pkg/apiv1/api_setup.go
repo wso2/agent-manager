@@ -167,6 +167,17 @@ func (a *SetupAPIService) CreateSpanKeyExecute(r ApiCreateSpanKeyRequest) (*Toke
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 409 {
+			var v ObservabilityErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 429 {
 			var v ObservabilityErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -224,12 +235,16 @@ func (r ApiGetAgentSetupRequest) Execute() (*AgentSetup, *http.Response, error) 
 }
 
 /*
-GetAgentSetup Where agents send traces, and where traces are read
+GetAgentSetup Where agents and gateways send traces, and where traces are read
 
-The OTLP/HTTP endpoint agents send their spans to, with their agent key as
-`Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-observability-query, where traces are read with a sign-in token (`query-url`). Any
-signed-in user of the organization may read it.
+The plane that serves the caller's organization: `own` for a plane the organization
+connected or joined, else `shared` for the plane the install's settings name, else
+`none`. With a plane, the OTLP/HTTP endpoint agents send their spans to, with their
+agent key as `Authorization: Bearer`, the URL of observability-query, where traces are
+read with a sign-in token, and, when known, the OTLP/gRPC address AI gateways send their
+spans to with their gateway key. The shared plane's come from the module's
+`otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` settings. Any signed-in user of
+the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiGetAgentSetupRequest
