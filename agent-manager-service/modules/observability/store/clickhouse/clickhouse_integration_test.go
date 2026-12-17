@@ -28,7 +28,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -127,11 +126,11 @@ type spanRecord struct {
 	SpanKind           string            `json:"SpanKind"`
 	ServiceName        string            `json:"ServiceName"`
 	ResourceAttributes map[string]string `json:"ResourceAttributes"`
-	ScopeName          string            `json:"ScopeName"`
 	SpanAttributes     map[string]string `json:"SpanAttributes"`
 	Duration           int64             `json:"Duration"`
 	StatusCode         string            `json:"StatusCode"`
 	StatusMessage      string            `json:"StatusMessage"`
+	ScopeName          string            `json:"ScopeName,omitempty"`
 }
 
 func records(seeds []storetest.Seed) []spanRecord {
@@ -146,13 +145,7 @@ func records(seeds []storetest.Seed) []spanRecord {
 				Timestamp: d.StartTime.UTC().Format("2006-01-02 15:04:05.000000000"),
 				TraceID:   sd.Trace.TraceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID,
 				SpanName: d.SpanName, SpanKind: d.Kind, ServiceName: sd.Scope.AgentID,
-				ResourceAttributes: res, ScopeName: d.ScopeName, SpanAttributes: map[string]string{}, Duration: d.DurationNs,
-			}
-			if len(d.ResourceAttributes) > 0 {
-				r.ResourceAttributes = maps.Clone(res)
-				for k, v := range d.ResourceAttributes {
-					r.ResourceAttributes[k] = fmt.Sprint(v)
-				}
+				ResourceAttributes: res, SpanAttributes: map[string]string{}, Duration: d.DurationNs,
 			}
 			for k, v := range d.Attributes {
 				r.SpanAttributes[k] = fmt.Sprint(v)
@@ -325,6 +318,31 @@ func TestQueryTracesSummarisesTheWholeTrace(t *testing.T) {
 	}
 	if tr := page.Traces[0]; tr.SpanCount != 2 || tr.RootSpanID != "root" || !tr.StartTime.Equal(root) || !tr.EndTime.Equal(childEnd) {
 		t.Errorf("trace = %+v; want 2 spans from root at %v to %v", tr, root, childEnd)
+	}
+}
+
+// A span an agent sends with the evaluation library's scope name is an
+// ordinary span: the list counts it and the span list holds it.
+func TestASpanOfAnyScopeIsTheAgents(t *testing.T) {
+	e := clickhouseEnv(t)
+	sd := seed("org-a", "agent-1", "trace-a")
+	root := sd.Spans[0].StartTime
+	sd.Spans = append(sd.Spans, store.SpanDetails{
+		SpanID: "judged", ParentSpanID: "root", SpanName: "gen_ai.evaluation.result", StartTime: root.Add(time.Millisecond), DurationNs: int64(time.Millisecond),
+	})
+	rows := records([]storetest.Seed{sd})
+	rows[1].ScopeName = "amp.evaluation"
+	e.insert(t, rows)
+	s := e.readerStore(t)
+	ctx := context.Background()
+
+	page, err := s.QueryTraces(ctx, sd.Scope, store.TraceQuery{StartTime: root.Add(-time.Minute), EndTime: root.Add(time.Minute)})
+	if err != nil || len(page.Traces) != 1 || page.Traces[0].SpanCount != 2 {
+		t.Fatalf("QueryTraces = %+v, %v; want trace-a with both spans", page, err)
+	}
+	spans, err := s.QueryTraceSpans(ctx, sd.Scope, "trace-a", store.SpanQuery{SortOrder: "asc"})
+	if err != nil || len(spans.Spans) != 2 || spans.Spans[1].SpanID != "judged" {
+		t.Errorf("QueryTraceSpans = %+v, %v; want root and judged", spans, err)
 	}
 }
 

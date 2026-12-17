@@ -26,8 +26,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
 const (
@@ -166,9 +164,9 @@ func (r runnerRow) result() (float64, int, bool) {
 
 // check keeps the answer's rows that are the batch's own: an evaluator of the run at its level, a trace of the batch,
 // a span of that trace for a span score, and exactly one of a score from 0 to 1, a skip reason or an error. Text is
-// cut and holds no judge key. Each kept row becomes a score span made at now. It also counts, for each evaluator,
-// the traces that got nothing back.
-func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log *slog.Logger) ([]store.ScoreSpan, batchTally) {
+// cut and holds no judge key. Each kept row becomes a score table row made at now. It also counts, for each
+// evaluator, the traces that got nothing back.
+func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log *slog.Logger) ([]scoreRow, batchTally) {
 	evals := map[string]runEvaluator{}
 	for _, e := range rw.evaluators {
 		evals[e.Name] = e
@@ -182,19 +180,12 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 	type traceKey struct{ evaluator, trace string }
 	seen := map[rowKey]bool{}
 	answered := map[traceKey]bool{}
-	var spans []store.ScoreSpan
-	// span is a score span of ev for tr's span, or for tr itself when spanID is empty.
-	span := func(ev runEvaluator, tr *sentTrace, spanID string) store.ScoreSpan {
-		parent, at := tr.first, tr.spans[tr.first]
-		if spanID != "" {
-			parent, at = spanID, tr.spans[spanID]
-		}
-		return store.ScoreSpan{
-			Score: store.Score{
-				MonitorID: rw.run.MonitorID, RunID: rw.run.ID, Evaluator: ev.Name, Level: ev.Level, TraceID: tr.id, SpanID: spanID,
-				At: at, ScoredAt: now,
-			},
-			ID: newSpanID(), ParentSpanID: parent,
+	var rows []scoreRow
+	// row is a score of ev for tr's span, or for tr itself when spanID is empty.
+	row := func(ev runEvaluator, tr *sentTrace, spanID string) scoreRow {
+		return scoreRow{
+			OrgID: rw.scope.OrgID, ProjectID: rw.scope.ProjectID, AgentID: rw.scope.AgentID, MonitorID: rw.run.MonitorID,
+			RunID: rw.run.ID, Evaluator: ev.Name, Level: ev.Level, TraceID: tr.id, SpanID: spanID, TraceStart: tr.start, ScoredAt: now,
 		}
 	}
 	for _, raw := range ans.Scores {
@@ -210,10 +201,10 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		case !known || r.Level != ev.Level || !inBatch || !ok:
 			b.dropped++
 			continue
-		case ev.Level == store.LevelTrace && r.SpanID != "":
+		case ev.Level == levelTrace && r.SpanID != "":
 			b.dropped++
 			continue
-		case ev.Level != store.LevelTrace && r.SpanID == "":
+		case ev.Level != levelTrace && r.SpanID == "":
 			// A span evaluator's error for the whole trace has no span to keep it under.
 			if kind != resultError {
 				b.dropped++
@@ -222,7 +213,7 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 			b.count(ev.Name, "", tr).failed++
 			answered[traceKey{ev.Name, tr.id}] = true
 			continue
-		case ev.Level != store.LevelTrace && tr.spans[r.SpanID].IsZero():
+		case ev.Level != levelTrace && !tr.spans[r.SpanID]:
 			b.dropped++
 			continue
 		case seen[rowKey{ev.Name, tr.id, r.SpanID}]:
@@ -231,14 +222,15 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		}
 		seen[rowKey{ev.Name, tr.id, r.SpanID}] = true
 		answered[traceKey{ev.Name, tr.id}] = true
-		sc := span(ev, tr, r.SpanID)
-		if ev.Level != store.LevelTrace {
+		sc := row(ev, tr, r.SpanID)
+		if ev.Level != levelTrace {
 			sc.SpanLabel = cleanText(r.SpanLabel, rw.key, maxSpanLabel)
 		}
 		c := b.count(ev.Name, sc.SpanLabel, tr)
 		switch kind {
 		case resultScore:
-			sc.Value = &value
+			ppm := toPPM(value)
+			sc.ScorePPM = &ppm
 			sc.Explanation = cleanText(r.Explanation, rw.key, maxScoreText)
 			c.scored++
 			c.sum += value
@@ -249,7 +241,7 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 			sc.SkipReason = "error: " + cmpText(cleanText(*r.Error, rw.key, maxScoreText), "failed")
 			c.failed++
 		}
-		spans = append(spans, sc)
+		rows = append(rows, sc)
 	}
 	failedWhole := map[string]string{}
 	for _, raw := range ans.Errors {
@@ -272,18 +264,18 @@ func check(rw *runWork, group []sentTrace, ans *runnerAnswer, now time.Time, log
 		text, whole := failedWhole[ev.Name]
 		for i := range group {
 			tr := &group[i]
-			if answered[traceKey{ev.Name, tr.id}] || (ev.Level != store.LevelTrace && !whole) {
+			if answered[traceKey{ev.Name, tr.id}] || (ev.Level != levelTrace && !whole) {
 				continue
 			}
 			b.count(ev.Name, "", tr).failed++
-			if whole && ev.Level == store.LevelTrace {
-				sc := span(ev, tr, "")
+			if whole && ev.Level == levelTrace {
+				sc := row(ev, tr, "")
 				sc.SkipReason = "error: " + text
-				spans = append(spans, sc)
+				rows = append(rows, sc)
 			}
 		}
 	}
-	return spans, b
+	return rows, b
 }
 
 // cleanText is runner text as kept: valid UTF-8, no judge key, at most limit characters with a note of how many were cut.

@@ -75,7 +75,7 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	traces.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
 	traces.Add(store.Scope{OrgID: "org-b", AgentID: "x"}, store.Trace{TraceID: "ty"}, store.SpanDetails{SpanID: "s"})
 	log, logs := jsonLog()
-	d := NewDeleter(cleaner, log)
+	d := NewDeleter(cleaner, planeDB(t), log)
 	ctx := context.Background()
 	if err := d.AgentDeleted(ctx, agentDeleted("m1", "org-a", "x")); err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestDeleterOverTheChannel(t *testing.T) {
 	f, c, _ := newFakeAmp(t)
 	cleaner := &failingCleaner{Store: memory.New(), fail: "y", failures: 2}
 	cleaner.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
-	c.Handle(obsproto.KindAgentDeleted, NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
+	c.Handle(obsproto.KindAgentDeleted, NewDeleter(cleaner, planeDB(t), slog.New(slog.DiscardHandler)).AgentDeleted)
 	run(t, c)
 	ws := f.accepted(t)
 	confirmed := map[string]int{}

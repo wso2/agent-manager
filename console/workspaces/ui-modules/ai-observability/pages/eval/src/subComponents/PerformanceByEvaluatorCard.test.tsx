@@ -117,6 +117,7 @@ describe("PerformanceByEvaluatorCard", () => {
 
   it.each([
     ["trace", true],
+    ["minute", true],
     ["hour", true],
     ["day", false],
     ["week", false],

@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	// deleteTimeout bounds one agent's span delete.
+	// deleteTimeout bounds one agent's score and span delete.
 	deleteTimeout = time.Minute
 	// reportInterval is how often the reporter reports the store's health.
 	reportInterval = 30 * time.Second
@@ -46,18 +46,21 @@ const (
 	storeCheckTimeout = 4 * time.Second
 )
 
-// Deleter deletes the spans of the deleted agents amp-api names on the channel, as the cleaner login.
+// Deleter deletes the scores and spans of the deleted agents amp-api names on the channel: the scores from the plane's
+// database, the spans as the cleaner login.
 type Deleter struct {
 	cleaner store.Cleaner
+	db      *gorm.DB
 	log     *slog.Logger
 }
 
-// NewDeleter deletes through cleaner.
-func NewDeleter(cleaner store.Cleaner, log *slog.Logger) *Deleter {
-	return &Deleter{cleaner: cleaner, log: log}
+// NewDeleter deletes scores from db and spans through cleaner.
+func NewDeleter(cleaner store.Cleaner, db *gorm.DB, log *slog.Logger) *Deleter {
+	return &Deleter{cleaner: cleaner, db: db, log: log}
 }
 
-// AgentDeleted handles an agent.deleted message: it deletes the agent's spans, and fails so the delete is tried again.
+// AgentDeleted handles an agent.deleted message: it deletes the agent's scores, then its spans, and fails so the
+// delete is tried again; a second delete finds nothing and succeeds.
 func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error {
 	var agent obsproto.AgentDeleted
 	if err := json.Unmarshal(msg.Body, &agent); err != nil || agent.OrgID == "" || agent.AgentID == "" {
@@ -66,10 +69,13 @@ func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error 
 	}
 	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
 	defer cancel()
+	if err := deleteAgentScores(ctx, d.db, agent.OrgID, agent.AgentID); err != nil {
+		return fmt.Errorf("deleting the scores of agent %s in organization %s: %w", agent.AgentID, agent.OrgID, err)
+	}
 	if err := d.cleaner.DeleteAgent(ctx, agent.OrgID, agent.AgentID); err != nil {
 		return fmt.Errorf("deleting the spans of agent %s in organization %s: %w", agent.AgentID, agent.OrgID, err)
 	}
-	d.log.Info("observability-query: deleted an agent's spans", "message", msg.ID, "org", agent.OrgID, "agent", agent.AgentID)
+	d.log.Info("observability-query: deleted an agent's scores and spans", "message", msg.ID, "org", agent.OrgID, "agent", agent.AgentID)
 	return nil
 }
 

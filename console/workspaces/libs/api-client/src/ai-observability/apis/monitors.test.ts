@@ -139,6 +139,17 @@ describe("monitor score calls to observability-query", () => {
     expect(vi.mocked(queryGET).mock.lastCall?.[1]).not.toHaveProperty("granularity");
   });
 
+  it("give the time series by minute as the server sends it", async () => {
+    const series = {
+      monitorId: "m-1",
+      granularity: "minute",
+      timeRange: { start: WINDOW.startTime, end: WINDOW.endTime },
+      evaluators: [{ evaluatorName: "Tone", points: [{ timestamp: "2026-12-01T10:05:00Z", count: 20, skippedCount: 2, aggregations: { mean: 0.5 } }] }],
+    };
+    vi.mocked(queryGET).mockResolvedValue(ok(series));
+    await expect(getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone"] }, reader)).resolves.toEqual(series);
+  });
+
   it("read the time series unfiltered when a name has a comma, which the server would split", async () => {
     await getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone, formal", "Help"] }, reader);
     expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/scores/timeseries", WINDOW, reader);

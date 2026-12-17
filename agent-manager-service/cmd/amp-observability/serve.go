@@ -46,9 +46,6 @@ const defaultListen = ":8080"
 // defaultRunnerListen is the runner port's address unless configured.
 const defaultRunnerListen = ":8081"
 
-// defaultCollectorURL is the OTel collector's agent port unless configured: its service name in Compose.
-const defaultCollectorURL = "http://otel-collector:4318"
-
 // fileLoginIssuer and fileLoginAudience are in the tokens amp-api gives users
 // who sign in with file login.
 const (
@@ -103,6 +100,13 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	var cleaner store.Cleaner
 	if b.Cleaner != nil {
 		if cleaner, err = b.Cleaner(config); err != nil {
+			return err
+		}
+	}
+	// Scores are kept as long as the store keeps their traces.
+	var retention time.Duration
+	if b.Retention != nil {
+		if retention, err = b.Retention(config); err != nil {
 			return err
 		}
 	}
@@ -169,16 +173,12 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	sink, err := query.NewCollectorSink(cmp.Or(config("query.collector-url"), defaultCollectorURL), signer)
-	if err != nil {
-		return fmt.Errorf("observability: %s %w", backends.EnvName("query.collector-url"), err)
-	}
 	batch, err := batchSettings(config)
 	if err != nil {
 		return err
 	}
 	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
-	worker, err := query.NewRunWorker(db, settings, traces, sink, runners, runReports.Send, channel.Off, batch, log)
+	worker, err := query.NewRunWorker(db, settings, traces, runners, runReports.Send, channel.Off, batch, log)
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
@@ -206,7 +206,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	// amp-api shows an open channel as connected, so it opens once reads get in.
 	if cleaner != nil {
-		deleter := query.NewDeleter(cleaner, log)
+		deleter := query.NewDeleter(cleaner, db, log)
 		channel.Handle(obsproto.KindAgentDeleted, func(ctx context.Context, msg obsproto.Message) error {
 			if err := settings.AgentDeleted(ctx, msg); err != nil {
 				return err
@@ -221,7 +221,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
 	go channel.Run(ctx)
-	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
+	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).ExpireScores(retention).Run(ctx) })
 	scheduling.Go(func() { runReports.Run(ctx) })
 	scheduling.Go(func() { worker.Run(ctx) })
 	go runners.Sweep(ctx)

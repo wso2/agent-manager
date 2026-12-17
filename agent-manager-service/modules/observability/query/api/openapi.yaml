@@ -12,15 +12,17 @@ info:
     monitor's schedule and keeps them in its own database. Monitors themselves are
     created and changed in Agent Manager.
 
-    A run scores traces, and each score is stored as a span of the scored trace, a score
-    span, which no trace route counts, lists or reads. The routes that show single scores
-    read score spans: when a trace or span was scored more than once by a monitor's
-    evaluator, they show the score made last. The routes that show sums, a monitor's
-    summary, chart by time and breakdown, read the totals each run keeps per evaluator,
-    span label and hour of trace starts; of the runs over one window only the newest that
+    A run scores traces, and observability-query keeps each score in its own database, one
+    row per monitor, evaluator, trace and span; the trace store holds no score. When a
+    trace or span was scored more than once by a monitor's evaluator, the row holds the
+    score made last. The routes that show single scores, the score filter and the chart by
+    trace or minute read those rows. The routes that show sums, a monitor's summary, chart
+    by hour, day or week and breakdown, read the totals each run keeps per evaluator, span
+    label and hour of trace starts; of the runs over one window only the newest that
     succeeded counts, so a rerun replaces the run it repeats. A score is shown only while
-    its monitor exists. Reading scores needs the permission to read scores
-    (`amp:observability:score:read`) besides the one to read traces.
+    its monitor exists, and is deleted when its trace is older than the traces' retention.
+    Reading scores needs the permission to read scores (`amp:observability:score:read`)
+    besides the one to read traces.
 
     Every route needs a user token, the one a user gets by signing in, sent as
     `Authorization: Bearer`, with the permission the route names. The organization comes
@@ -49,6 +51,10 @@ paths:
         trace ID. Set filters combine with AND. To read the next page, send the previous
         page's `pagination.nextCursor` as `cursor` with the same project, agent,
         window, sort and filters. Every trace has its models, tools, failed tools and MCP servers.
+        With a score filter, the matching trace IDs are read from the stored scores first, at
+        most 5000 a request, then those traces from the trace store: a page may then hold
+        fewer traces than `limit`, even none, and still have a `nextCursor`, and it has no
+        `total`.
       operationId: listTraces
       parameters:
         - $ref: "#/components/parameters/projectId"
@@ -103,7 +109,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -166,7 +172,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -210,7 +216,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -403,7 +409,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -453,7 +459,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -492,7 +498,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -502,14 +508,16 @@ paths:
       summary: A monitor's scores over time
       description: |
         Each evaluator's scores of the traces that start in the window. At `trace`
-        granularity a point is one trace, read from its score spans, at the start of the
-        first span the evaluator scored in it. At `hour`, `day` or `week` (weeks start on
+        granularity a point is one trace, at its start; at `minute` it is the traces that
+        start in that minute. Both are read from the stored scores: `count` is the scores,
+        `skippedCount` those with no value. At `hour`, `day` or `week` (weeks start on
         Monday, in UTC) a point is the traces that start then, read from the run totals:
         `count` is every trace or span the evaluator was given, `skippedCount` those it
         skipped or failed on. Without `granularity`, a point is one trace while the window
-        has from 1 to 50 such points; else a point is an hour up to a 7-day window, a day up
-        to 28 days, else a week. At most 10000 points are sent; `truncated` says when more
-        were left out.
+        has from 1 to 50 such points; else a point is a minute up to a 3-hour window, an
+        hour up to 7 days, a day up to 28 days, else a week. A window of up to 3 hours with
+        no stored score left, as after its traces expired, is shown by hour. At most 10000
+        points are sent; `truncated` says when more were left out.
       operationId: getMonitorScoresTimeSeries
       parameters:
         - $ref: "#/components/parameters/monitorId"
@@ -523,7 +531,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [trace, hour, day, week]
+            enum: [trace, minute, hour, day, week]
       responses:
         "200":
           description: Each evaluator's points
@@ -542,7 +550,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -586,7 +594,7 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
         "501":
-          $ref: "#/components/responses/NoScores"
+          $ref: "#/components/responses/NoScoreDatabase"
         "503":
           $ref: "#/components/responses/Unavailable"
 
@@ -861,8 +869,8 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
-    NoScores:
-      description: The trace store reads no scores
+    NoScoreDatabase:
+      description: This observability-query has no database to keep scores in
       content:
         application/json:
           schema:
@@ -1642,7 +1650,7 @@ components:
           type: string
         granularity:
           type: string
-          enum: [trace, hour, day, week]
+          enum: [trace, minute, hour, day, week]
         timeRange:
           $ref: "#/components/schemas/TimeRange"
         evaluators:
@@ -1663,7 +1671,7 @@ components:
                     timestamp:
                       type: string
                       format: date-time
-                      description: The start of the first span scored in the trace, or of the hour, day or week
+                      description: The trace's start, or the start of the minute, hour, day or week
                     traceId:
                       type: string
                       description: The trace's, at `trace` granularity only

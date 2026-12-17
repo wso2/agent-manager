@@ -19,6 +19,9 @@ package query
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -43,15 +46,73 @@ const (
 	// maxEvaluatorFilters caps the evaluator names a score query takes, each at most maxEvaluatorName characters.
 	maxEvaluatorFilters = 50
 	maxEvaluatorName    = 128
+	// minuteWindow is the longest window whose points are per minute when no granularity is asked for.
+	minuteWindow = 3 * time.Hour
+	// scoreFilterChunk is how many trace IDs a score-filtered list reads from the score table at a time, and
+	// maxScoreFilterChunks how many chunks one page reads at most.
+	scoreFilterChunk     = 500
+	maxScoreFilterChunks = 10
+	// maxScoreCursorLen is longer than any cursor encodeScoreCursor makes.
+	maxScoreCursorLen = 1024
 )
 
-// A series' granularities: one point per trace, read from score spans, or per hour, day or week, read from run totals.
+// A series' granularities: one point per trace or per minute, read from the score table, or per hour, day or week,
+// read from run totals.
 const (
-	granularityTrace = "trace"
-	granularityHour  = "hour"
-	granularityDay   = "day"
-	granularityWeek  = "week"
+	granularityTrace  = "trace"
+	granularityMinute = "minute"
+	granularityHour   = "hour"
+	granularityDay    = "day"
+	granularityWeek   = "week"
 )
+
+// Score filter levels: which scores a trace list's score bounds apply to.
+const (
+	scoreLevelTrace = "trace"
+	scoreLevelSpan  = "span"
+)
+
+// scoreFilter keeps only the traces with a score that meets it, of a monitor that exists. The table holds only each
+// key's newest score, so a replaced score never matches; nor does a skipped one.
+type scoreFilter struct {
+	// min and max bound the score, each from 0 to 1 and either open.
+	min, max *float64
+	// evaluator applies the bounds to that evaluator only; empty means any evaluator.
+	evaluator string
+	// level is scoreLevelTrace (the trace's own scores) or scoreLevelSpan (any span's).
+	level string
+}
+
+// cursorTag starts the cursor of a list f filters; it names f, so the cursor serves no list with another score filter.
+func (f scoreFilter) cursorTag() string {
+	b, _ := json.Marshal([]any{f.min, f.max, f.evaluator, f.level})
+	sum := sha256.Sum256(b)
+	return "score-" + base64.RawURLEncoding.EncodeToString(sum[:9])
+}
+
+// scoreCursorKey is the last score of a run's score page, sorted by evaluator, trace and span.
+type scoreCursorKey struct {
+	Evaluator string `json:"e"`
+	TraceID   string `json:"t"`
+	SpanID    string `json:"s"`
+}
+
+// encodeScoreCursor is the place of r, a page's last score, as an opaque cursor; the read filters by Scope and run,
+// so it is only a position.
+func encodeScoreCursor(r scoreRow) string {
+	b, _ := json.Marshal(scoreCursorKey{Evaluator: r.Evaluator, TraceID: r.TraceID, SpanID: r.SpanID})
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// decodeScoreCursor reads a cursor encodeScoreCursor made; any other is store.ErrInvalidCursor.
+func decodeScoreCursor(raw string) (*scoreCursorKey, error) {
+	var k scoreCursorKey
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if len(raw) > maxScoreCursorLen || err != nil || json.Unmarshal(b, &k) != nil || k.TraceID == "" {
+		return nil, store.ErrInvalidCursor
+	}
+	return &k, nil
+}
 
 // ScoreValue is one evaluator's result: a score from 0 to 1 with its explanation, or a skip reason.
 type ScoreValue struct {
@@ -200,8 +261,8 @@ func (h handlers) mayReadScores(r *http.Request) error {
 	if !mayReadScores(r.Context()) {
 		return &statusError{status: http.StatusForbidden, msg: "the permission to " + readScores.allows + " is required"}
 	}
-	if h.scores == nil || h.db == nil {
-		return &statusError{status: http.StatusNotImplemented, msg: "this trace store reads no scores"}
+	if h.db == nil {
+		return &statusError{status: http.StatusNotImplemented, msg: "this server keeps no scores"}
 	}
 	return nil
 }
@@ -280,15 +341,15 @@ func (h handlers) traceScores(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, resp)
 }
 
-// storedScores are the scores of traceIDs, listed in the window from from to to, that the monitors that exist gave.
-func (h handlers) storedScores(r *http.Request, traceIDs []string, from, to time.Time) ([]store.Score, error) {
+// storedScores are the scores the monitors that exist gave traceIDs, listed in the window from from to to: their
+// traces started from a minute before it to a day after it, as their spans are read.
+func (h handlers) storedScores(r *http.Request, traceIDs []string, from, to time.Time) ([]scoreRow, error) {
 	monitors, err := h.monitorIDs(r)
 	if err != nil {
 		return nil, err
 	}
-	return h.scores.TraceScores(r.Context(), scopeFrom(r.Context()), store.TraceScoreQuery{
-		TraceIDs: traceIDs, MonitorIDs: monitors, StartTime: from, EndTime: to,
-	})
+	from, to = store.TraceBounds(from, to)
+	return traceScoreRows(r.Context(), h.db, scopeFrom(r.Context()), monitors, traceIDs, from, to)
 }
 
 // scoresOfTrace is one trace's scores in the request's scope, by monitor.
@@ -325,64 +386,48 @@ func (h handlers) scoresOfTrace(r *http.Request, traceID string, from, to time.T
 }
 
 // scoreValue is a stored score as the routes show it.
-func scoreValue(sc store.Score) ScoreValue {
+func scoreValue(sc scoreRow) ScoreValue {
 	return ScoreValue{
-		EvaluatorName: sc.Evaluator, Level: sc.Level, Score: sc.Value, Explanation: sc.Explanation,
+		EvaluatorName: sc.Evaluator, Level: sc.Level, Score: sc.value(), Explanation: sc.Explanation,
 		SkipReason: sc.SkipReason, RunID: sc.RunID, CreatedAt: formatTime(sc.ScoredAt),
 	}
 }
 
 // traceSummaries are the listed traces' scores, each evaluator's over a trace and its spans.
 func (h handlers) traceSummaries(r *http.Request, traceIDs []string, win window) (map[string]*TraceScoreSummary, error) {
-	rows, err := h.storedScores(r, traceIDs, win.start, win.end)
+	monitors, err := h.monitorIDs(r)
 	if err != nil {
 		return nil, err
 	}
-	type total struct {
-		sum            float64
-		count, skipped int
+	from, to := store.TraceBounds(win.start, win.end)
+	rows, err := traceTotalRows(r.Context(), h.db, scopeFrom(r.Context()), monitors, traceIDs, from, to)
+	if err != nil {
+		return nil, err
 	}
 	out := make(map[string]*TraceScoreSummary, len(traceIDs))
 	for _, id := range traceIDs {
 		out[id] = &TraceScoreSummary{Evaluators: []TraceEvaluation{}}
 	}
-	sums := map[string]*total{}
-	evals := map[[3]string]*total{}
-	for _, sc := range rows {
-		s, ok := out[sc.TraceID]
+	sums := map[string]*traceTotal{}
+	for _, t := range rows {
+		s, ok := out[t.TraceID]
 		if !ok {
 			continue
 		}
-		key := [3]string{sc.TraceID, sc.MonitorID, sc.Evaluator}
-		e, ok := evals[key]
-		if !ok {
-			e = &total{}
-			evals[key] = e
-			s.Evaluators = append(s.Evaluators, TraceEvaluation{MonitorID: sc.MonitorID, EvaluatorName: sc.Evaluator, Level: sc.Level})
+		s.Evaluators = append(s.Evaluators, TraceEvaluation{
+			MonitorID: t.MonitorID, EvaluatorName: t.Evaluator, Level: t.Level, Count: int(t.Total), SkippedCount: int(t.Skipped),
+			Mean: mean(float64(t.SumPPM)/1e6, int(t.Total-t.Skipped)),
+		})
+		all := sums[t.TraceID]
+		if all == nil {
+			all = &traceTotal{}
+			sums[t.TraceID] = all
 		}
-		t := sums[sc.TraceID]
-		if t == nil {
-			t = &total{}
-			sums[sc.TraceID] = t
-		}
-		for _, x := range []*total{e, t} {
-			x.count++
-			if sc.Value == nil {
-				x.skipped++
-			} else {
-				x.sum += *sc.Value
-			}
-		}
+		all.Total, all.Skipped, all.SumPPM = all.Total+t.Total, all.Skipped+t.Skipped, all.SumPPM+t.SumPPM
 	}
-	for id, s := range out {
-		for i := range s.Evaluators {
-			ev := &s.Evaluators[i]
-			e := evals[[3]string{id, ev.MonitorID, ev.EvaluatorName}]
-			ev.Count, ev.SkippedCount, ev.Mean = e.count, e.skipped, mean(e.sum, e.count-e.skipped)
-		}
-		if t := sums[id]; t != nil {
-			s.Count, s.SkippedCount, s.Mean = t.count, t.skipped, mean(t.sum, t.count-t.skipped)
-		}
+	for id, all := range sums {
+		s := out[id]
+		s.Count, s.SkippedCount, s.Mean = int(all.Total), int(all.Skipped), mean(float64(all.SumPPM)/1e6, int(all.Total-all.Skipped))
 	}
 	return out, nil
 }
@@ -430,54 +475,29 @@ func (h handlers) runScores(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, notFound("run"))
 		return
 	}
-	sc := scopeFrom(r.Context())
-	page, err := h.scores.RunScores(r.Context(), sc, store.RunScoreQuery{
-		MonitorID: mon.ID, RunID: runID, StartTime: runs[0].TraceStart, EndTime: runs[0].TraceEnd, Limit: limit, Cursor: query.Get("cursor"),
-	})
+	var after *scoreCursorKey
+	if raw := query.Get("cursor"); raw != "" {
+		if after, err = decodeScoreCursor(raw); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
+	rows, err := runScoreRows(r.Context(), h.db, scopeFrom(r.Context()), mon.ID, runID, after, limit+1)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	starts := h.traceStarts(r.Context(), sc, page.Scores, runs[0].TraceStart, runs[0].TraceEnd)
-	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, Scores: []RunScore{}, Pagination: ScorePagination{Limit: limit, NextCursor: page.NextCursor}}
-	for _, s := range page.Scores {
-		start, ok := starts[s.TraceID]
-		if !ok {
-			start = s.At
-		}
+	resp := RunScoresResponse{MonitorID: mon.ID, RunID: runID, Scores: []RunScore{}, Pagination: ScorePagination{Limit: limit}}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		resp.Pagination.NextCursor = encodeScoreCursor(rows[limit-1])
+	}
+	for _, s := range rows {
 		resp.Scores = append(resp.Scores, RunScore{
-			ScoreValue: scoreValue(s), TraceID: s.TraceID, SpanID: s.SpanID, SpanLabel: s.SpanLabel, TraceStartTime: formatTime(start),
+			ScoreValue: scoreValue(s), TraceID: s.TraceID, SpanID: s.SpanID, SpanLabel: s.SpanLabel, TraceStartTime: formatTime(s.TraceStart),
 		})
 	}
 	h.ok(w, r, resp)
-}
-
-// traceStarts is when each scored trace's first span starts, read as a list over the window reads its spans; a
-// trace that can't be read is left out.
-func (h handlers) traceStarts(ctx context.Context, sc store.Scope, scores []store.Score, from, to time.Time) map[string]time.Time {
-	var ids []string
-	seen := map[string]bool{}
-	for _, s := range scores {
-		if !seen[s.TraceID] {
-			seen[s.TraceID] = true
-			ids = append(ids, s.TraceID)
-		}
-	}
-	starts := map[string]time.Time{}
-	for batch := range slices.Chunk(ids, exportBatch) {
-		pages, err := h.traces.QuerySpansByTrace(ctx, sc, batch, store.SpanQuery{StartTime: from, EndTime: to, Limit: 1, SortOrder: "asc"})
-		if err != nil {
-			h.log.WarnContext(ctx, "observability-query: the starts of scored traces could not be read",
-				"org", sc.OrgID, "agent", sc.AgentID, "traces", len(batch), "error", err)
-			continue
-		}
-		for id, page := range pages {
-			if len(page.Spans) > 0 {
-				starts[id] = page.Spans[0].StartTime
-			}
-		}
-	}
-	return starts
 }
 
 // monitorScoreQuery is a monitor's score query: the monitor, the required window, and the evaluator and level filters.
@@ -531,7 +551,7 @@ func (h handlers) monitorQuery(r *http.Request) (monitorScoreQuery, error) {
 		}
 	}
 	switch q.level = q.values.Get("level"); q.level {
-	case "", store.LevelTrace, store.LevelAgent, store.LevelLLM:
+	case "", levelTrace, levelAgent, levelLLM:
 	default:
 		return q, badRequest("level must be 'trace', 'agent' or 'llm'")
 	}
@@ -637,6 +657,8 @@ func (h handlers) monitorSummary(w http.ResponseWriter, r *http.Request) {
 // seriesGranularity is the bucket for a window with more scored traces than rawSeriesPoints.
 func seriesGranularity(d time.Duration) string {
 	switch {
+	case d <= minuteWindow:
+		return granularityMinute
 	case d <= 7*24*time.Hour:
 		return granularityHour
 	case d <= 28*24*time.Hour:
@@ -664,22 +686,29 @@ type seriesPoint struct {
 	point     SeriesPoint
 }
 
-// tracePoints are the query's monitor's scores per trace and evaluator, from score spans; at most limit points.
+// tracePoints are the query's monitor's scores per trace and evaluator, from the score table; at most limit points.
 func (h handlers) tracePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, limit int) ([]seriesPoint, error) {
-	points, err := h.scores.TraceSeries(ctx, sc, store.MonitorScoreQuery{
-		MonitorID: q.mon.ID, StartTime: q.from, EndTime: q.to, Evaluators: q.evaluators, Level: q.level,
-	}, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]seriesPoint, len(points))
-	for i, p := range points {
+	rows, err := tracePointRows(ctx, h.db, sc, q, limit)
+	return tablePoints(rows), err
+}
+
+// minutePoints are the query's monitor's scores per evaluator and minute, from the score table; at most limit points.
+func (h handlers) minutePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, limit int) ([]seriesPoint, error) {
+	rows, err := minutePointRows(ctx, h.db, sc, q, limit)
+	return tablePoints(rows), err
+}
+
+// tablePoints are chart points read from the score table as the route shows them.
+func tablePoints(rows []pointRow) []seriesPoint {
+	out := make([]seriesPoint, len(rows))
+	for i, p := range rows {
+		scored := int(p.Total - p.Skipped)
 		out[i] = seriesPoint{p.Evaluator, SeriesPoint{
-			Timestamp: formatTime(p.At), TraceID: p.TraceID, Count: p.Count, SkippedCount: p.Skipped,
-			Aggregations: aggregations(mean(p.Sum, p.Count-p.Skipped)),
+			Timestamp: formatTime(p.At), TraceID: p.TraceID, Count: int(p.Total), SkippedCount: int(p.Skipped),
+			Aggregations: aggregations(mean(float64(p.SumPPM)/1e6, scored)),
 		}}
 	}
-	return out, nil
+	return out
 }
 
 // bucketPoints are the query's monitor's scores per evaluator and hour, day or week, from run totals.
@@ -713,8 +742,18 @@ func (h handlers) bucketPoints(ctx context.Context, q monitorScoreQuery, granula
 	return out, nil
 }
 
+// timePoints are the query's monitor's scores per evaluator and minute, from the score table, or per hour, day or
+// week, from run totals.
+func (h handlers) timePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, granularity string) ([]seriesPoint, error) {
+	if granularity == granularityMinute {
+		return h.minutePoints(ctx, sc, q, maxSeriesPoints+1)
+	}
+	return h.bucketPoints(ctx, q, granularity)
+}
+
 // monitorSeries serves GET /monitors/{monitorId}/scores/timeseries: each evaluator's scores by trace while the
-// window has few scored traces, else by hour, day or week, or at the granularity asked for.
+// window has few scored traces, else by minute up to 3 hours, by hour, day or week beyond, or at the granularity
+// asked for.
 func (h handlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	q, err := h.monitorQuery(r)
 	if err != nil {
@@ -726,18 +765,21 @@ func (h handlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	granularity := q.values.Get("granularity")
 	switch granularity {
 	case "":
-		// Score spans expire with their traces, and run totals don't: a window with no score span left is shown by time.
 		granularity = granularityTrace
 		if points, err = h.tracePoints(ctx, sc, q, rawSeriesPoints+1); err == nil && (len(points) == 0 || len(points) > rawSeriesPoints) {
 			granularity = seriesGranularity(q.to.Sub(q.from))
-			points, err = h.bucketPoints(ctx, q, granularity)
+			// Scores expire with their traces, and run totals don't: a window with no score left is shown from the totals.
+			if granularity == granularityMinute && len(points) == 0 {
+				granularity = granularityHour
+			}
+			points, err = h.timePoints(ctx, sc, q, granularity)
 		}
 	case granularityTrace:
 		points, err = h.tracePoints(ctx, sc, q, maxSeriesPoints+1)
-	case granularityHour, granularityDay, granularityWeek:
-		points, err = h.bucketPoints(ctx, q, granularity)
+	case granularityMinute, granularityHour, granularityDay, granularityWeek:
+		points, err = h.timePoints(ctx, sc, q, granularity)
 	default:
-		err = badRequest("granularity must be 'trace', 'hour', 'day' or 'week'")
+		err = badRequest("granularity must be 'trace', 'minute', 'hour', 'day' or 'week'")
 	}
 	if err != nil {
 		h.fail(w, r, err)
@@ -774,7 +816,7 @@ func (h handlers) monitorBreakdown(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	if q.level != store.LevelAgent && q.level != store.LevelLLM {
+	if q.level != levelAgent && q.level != levelLLM {
 		h.fail(w, r, badRequest("level must be 'agent' or 'llm'"))
 		return
 	}

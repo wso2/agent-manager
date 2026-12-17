@@ -57,7 +57,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"query.listen":                    ":8080",
 		"query.runner-listen":             ":8081",
 		"query.runner-token-file":         "/amp/query/runner-token",
-		"query.collector-url":             "http://otel-collector:4318",
+		"clickhouse.ttl-days":             "30",
 		"query.runner-batch-traces":       "20",
 		"query.runner-batch-mb":           "8",
 		"query.signing-key-file":          "/amp/signing/signing-key.pem",

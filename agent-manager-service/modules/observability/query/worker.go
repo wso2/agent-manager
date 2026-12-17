@@ -18,10 +18,8 @@ package query
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,7 +67,7 @@ const (
 var (
 	errLeaseLost   = errors.New("the run's lease was lost")
 	errTraceStore  = errors.New("the trace store could not be read")
-	errScoreSink   = errors.New("the collector did not accept the run's score spans")
+	errScoreSave   = errors.New("the observability plane's database did not save the run's scores")
 	errRunDeadline = errors.New("the run reached its deadline")
 	errModuleOff   = errors.New("amp-api refuses this plane")
 )
@@ -88,14 +86,13 @@ type WorkerSettings struct {
 }
 
 // RunWorker scores the waiting runs: it reads a run's traces, keeps batches of them ready for the runners that ask,
-// checks each answer, sends the scores as score spans and saves the run's totals when it ends. It takes a run only
+// checks each answer, saves its scores in the score table and the run's totals when it ends. It takes a run only
 // while a runner waits for work, and needs no amp-api.
 type RunWorker struct {
 	db       *gorm.DB
 	queue    runQueue
 	settings *Settings
 	traces   store.TraceStore
-	sink     ScoreSink
 	runners  *Runners
 	// report sends amp-api the reports of ended runs.
 	report func(context.Context) error
@@ -106,24 +103,24 @@ type RunWorker struct {
 	now func() time.Time
 	// starting counts the runs taken that have no batch ready yet.
 	starting atomic.Int32
-	// idle, keepEvery and sendWaits are settable in tests.
+	// idle, keepEvery and saveWaits are settable in tests.
 	idle      time.Duration
 	keepEvery time.Duration
-	// sendWaits are the waits before a batch's score spans are sent again; after the last the run fails.
-	sendWaits []time.Duration
+	// saveWaits are the waits before a batch's scores are saved again; after the last the run fails.
+	saveWaits []time.Duration
 }
 
-// NewRunWorker scores the runs in db for the runners that ask at runners, sending score spans to sink.
-func NewRunWorker(db *gorm.DB, settings *Settings, traces store.TraceStore, sink ScoreSink, runners *Runners,
+// NewRunWorker scores the runs in db for the runners that ask at runners, and saves their scores in db.
+func NewRunWorker(db *gorm.DB, settings *Settings, traces store.TraceStore, runners *Runners,
 	report func(context.Context) error, off func() bool, cfg WorkerSettings, log *slog.Logger,
 ) (*RunWorker, error) {
 	if cfg.BatchTraces < 1 || cfg.BatchBytes < 1<<10 {
 		return nil, errors.New("a batch needs at least 1 trace and 1 KiB")
 	}
 	return &RunWorker{
-		db: db, queue: runQueue{db: db, now: dbx.Now}, settings: settings, traces: traces, sink: sink, runners: runners,
+		db: db, queue: runQueue{db: db, now: dbx.Now}, settings: settings, traces: traces, runners: runners,
 		report: report, off: off, cfg: cfg, log: log, now: dbx.Now, idle: runIdle, keepEvery: runKeepEvery,
-		sendWaits: []time.Duration{10 * time.Second, 30 * time.Second},
+		saveWaits: []time.Duration{10 * time.Second, 30 * time.Second},
 	}, nil
 }
 
@@ -276,7 +273,7 @@ func (w *RunWorker) plan(ctx context.Context, run runRow) (*runWork, error) {
 		switch {
 		case e.Name == "" || names[e.Name]:
 			return nil, runFailure("the run's evaluators' names are not unique")
-		case e.Level != store.LevelTrace && e.Level != store.LevelAgent && e.Level != store.LevelLLM:
+		case e.Level != levelTrace && e.Level != levelAgent && e.Level != levelLLM:
 			return nil, runFailure(fmt.Sprintf("the evaluator %q has no known level", ev.Identifier))
 		}
 		names[e.Name] = true
@@ -359,7 +356,7 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 	case errors.Is(err, errRunDeadline):
 		// Part of a window: it fails, so it never replaces a run that scored the whole window.
 		tally.stopped, tally.failed = fmt.Sprintf("the run reached its deadline after %d traces", tally.traces), true
-	case errors.Is(err, errScoreSink):
+	case errors.Is(err, errScoreSave):
 		// Its scores were made: scoring them again would only ask the judge again.
 		tally.stopped, tally.failed = err.Error(), true
 	case run.Attempts < maxRunAttempts:
@@ -370,7 +367,7 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 	}
 	state, message, totals := tally.end()
 	log.InfoContext(ctx, "observability-query: a run was scored", "state", state, "traces", tally.traces, "batches", tally.batches,
-		"scoreSpans", tally.sent, "dropped", tally.dropped)
+		"scores", tally.saved, "dropped", tally.dropped)
 	w.end(ctx, run, lease, state, message, totals, log)
 }
 
@@ -450,7 +447,7 @@ func (w *RunWorker) score(ctx context.Context, rw *runWork, t *runTally, started
 }
 
 // took counts a batch's outcome: a batch that came to nothing fails its traces; an answer is checked and its scores
-// sent as score spans, and counted once the collector accepted them.
+// saved, and counted once they are committed.
 func (w *RunWorker) took(ctx context.Context, rw *runWork, o outcome, t *runTally, log *slog.Logger) error {
 	t.batches++
 	t.traces += len(o.batch.traces)
@@ -459,35 +456,35 @@ func (w *RunWorker) took(ctx context.Context, rw *runWork, o outcome, t *runTall
 		t.batchFailed(o.reason, o.batch.traces)
 		return nil
 	}
-	spans, counts := check(rw, o.batch.traces, o.answer, w.now(), log)
-	if err := w.send(ctx, rw.scope, spans, log); err != nil {
+	rows, counts := check(rw, o.batch.traces, o.answer, w.now(), log)
+	if err := w.save(ctx, rows, log); err != nil {
 		t.failAll(o.batch.traces)
 		return err
 	}
 	t.add(counts)
-	t.sent += len(spans)
+	t.saved += len(rows)
 	return nil
 }
 
-// send sends a batch's score spans, again after each of sendWaits while the collector refuses them or is away;
-// errScoreSink when it still does after the last.
-func (w *RunWorker) send(ctx context.Context, sc store.Scope, spans []store.ScoreSpan, log *slog.Logger) error {
-	if len(spans) == 0 {
+// save saves a batch's scores, again after each of saveWaits while the plane's database fails; errScoreSave when it
+// still does after the last.
+func (w *RunWorker) save(ctx context.Context, rows []scoreRow, log *slog.Logger) error {
+	if len(rows) == 0 {
 		return nil
 	}
 	for i := 0; ; i++ {
-		err := w.sink.Send(ctx, sc, spans)
+		err := saveScores(ctx, w.db, rows)
 		switch {
 		case err == nil:
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case i >= len(w.sendWaits):
-			log.ErrorContext(ctx, "observability-query: the collector did not accept a batch's score spans", "scoreSpans", len(spans), "tries", i+1, "error", err)
-			return errScoreSink
+		case i >= len(w.saveWaits):
+			log.ErrorContext(ctx, "observability-query: the plane's database did not save a batch's scores", "scores", len(rows), "tries", i+1, "error", err)
+			return errScoreSave
 		}
-		log.WarnContext(ctx, "observability-query: sending a batch's score spans failed; trying again", "scoreSpans", len(spans), "error", err)
-		if !sleep(ctx, w.sendWaits[i]) {
+		log.WarnContext(ctx, "observability-query: saving a batch's scores failed; trying again", "scores", len(rows), "error", err)
+		if !sleep(ctx, w.saveWaits[i]) {
 			return ctx.Err()
 		}
 	}
@@ -497,10 +494,8 @@ func (w *RunWorker) send(ctx context.Context, sc store.Scope, spans []store.Scor
 type sentTrace struct {
 	id    string
 	start time.Time
-	// first is the trace's first span, the parent of the trace's own scores.
-	first string
-	// spans are the trace's spans with their start times.
-	spans map[string]time.Time
+	// spans are the trace's span IDs.
+	spans map[string]bool
 	body  json.RawMessage
 }
 
@@ -594,19 +589,16 @@ func (s *batchSource) build(ctx context.Context, chunk []store.Trace, log *slog.
 	var group []sentTrace
 	size := s.baseSize
 	for _, tr := range chunk {
-		sent := sentTrace{id: tr.TraceID, start: tr.StartTime, spans: map[string]time.Time{}}
+		sent := sentTrace{id: tr.TraceID, start: tr.StartTime, spans: map[string]bool{}}
 		full := FullTrace{TraceOverview: overview(tr), Spans: []Span{}}
 		if p := pages[tr.TraceID]; p != nil {
 			for _, sp := range p.Spans {
 				// A span stored twice, as by a retried export, is sent and scored once.
-				if _, twice := sent.spans[sp.SpanID]; twice {
+				if sent.spans[sp.SpanID] {
 					continue
 				}
 				full.Spans = append(full.Spans, toSpan(tr.TraceID, sp.Details()))
-				sent.spans[sp.SpanID] = sp.StartTime
-				if sent.first == "" || sp.SpanID == tr.RootSpanID {
-					sent.first = sp.SpanID
-				}
+				sent.spans[sp.SpanID] = true
 			}
 		}
 		b, err := json.Marshal(full)
@@ -646,15 +638,6 @@ func (s *batchSource) batch(group []sentTrace) *batch {
 	}
 	// An honest answer has at most a row for each trace and span per evaluator, and one error per evaluator.
 	return &batch{run: s.rw, body: body, traces: group, maxRows: len(s.rw.evaluators) * (len(group) + spans + 1)}
-}
-
-// newSpanID is a new span ID: 8 random bytes in hex.
-func newSpanID() string {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		panic("no random bytes for a span ID: " + err.Error())
-	}
-	return hex.EncodeToString(b)
 }
 
 // sleep waits d, or less when ctx ends first; false when ctx ended.
@@ -709,8 +692,8 @@ type runTally struct {
 	reasons       []string
 	tooLarge      int
 	dropped       int
-	// sent is how many score spans the collector accepted.
-	sent int
+	// saved is how many scores were saved.
+	saved int
 	// stopped is why the run ended before its last batch, if it did; failed makes it end as failed whatever it scored.
 	stopped string
 	failed  bool
@@ -720,7 +703,7 @@ func newRunTally(rw *runWork) *runTally {
 	return &runTally{rw: rw, counts: map[tallyKey]*evalCount{}}
 }
 
-// add counts a batch whose score spans the collector accepted.
+// add counts a batch whose scores were saved.
 func (t *runTally) add(b batchTally) {
 	for key, c := range b.counts {
 		have := t.counts[key]

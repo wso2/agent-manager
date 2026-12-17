@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -39,6 +40,7 @@ var clickHouse = Backend{
 	SchemaReader: clickHouseSchemaReader,
 	Migrator:     clickHouseMigrator,
 	Init:         clickHouseInit,
+	Retention:    clickHouseRetention,
 }
 
 // clickHouseUnencrypted warns of an http URL, over which every login's
@@ -98,6 +100,7 @@ func clickHouseInit(config func(string) string) (obsinit.Store, error) {
 				"clickhouse.database":     database,
 				"clickhouse.user":         loginName("reader"),
 				"clickhouse.cleaner-user": loginName("cleaner"),
+				"clickhouse.ttl-days":     strconv.Itoa(days),
 			},
 			obsinit.MigrateDir: {
 				"clickhouse.url":           config("clickhouse.url"),
@@ -127,7 +130,7 @@ var clickHouseSettings = []Setting{
 	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
-	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate."},
+	{Key: "clickhouse.ttl-days", Default: strconv.Itoa(defaultTTLDays), Description: "Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. observability-query keeps the scores of monitor runs as long, counted from their trace's start, and deletes older ones once an hour."},
 }
 
 // defaultTTLDays is how long ClickHouse keeps spans when ttl-days is unset.
@@ -217,6 +220,12 @@ func clickHouseMigrator(config func(string) string) (store.Schema, error) {
 		return nil, fmt.Errorf("observability: %w", err)
 	}
 	return s, nil
+}
+
+// clickHouseRetention is how long ClickHouse keeps spans: clickhouse.ttl-days.
+func clickHouseRetention(config func(string) string) (time.Duration, error) {
+	days, err := ttlDays(config("clickhouse.ttl-days"))
+	return time.Duration(days) * 24 * time.Hour, err
 }
 
 // ttlDays is the configured span retention in days.
