@@ -20,6 +20,8 @@ const ampScopes = [
   'amp:llm_provider_template:update amp:llm_provider_template:delete',
   'amp:llm_provider:create amp:llm_provider:read amp:llm_provider:update amp:llm_provider:delete',
   'amp:mcp_server:create amp:mcp_server:read amp:mcp_server:update amp:mcp_server:delete',
+  'amp:model:create amp:model:read amp:model:update amp:model:delete',
+  'amp:model_endpoint:create amp:model_endpoint:read amp:model_endpoint:update amp:model_endpoint:delete',
   'amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update',
   'amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage',
   'amp:ai_gateway:llm_provider_gateway:read amp:ai_gateway:llm_provider_gateway:update',
