@@ -47,6 +47,42 @@ const config = {
 } as unknown as MCPEndpointConfig;
 
 describe("MCPProxyOverviewTab", () => {
+  it("offers the invoke and upstream URLs to copy, not the context", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const url = "https://gw.example.com/default/github/mcp";
+    render(
+      <MCPProxyOverviewTab
+        proxy={{ ...proxy, context: "/default/github" }}
+        config={{ ...config, upstream: { main: { url: "https://up.example.com/mcp" } } }}
+        envChips={[{ id: "gw", label: "Gateway", status: "Deployed", url }]}
+      />,
+    );
+    expect(screen.getByLabelText("Invoke URL - Gateway")).toHaveValue(url);
+    expect(screen.getByLabelText("Upstream MCP URL")).toHaveValue("https://up.example.com/mcp");
+    expect(screen.queryByText("Context")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy Invoke URL - Gateway" }));
+    expect(writeText).toHaveBeenCalledWith(url);
+    expect(await screen.findByRole("button", { name: "Copied!" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("names the gateway of each URL when there are several", () => {
+    render(
+      <MCPProxyOverviewTab
+        proxy={proxy}
+        config={config}
+        envChips={[
+          { id: "a", label: "Dev", status: "Deployed", url: "https://dev.example.com/mcp" },
+          { id: "b", label: "Prod", status: "Deployed", url: "https://prod.example.com/mcp" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Invoke URL - Dev")).toBeInTheDocument();
+    expect(screen.getByText("Invoke URL - Prod")).toBeInTheDocument();
+  });
+
   it("summarises auth, tool access and deployment", () => {
     render(
       <MCPProxyOverviewTab
@@ -70,7 +106,7 @@ describe("MCPProxyOverviewTab", () => {
     render(<MCPProxyOverviewTab proxy={proxy} config={config} />);
 
     expect(screen.getByText("Total: 3")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Tools"));
+    fireEvent.click(screen.getByRole("button", { name: /^Tools/ }));
     expect(screen.getByText("Allowed")).toBeInTheDocument();
     expect(screen.getByText("Denied")).toBeInTheDocument();
     // An unnamed capability gets a positional name.
@@ -111,6 +147,6 @@ describe("MCPProxyOverviewTab", () => {
     expect(container).toBeEmptyDOMElement();
 
     rerender(<MCPProxyOverviewTab proxy={proxy} config={config} isLoading />);
-    expect(screen.queryByText("Auth Type")).not.toBeInTheDocument();
+    expect(screen.queryByText("Authentication")).not.toBeInTheDocument();
   });
 });

@@ -68,11 +68,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                traces: {
-                    path: 'traces',
-                    index: true,
-                    children: {},
-                },
                 logs: {
                     path: 'logs',
                     index: true,
@@ -555,6 +550,55 @@ export const rootRouteMap: AppRoute = {
                                     },
                                 },
                             },
+                        },
+                        mcpServers: {
+                            path: 'mcp-servers',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:mcpServerId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        mcpProxies: {
+                            path: 'mcp-proxies',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:proxyId',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        a2aProxies: {
+                            path: 'a2a-proxies',
+                            index: true,
+                            children: {},
                         },
                         agentListing: {
                             path: 'agents',

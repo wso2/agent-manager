@@ -34,8 +34,8 @@ interface OverviewEmptyStateProps {
 /**
  * The body of an agent overview card whose subject isn't set up yet, the same in every
  * card under its OverviewCardHeader: what is missing and what adding it gives, then, as
- * on Home's resource cards, a footer across the card that adds it. A row, not a button:
- * the overview's one button-weight action is the setup checklist's. With an action, the
+ * on Home's resource cards, a footer across the card that adds it. A row, not a button,
+ * so several of these cards don't compete on one page. With an action, the
  * card's header should leave out its "View" link, so the card offers one way in.
  * Reaches past its section's padding (OVERVIEW_SECTION_PX/PY) to the card's edges.
  */

@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { buildAgentMapLayout, summarizeAgentMap } from "./layout";
+import { AGENT_W, buildAgentMapLayout, summarizeAgentMap } from "./layout";
 import type { AgentMapData } from "./types";
 
 const data: AgentMapData = {
@@ -106,6 +106,19 @@ describe("buildAgentMapLayout", () => {
       expect(busY).toBeGreaterThan(label.position.y + 20);
       expect(busY).toBeLessThan(item.position.y);
     }
+  });
+
+  it("ends the LLM providers title left of its wire, even with only Add below", () => {
+    const { nodes } = buildAgentMapLayout(
+      { agent: { name: "a" }, interfaces: [], skills: [], models: [], mcpServers: [] },
+      { onAddModel: () => undefined, onAddMcpServer: () => undefined },
+    );
+    const agent = nodes.find((node) => node.id === "agent")!;
+    const label = nodes.find((node) => node.id === "label:models")!;
+    // The title is about 150 wide.
+    expect(label.position.x + 150).toBeLessThan(agent.position.x + AGENT_W * 0.25);
+    const adds = nodes.filter((node) => node.type === "add").map((node) => node.data);
+    expect(adds).toMatchObject([{ label: "Add LLM" }, { label: "Add MCP server" }]);
   });
 
   it("starts the MCP servers title right of the wire coming down from Tools", () => {

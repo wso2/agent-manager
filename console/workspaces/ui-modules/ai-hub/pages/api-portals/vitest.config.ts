@@ -27,7 +27,11 @@ export default defineConfig({
     coverage,
     globals: true,
     environment: "jsdom",
-    setupFiles: ["./setupTests.tsx", "../../../../../vitest.jsdom-storage.ts"],
+    setupFiles: [
+      "./setupTests.tsx",
+      "../../../../../vitest.jsdom-storage.ts",
+      "../../../../../vitest.yield-between-tests.ts",
+    ],
     // Oxygen's packages import their own CSS, which Node can't load: let Vite process them.
     server: {
       deps: {

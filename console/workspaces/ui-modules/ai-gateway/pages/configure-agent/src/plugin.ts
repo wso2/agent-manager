@@ -51,19 +51,9 @@ export const configureAgentPlugin: PluginManifest = {
         })),
     },
     {
-      // Agent overview, per environment: first-run checklist while nothing is configured.
-      type: "panel",
-      id: "overview-setup-checklist",
-      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 10,
-      // Main column, beside the Evaluations and Traces card.
-      width: "main",
-      row: "activity",
-      load: () => import("./index").then((m) => ({ default: m.AgentSetupChecklist as ComponentType })),
-    },
-    {
       // Agent overview, per environment: the agent map (interfaces, skills, LLM providers,
-      // MCP servers), once the first-run checklist is done.
+      // MCP servers), with a place to add each. Main column, beside the side
+      // cards (Evaluations, Traces, Cost, Agent ID).
       type: "panel",
       id: "overview-agent-map",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,

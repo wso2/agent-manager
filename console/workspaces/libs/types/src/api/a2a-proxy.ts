@@ -17,7 +17,7 @@
  */
 
 import { type AgentCardPathParams } from './agent-card';
-import { type DocumentMetadata } from './common';
+import { type DocumentMetadata, type ListQuery, type OrgProjPathParams } from './common';
 
 /** The agent's deployment status on the environment's ingress gateway. */
 export type A2AProxyStatus = 'DEPLOYING' | 'DEPLOYED' | 'UNDEPLOYING' | 'UNDEPLOYED' | 'FAILED';
@@ -62,12 +62,15 @@ export interface A2AProxyListResponse {
   pagination: { offset: number; limit: number; total: number };
 }
 
+export type ListA2AProxiesQuery = ListQuery;
+
 /** A routing save: omitting upstreamAuth clears the stored credential. */
 export interface SetA2AProxyRequest {
   upstreamAuth?: A2AProxyUpstreamAuth;
 }
 
 export type A2AProxyPathParams = AgentCardPathParams;
+export type ListA2AProxiesPathParams = OrgProjPathParams;
 
 /** The header the gateway adds upstream; non-empty means a secret is stored. */
 export const a2aProxyAuthHeader = (proxy?: A2AProxy): string => proxy?.spec.upstream?.auth?.header ?? '';

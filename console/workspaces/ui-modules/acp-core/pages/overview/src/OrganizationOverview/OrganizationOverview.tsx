@@ -88,6 +88,7 @@ export const OrganizationOverview: React.FC = () => {
       loading: state.isLoading,
       actionLabel: state.actionLabel,
       to: state.to,
+      linkState: returnToState(location),
     };
   });
 

@@ -31,21 +31,17 @@ const hoisted = vi.hoisted(() => ({
     error: null as unknown,
     refetch: vi.fn(),
   },
-  environments: { data: [] as unknown[], isLoading: false },
   update: {
     mutateAsync: vi.fn(),
     isPending: false,
     error: null as unknown,
   },
-  gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useGetMCPProxy: () => hoisted.proxy,
-  useListEnvironments: () => hoisted.environments,
   useUpdateMCPProxy: () => hoisted.update,
-  useListGateways: () => hoisted.gateways,
 }));
 vi.mock("@agent-management-platform/feature-management", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -119,36 +115,9 @@ beforeEach(() => {
     error: null,
     refetch: vi.fn(),
   };
-  hoisted.environments = {
-    data: [
-      { id: "env-dev", name: "dev", displayName: "Development" },
-      { id: "env-prod", name: "prod", displayName: "Production" },
-    ],
-    isLoading: false,
-  };
   hoisted.update = {
     mutateAsync: vi.fn().mockResolvedValue({}),
     isPending: false,
-    error: null,
-  };
-  hoisted.gateways = {
-    data: {
-      gateways: [
-        {
-          uuid: "gw-dev",
-          name: "dev-gw",
-          gatewayType: "EGRESS",
-          environments: [{ id: "env-dev", name: "dev" }],
-        },
-        {
-          uuid: "gw-prod",
-          name: "prod-gw",
-          gatewayType: "EGRESS",
-          environments: [{ id: "env-prod", name: "prod" }],
-        },
-      ],
-    },
-    isLoading: false,
     error: null,
   };
 });
@@ -177,7 +146,7 @@ describe("EditMCPProxy", () => {
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
-  it("prefills the form with the proxy and its endpoints", () => {
+  it("prefills the form with the proxy and leaves its endpoints to the proxy's page", () => {
     renderPage();
 
     expect(screen.getByLabelText("Name")).toHaveValue("GitHub");
@@ -185,9 +154,7 @@ describe("EditMCPProxy", () => {
     expect(screen.getByLabelText("Handle")).toBeDisabled();
     expect(screen.getByLabelText("Version")).toHaveValue("1.0.0");
     expect(screen.getByLabelText("Context (optional)")).toHaveValue("/default/github");
-    expect(screen.getByText("Primary")).toBeInTheDocument();
-    expect(screen.getByText("Development")).toBeInTheDocument();
-    expect(screen.getByText("1 of 2 environments have an endpoint.")).toBeInTheDocument();
+    expect(screen.queryByText("Endpoints")).not.toBeInTheDocument();
   });
 
   it("requires a name before saving", () => {
@@ -250,73 +217,6 @@ describe("EditMCPProxy", () => {
       "/org/acme/mcp-proxies/view/github",
     );
   });
-
-  it("removes an endpoint from the saved proxy", async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Remove endpoint" }));
-    expect(screen.getByText("No endpoints configured yet.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints).toEqual([]);
-  });
-
-  it("edits an endpoint in place", async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit endpoint" }));
-
-    // Page-level actions hide while the endpoint form is open.
-    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Endpoint Name (optional)")).toHaveValue("Primary");
-    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
-    // Nothing changed yet, so Update stays disabled.
-    expect(screen.getByRole("button", { name: "Update endpoint" })).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText("Endpoint Name (optional)"), {
-      target: { value: "Main" },
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Update endpoint" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Update endpoint" }));
-
-    expect(await screen.findByText("Main")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
-      id: "primary",
-      name: "Main",
-    });
-  });
-
-  it("edits an endpoint whose gateway the form cannot show, keeping that gateway", async () => {
-    // dev-gw is not in the organization's gateway list, so the form has no environment for it.
-    hoisted.gateways = {
-      ...hoisted.gateways,
-      data: { gateways: [] },
-    };
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit endpoint" }));
-    fireEvent.change(screen.getByLabelText("Endpoint Name (optional)"), {
-      target: { value: "Main" },
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Update endpoint" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Update endpoint" }));
-
-    expect(await screen.findByText("Main")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
-    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
-      id: "primary",
-      name: "Main",
-      gateways: ["dev-gw"],
-    });
-  });
 });
 
 const managedByGateway = {
@@ -332,7 +232,7 @@ describe("EditMCPProxy of a managed proxy", () => {
     hoisted.proxy = { ...hoisted.proxy, data: { ...proxy, managed: managedByGateway } };
   });
 
-  it("enables only the description and locks the endpoints", () => {
+  it("enables only the description", () => {
     renderPage();
 
     expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
@@ -340,10 +240,6 @@ describe("EditMCPProxy of a managed proxy", () => {
     expect(screen.getByLabelText("Handle")).toBeDisabled();
     expect(screen.getByLabelText("Version")).toBeDisabled();
     expect(screen.getByLabelText("Context (optional)")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Remove endpoint" })).toBeDisabled();
-    // The proxy has its one endpoint, so no other can be added.
-    expect(screen.queryByRole("button", { name: "Add endpoint" })).not.toBeInTheDocument();
   });
 
   it("says why", () => {
@@ -383,7 +279,6 @@ describe("EditMCPProxy of a managed proxy", () => {
     renderPage();
 
     expect(screen.getByLabelText("Name")).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeEnabled();
     expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

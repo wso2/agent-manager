@@ -16,13 +16,16 @@
  * under the License.
  */
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import type {
   MCPEndpointConfig,
   MCPProxy,
 } from "@agent-management-platform/types";
-import { Card, Chip, Grid, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import { IconTile } from "@agent-management-platform/views";
+import { Box, Card, Chip, CircularProgress, Grid, Stack, Typography } from "@wso2/oxygen-ui";
+import { KeyRound, Network, Wrench } from "@wso2/oxygen-ui-icons-react";
 import { MCPCapabilitiesView } from "../components/MCPCapabilitiesView";
+import { CopyField } from "./CopyField";
 import {
   getAuthenticationTypeLabel,
   getCapabilityId,
@@ -38,6 +41,8 @@ export type MCPProxyEnvironmentChip = {
   id: string;
   label: string;
   status?: string;
+  /** Where clients reach the proxy on this gateway, once deployed. */
+  url?: string;
 };
 
 function chipColor(status: string | undefined): "success" | "error" | "default" {
@@ -88,20 +93,9 @@ export function MCPProxyOverviewTab({
 
   if (isLoading) {
     return (
-      <Stack spacing={2}>
-        <Grid container spacing={2}>
-          {[1, 2, 3, 4, 5].map((i) => (
-            <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
-              <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-                <Stack spacing={1}>
-                  <Skeleton variant="text" width="40%" height={16} />
-                  <Skeleton variant="text" width="80%" height={20} />
-                </Stack>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      </Stack>
+      <Box sx={{ display: "grid", placeItems: "center", minHeight: 320 }}>
+        <CircularProgress aria-label="Loading MCP proxy" />
+      </Box>
     );
   }
 
@@ -131,83 +125,94 @@ export function MCPProxyOverviewTab({
     resolveAuthenticationType(config),
   );
 
+  const invokable = envChips.filter((chip) => chip.url);
+  const upstreamUrl = config?.upstream?.main?.url;
+
   return (
     <Stack spacing={3}>
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-          <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-            <Stack spacing={0.5}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontWeight: 500 }}
-              >
-                Auth Type
-              </Typography>
-              <Typography variant="body2">{authTypeLabel}</Typography>
+        <SummaryCard icon={<KeyRound size={20} />} label="Authentication">
+          <Typography variant="subtitle2">{authTypeLabel}</Typography>
+        </SummaryCard>
+        <SummaryCard icon={<Wrench size={20} />} label="Tools">
+          <Typography
+            variant="subtitle2"
+            color={totalToolsCount > 0 ? "text.primary" : "text.secondary"}
+          >
+            {totalToolsCount > 0
+              ? `${allowedToolsCount} allowed · ${disabledToolsCount} disabled`
+              : "No tools"}
+          </Typography>
+        </SummaryCard>
+        <SummaryCard icon={<Network size={20} />} label="Deployment">
+          {envChips.length === 0 ? (
+            <Typography variant="subtitle2" color="text.secondary">
+              Not deployed
+            </Typography>
+          ) : (
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {envChips.map((chip) => (
+                <Chip
+                  key={chip.id}
+                  label={chip.status ? `${chip.label} · ${chip.status}` : chip.label}
+                  size="small"
+                  variant="outlined"
+                  color={chipColor(chip.status)}
+                />
+              ))}
             </Stack>
-          </Card>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-          <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-            <Stack spacing={0.5}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontWeight: 500 }}
-              >
-                Manage Tools
-              </Typography>
-              {totalToolsCount > 0 ? (
-                <Typography variant="body2">
-                  {allowedToolsCount} allowed · {disabledToolsCount} disabled
-                </Typography>
-              ) : (
-                <Typography variant="body2" color="text.secondary">
-                  No tools
-                </Typography>
-              )}
-            </Stack>
-          </Card>
-        </Grid>
-        <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-          <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-            <Stack spacing={0.5}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontWeight: 500 }}
-              >
-                Deployment
-              </Typography>
-              {envChips.length === 0 ? (
-                <Typography variant="body2" color="text.secondary">
-                  Not deployed
-                </Typography>
-              ) : (
-                <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                  {envChips.map((chip) => (
-                    <Chip
-                      key={chip.id}
-                      label={chip.status ? `${chip.label} · ${chip.status}` : chip.label}
-                      size="small"
-                      variant="outlined"
-                      color={chipColor(chip.status)}
-                    />
-                  ))}
-                </Stack>
-              )}
-            </Stack>
-          </Card>
-        </Grid>
+          )}
+        </SummaryCard>
       </Grid>
-      <MCPCapabilitiesView
-        tools={config?.capabilities?.tools}
-        resources={config?.capabilities?.resources}
-        prompts={config?.capabilities?.prompts}
-        sectionTitleVariant="h6"
-        getToolStatus={getToolStatus}
-      />
+      {(invokable.length > 0 || upstreamUrl) && (
+        <Stack spacing={2}>
+          {invokable.map((chip) => (
+            <CopyField
+              key={chip.id}
+              label={`Invoke URL - ${chip.label}`}
+              value={chip.url as string}
+            />
+          ))}
+          {upstreamUrl && <CopyField label="Upstream MCP URL" value={upstreamUrl} />}
+        </Stack>
+      )}
+      <Stack spacing={1.5}>
+        <Typography variant="h6">Capabilities</Typography>
+        <MCPCapabilitiesView
+          tools={config?.capabilities?.tools}
+          resources={config?.capabilities?.resources}
+          prompts={config?.capabilities?.prompts}
+          getToolStatus={getToolStatus}
+        />
+      </Stack>
     </Stack>
+  );
+}
+
+function SummaryCard({
+  icon,
+  label,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+      <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <IconTile selected size={40}>
+            {icon}
+          </IconTile>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary">
+              {label}
+            </Typography>
+            {children}
+          </Box>
+        </Stack>
+      </Card>
+    </Grid>
   );
 }

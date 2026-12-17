@@ -191,6 +191,8 @@ describe("TopNavigation", () => {
   it.each([
     ["agents", "/org/acme/agents", "/org/acme/project/p1/agents"],
     ["events", "/org/acme/events", "/org/acme/project/p1/events"],
+    ["MCP servers", "/org/acme/mcp-servers", "/org/acme/project/p1/mcp-servers"],
+    ["MCP proxies", "/org/acme/mcp-proxies", "/org/acme/project/p1/mcp-proxies"],
   ])("keeps %s when switching between the org and a project", (_page, orgPath, projectPath) => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
     // Org Events also needs the events scopes.

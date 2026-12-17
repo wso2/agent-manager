@@ -25,6 +25,7 @@ import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
+  PLUGIN_PAGE_TABS,
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { Waypoints } from "@wso2/oxygen-ui-icons-react";
@@ -35,7 +36,16 @@ const orgNav = absoluteRouteMap.children.org.children;
 /** MCP proxies are shown to users who can read them. */
 const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
 
-/** Offering to create a proxy needs write access, and read to check which names are taken. */
+/** A project's A2A proxies are shown to users who can read them. */
+const useA2AProxiesRead = () => useFeatureManagement().hasAccess("a2a_proxy_read");
+
+/** Where MCP proxies can't be read, a project's Proxies menu item opens its A2A proxies. */
+const useA2AProxiesReadOnly = () => {
+  const { hasAccess } = useFeatureManagement();
+  return hasAccess("a2a_proxy_read") && !hasAccess("mcp_proxy_read");
+};
+
+/** Offering to create a proxy needs write access, and read to see it afterwards. */
 const useMCPProxiesReadWrite = () => {
   const { hasAccess } = useFeatureManagement();
   return hasAccess("mcp_proxy_read") && hasAccess("mcp_proxy_write");
@@ -58,9 +68,28 @@ export const mcpProxiesPlugin: PluginManifest = {
     },
     {
       type: "route",
+      id: "project-page",
+      level: "project",
+      path: orgNav.projects.children.mcpProxies.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.metaData.levels!.project as ComponentType,
+        })),
+    },
+    {
+      type: "route",
       id: "a2a-proxies",
       level: "org",
       path: orgNav.a2aProxies.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({ default: m.A2AProxiesOrganization as ComponentType })),
+    },
+    {
+      type: "route",
+      id: "project-a2a-proxies",
+      level: "project",
+      path: orgNav.projects.children.a2aProxies.path + "/*",
+      useActivation: useA2AProxiesRead,
       load: () =>
         import("./index").then((m) => ({ default: m.A2AProxiesOrganization as ComponentType })),
     },
@@ -73,6 +102,15 @@ export const mcpProxiesPlugin: PluginManifest = {
         import("./index").then((m) => ({ default: m.RouteThroughGatewayPanel as ComponentType })),
     },
     {
+      type: "page-tab",
+      id: "proxy",
+      page: PLUGIN_PAGE_TABS.mcpServer,
+      label: "Proxy deployment",
+      useActivation: useMCPProxiesRead,
+      load: () =>
+        import("./index").then((m) => ({ default: m.MCPServerProxyTab as ComponentType })),
+    },
+    {
       type: "nav-item",
       id: "nav",
       level: "org",
@@ -83,6 +121,30 @@ export const mcpProxiesPlugin: PluginManifest = {
       route: orgNav.mcpProxies,
       activePaths: [orgNav.a2aProxies.wildPath],
       useActivation: useMCPProxiesRead,
+    },
+    {
+      // Same label: replaces the organization's item inside a project.
+      type: "nav-item",
+      id: "project-nav",
+      level: "project",
+      section: "resources",
+      order: 50,
+      label: "Proxies",
+      icon: Waypoints,
+      route: orgNav.projects.children.mcpProxies,
+      activePaths: [orgNav.projects.children.a2aProxies.wildPath],
+      useActivation: useMCPProxiesRead,
+    },
+    {
+      type: "nav-item",
+      id: "project-a2a-nav",
+      level: "project",
+      section: "resources",
+      order: 50,
+      label: "Proxies",
+      icon: Waypoints,
+      route: orgNav.projects.children.a2aProxies,
+      useActivation: useA2AProxiesReadOnly,
     },
   ],
 };

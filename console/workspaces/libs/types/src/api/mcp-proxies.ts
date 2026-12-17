@@ -141,7 +141,7 @@ export interface MCPProxy {
    * only.
    */
   subscriptionPlans?: string[];
-  /** Set for a project-owned proxy (read only on the org routes). Absent for an org proxy. */
+  /** The project the proxy lives in, fixed once created. Absent for an org proxy. */
   projectName?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -292,6 +292,7 @@ export type GetMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type GetProjectMCPProxyPathParams = OrgProjPathParams & { proxyId: string };
 export type UpdateMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type ListMCPProxiesPathParams = OrgPathParams;
+export type ListProjectMCPProxiesPathParams = OrgProjPathParams;
 export type ListAvailableMCPPoliciesPathParams = OrgPathParams;
 export interface ListAvailableMCPPoliciesQuery {
   /** MCP proxy handle; scopes availability to the gateways the proxy is deployed on. */
@@ -314,4 +315,6 @@ export type ListMCPProxiesQuery = ListQuery & {
    * project-scoped MCP proxies alongside the org-level ones.
    */
   project?: string;
+  /** Also list every project's proxies. The API refuses it along with `project`. */
+  allProjects?: boolean;
 };

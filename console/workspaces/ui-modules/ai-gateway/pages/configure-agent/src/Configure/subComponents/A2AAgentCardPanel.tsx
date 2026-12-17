@@ -17,8 +17,8 @@
  */
 
 import { useState } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Edit, RefreshCw, Trash } from "@wso2/oxygen-ui-icons-react";
+import { Alert, Box, Button, Chip, CircularProgress, Divider, Stack, Typography } from "@wso2/oxygen-ui";
+import { Bot, FileText, RefreshCw, Trash } from "@wso2/oxygen-ui-icons-react";
 import {
   useDeleteAgentCardSource,
   useGetA2AProxy,
@@ -26,12 +26,19 @@ import {
   useIsSavingA2AProxy,
   useRefreshAgentCard,
 } from "@agent-management-platform/api-client";
-import { CommandBlock, OverviewSectionCard, useConfirmationDialog } from "@agent-management-platform/shared-component";
+import {
+  CommandBlock,
+  formatRelativeTime,
+  monospaceInputSx,
+  useConfirmationDialog,
+} from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type { AgentCardStatus } from "@agent-management-platform/types";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
-import { hasStoredSecret, KEEP_ORIGIN_HINT } from "./a2aProxyDraft";
+import { A2ASectionHeader } from "./A2ASectionHeader";
+import { hasStoredSecret } from "./a2aProxyDraft";
 import { AgentCardSourceForm } from "./AgentCardSourceForm";
+import { AgentCardUrlField } from "./AgentCardUrlField";
 import { A2AProxyUnknown, EnvA2AProxySection } from "./EnvA2AProxySection";
 
 interface A2AAgentCardPanelProps {
@@ -91,6 +98,8 @@ export function A2AAgentCardPanel({
   const cardName = asString(cardJson.name);
   const cardDescription = asString(cardJson.description);
   const version = asString(cardJson.version)?.replace(/^v/i, "");
+  const interfaces = objectsIn(cardJson.supportedInterfaces);
+  const skills = objectsIn(cardJson.skills);
   const sourceUrl = card?.sourceUrl;
   const showUrlForm = canWrite && external && noSource;
   const secretPinsOrigin = hasStoredSecret(proxy);
@@ -111,194 +120,178 @@ export function A2AAgentCardPanel({
     onConfirm: () => removeSource(params),
   });
 
+  const editing = canEditUrl && editingUrl;
+  const canRefetch = canWrite && !(noSource && external);
+  const showStatus = card && card.status !== "fetched" && !parkedBehindFailedPublish;
+  const cardDescriptionLine = noSource
+    ? external
+      ? "No agent card URL is registered for this environment. "
+        + "Register one to serve this agent over A2A."
+      : "No agent card has been fetched for this environment yet."
+    : card?.fetchedAt
+      ? `Fetched ${formatRelativeTime(card.fetchedAt)}`
+      : "Tells A2A clients what this agent can do and how to reach it.";
+
   return (
-    <OverviewSectionCard
-      title="Agent Card"
-      titleAdornment={
-        sourceUrl && (canEditUrl && editingUrl ? (
+    <Stack spacing={3} divider={<Divider />}>
+      <Stack spacing={2.5}>
+        <A2ASectionHeader
+          icon={<FileText size={20} />}
+          selected={card?.status === "fetched"}
+          title="Agent card"
+          description={cardDescriptionLine}
+          status={showStatus && (
+            <Chip
+              variant="outlined"
+              size="small"
+              label={STATUS_CHIP[card.status].label}
+              color={STATUS_CHIP[card.status].color}
+            />
+          )}
+          actions={
+            <>
+              {/* With a URL, refetching is in its field. */}
+              {canRefetch && !sourceUrl && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={
+                    isRefreshing ? <CircularProgress size={14} /> : <RefreshCw size={14} />
+                  }
+                  disabled={isRefreshing}
+                  onClick={() => refresh(params)}
+                >
+                  Refetch
+                </Button>
+              )}
+              {canRemove && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  color="error"
+                  startIcon={<Trash size={14} />}
+                  disabled={isRemoving}
+                  onClick={confirmRemove}
+                >
+                  Remove
+                </Button>
+              )}
+            </>
+          }
+        />
+        {isLoading && <CircularProgress size={20} aria-label="Loading the agent card" />}
+        {isError && !noSource && (
+          <Alert severity="error">Unable to load the agent card. Try again later.</Alert>
+        )}
+        {card?.status === "failed" && card.lastError && (
+          <Alert severity="error">Fetch failed: {card.lastError}</Alert>
+        )}
+        {card?.status === "pending" && card.lastError && !parkedBehindFailedPublish && (
+          <Alert severity="warning">Last fetch failed, retrying: {card.lastError}</Alert>
+        )}
+        {sourceUrl && !editing && (
+          <AgentCardUrlField
+            url={sourceUrl}
+            onRefetch={canRefetch ? () => refresh(params) : undefined}
+            isRefetching={isRefreshing}
+            onEdit={canEditUrl ? () => setEditingUrl(true) : undefined}
+          />
+        )}
+        {sourceUrl && editing && (
           <AgentCardSourceForm
-            inline
             params={params}
             currentUrl={sourceUrl}
             keepOrigin={secretPinsOrigin}
+            routed={!!proxy}
             onDone={() => setEditingUrl(false)}
           />
-        ) : (
-          <>
-            <Typography variant="body2" color="text.secondary" noWrap sx={{ fontFamily: "monospace" }}>
-              {sourceUrl}
-            </Typography>
-            {canEditUrl && (
-              <Tooltip title="Edit URL">
-                <IconButton size="small" onClick={() => setEditingUrl(true)} sx={{ p: 0.25, flexShrink: 0 }}>
-                  <Edit size={14} />
-                </IconButton>
-              </Tooltip>
-            )}
-          </>
-        ))
-      }
-      headerAction={
-        canWrite && !(noSource && external) && (
-          <Button
-            size="small"
-            variant="text"
-            startIcon={isRefreshing ? <CircularProgress size={14} /> : <RefreshCw size={14} />}
-            disabled={isRefreshing}
-            onClick={() => refresh(params)}
-          >
-            Refetch
-          </Button>
-        )
-      }
-    >
-      {canEditUrl && editingUrl && secretPinsOrigin && (
-        <Alert severity="info" sx={{ mb: 1 }}>{KEEP_ORIGIN_HINT}</Alert>
-      )}
-      {showUrlForm && (
-        <>
+        )}
+        {showUrlForm && (
           <AgentCardSourceForm
             params={params}
             currentUrl={sourceUrl}
             offerRouting={proxyIsDirect && canCreateProxy}
           />
-          {!proxyKnown && <A2AProxyUnknown failed={proxyIsError} hidden={!canReadProxy} />}
-        </>
+        )}
+      </Stack>
+      {external && (sourceUrl || showUrlForm) && !proxyKnown && (
+        <A2AProxyUnknown failed={proxyIsError} hidden={!canReadProxy} />
       )}
-      {external && sourceUrl && (proxyKnown
-        ? (
-          <EnvA2AProxySection
-            params={params}
-            cardUrl={sourceUrl}
-            proxy={proxy}
-            saving={proxySaving}
+      {external && sourceUrl && proxyKnown && (
+        <EnvA2AProxySection
+          params={params}
+          cardUrl={sourceUrl}
+          proxy={proxy}
+          saving={proxySaving}
+        />
+      )}
+      {card?.card && (
+        <Stack spacing={3}>
+          <A2ASectionHeader
+            icon={<Bot size={20} />}
+            title={cardName ?? "Unnamed agent"}
+            description={cardDescription}
+            status={version && <Chip size="small" variant="outlined" label={`v${version}`} />}
+            actions={
+              <Button size="small" variant="outlined" onClick={() => setShowJson((v) => !v)}>
+                {showJson ? "Hide JSON" : "View JSON"}
+              </Button>
+            }
           />
-        )
-        : <A2AProxyUnknown failed={proxyIsError} hidden={!canReadProxy} />)}
-      {isLoading && <CircularProgress size={16} />}
-      {noSource && (
-        <Typography variant="body2" color="text.secondary">
-          {external
-            ? "No agent card URL is registered for this environment. Register one to serve this agent over A2A."
-            : "No agent card has been fetched for this environment yet."}
-        </Typography>
-      )}
-      {isError && !noSource && (
-        <Typography variant="body2" color="error">Unable to load the agent card. Try again later.</Typography>
-      )}
-      {card && (
-        <>
-          <Box display="flex" alignItems="center" gap={1} sx={{ mb: 1 }}>
-            {card.status !== "fetched" && !parkedBehindFailedPublish && (
-              <Chip
-                variant="outlined"
-                size="small"
-                label={STATUS_CHIP[card.status].label}
-                color={STATUS_CHIP[card.status].color}
-              />
-            )}
-            {card.fetchedAt && (
-              <Chip
-                variant="outlined"
-                size="small"
-                label={`Fetched ${new Date(card.fetchedAt).toLocaleString()}`}
-              />
-            )}
-          </Box>
-          {card.status === "failed" && card.lastError && (
-            <Alert severity="error" sx={{ mb: 1 }}>Fetch failed: {card.lastError}</Alert>
+          {showJson && (
+            <CommandBlock display={JSON.stringify(card.card, null, 2)} language="json" copyLabel="agent card JSON" analyticsId="agent-card-json" />
           )}
-          {card.status === "pending" && card.lastError && !parkedBehindFailedPublish && (
-            <Alert severity="warning" sx={{ mb: 1 }}>Last fetch failed, retrying: {card.lastError}</Alert>
-          )}
-          {card.card && (
-            <Stack spacing={3} sx={{ mt: 2 }}>
-              <Box>
-                <Box display="flex" alignItems="baseline" gap={1}>
-                  <Typography variant="h6">{cardName}</Typography>
-                  {version && (
-                    <Typography variant="caption" color="text.secondary">v{version}</Typography>
-                  )}
-                </Box>
-                {cardDescription && (
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{cardDescription}</Typography>
-                )}
-              </Box>
-              <Box>
-                <Typography variant="overline" color="text.secondary" display="block" sx={{ mb: 1 }}>Interfaces</Typography>
-                <Stack spacing={1}>
-                  {objectsIn(cardJson.supportedInterfaces).map((iface, i) => {
-                    const url = asString(iface.url);
-                    const binding = asString(iface.protocolBinding);
-                    return (
-                      <Box key={`${i}-${url ?? ""}`} display="flex" gap={1.5} alignItems="center">
-                        {binding && <Chip size="small" label={binding} sx={{ minWidth: 96 }} />}
-                        <TextInput
-                          value={url ?? ""}
-                          copyable
-                          copyTooltipText="Copy URL"
-                          size="small"
-                          slotProps={{ input: { readOnly: true, sx: { fontFamily: "monospace" } } }}
-                        />
-                      </Box>
-                    );
-                  })}
-                </Stack>
-              </Box>
-              <Box>
-                <Typography variant="overline" color="text.secondary" display="block" sx={{ mb: 1 }}>Skills</Typography>
-                <Stack spacing={1.5}>
-                  {objectsIn(cardJson.skills).map((skill, i) => {
-                    const name = asString(skill.name);
-                    const description = asString(skill.description);
-                    const tags = stringsIn(skill.tags);
-                    return (
-                      <Box
-                        key={`${i}-${asString(skill.id) ?? name ?? ""}`}
-                        sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 1 }}
-                      >
-                        <Typography variant="subtitle2">{name}</Typography>
-                        {description && (
-                          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{description}</Typography>
-                        )}
-                        {tags.length > 0 && (
-                          <Box display="flex" gap={0.75} flexWrap="wrap" sx={{ mt: 1.5 }}>
-                            {tags.map((tag, j) => <Chip key={`${j}-${tag}`} size="small" variant="outlined" label={tag} />)}
-                          </Box>
-                        )}
-                      </Box>
-                    );
-                  })}
-                </Stack>
-              </Box>
-              <Box>
-                <Button size="small" variant="text" onClick={() => setShowJson((v) => !v)} sx={{ ml: -1 }}>
-                  {showJson ? "Hide JSON" : "View JSON"}
-                </Button>
-                {showJson && (
-                  <Box sx={{ mt: 1 }}>
-                    <CommandBlock display={JSON.stringify(card.card, null, 2)} language="json" copyLabel="agent card JSON" analyticsId="agent-card-json" />
+          {interfaces.length > 0 && (
+            <Stack spacing={1}>
+              <Typography variant="subtitle2">Interfaces</Typography>
+              {interfaces.map((iface, i) => {
+                const url = asString(iface.url);
+                const binding = asString(iface.protocolBinding);
+                return (
+                  <Box key={`${i}-${url ?? ""}`} display="flex" gap={1.5} alignItems="center">
+                    {binding && <Chip size="small" variant="outlined" label={binding} sx={{ minWidth: 96 }} />}
+                    <TextInput
+                      value={url ?? ""}
+                      fullWidth
+                      copyable
+                      copyTooltipText="Copy URL"
+                      size="small"
+                      slotProps={{ input: { readOnly: true } }}
+                      sx={monospaceInputSx}
+                    />
                   </Box>
-                )}
-              </Box>
+                );
+              })}
             </Stack>
           )}
-        </>
+          {skills.length > 0 && (
+            <Stack spacing={1.5}>
+              <Typography variant="subtitle2">Skills</Typography>
+              {skills.map((skill, i) => {
+                const name = asString(skill.name);
+                const description = asString(skill.description);
+                const tags = stringsIn(skill.tags);
+                return (
+                  <Box
+                    key={`${i}-${asString(skill.id) ?? name ?? ""}`}
+                    sx={{ p: 2, border: 1, borderColor: "divider", borderRadius: 1 }}
+                  >
+                    <Typography variant="subtitle2">{name}</Typography>
+                    {description && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{description}</Typography>
+                    )}
+                    {tags.length > 0 && (
+                      <Box display="flex" gap={0.75} flexWrap="wrap" sx={{ mt: 1.5 }}>
+                        {tags.map((tag, j) => <Chip key={`${j}-${tag}`} size="small" variant="outlined" label={tag} />)}
+                      </Box>
+                    )}
+                  </Box>
+                );
+              })}
+            </Stack>
+          )}
+        </Stack>
       )}
-      {canRemove && (
-        <Box display="flex" justifyContent="flex-end" sx={{ mt: 3 }}>
-          <Button
-            size="small"
-            variant="text"
-            color="error"
-            startIcon={<Trash size={14} />}
-            disabled={isRemoving}
-            onClick={confirmRemove}
-          >
-            Remove
-          </Button>
-        </Box>
-      )}
-    </OverviewSectionCard>
+    </Stack>
   );
 }

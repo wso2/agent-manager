@@ -100,7 +100,7 @@ export const evalPlugin: PluginManifest = {
     },
     {
       // Agent overview, per environment: evaluation monitors and scores, at the top of
-      // the side column beside the agent map, in one card above Traces (3), and above
+      // the side column beside the agent map, in a card of its own above Traces (3), and above
       // Cost (5) and Agent ID (8).
       type: "panel",
       id: "overview-monitors",
@@ -108,7 +108,6 @@ export const evalPlugin: PluginManifest = {
       order: 2,
       width: "side",
       row: "activity",
-      card: "activity-signals",
       useActivation: useMonitorAccess,
       load: () => import("./index").then((m) => ({ default: m.EnvMonitorsSection as ComponentType })),
     },
