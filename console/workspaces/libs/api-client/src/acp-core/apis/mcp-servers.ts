@@ -57,6 +57,9 @@ export async function listMCPServers(
   if (query?.project) {
     searchParams.project = query.project;
   }
+  if (query?.allProjects) {
+    searchParams.allProjects = "true";
+  }
 
   const res = await httpGET(SERVERS, {
     token,

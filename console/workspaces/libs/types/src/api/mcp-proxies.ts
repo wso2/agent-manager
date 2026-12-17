@@ -315,4 +315,6 @@ export type ListMCPProxiesQuery = ListQuery & {
    * project-scoped MCP proxies alongside the org-level ones.
    */
   project?: string;
+  /** Also list every project's proxies. The API refuses it along with `project`. */
+  allProjects?: boolean;
 };

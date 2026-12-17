@@ -83,6 +83,11 @@ describeHttpCases("MCP server API", httpMocks, [
     call: () => listMCPServers(org, { project: "web" }, getToken),
     method: "GET", url: SERVERS, searchParams: { project: "web" },
   },
+  {
+    name: "listMCPServers across projects",
+    call: () => listMCPServers(org, { allProjects: true }, getToken),
+    method: "GET", url: SERVERS, searchParams: { allProjects: "true" },
+  },
   { name: "listMCPServers", call: () => listMCPServers(org, undefined, getToken), method: "GET", url: SERVERS },
   {
     name: "createMCPServer posts a document",

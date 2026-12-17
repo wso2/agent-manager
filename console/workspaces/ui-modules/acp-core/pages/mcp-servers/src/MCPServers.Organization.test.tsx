@@ -16,29 +16,33 @@
  * under the License.
  */
 
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
-  listProject: vi.fn(),
+  listScoped: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useListMCPServers: () => hoisted.list,
-  useListProjectMCPServers: (params: unknown) => {
-    hoisted.listProject(params);
-    return hoisted.projectList;
+  useListScopedMCPServers: (params: { projName?: string }) => {
+    hoisted.listScoped(params);
+    return params.projName ? hoisted.projectList : hoisted.list;
   },
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPServer: () => ({ mutate: vi.fn() }),
   useDetachMCPServer: () => ({ mutate: vi.fn() }),
 }));
 
 import { renderWithProviders } from "./__test__/renderWithProviders";
 import { MCPServersOrganization } from "./MCPServers.Organization";
+
+const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
 
 const renderPage = (access: Record<string, boolean> = { mcp_server_write: true }) =>
   renderWithProviders(<MCPServersOrganization />, {
@@ -85,16 +89,20 @@ describe("MCPServersOrganization in a project", () => {
       access: { mcp_server_write: true },
     });
 
-  it("lists the project's servers, not the organization's", () => {
-    const item = (id: string, name: string) => ({ id, name, upstream: { url: "https://x" } });
-    hoisted.list = { data: { servers: [item("o", "Org server")], total: 1 }, isLoading: false, error: null };
+  it("lists the project's servers along with the organization's", () => {
+    const item = (id: string, name: string, projectName?: string) => ({
+      id, name, projectName, upstream: { url: "https://x" },
+    });
     hoisted.projectList = {
-      data: { servers: [item("p", "Project server")], total: 1 }, isLoading: false, error: null,
+      data: { servers: [item("o", "Org server"), item("p", "Project server", "web")], total: 2 },
+      isLoading: false,
+      error: null,
     };
     renderProjectPage();
-    expect(hoisted.listProject).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
-    expect(screen.getByText("Project server")).toBeInTheDocument();
-    expect(screen.queryByText("Org server")).not.toBeInTheDocument();
+    expect(hoisted.listScoped).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByRole("columnheader", { name: "Level" })).toBeInTheDocument();
+    expect(within(rowOf("Org server")).getByText("Organization")).toBeInTheDocument();
+    expect(within(rowOf("Project server")).getByText("Project")).toBeInTheDocument();
   });
 
   it("registers into the project from its empty state", () => {

@@ -20,7 +20,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Server, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useDeleteMCPServer } from "@agent-management-platform/api-client";
+import { useDeleteMCPServer, useListScopedMCPServers } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
   ManagedBadge,
@@ -28,6 +28,7 @@ import {
   mcpServerPaths,
   ResourceListShell,
   useConfirmationDialog,
+  useOriginColumn,
 } from "@agent-management-platform/shared-component";
 import {
   OverflowTooltip,
@@ -37,7 +38,6 @@ import {
   ResourceTable,
 } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { useScopedMCPServers } from "../useScopedMCPServers";
 
 interface MCPServerTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -50,7 +50,11 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
   const [searchValue, setSearchValue] = useState("");
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_server");
-  const { data, isLoading, error } = useScopedMCPServers(orgId, projectId);
+  const { data, isLoading, error } = useListScopedMCPServers({
+    orgName: orgId,
+    projName: projectId,
+  });
+  const { title: originTitle, originOf } = useOriginColumn(orgId, projectId);
   const { mutate: deleteServer } = useDeleteMCPServer();
 
   const servers = useMemo(() => data?.servers ?? [], [data]);
@@ -58,9 +62,9 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
     const term = searchValue.trim().toLowerCase();
     if (!term) return servers;
     return servers.filter((s) =>
-      [s.name, s.id, s.upstream.url].join(" ").toLowerCase().includes(term),
+      [s.name, s.id, s.upstream.url, originOf(s.projectName)].join(" ").toLowerCase().includes(term),
     );
-  }, [servers, searchValue]);
+  }, [servers, searchValue, originOf]);
 
   return (
     <ResourceListShell
@@ -89,6 +93,7 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
         <ResourceTable.Head>
           <ResourceTable.Row variant="table">
             <ResourceTable.Cell width="300px">Name</ResourceTable.Cell>
+            <ResourceTable.Cell width="180px">{originTitle}</ResourceTable.Cell>
             <ResourceTable.Cell>URL</ResourceTable.Cell>
             <ResourceTable.Cell width="100px">Tools</ResourceTable.Cell>
             <ResourceTable.Cell width="140px" align="right">
@@ -110,6 +115,9 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                   <ResourceTable.Name name={server.name} />
                   <ManagedBadge managed={server.managed} />
                 </Stack>
+              </ResourceTable.Cell>
+              <ResourceTable.Cell>
+                <ResourceTable.Text>{originOf(server.projectName)}</ResourceTable.Text>
               </ResourceTable.Cell>
               <ResourceTable.Cell>
                 <OverflowTooltip title={server.upstream.url}>
@@ -142,8 +150,15 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                               addConfirmation({
                                 analytics: { entity: "mcp-server", action: "delete" },
                                 title: "Delete MCP Server",
-                                description:
+                                description: [
                                   "Are you sure you want to delete this MCP server? A server an MCP proxy fronts can't be deleted.",
+                                  // Listed in a project, but not only the project's.
+                                  projectId && !server.projectName
+                                    ? "It belongs to the organization, so every project loses it."
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" "),
                                 confirmButtonText: "Delete",
                                 confirmButtonColor: "error",
                                 confirmButtonIcon: <Trash size={16} />,

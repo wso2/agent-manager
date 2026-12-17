@@ -50,6 +50,7 @@ import {
   useGetMCPServer,
   useListMCPServers,
   useListProjectMCPServers,
+  useListScopedMCPServers,
   useDetachMCPServer,
   useUpdateMCPServer,
 } from "./mcp-servers";
@@ -89,6 +90,24 @@ describeQueryHooks("MCP server queries", [
     data: { list: [doc, projectDoc], pagination: { total: 2 } },
     expected: { servers: [api.mcpServerFromDocument(projectDoc as never)], total: 1 },
     idle: [() => useListProjectMCPServers({ orgName: "o", projName: undefined })],
+  },
+  {
+    name: "useListScopedMCPServers in a project keeps the organization's servers",
+    use: () => useListScopedMCPServers(project),
+    api: m.listMCPServers, args: [project, { limit: 100, offset: 0, project: "web" }],
+    key: ["mcp-servers", project, "scoped"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: { servers: [flat, api.mcpServerFromDocument(projectDoc as never)], total: 2 },
+    idle: [() => useListScopedMCPServers({ orgName: "", projName: "web" })],
+  },
+  {
+    name: "useListScopedMCPServers without a project lists every project's servers",
+    use: () => useListScopedMCPServers({ orgName: "o", projName: undefined }),
+    api: m.listMCPServers,
+    args: [{ orgName: "o", projName: undefined }, { limit: 100, offset: 0, allProjects: true }],
+    key: ["mcp-servers", { orgName: "o", projName: undefined }, "scoped"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: { servers: [flat, api.mcpServerFromDocument(projectDoc as never)], total: 2 },
   },
   {
     name: "useGetMCPServer flattens the document",

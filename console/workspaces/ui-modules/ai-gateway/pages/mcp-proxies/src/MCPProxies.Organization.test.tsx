@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
@@ -32,18 +32,20 @@ const hoisted = vi.hoisted(() => ({
     error: null as unknown,
   },
   projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
-  listProject: vi.fn(),
+  listScoped: vi.fn(),
   deleteProxy: vi.fn(),
   addConfirmation: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useListMCPProxies: () => hoisted.list,
-  useListProjectMCPProxies: (params: unknown) => {
-    hoisted.listProject(params);
-    return hoisted.projectList;
+  useListScopedMCPProxies: (params: { projName?: string }) => {
+    hoisted.listScoped(params);
+    return params.projName ? hoisted.projectList : hoisted.list;
   },
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPProxy: () => ({ mutate: hoisted.deleteProxy, isPending: false }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -68,6 +70,8 @@ vi.mock("./subComponents/EditMCPProxy", () => ({
 import { MCPProxiesOrganization } from "./MCPProxies.Organization";
 
 const Location = () => <div data-testid="location">{useLocation().pathname}</div>;
+
+const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
 
 const renderAt = (path: string) =>
   render(
@@ -227,17 +231,18 @@ describe("MCPProxiesOrganization list", () => {
 describe("MCPProxiesOrganization in a project", () => {
   beforeEach(() => {
     hoisted.projectList = {
-      data: { list: [{ id: "orders", name: "Orders MCP", projectName: "web" }] },
+      data: { list: [proxies[0], { id: "orders", name: "Orders MCP", projectName: "web" }] },
       isLoading: false,
       error: null,
     };
   });
 
-  it("lists the project's proxies, without the organization's or the A2A tab", () => {
+  it("lists the project's proxies along with the organization's, without the A2A tab", () => {
     renderAt("/org/acme/project/web/mcp-proxies");
-    expect(hoisted.listProject).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
-    expect(screen.getByText("Orders MCP")).toBeInTheDocument();
-    expect(screen.queryByText("GitHub MCP")).not.toBeInTheDocument();
+    expect(hoisted.listScoped).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByRole("columnheader", { name: "Level" })).toBeInTheDocument();
+    expect(within(rowOf("GitHub MCP")).getByText("Organization")).toBeInTheDocument();
+    expect(within(rowOf("Orders MCP")).getByText("Project")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "A2A proxies" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add MCP proxy" })).toHaveAttribute(
       "href",

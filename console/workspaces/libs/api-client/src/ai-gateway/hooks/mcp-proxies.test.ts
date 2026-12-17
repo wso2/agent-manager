@@ -68,6 +68,7 @@ import {
   useGetProjectMCPProxy,
   useListMCPProxies,
   useListProjectMCPProxies,
+  useListScopedMCPProxies,
   useUpdateMCPProxy,
 } from "./mcp-proxies";
 import {
@@ -132,6 +133,28 @@ describeQueryHooks("MCP proxy queries", [
       { list: [projectDoc], pagination: { total: 1 } } as never,
     ),
     idle: [() => useListProjectMCPProxies({ orgName: "o", projName: undefined })],
+  },
+  {
+    name: "useListScopedMCPProxies in a project keeps the organization's proxies",
+    use: () => useListScopedMCPProxies(project),
+    api: m.listMCPProxies, args: [project, { limit: 100, offset: 0, project: "web" }],
+    key: ["mcp-proxies", project, "scoped"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: proxiesApi.proxyListFromDocuments(
+      { list: [doc, projectDoc], pagination: { total: 2 } } as never,
+    ),
+    idle: [() => useListScopedMCPProxies({ orgName: "", projName: "web" })],
+  },
+  {
+    name: "useListScopedMCPProxies without a project lists every project's proxies",
+    use: () => useListScopedMCPProxies({ orgName: "o", projName: undefined }),
+    api: m.listMCPProxies,
+    args: [{ orgName: "o", projName: undefined }, { limit: 100, offset: 0, allProjects: true }],
+    key: ["mcp-proxies", { orgName: "o", projName: undefined }, "scoped"],
+    data: { list: [doc, projectDoc], pagination: { total: 2 } },
+    expected: proxiesApi.proxyListFromDocuments(
+      { list: [doc, projectDoc], pagination: { total: 2 } } as never,
+    ),
   },
   {
     name: "useGetMCPProxy",

@@ -62,6 +62,9 @@ export async function listMCPProxies(
   if (query?.project) {
     searchParams.project = query.project;
   }
+  if (query?.allProjects) {
+    searchParams.allProjects = "true";
+  }
 
   const res = await httpGET(PROXIES, {
     token,

@@ -39,7 +39,7 @@ const useMCPServersRead = () => useFeatureManagement().hasAccess("mcp_server_rea
 const useMCPServersSummary = (): ResourceSummaryState => {
   const { orgId = "" } = useParams();
   const { canWrite } = useResourceAccess("mcp_server");
-  const { data, isLoading } = useListMCPServers({ orgName: orgId });
+  const { data, isLoading } = useListMCPServers({ orgName: orgId }, { allProjects: true });
   const mcpServers = orgNav.mcpServers;
   return {
     count: data?.total,

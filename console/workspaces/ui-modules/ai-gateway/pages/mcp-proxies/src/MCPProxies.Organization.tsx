@@ -34,7 +34,7 @@ import {
 } from "react-router-dom";
 import { mcpProxyPaths } from "@agent-management-platform/shared-component";
 
-/** The MCP proxies pages: the organization's, or a project's own when the URL names one. */
+/** The MCP proxies pages: the organization's, or a project's when the URL names one. */
 export const MCPProxiesOrganization = () => {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const paths = mcpProxyPaths(orgId, projectId);

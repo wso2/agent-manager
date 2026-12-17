@@ -82,6 +82,25 @@ export function useListAllMCPProxies(params: ListMCPProxiesPathParams) {
   });
 }
 
+/**
+ * The MCP proxies a listing page shows: in a project, the organization's and the project's;
+ * without one, the organization's and every project's.
+ */
+export function useListScopedMCPProxies(params: ListProjectMCPProxiesPathParams) {
+  const gatewayPresent = useUIModulePresent("ai-gateway");
+  const { getToken } = useAuthHooks();
+  const scope = params.projName ? { project: params.projName } : { allProjects: true };
+  return useApiQuery<MCPProxyListResponse>({
+    queryKey: ["mcp-proxies", params, "scoped"],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPProxies(params, { limit, offset, ...scope }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => proxyListFromDocuments({ list, pagination: { total: list.length } })),
+    enabled: gatewayPresent && !!params.orgName,
+  });
+}
+
 /** A project's own MCP proxies, without the organization's, which the API lists along with them. */
 export function useListProjectMCPProxies(params: ListProjectMCPProxiesPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");

@@ -106,6 +106,8 @@ export type ListMCPServersPathParams = OrgPathParams;
 export type ListMCPServersQuery = ListQuery & {
   /** Project name. When set, the list also includes that project's servers. */
   project?: string;
+  /** Also list every project's servers. The API refuses it along with `project`. */
+  allProjects?: boolean;
 };
 export type ListProjectMCPServersPathParams = OrgProjPathParams;
 export type CreateMCPServerPathParams = OrgPathParams;

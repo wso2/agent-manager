@@ -40,5 +40,6 @@ export * from './utils/useMCPProxySecurity';
 export * from './utils/useUnsavedChangesGuard';
 export * from './utils/mcpAcl';
 export * from './utils/mcpPaths';
+export * from './utils/useOriginColumn';
 
 export * from "./mcpIssuerRules";

@@ -23,6 +23,7 @@ import {
   PageLayout,
   SecondaryText,
 } from "@agent-management-platform/views";
+import { useListScopedMCPServers } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { mcpServerPaths } from "@agent-management-platform/shared-component";
 import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
@@ -30,14 +31,16 @@ import { MCPServerTable } from "./subComponents/MCPServerTable";
 import { RegisterMCPServer } from "./subComponents/RegisterMCPServer";
 import { EditMCPServer } from "./subComponents/EditMCPServer";
 import { ViewMCPServer } from "./subComponents/ViewMCPServer";
-import { useScopedMCPServers } from "./useScopedMCPServers";
 
-/** The MCP servers pages: the organization's, or a project's own when the URL names one. */
+/** The MCP servers pages: the organization's, or a project's when the URL names one. */
 export function MCPServersOrganization() {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const { canWrite } = useResourceAccess("mcp_server");
   // Same query as the table (deduped); the header CTA only shows once the list has items.
-  const { data, isLoading, error } = useScopedMCPServers(orgId, projectId);
+  const { data, isLoading, error } = useListScopedMCPServers({
+    orgName: orgId,
+    projName: projectId,
+  });
   const hasItems = (data?.servers.length ?? 0) > 0;
   // A scope with no servers gets a page-wide invitation instead of an empty table.
   const isEmpty = !isLoading && !error && !!data && !hasItems;

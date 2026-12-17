@@ -59,6 +59,14 @@ describe("listMCPProxies", () => {
     });
   });
 
+  it("sends allProjects when asked for every project's proxies", async () => {
+    await listMCPProxies({ orgName: "org" }, { allProjects: true });
+    expect(vi.mocked(httpGET)).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ searchParams: { allProjects: "true" } }),
+    );
+  });
+
   it("omits project when not provided (org-only list)", async () => {
     await listMCPProxies({ orgName: "org" }, { limit: 50, offset: 0 });
     expect(mockGET.mock.calls[0][1]?.searchParams).toEqual({ limit: "50", offset: "0" });

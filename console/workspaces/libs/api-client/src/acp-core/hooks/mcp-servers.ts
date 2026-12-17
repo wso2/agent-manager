@@ -70,6 +70,24 @@ export function useListAllMCPServers(params: ListMCPServersPathParams) {
   });
 }
 
+/**
+ * The MCP servers a listing page shows: in a project, the organization's and the project's;
+ * without one, the organization's and every project's.
+ */
+export function useListScopedMCPServers(params: ListProjectMCPServersPathParams) {
+  const { getToken } = useAuthHooks();
+  const scope = params.projName ? { project: params.projName } : { allProjects: true };
+  return useApiQuery<MCPServerListResponse>({
+    queryKey: ["mcp-servers", params, "scoped"],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPServers(params, { limit, offset, ...scope }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => mcpServerListFromDocuments({ list, pagination: { total: list.length } })),
+    enabled: !!params.orgName,
+  });
+}
+
 /** A project's own MCP servers, without the organization's, which the API lists along with them. */
 export function useListProjectMCPServers(params: ListProjectMCPServersPathParams) {
   const { getToken } = useAuthHooks();

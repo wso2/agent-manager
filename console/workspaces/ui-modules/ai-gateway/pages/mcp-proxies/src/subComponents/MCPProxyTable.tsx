@@ -20,13 +20,14 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, SearchBar, Stack, Tooltip } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useDeleteMCPProxy } from "@agent-management-platform/api-client";
+import { useDeleteMCPProxy, useListScopedMCPProxies } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
   ManagedBadge,
   mcpProxyPaths,
   ResourceListShell,
   useConfirmationDialog,
+  useOriginColumn,
   MCPLogo,
 } from "@agent-management-platform/shared-component";
 import type { MCPProxyListItem } from "@agent-management-platform/types";
@@ -37,7 +38,6 @@ import {
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
-import { useScopedMCPProxies } from "../useScopedMCPProxies";
 
 const DEPLOYED_ON_GATEWAY = "Deployed on its gateway: remove it there first";
 
@@ -52,7 +52,11 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
   const navigate = useNavigate();
   const [searchValue, setSearchValue] = useState("");
-  const { data, isLoading, error } = useScopedMCPProxies(orgId, projectId);
+  const { data, isLoading, error } = useListScopedMCPProxies({
+    orgName: orgId,
+    projName: projectId,
+  });
+  const { title: originTitle, originOf } = useOriginColumn(orgId, projectId);
   const { mutate: deleteMCPProxy } = useDeleteMCPProxy();
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_proxy");
@@ -68,13 +72,14 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
         proxy.version,
         proxy.context,
         proxy.description,
+        originOf(proxy.projectName),
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
         .includes(term),
     );
-  }, [proxies, searchValue]);
+  }, [proxies, searchValue, originOf]);
 
   return (
     <ResourceListShell
@@ -115,6 +120,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
         <ResourceTable.Head>
           <ResourceTable.Row variant="table">
             <ResourceTable.Cell>Name</ResourceTable.Cell>
+            <ResourceTable.Cell width="180px">{originTitle}</ResourceTable.Cell>
             <ResourceTable.Cell width="160px">Version</ResourceTable.Cell>
             <ResourceTable.Cell width="160px" align="right">
               Last Updated
@@ -145,6 +151,9 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                   </Stack>
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>
+                  <ResourceTable.Text>{originOf(proxy.projectName)}</ResourceTable.Text>
+                </ResourceTable.Cell>
+                <ResourceTable.Cell>
                   <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>
                 </ResourceTable.Cell>
                 <ResourceTable.Cell align="right">
@@ -167,7 +176,15 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                                 addConfirmation({
                                   analytics: { entity: "mcp-proxy", action: "delete" },
                                   title: "Delete MCP Proxy",
-                                  description: `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                                  description: [
+                                    `Are you sure you want to delete ${displayName}? This action cannot be undone.`,
+                                    // Listed in a project, but not only the project's.
+                                    projectId && !proxy.projectName
+                                      ? "It belongs to the organization, so every project loses it."
+                                      : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" "),
                                   confirmButtonText: "Delete",
                                   confirmButtonColor: "error",
                                   confirmButtonIcon: <Trash size={16} />,

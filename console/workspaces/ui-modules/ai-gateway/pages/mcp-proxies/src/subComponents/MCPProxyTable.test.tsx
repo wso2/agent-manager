@@ -32,8 +32,10 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useListMCPProxies: () => hoisted.list,
-  useListProjectMCPProxies: () => ({}),
+  useListScopedMCPProxies: () => hoisted.list,
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPProxy: () => ({ mutate: hoisted.deleteProxy, isPending: false }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -62,15 +64,16 @@ const proxy = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const renderTable = () =>
+const renderTable = (path = "/org/acme/mcp-proxies") =>
   render(
     <ThemeProvider theme={createTheme()}>
       <MemoryRouter
-        initialEntries={["/org/acme/mcp-proxies"]}
+        initialEntries={[path]}
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path="/org/:orgId/mcp-proxies" element={<MCPProxyTable />} />
+          <Route path="/org/:orgId/project/:projectId/mcp-proxies" element={<MCPProxyTable />} />
           <Route path="/org/:orgId/mcp-proxies/view/:proxyId" element={<div>proxy opened</div>} />
         </Routes>
       </MemoryRouter>
@@ -129,5 +132,32 @@ describe("MCPProxyTable of managed proxies", () => {
     renderTable();
     expect(deleteOf("plain")).toBeEnabled();
     expect(screen.getAllByLabelText(DEPLOYED_TIP)).toHaveLength(1);
+  });
+});
+
+describe("MCPProxyTable across projects", () => {
+  beforeEach(() => {
+    hoisted.addConfirmation.mockReset();
+    hoisted.list.data = { list: [proxy("shared"), proxy("cart", { projectName: "web" })] };
+  });
+
+  it("shows the project each proxy is from, and finds proxies by it", () => {
+    renderTable();
+    expect(screen.getByRole("columnheader", { name: "Project" })).toBeInTheDocument();
+    expect(within(row("cart")).getByText("Web shop")).toBeInTheDocument();
+    expect(row("shared")).not.toHaveTextContent("Organization");
+
+    fireEvent.change(screen.getByPlaceholderText("Search MCP proxies"), { target: { value: "web shop" } });
+    expect(screen.getByText("cart")).toBeInTheDocument();
+    expect(screen.queryByText("shared")).not.toBeInTheDocument();
+  });
+
+  it("warns that deleting an organization proxy from a project affects every project", () => {
+    renderTable("/org/acme/project/web/mcp-proxies");
+    const warning = { description: expect.stringContaining("every project loses it") };
+    fireEvent.click(deleteOf("cart"));
+    expect(hoisted.addConfirmation).not.toHaveBeenCalledWith(expect.objectContaining(warning));
+    fireEvent.click(deleteOf("shared"));
+    expect(hoisted.addConfirmation).toHaveBeenLastCalledWith(expect.objectContaining(warning));
   });
 });
