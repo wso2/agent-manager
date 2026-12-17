@@ -90,6 +90,9 @@ spec:
             - name: credential
               mountPath: /amp/credential
               readOnly: true
+            # The organizations amp-api says the plane serves, kept across a container restart.
+            - name: state
+              mountPath: /amp/state
             {{- if $db.url }}
             - name: database
               mountPath: /amp/database
@@ -119,6 +122,8 @@ spec:
             items:
               - key: {{ $am.credential.key | default "credential" }}
                 path: credential
+        - name: state
+          emptyDir: {}
         {{- if $db.url }}
         - name: database
           secret:

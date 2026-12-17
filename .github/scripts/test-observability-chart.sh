@@ -151,6 +151,7 @@ q2="$(doc "$skip" Deployment amp-observability-query)"
 none "query: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
 check "query: SQLite on its volume" grep -q 'claimName: amp-observability-query-data' <<<"$q"
 check "query: the volume at the database's folder" grep -q 'mountPath: /amp/data$' <<<"$q"
+check "query: a writable folder for its organizations list" grep -q 'mountPath: /amp/state$' <<<"$q"
 check "query: one copy holds the volume at a time" grep -q 'type: Recreate' <<<"$q"
 check "query: the volume outlives the release" grep -q 'helm.sh/resource-policy: keep' <<<"$(doc "$def" PersistentVolumeClaim amp-observability-query-data)"
 pg=(--set 'query.database.url=postgres://pg.db.svc:5432/obs?sslmode=verify-full' --set query.database.user=obs --set query.database.existingSecret=obs-db)
@@ -160,6 +161,7 @@ check "query: replicas" grep -q 'replicas: 3' <<<"$pgq"
 check "query: PostgreSQL's password from its Secret" grep -q 'secretName: obs-db' <<<"$pgq"
 check "query: PostgreSQL's password file" grep -q 'value: /amp/database/password' <<<"$(grep -A1 'name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE' <<<"$pgq")"
 none "query: no volume with PostgreSQL" "$pgq" -e 'mountPath: /amp/data$' -e Recreate
+check "query: a writable folder for its organizations list with PostgreSQL" grep -q 'mountPath: /amp/state$' <<<"$pgq"
 none "query: no claim with PostgreSQL" "$(names "$pgdef")" '^PersistentVolumeClaim '
 check "settings: PostgreSQL's URL" grep -qx 'query.database-url: postgres://pg.db.svc:5432/obs?sslmode=verify-full' <<<"$(settings "$pgdef")"
 check "settings: PostgreSQL's login" grep -qx 'query.database-user: obs' <<<"$(settings "$pgdef")"
