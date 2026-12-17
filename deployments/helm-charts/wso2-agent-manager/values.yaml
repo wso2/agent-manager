@@ -342,44 +342,44 @@ agentManagerService:
       # an organization's AI platform sources (OpenAI, Anthropic, AWS
       # Bedrock, Google Agent Platform, Microsoft Foundry) as its own task.
       # How many sources each agent-manager-service pod scans at once, across
-      # organizations (SHADOW_AGENTS_PLATFORM_SCAN_SLOTS). Each holds what its
+      # organizations (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS). Each holds what its
       # platform returns in memory until it is saved, up to about 128 MiB at
       # worst, so 4 reach the default 512Mi limit only when every one is at
       # its worst at once: raise it only with resources.limits.memory, about
       # 128Mi for each slot.
-      shadowAiPlatformScanSlots: 4
+      agentDiscoveryAiPlatformScanSlots: 4
       # How many sources of one organization are scanned at once, on all pods
-      # together (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG).
-      shadowAiPlatformScanSourcesPerOrg: 2
+      # together (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG).
+      agentDiscoveryAiPlatformScanSourcesPerOrg: 2
       # The same limit while another organization's scan waits with none of
       # its sources being scanned
-      # (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most
-      # shadowAiPlatformScanSourcesPerOrg. Sources already being scanned are never
+      # (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most
+      # agentDiscoveryAiPlatformScanSourcesPerOrg. Sources already being scanned are never
       # stopped.
-      shadowAiPlatformScanSourcesPerOrgBusy: 1
+      agentDiscoveryAiPlatformScanSourcesPerOrgBusy: 1
       # Platform scan time limits, as Go durations ("30s", "10m"). A value
       # that is not a positive duration stops the service at startup.
       # How long one HTTP attempt of a call to an AI platform's API may take
-      # (SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT).
-      shadowAiPlatformApiCallTimeout: 30s
+      # (AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT).
+      agentDiscoveryAiPlatformApiCallTimeout: 30s
       # How long the scan of one OpenAI, Anthropic or Microsoft Foundry
-      # source may take (SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT). A source
+      # source may take (AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT). A source
       # cut by its limit keeps what it found, is partial, and marks no agent
       # as gone.
-      shadowAiPlatformSourceTimeLimit: 10m
+      agentDiscoveryAiPlatformSourceTimeLimit: 10m
       # The same for a Google Agent Platform source
-      # (SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT), which lists every location
+      # (AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT), which lists every location
       # it is given.
-      shadowAiPlatformGoogleSourceTimeLimit: 15m
+      agentDiscoveryAiPlatformGoogleSourceTimeLimit: 15m
       # The same for an AWS Bedrock source
-      # (SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT), which lists every region it
+      # (AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT), which lists every region it
       # is given.
-      shadowAiPlatformBedrockSourceTimeLimit: 20m
+      agentDiscoveryAiPlatformBedrockSourceTimeLimit: 20m
       # How long a whole platform scan may take, from its start
-      # (SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT). A source not started by then
+      # (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT). A source not started by then
       # is not scanned. The scan then ends partial, or failed when no source
       # ended ok, skipped or partial.
-      shadowAiPlatformScanTimeLimit: 60m
+      agentDiscoveryAiPlatformScanTimeLimit: 60m
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

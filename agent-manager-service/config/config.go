@@ -202,40 +202,40 @@ type Config struct {
 	// running at once, may take the organization past it; platform scans are
 	// never refused.
 	ShadowAgentsMaxStoredAgents int
-	// ShadowAgentsPlatformScanSlots is how many AI platform sources one
+	// AgentDiscoveryAIPlatformScanSlots is how many AI platform sources one
 	// server process scans at once in platform scans, across organizations
-	// (SHADOW_AGENTS_PLATFORM_SCAN_SLOTS, default 4). Each holds what its
+	// (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS, default 4). Each holds what its
 	// platform returns in memory until it is saved, up to about 128 MiB.
-	ShadowAgentsPlatformScanSlots int
-	// ShadowAgentsPlatformScanSourcesPerOrg is how many sources of one
+	AgentDiscoveryAIPlatformScanSlots int
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg is how many sources of one
 	// organization's platform scan are scanned at once, on all server
-	// processes together (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG,
+	// processes together (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG,
 	// default 2).
-	ShadowAgentsPlatformScanSourcesPerOrg int
-	// ShadowAgentsPlatformScanSourcesPerOrgBusy replaces
-	// ShadowAgentsPlatformScanSourcesPerOrg for an organization while another
+	AgentDiscoveryAIPlatformScanSourcesPerOrg int
+	// AgentDiscoveryAIPlatformScanSourcesPerOrgBusy replaces
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg for an organization while another
 	// organization's scan waits with none of its sources being scanned
-	// (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY, default 1). Sources
+	// (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY, default 1). Sources
 	// already being scanned are never stopped. At most
-	// ShadowAgentsPlatformScanSourcesPerOrg.
-	ShadowAgentsPlatformScanSourcesPerOrgBusy int
-	// ShadowAgentsPlatformAPICallTimeout bounds one HTTP attempt of a call to
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg.
+	AgentDiscoveryAIPlatformScanSourcesPerOrgBusy int
+	// AgentDiscoveryAIPlatformAPICallTimeout bounds one HTTP attempt of a call to
 	// an AI platform's API, in a platform scan or a source test
-	// (SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT, default 30s).
-	ShadowAgentsPlatformAPICallTimeout time.Duration
-	// ShadowAgentsPlatformSourceTimeLimit bounds the scan of one OpenAI,
+	// (AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT, default 30s).
+	AgentDiscoveryAIPlatformAPICallTimeout time.Duration
+	// AgentDiscoveryAIPlatformSourceTimeLimit bounds the scan of one OpenAI,
 	// Anthropic or Microsoft Foundry source
-	// (SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT, default 10m);
-	// ShadowAgentsGoogleSourceTimeLimit (default 15m) and
-	// ShadowAgentsBedrockSourceTimeLimit (default 20m) bound a Google Agent
+	// (AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT, default 10m);
+	// AgentDiscoveryAIPlatformGoogleSourceTimeLimit (default 15m) and
+	// AgentDiscoveryAIPlatformBedrockSourceTimeLimit (default 20m) bound a Google Agent
 	// Platform and an AWS Bedrock source.
-	ShadowAgentsPlatformSourceTimeLimit time.Duration
-	ShadowAgentsGoogleSourceTimeLimit   time.Duration
-	ShadowAgentsBedrockSourceTimeLimit  time.Duration
-	// ShadowAgentsPlatformScanTimeLimit bounds a whole platform scan, from
-	// when it started (SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT, default 60m). A
+	AgentDiscoveryAIPlatformSourceTimeLimit        time.Duration
+	AgentDiscoveryAIPlatformGoogleSourceTimeLimit  time.Duration
+	AgentDiscoveryAIPlatformBedrockSourceTimeLimit time.Duration
+	// AgentDiscoveryAIPlatformScanTimeLimit bounds a whole platform scan, from
+	// when it started (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT, default 60m). A
 	// source not started by then is not scanned.
-	ShadowAgentsPlatformScanTimeLimit time.Duration
+	AgentDiscoveryAIPlatformScanTimeLimit time.Duration
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

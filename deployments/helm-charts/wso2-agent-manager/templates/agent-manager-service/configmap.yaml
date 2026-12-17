@@ -58,14 +58,14 @@ data:
   SHADOW_AGENTS_SCANS_PER_HOUR: {{ dig "shadowAgents" "scansPerHour" 10 .Values.agentManagerService.config | int | quote }}
   SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE: {{ dig "shadowAgents" "scansKeptPerSource" 50 .Values.agentManagerService.config | int | quote }}
   SHADOW_AGENTS_MAX_STORED_AGENTS: {{ dig "shadowAgents" "maxStoredAgents" 50000 .Values.agentManagerService.config | int | quote }}
-  SHADOW_AGENTS_PLATFORM_SCAN_SLOTS: {{ dig "shadowAgents" "shadowAiPlatformScanSlots" 4 .Values.agentManagerService.config | int | quote }}
-  SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG: {{ dig "shadowAgents" "shadowAiPlatformScanSourcesPerOrg" 2 .Values.agentManagerService.config | int | quote }}
-  SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY: {{ dig "shadowAgents" "shadowAiPlatformScanSourcesPerOrgBusy" 1 .Values.agentManagerService.config | int | quote }}
-  SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT: {{ dig "shadowAgents" "shadowAiPlatformApiCallTimeout" "30s" .Values.agentManagerService.config | quote }}
-  SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "shadowAiPlatformSourceTimeLimit" "10m" .Values.agentManagerService.config | quote }}
-  SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "shadowAiPlatformGoogleSourceTimeLimit" "15m" .Values.agentManagerService.config | quote }}
-  SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "shadowAiPlatformBedrockSourceTimeLimit" "20m" .Values.agentManagerService.config | quote }}
-  SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT: {{ dig "shadowAgents" "shadowAiPlatformScanTimeLimit" "60m" .Values.agentManagerService.config | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS: {{ dig "shadowAgents" "agentDiscoveryAiPlatformScanSlots" 4 .Values.agentManagerService.config | int | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG: {{ dig "shadowAgents" "agentDiscoveryAiPlatformScanSourcesPerOrg" 2 .Values.agentManagerService.config | int | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY: {{ dig "shadowAgents" "agentDiscoveryAiPlatformScanSourcesPerOrgBusy" 1 .Values.agentManagerService.config | int | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformApiCallTimeout" "30s" .Values.agentManagerService.config | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformSourceTimeLimit" "10m" .Values.agentManagerService.config | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformGoogleSourceTimeLimit" "15m" .Values.agentManagerService.config | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformBedrockSourceTimeLimit" "20m" .Values.agentManagerService.config | quote }}
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT: {{ dig "shadowAgents" "agentDiscoveryAiPlatformScanTimeLimit" "60m" .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API

@@ -347,19 +347,19 @@ func loadEnvs() {
 	config.ShadowAgentsScansPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_PER_HOUR", 10))
 	config.ShadowAgentsScansKeptPerSource = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", 50))
 	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
-	config.ShadowAgentsPlatformScanSlots = int(r.readOptionalInt64("SHADOW_AGENTS_PLATFORM_SCAN_SLOTS", 4))
-	config.ShadowAgentsPlatformScanSourcesPerOrg = int(r.readOptionalInt64("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG", 2))
-	config.ShadowAgentsPlatformScanSourcesPerOrgBusy = int(r.readOptionalInt64("SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", 1))
-	config.ShadowAgentsPlatformAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,
-		"SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT", 30*time.Second)
-	config.ShadowAgentsPlatformSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
-		"SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT", 10*time.Minute)
-	config.ShadowAgentsGoogleSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
-		"SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT", 15*time.Minute)
-	config.ShadowAgentsBedrockSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
-		"SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT", 20*time.Minute)
-	config.ShadowAgentsPlatformScanTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
-		"SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT", 60*time.Minute)
+	config.AgentDiscoveryAIPlatformScanSlots = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", 4))
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrg = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", 2))
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy = int(r.readOptionalInt64("AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", 1))
+	config.AgentDiscoveryAIPlatformAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT", 30*time.Second)
+	config.AgentDiscoveryAIPlatformSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT", 10*time.Minute)
+	config.AgentDiscoveryAIPlatformGoogleSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT", 15*time.Minute)
+	config.AgentDiscoveryAIPlatformBedrockSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT", 20*time.Minute)
+	config.AgentDiscoveryAIPlatformScanTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT", 60*time.Minute)
 	if config.ShadowAgentsEnabled {
 		validateShadowAgentsMaxConcurrentUploads(config, r)
 		validateShadowAgentsUploadLimits(config, r)
@@ -839,18 +839,18 @@ func validateShadowAgentsScanLimits(cfg *Config, r *configReader) {
 		name string
 		n    int
 	}{
-		{"SHADOW_AGENTS_PLATFORM_SCAN_SLOTS", cfg.ShadowAgentsPlatformScanSlots},
-		{"SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG", cfg.ShadowAgentsPlatformScanSourcesPerOrg},
-		{"SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", cfg.ShadowAgentsPlatformScanSourcesPerOrgBusy},
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", cfg.AgentDiscoveryAIPlatformScanSlots},
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg},
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy},
 	} {
 		if l.n < 1 {
 			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
 		}
 	}
-	if cfg.ShadowAgentsPlatformScanSourcesPerOrgBusy > cfg.ShadowAgentsPlatformScanSourcesPerOrg {
+	if cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy > cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg {
 		r.errors = append(r.errors, fmt.Errorf(
-			"SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY (%d) must not be above SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG (%d)",
-			cfg.ShadowAgentsPlatformScanSourcesPerOrgBusy, cfg.ShadowAgentsPlatformScanSourcesPerOrg))
+			"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY (%d) must not be above AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG (%d)",
+			cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy, cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg))
 	}
 }
 

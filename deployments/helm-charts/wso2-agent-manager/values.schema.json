@@ -920,68 +920,68 @@
                   "title": "maxStoredAgents",
                   "type": "integer"
                 },
-                "shadowAiPlatformScanSlots": {
+                "agentDiscoveryAiPlatformScanSlots": {
                   "default": 4,
-                  "description": "How many connections of platform scans each agent-manager-service pod scans at once, across organizations (SHADOW_AGENTS_PLATFORM_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved, up to about 128 MiB, so raise it only with the pod's memory limit.",
+                  "description": "How many AI platform sources each agent-manager-service pod scans at once in platform scans, across organizations (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS). Each holds what its platform returns in memory until it is saved, up to about 128 MiB, so raise it only with the pod's memory limit.",
                   "minimum": 1,
                   "required": [],
-                  "title": "shadowAiPlatformScanSlots",
+                  "title": "agentDiscoveryAiPlatformScanSlots",
                   "type": "integer"
                 },
-                "shadowAiPlatformScanSourcesPerOrg": {
+                "agentDiscoveryAiPlatformScanSourcesPerOrg": {
                   "default": 2,
-                  "description": "How many connections of one organization's scan are scanned at once, on all pods together (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG).",
+                  "description": "How many sources of one organization's platform scan are scanned at once, on all pods together (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG).",
                   "minimum": 1,
                   "required": [],
-                  "title": "shadowAiPlatformScanSourcesPerOrg",
+                  "title": "agentDiscoveryAiPlatformScanSourcesPerOrg",
                   "type": "integer"
                 },
-                "shadowAiPlatformScanSourcesPerOrgBusy": {
+                "agentDiscoveryAiPlatformScanSourcesPerOrgBusy": {
                   "default": 1,
-                  "description": "The organization limit while another organization's scan waits with none of its connections being scanned (SHADOW_AGENTS_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most shadowAiPlatformScanSourcesPerOrg; connections already being scanned are never stopped.",
+                  "description": "The organization limit while another organization's scan waits with none of its sources being scanned (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most agentDiscoveryAiPlatformScanSourcesPerOrg; sources already being scanned are never stopped.",
                   "minimum": 1,
                   "required": [],
-                  "title": "shadowAiPlatformScanSourcesPerOrgBusy",
+                  "title": "agentDiscoveryAiPlatformScanSourcesPerOrgBusy",
                   "type": "integer"
                 },
-                "shadowAiPlatformApiCallTimeout": {
+                "agentDiscoveryAiPlatformApiCallTimeout": {
                   "default": "30s",
-                  "description": "How long one HTTP attempt of a platform call may take, as a Go duration (SHADOW_AGENTS_PLATFORM_API_CALL_TIMEOUT).",
+                  "description": "How long one HTTP attempt of a call to an AI platform's API may take, as a Go duration (AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "shadowAiPlatformApiCallTimeout",
+                  "title": "agentDiscoveryAiPlatformApiCallTimeout",
                   "type": "string"
                 },
-                "shadowAiPlatformSourceTimeLimit": {
+                "agentDiscoveryAiPlatformSourceTimeLimit": {
                   "default": "10m",
-                  "description": "How long the scan of one OpenAI, Anthropic or Microsoft Foundry connection may take, as a Go duration (SHADOW_AGENTS_PLATFORM_SOURCE_TIME_LIMIT). A connection cut by its limit keeps what it found, is partial, and marks no agent as gone.",
+                  "description": "How long the scan of one OpenAI, Anthropic or Microsoft Foundry source may take, as a Go duration (AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT). A source cut by its limit keeps what it found, is partial, and marks no agent as gone.",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "shadowAiPlatformSourceTimeLimit",
+                  "title": "agentDiscoveryAiPlatformSourceTimeLimit",
                   "type": "string"
                 },
-                "shadowAiPlatformGoogleSourceTimeLimit": {
+                "agentDiscoveryAiPlatformGoogleSourceTimeLimit": {
                   "default": "15m",
-                  "description": "How long the scan of one Google Agent Platform connection may take, as a Go duration (SHADOW_AGENTS_GOOGLE_SOURCE_TIME_LIMIT).",
+                  "description": "How long the scan of one Google Agent Platform source may take, as a Go duration (AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "shadowAiPlatformGoogleSourceTimeLimit",
+                  "title": "agentDiscoveryAiPlatformGoogleSourceTimeLimit",
                   "type": "string"
                 },
-                "shadowAiPlatformBedrockSourceTimeLimit": {
+                "agentDiscoveryAiPlatformBedrockSourceTimeLimit": {
                   "default": "20m",
-                  "description": "How long the scan of one AWS Bedrock connection may take, as a Go duration (SHADOW_AGENTS_BEDROCK_SOURCE_TIME_LIMIT).",
+                  "description": "How long the scan of one AWS Bedrock source may take, as a Go duration (AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT).",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "shadowAiPlatformBedrockSourceTimeLimit",
+                  "title": "agentDiscoveryAiPlatformBedrockSourceTimeLimit",
                   "type": "string"
                 },
-                "shadowAiPlatformScanTimeLimit": {
+                "agentDiscoveryAiPlatformScanTimeLimit": {
                   "default": "60m",
-                  "description": "How long a whole platform scan may take from its start, as a Go duration (SHADOW_AGENTS_PLATFORM_SCAN_TIME_LIMIT). A connection not started by then is not scanned. The scan then ends partial, or failed when no connection ended ok, skipped or partial.",
+                  "description": "How long a whole platform scan may take from its start, as a Go duration (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT). A source not started by then is not scanned. The scan then ends partial, or failed when no source ended ok, skipped or partial.",
                   "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
                   "required": [],
-                  "title": "shadowAiPlatformScanTimeLimit",
+                  "title": "agentDiscoveryAiPlatformScanTimeLimit",
                   "type": "string"
                 }
               },
