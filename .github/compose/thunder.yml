@@ -14,18 +14,23 @@
 # specific language governing permissions and limitations
 # under the License.
 
-# ThunderID overlay: adds ThunderID to the stack, for signing in through it
-# (AUTH_MODE=idp) in development and CI. The release bundle leaves it out.
+# ThunderID overlay for deployments/compose: adds ThunderID to the stack, for
+# signing in through it (AUTH_MODE=idp) in CI and development. Test
+# infrastructure, not part of the product or its release bundle. From
+# deployments/compose:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.thunder.yml up -d --wait
+#   docker compose -f docker-compose.yml -f ../../.github/compose/thunder.yml up -d --wait
 #
 # (`make up THUNDER=1` from the repository root). amp-core doesn't run with it.
+# Relative paths below resolve against deployments/compose, the project
+# directory.
 #
 # amp-init also writes Agent Manager's ThunderID bootstrap resources (its
 # clients, users, roles and resource servers), thunder-setup applies them with
 # ThunderID's own, and amp-api starts once ThunderID is up.
 #
-# ThunderID's settings, in .env; thunder/entrypoint.sh renders its
+# ThunderID's settings, in deployments/compose/.env; thunder/entrypoint.sh
+# (beside this file) renders its
 # configuration from them:
 # - THUNDER_IMAGE (default ghcr.io/thunder-id/thunderid:1.0.2).
 # - THUNDER_PORT (8080), inside and outside Docker, and THUNDER_HOST
@@ -72,7 +77,7 @@ services:
       # account signs in whichever mode is configured.
       ADMIN_PASSWORD_FILE: /amp/secrets/admin-password
     volumes:
-      - ./thunder:/amp/thunder:ro
+      - ../../.github/compose/thunder:/amp/thunder:ro
       - thunder-config:/amp/thunder-config:ro
       - amp-shared-secrets:/amp/secrets:ro
       - thunder-db:/opt/thunderid/database
@@ -87,7 +92,7 @@ services:
     ports:
       - "${THUNDER_PORT:-8080}:${THUNDER_PORT:-8080}"
     volumes:
-      - ./thunder:/amp/thunder:ro
+      - ../../.github/compose/thunder:/amp/thunder:ro
       - thunder-db:/opt/thunderid/database
       - thunder-certs:/opt/thunderid/config/certs:ro
       - thunder-secrets:/opt/thunderid/config/secrets:ro

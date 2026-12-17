@@ -76,11 +76,11 @@ include tools.mk
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
 STACK_DIR   := deployments/compose
-# THUNDER=1 adds ThunderID (docker-compose.thunder.yml), for ThunderID sign-in
+# THUNDER=1 adds ThunderID (.github/compose/thunder.yml, CI's overlay), for ThunderID sign-in
 # (AUTH_MODE=idp) and the e2e suites. amp-core doesn't run with it.
 THUNDER     ?=
 BASE_COMPOSE := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
-THUNDER_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.thunder.yml
+THUNDER_COMPOSE := $(BASE_COMPOSE) -f .github/compose/thunder.yml
 COMPOSE     := $(if $(THUNDER),$(THUNDER_COMPOSE),$(BASE_COMPOSE))
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own

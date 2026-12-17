@@ -146,7 +146,7 @@ const composeFile = "../../deployments/compose/amp.yaml"
 // composeStack is what docker-compose.yml works out from .env for amp-api,
 // and the amp.yaml setting each one fills, with its default.
 var composeStack = []struct{ env, key, def, set string }{
-	// Empty unless docker-compose.thunder.yml adds ThunderID.
+	// Empty unless .github/compose/thunder.yml adds ThunderID.
 	{"STACK_THUNDER_PUBLIC_URL", "THUNDER_BASE_URL", "", "http://idp.amp.localhost:8081"},
 	{"STACK_THUNDER_DIAL", "THUNDER_RESOLVE_TO_HOST", "", "thunder:8081"},
 	{"STACK_CONSOLE_ORIGIN", "CORS_ALLOWED_ORIGIN", "http://localhost:3000", "http://localhost:3001"},

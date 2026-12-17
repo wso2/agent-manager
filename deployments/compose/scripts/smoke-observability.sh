@@ -455,7 +455,7 @@ if [ "$KUBERNETES" = no ]; then
   }
   SHARED_WITH_API=$(comm -12 <(networks "$QUERY_C") <(networks "$API_C"))
   check query-shares-internal-network-only-with-api "$API_C " "$(members $SHARED_WITH_API | grep -vx "$QUERY_C" | tr '\n' ' ')"
-  # ThunderID runs only with docker-compose.thunder.yml.
+  # ThunderID runs only with .github/compose/thunder.yml.
   if [ -n "$THUNDER_C" ]; then
     for c in "$QUERY_C" "$COLLECTOR_C"; do
       name=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}}' "$c")

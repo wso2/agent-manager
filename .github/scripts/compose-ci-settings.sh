@@ -38,7 +38,7 @@ echo "  amp-api:"
 echo "    environment:"
 echo "      <<: *ci"
 # With an identity provider the organization is the provider's (here
-# ThunderID's built-in OU, from docker-compose.thunder.yml), not file sign-in's trial one; the bundled gateway is
+# ThunderID's built-in OU, from .github/compose/thunder.yml), not file sign-in's trial one; the bundled gateway is
 # registered in the default organization, so it is set to that.
 [ "$AUTH_MODE" = "idp" ] && echo "      DEFAULT_ORG_OU_ID: 01900000-0000-7000-8000-000000000001"
 [ "${LOG_ROUTE_HITS:-false}" = "true" ] && echo '      LOG_ROUTE_HITS: "true"'

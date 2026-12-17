@@ -13,6 +13,7 @@ on:
       # the key on span exports.
       - 'agent-manager-service/**'
       - 'deployments/compose/**'
+      - '.github/compose/**'
   workflow_dispatch:
 permissions:
   contents: read

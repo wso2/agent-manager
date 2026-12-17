@@ -25,7 +25,7 @@ inputs:
   auth_mode:
     description: >
       Sign-in mode for the stack: "idp" (ThunderID, from
-      docker-compose.thunder.yml) or "file". Defaults to idp because the jobs
+      .github/compose/thunder.yml) or "file". Defaults to idp because the jobs
       that use this action authenticate as machine clients, with
       client_credentials against ThunderID. The stack's own default is file,
       without ThunderID; a job that wants to exercise that passes it here.
@@ -96,7 +96,7 @@ runs:
         esac
         # The stack runs no ThunderID; idp sign-in adds it.
         if [ "$AUTH_MODE" = idp ]; then
-          COMPOSE_FILE="$COMPOSE_FILE:docker-compose.thunder.yml"
+          COMPOSE_FILE="$COMPOSE_FILE:../../.github/compose/thunder.yml"
         fi
         if [ "$WITH_CONSOLE" != "true" ]; then
           # Skip the console build: amp-api then serves a placeholder page.

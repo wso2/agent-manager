@@ -26,8 +26,8 @@
 # - observability.yaml: the observability data plane (its trace store, and
 #   who may read traces).
 # - gateway/: the bundled gateway's own configuration templates.
-# - docker-compose.thunder.yml and thunder/: ThunderID, for sign-in through
-#   it in development and CI; not part of the release bundle.
+# ThunderID, for sign-in through it in CI and development, is an overlay
+# outside this folder: .github/compose/thunder.yml.
 #
 # Secrets are generated on
 # first start and kept in the amp-secrets volume. Each service publishes its
@@ -441,7 +441,7 @@ services:
       interval: 3s
       retries: 40
     # This machine on any Docker, for an identity provider's published port
-    # (ThunderID's, with docker-compose.thunder.yml).
+    # (ThunderID's, with .github/compose/thunder.yml).
     extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [observability-core, observability-query, observability-store, observability-keys]
     restart: unless-stopped

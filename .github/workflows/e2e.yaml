@@ -89,7 +89,7 @@ jobs:
         working-directory: deployments/compose
         # The services the idp stack ran, ThunderID's included.
         env:
-          COMPOSE_FILE: docker-compose.yml:docker-compose.thunder.yml
+          COMPOSE_FILE: docker-compose.yml:../../.github/compose/thunder.yml
         run: |
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true

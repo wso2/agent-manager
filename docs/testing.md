@@ -115,7 +115,7 @@ The suites need different sign-in modes, so they can't all run against one stack
 | Suites | Sign-in mode | Stack |
 |---|---|---|
 | `make smoke`, `make smoke-core`, `smoke.sh amp-off`, the console browser journeys | file (the default) | `make up` or `make up-core` as shipped |
-| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up THUNDER=1`, which adds ThunderID (`docker-compose.thunder.yml`), with these two lines in `deployments/compose/.env` |
+| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up THUNDER=1`, which adds ThunderID (`.github/compose/thunder.yml`), with these two lines in `deployments/compose/.env` |
 
 ```bash
 AUTH_MODE=idp

@@ -23,6 +23,7 @@ on:
       - amp-2.x
     paths:
       - 'deployments/**'
+      - '.github/compose/**'
       - '.github/scripts/**'
       - '.github/workflows/deployments-pr-checks.yml'
       - '.github/workflows/release.yml'
@@ -73,7 +74,7 @@ jobs:
         run: |
           shellcheck -S error \
             deployments/setup/*.sh \
-            deployments/compose/thunder/entrypoint.sh \
+            .github/compose/thunder/entrypoint.sh \
             deployments/compose/gateway/render.sh \
             deployments/compose/scripts/*.sh \
             .github/scripts/*.sh
@@ -164,7 +165,7 @@ jobs:
             amp-api,amp-init
           # The stack runs no ThunderID; its overlay adds it.
           test -z "$(docker compose --profile observability config --services | grep thunder || true)"
-          test "$(docker compose -f docker-compose.yml -f docker-compose.thunder.yml config --services | grep thunder | sort | paste -sd, -)" = \
+          test "$(docker compose -f docker-compose.yml -f ../../.github/compose/thunder.yml config --services | grep thunder | sort | paste -sd, -)" = \
             thunder,thunder-setup
         shell: bash
 
@@ -192,7 +193,7 @@ jobs:
           combos=(
             ""
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml"
-            "-f docker-compose.yml -f docker-compose.thunder.yml"
+            "-f docker-compose.yml -f ../../.github/compose/thunder.yml"
           )
           for combo in "${combos[@]}"; do
             echo "== $combo"
