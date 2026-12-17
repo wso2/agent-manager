@@ -86,7 +86,7 @@ var (
 )
 
 const (
-	maxModelDescription     = 1000
+	maxModelDescription     = 512
 	maxModelEndpoints       = 64
 	maxModelName            = 256
 	maxModelEndpointContext = 200
