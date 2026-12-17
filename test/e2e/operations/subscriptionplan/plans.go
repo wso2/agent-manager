@@ -96,9 +96,9 @@ func DeletePlan(g Gomega, client *framework.AMPClient, id string) {
 	framework.ExpectStatus(g, resp, http.StatusNoContent)
 }
 
-// DeprecatePlanBestEffort removes a plan in cleanup, whatever state an earlier failure left it in: it deletes the
+// RemovePlanBestEffort removes a plan in cleanup, whatever state an earlier failure left it in: it deletes the
 // plan, and deprecates it when something still uses it.
-func DeprecatePlanBestEffort(client *framework.AMPClient, id string) {
+func RemovePlanBestEffort(client *framework.AMPClient, id string) {
 	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
 	if err != nil {
 		return

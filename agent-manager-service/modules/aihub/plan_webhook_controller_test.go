@@ -465,18 +465,18 @@ type deprecationsCore struct {
 	deleted    *[]string
 }
 
-func (c deprecationsCore) DeprecateSubscriptionPlanFromSource(_ context.Context, orgID, handle string, occurredAt time.Time) error {
-	*c.deprecated = append(*c.deprecated, orgID+"/"+handle+"@"+occurredAt.UTC().Format(time.RFC3339))
+func (c deprecationsCore) DeprecateSubscriptionPlanFromSource(_ context.Context, orgID, origin, handle string, occurredAt time.Time) error {
+	*c.deprecated = append(*c.deprecated, orgID+"/"+origin+"/"+handle+"@"+occurredAt.UTC().Format(time.RFC3339))
 	return nil
 }
 
-func (c deprecationsCore) DeleteSubscriptionPlanFromSource(_ context.Context, orgID, handle string, occurredAt time.Time) error {
-	*c.deleted = append(*c.deleted, orgID+"/"+handle+"@"+occurredAt.UTC().Format(time.RFC3339))
+func (c deprecationsCore) DeleteSubscriptionPlanFromSource(_ context.Context, orgID, origin, handle string, occurredAt time.Time) error {
+	*c.deleted = append(*c.deleted, orgID+"/"+origin+"/"+handle+"@"+occurredAt.UTC().Format(time.RFC3339))
 	return nil
 }
 
 // subscription_plan.deprecated deprecates the plan by its handle and subscription_plan.deleted deletes it, each
-// dated by the portal.
+// dated by the portal and only for a plan that came from it (its source name).
 func TestReceiverDeprecatesOnDeprecatedAndDeletesOnDeletedEvents(t *testing.T) {
 	for _, eventType := range []string{EventSubscriptionPlanDeprecated, EventSubscriptionPlanDeleted} {
 		t.Run(eventType, func(t *testing.T) {
@@ -486,7 +486,7 @@ func TestReceiverDeprecatesOnDeprecatedAndDeletesOnDeletedEvents(t *testing.T) {
 			r := &webhookReceiver{
 				cfg: webhookConfig{
 					Enabled: true, SignatureHeader: DefaultWebhookSignatureHeader,
-					SignatureTolerance: time.Minute, MaxBodyBytes: 1 << 20,
+					SignatureTolerance: time.Minute, MaxBodyBytes: 1 << 20, SourceName: "devportal",
 				}, secrets: stubSecrets{signers: []webhookSigner{{Secret: testSecret, OrgID: org}}},
 				core: core, plans: corePlans{core: func() modkit.CoreAPI { return core }},
 				log: slog.New(slog.DiscardHandler), now: time.Now,
@@ -502,7 +502,7 @@ func TestReceiverDeprecatesOnDeprecatedAndDeletesOnDeletedEvents(t *testing.T) {
 			if eventType == EventSubscriptionPlanDeleted {
 				want, other = deleted, deprecated
 			}
-			assert.Equal(t, []string{org + "/gold@2026-12-16T09:30:00Z"}, want)
+			assert.Equal(t, []string{org + "/devportal/gold@2026-12-16T09:30:00Z"}, want, "by its handle, as the portal's plan")
 			assert.Empty(t, other)
 		})
 	}

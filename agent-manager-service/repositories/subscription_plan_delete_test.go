@@ -31,6 +31,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
@@ -130,18 +131,38 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 	t.Run("a deletion at the source deletes an unused plan; a repeat succeeds", func(t *testing.T) {
 		ou, own := withGold(t)
 		plans := countingPlans(&zero, &zero, &zero)
-		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, plans.DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(time.Hour)))
 		gone(t, own, ou)
-		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)), "a plan that is gone stays gone")
+		require.NoError(t, plans.DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(time.Hour)), "a plan that is gone stays gone")
 	})
 
 	t.Run("a deletion at the source of a plan in use, or that can't be checked, deprecates it", func(t *testing.T) {
 		ou, own := withGold(t)
-		require.NoError(t, countingPlans(&zero, &zero, &one).DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, countingPlans(&zero, &zero, &one).DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(time.Hour)))
 		deprecated(t, own, ou)
 		ou, own = withGold(t)
-		require.NoError(t, countingPlans(nil, nil, &zero).DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, countingPlans(nil, nil, &zero).DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(time.Hour)))
 		deprecated(t, own, ou)
+	})
+
+	t.Run("a deletion or deprecation at a source leaves a plan made elsewhere with the handle", func(t *testing.T) {
+		ou, own := withGold(t)
+		plans := countingPlans(&zero, &zero, &zero)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "other-portal", "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, plans.DeprecateFromSource(own, ou, "other-portal", "portal-gold", at.Add(time.Hour)))
+		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err, "another portal's deletion leaves the plan")
+		assert.Nil(t, p.DeprecatedAt, "and its deprecation too")
+
+		_, err = NewSubscriptionPlanRepo(db.GetDB()).Create(ctx, ou, "alice", &models.SubscriptionPlan{
+			Handle: "made-here", Name: "Made here",
+		})
+		require.NoError(t, err)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "developer-portal", "made-here", at.Add(time.Hour)))
+		require.NoError(t, plans.DeprecateFromSource(own, ou, "developer-portal", "made-here", at.Add(time.Hour)))
+		p, err = api.GetSubscriptionPlan(own, ou, "made-here")
+		require.NoError(t, err, "a portal's deletion leaves a plan made here")
+		assert.Nil(t, p.DeprecatedAt)
 	})
 
 	t.Run("the deprecation for a deletion leaves a plan made again with the handle", func(t *testing.T) {
@@ -157,14 +178,14 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 	t.Run("a deletion older than the plan, or than its last change at the source, leaves it", func(t *testing.T) {
 		ou, own := withGold(t)
 		plans := countingPlans(&zero, &zero, &zero)
-		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(-time.Hour)))
+		require.NoError(t, plans.DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(-time.Hour)))
 		_, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err, "a deletion of an older plan with the same handle leaves this one")
 		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, modkit.SubscriptionPlanSourceChange{
 			OrgID: ou, Origin: "developer-portal", Handle: "portal-gold", DisplayName: "Gold 2",
 			Conditions: &requests, OccurredAt: at.Add(2 * time.Hour),
 		}))
-		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		require.NoError(t, plans.DeleteFromSource(own, ou, "developer-portal", "portal-gold", at.Add(time.Hour)))
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err, "an out-of-date deletion leaves the plan")
 		assert.Equal(t, "Gold 2", p.DisplayName)

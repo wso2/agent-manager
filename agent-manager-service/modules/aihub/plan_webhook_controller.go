@@ -54,7 +54,8 @@ import (
 //     with no secret_hash is refused. The envelope's org (org.ref_id) is not read: a portal may send any
 //     reference there. A secret of one organization never signs for another;
 //   - events subscription_plan.created / .updated (both upsert), subscription_plan.deprecated (deprecates the plan)
-//     and subscription_plan.deleted (deletes it; one an MCP proxy here still offers is deprecated instead);
+//     and subscription_plan.deleted (deletes it; one with subscriptions, or that a listing or an MCP proxy here
+//     offers, is deprecated instead; only a plan that came from this portal follows them);
 //   - events subscription.created / .updated / .plan_changed / .token_regenerated / .deleted, for
 //     subscriptions to MCP servers (subscription_service.go); subscription.billing_updated is accepted
 //     and changes nothing.
@@ -567,13 +568,13 @@ func (r *webhookReceiver) dispatch(ctx context.Context, orgID, secret string, en
 		if err != nil {
 			return err
 		}
-		return r.plans.core().DeprecateSubscriptionPlanFromSource(ctx, orgID, d.Handle, env.occurredAt())
+		return r.plans.core().DeprecateSubscriptionPlanFromSource(ctx, orgID, r.cfg.SourceName, d.Handle, env.occurredAt())
 	case EventSubscriptionPlanDeleted:
 		d, err := planData(env)
 		if err != nil {
 			return err
 		}
-		return r.plans.core().DeleteSubscriptionPlanFromSource(ctx, orgID, d.Handle, env.occurredAt())
+		return r.plans.core().DeleteSubscriptionPlanFromSource(ctx, orgID, r.cfg.SourceName, d.Handle, env.occurredAt())
 	default:
 		return fmt.Errorf("%w: %s", errUnsupportedEvent, env.EventType)
 	}

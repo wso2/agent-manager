@@ -322,10 +322,13 @@ func planDeleted(planGateways gwsvc.PlanGateways) func(context.Context, modkit.E
 	return func(ctx context.Context, e modkit.Event) error {
 		var p modkit.SubscriptionPlan
 		if err := json.Unmarshal(e.Data, &p); err != nil {
-			return err
+			return fmt.Errorf("decode deleted subscription plan event: %w", err)
 		}
-		return planGateways.PlanChanged(ctx, e.OrgID, subplanv1.Deleted,
-			subplanv1.Plan{ID: p.ID, Handle: p.Handle, Name: p.DisplayName})
+		if err := planGateways.PlanChanged(ctx, e.OrgID, subplanv1.Deleted,
+			subplanv1.Plan{ID: p.ID, Handle: p.Handle, Name: p.DisplayName}); err != nil {
+			return fmt.Errorf("tell gateways subscription plan %s was deleted: %w", p.ID, err)
+		}
+		return nil
 	}
 }
 

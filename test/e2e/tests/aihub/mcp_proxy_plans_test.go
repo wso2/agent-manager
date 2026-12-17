@@ -81,7 +81,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		}
 		mcpproxyop.DeleteMCPServerBestEffort(context.Background(), Client, serverID)
 		if planID != "" {
-			planop.DeprecatePlanBestEffort(Client, planID)
+			planop.RemovePlanBestEffort(Client, planID)
 		}
 	})
 

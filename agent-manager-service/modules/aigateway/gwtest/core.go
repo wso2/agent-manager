@@ -314,11 +314,11 @@ func (c *Core) ApplySubscriptionPlanSourceChange(context.Context, modkit.Subscri
 	panic("gwtest.Core: ApplySubscriptionPlanSourceChange")
 }
 
-func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
 	panic("gwtest.Core: DeprecateSubscriptionPlanFromSource")
 }
 
-func (c *Core) DeleteSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+func (c *Core) DeleteSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
 	panic("gwtest.Core: DeleteSubscriptionPlanFromSource")
 }
 

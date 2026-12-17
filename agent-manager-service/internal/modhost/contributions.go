@@ -447,11 +447,11 @@ func (unimplementedCore) ApplySubscriptionPlanSourceChange(context.Context, modk
 	return modkit.ErrNotImplemented
 }
 
-func (unimplementedCore) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+func (unimplementedCore) DeprecateSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
 	return modkit.ErrNotImplemented
 }
 
-func (unimplementedCore) DeleteSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+func (unimplementedCore) DeleteSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
 	return modkit.ErrNotImplemented
 }
 

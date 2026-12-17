@@ -39,7 +39,7 @@ var _ = Describe("Subscription Plans", Label("subscription-plans"), Ordered, fun
 
 	AfterAll(func() {
 		if planID != "" {
-			planop.DeprecatePlanBestEffort(Client, planID)
+			planop.RemovePlanBestEffort(Client, planID)
 		}
 	})
 
@@ -109,7 +109,7 @@ var _ = Describe("Subscription Plans", Label("subscription-plans"), Ordered, fun
 	})
 
 	It("should delete a plan nothing uses, answering 204", func() {
-		unused := "e2e-unused-plan-" + uuid.New().String()[:8]
+		unused := framework.E2EProjectPrefix + "unused-plan-" + uuid.New().String()[:8]
 		planop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{ID: unused, DisplayName: "E2E Unused"})
 		planop.DeletePlan(Default, Client, unused)
 		planop.GetPlanExpectStatus(Default, Client, unused, http.StatusNotFound)

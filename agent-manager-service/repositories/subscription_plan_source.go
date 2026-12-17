@@ -156,9 +156,10 @@ func (s *planService) recordSourceChange(ctx context.Context, orgID, handle stri
 //     deletion was of the older one, so the newer plan is kept.
 //   - A plan changed at its source after occurredAt (source_changed_at) is kept as it is: the deletion is out
 //     of date (checked under the plan's lock, in deprecateAt).
+//   - A plan made elsewhere (another origin, or here) is not the source's plan and stays as it is.
 //
 // The in-use check does not apply: the source deleted the plan.
-func (s *planService) DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+func (s *planService) DeprecateFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
 	at := occurredAt.UTC()
 	existing, err := s.Get(ctx, orgID, handle)
 	if errors.Is(err, subscriptionplan.ErrNotFound) {
@@ -166,6 +167,11 @@ func (s *planService) DeprecateFromSource(ctx context.Context, orgID, handle str
 	}
 	if err != nil {
 		return err
+	}
+	if existing.Origin != origin {
+		s.log.InfoContext(ctx, "ignoring a source's deprecation of a subscription plan made elsewhere",
+			"orgId", orgID, "plan", handle, "source", origin, "origin", existing.Origin)
+		return nil
 	}
 	if existing.CreatedAt.After(at) {
 		s.log.InfoContext(ctx, "ignoring the deletion of an older subscription plan with the same handle",
@@ -182,9 +188,10 @@ func (s *planService) DeprecateFromSource(ctx context.Context, orgID, handle str
 // DeleteFromSource follows a plan deleted at its source (subscription_plan.deleted) by deleting it here too. The
 // source deletes only a plan nothing uses there. A plan that is gone counts as deleted, so a repeated delivery
 // succeeds; a plan created after occurredAt is a newer plan with the same handle and is kept; a deletion older than
-// the plan's last change at its source is out of date. A plan an MCP proxy here still offers, or with subscriptions
-// here, is deprecated instead, so nothing is left offering a plan that is gone.
-func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+// the plan's last change at its source is out of date; a plan made elsewhere (another origin, or here) is not the
+// source's plan and is kept. A plan with subscriptions here, or that a listing (draft or published) or an MCP proxy
+// here offers, is deprecated instead, so nothing is left offering a plan that is gone.
+func (s *planService) DeleteFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
 	at := occurredAt.UTC()
 	existing, err := s.Get(ctx, orgID, handle)
 	if errors.Is(err, subscriptionplan.ErrNotFound) {
@@ -192,6 +199,11 @@ func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string
 	}
 	if err != nil {
 		return err
+	}
+	if existing.Origin != origin {
+		s.log.InfoContext(ctx, "ignoring a source's deletion of a subscription plan made elsewhere",
+			"orgId", orgID, "plan", handle, "source", origin, "origin", existing.Origin)
+		return nil
 	}
 	if existing.CreatedAt.After(at) {
 		s.log.InfoContext(ctx, "ignoring the deletion of an older subscription plan with the same handle",

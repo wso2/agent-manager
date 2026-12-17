@@ -103,11 +103,11 @@ func (c *coreReadAPI) ApplySubscriptionPlanSourceChange(ctx context.Context, ch 
 }
 
 // DeprecateSubscriptionPlanFromSource follows a plan deprecated at its source by deprecating it.
-func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+func (c *coreReadAPI) DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
 	if foreign(ctx, orgID) {
 		return modkit.ErrNotFound
 	}
-	return c.plans().DeprecateFromSource(ctx, orgID, handle, occurredAt)
+	return c.plans().DeprecateFromSource(ctx, orgID, origin, handle, occurredAt)
 }
 
 // LockSubscriptionPlan locks a plan's row, by its handle, inside tx, and returns the plan.
@@ -135,9 +135,9 @@ func (c *coreReadAPI) lockPlan(ctx context.Context, tx *gorm.DB, orgID, key stri
 }
 
 // DeleteSubscriptionPlanFromSource follows a plan deleted at its source by deleting it here too.
-func (c *coreReadAPI) DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error {
+func (c *coreReadAPI) DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error {
 	if foreign(ctx, orgID) {
 		return modkit.ErrNotFound
 	}
-	return c.plans().DeleteFromSource(ctx, orgID, handle, occurredAt)
+	return c.plans().DeleteFromSource(ctx, orgID, origin, handle, occurredAt)
 }

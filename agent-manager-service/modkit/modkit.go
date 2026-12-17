@@ -698,15 +698,17 @@ type CoreAPI interface {
 	// (subscriptionplan.ValidationError).
 	ApplySubscriptionPlanSourceChange(ctx context.Context, change SubscriptionPlanSourceChange) error
 	// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its
-	// source, at occurredAt there, by deprecating it. A plan that is gone or
-	// deprecated, or created after occurredAt, is left as it is.
-	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
-	// DeleteSubscriptionPlanFromSource follows a plan deleted at its source,
-	// at occurredAt there, by deleting it here too. A plan that is gone, or
-	// created after occurredAt, is left as it is; a plan an MCP proxy here
-	// still offers or that has subscriptions here is deprecated instead, so
-	// nothing is left offering a plan that is gone.
-	DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	// source (origin), at occurredAt there, by deprecating it. A plan that is
+	// gone or deprecated, created after occurredAt, or made elsewhere (another
+	// origin), is left as it is.
+	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
+	// DeleteSubscriptionPlanFromSource follows a plan deleted at its source
+	// (origin), at occurredAt there, by deleting it here too. A plan that is
+	// gone, created after occurredAt, or made elsewhere (another origin), is
+	// left as it is; a plan that has subscriptions here, or that a listing
+	// (draft or published) or an MCP proxy here offers, is deprecated instead,
+	// so nothing is left offering a plan that is gone.
+	DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

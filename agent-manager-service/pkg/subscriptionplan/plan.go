@@ -68,9 +68,9 @@ func DeleteInUse(name string) error {
 }
 
 // DeleteUnverifiable is the InUseError refusing to delete the plan named name while what uses it can't be counted
-// (the module that keeps the subscriptions or the MCP proxies is off).
+// (the module that keeps the subscriptions and listings, or the MCP proxies, is off).
 func DeleteUnverifiable(name string) error {
-	return &InUseError{msg: fmt.Sprintf("The plan %s can't be deleted while its subscriptions and MCP proxy offers can't be checked. Deprecate it instead.", name)}
+	return &InUseError{msg: fmt.Sprintf("The plan %s can't be deleted while its subscriptions, developer portal listings and MCP proxy offers can't be checked. Deprecate it instead.", name)}
 }
 
 // EditInUse is the InUseError for the plan named name.

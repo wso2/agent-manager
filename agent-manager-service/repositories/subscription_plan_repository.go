@@ -54,8 +54,8 @@ type SubscriptionPlanRepository interface {
 	Deprecate(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
 	Delete(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
 	ApplyFromSource(ctx context.Context, c SubscriptionPlanSourceChange) error
-	DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
-	DeleteFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	DeprecateFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
+	DeleteFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
 	// EnsureOrg makes sure the organization exists, as the core's other write routes do before they write.
 	EnsureOrg(ctx context.Context, orgID string) error
 }
