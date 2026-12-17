@@ -145,7 +145,7 @@ func TestPerIssuerStrictVersions(t *testing.T) {
 	for _, tc := range []struct {
 		auth, authz string
 		ok          bool
-	}{{"v1.4.0", "v1.3.0", true}, {"1.4.0", "1.3.0", true}, {"v1", "v1", false}, {"v1.4.0", "v1.2.9", false}, {"v1.3.9", "v1.3.0", false}, {"v1.4.0", "v1.3.0-rc.1", false}, {"v2.0.0", "v2.0.0", false}, {"", "", false}} {
+	}{{"v1.4.0", "v1.3.0", true}, {"1.4.0", "1.3.0", true}, {"v1", "v1", false}, {"v1.4.0", "v1.2.9", false}, {"v1.3.9", "v1.3.0", false}, {"v1.4.0", "v1.3.0-rc.1", false}, {"v2.0.0", "v2.0.0", false}, {"", "", false}, {"v1.04.0", "v1.3.0", false}, {"v1.10.0", "v1.3.0", true}, {"V1.4.0", "v1.3.0", false}} {
 		g := &gwmodels.Gateway{UUID: uuid.New(), Manifest: policyManifest("mcp-auth", tc.auth, "mcp-authz", tc.authz)}
 		ok, err := gatewayHasPerIssuerPolicies(context.Background(), g)
 		require.NoError(t, err)

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -29,7 +30,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtx"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
-	"golang.org/x/mod/semver"
 )
 
 // UseIdentityDirectory allows the renderer to check actual provisioned Thunder bindings through the core capability.
@@ -155,19 +155,31 @@ func gatewayHasPerIssuerPolicies(ctx context.Context, gateway *gwmodels.Gateway)
 		minimum := ""
 		switch p.Name {
 		case mcpAuthPolicyName:
-			minimum = "v1.4.0"
+			minimum = "1.4.0"
 		case mcpAuthzPolicyName:
-			minimum = "v1.3.0"
+			minimum = "1.3.0"
 		}
-		v := p.Version
-		if len(v) > 0 && v[0] != 'v' {
-			v = "v" + v
-		}
-		if minimum != "" && semver.IsValid(v) && semver.Canonical(v) == v && semver.Prerelease(v) == "" && semver.Major(v) == "v1" && semver.Compare(v, minimum) >= 0 {
+		if v, ok := v1ReleaseVersion(p.Version); ok && minimum != "" && compareVersions(v, minimum) >= 0 {
 			have[p.Name] = true
 		}
 	}
 	return have[mcpAuthPolicyName] && have[mcpAuthzPolicyName], nil
+}
+
+// v1ReleaseVersion is version without its optional "v" when it is a full 1.x.y release: three numeric segments without
+// leading zeros, so a major alias ("v1") or a prerelease ("1.3.0-rc.1") is refused.
+func v1ReleaseVersion(version string) (string, bool) {
+	v := strings.TrimPrefix(version, "v")
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 || parts[0] != "1" {
+		return "", false
+	}
+	for _, part := range parts {
+		if part == "" || strings.Trim(part, "0123456789") != "" || (len(part) > 1 && part[0] == '0') {
+			return "", false
+		}
+	}
+	return v, true
 }
 
 func (k *MCPProxyKind) hasConnectedThunderAgent(ctx context.Context, ref gwmodels.ArtifactRef, a *mcpArtifact) (bool, error) {
