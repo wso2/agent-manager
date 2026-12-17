@@ -205,6 +205,15 @@ func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, 
 					"artifact", ch.ArtifactHandle, "sourceId", ch.SourceID, "current", old.ID)
 				return nil
 			}
+			// The new subscription's plan is locked before the old row is deleted, so this takes the plan's lock
+			// and then the subscription's, in the order a plan change takes them.
+			planID, err := s.planID(ch, "")
+			if err != nil {
+				return err
+			}
+			if err := s.lockPlan(ctx, tx, orgID, planID, ch.PlanHandle); err != nil {
+				return err
+			}
 			s.log.InfoContext(ctx, "a newer subscription replaces the subscriber's current one", "orgId", orgID,
 				"artifact", ch.ArtifactHandle, "sourceId", ch.SourceID, "replaced", old.ID)
 			if err := s.remove(ctx, tx, orgID, old); err != nil {
