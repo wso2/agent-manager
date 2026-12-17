@@ -1,10 +1,10 @@
 module: observability
 # The observability plane's own database, which only observability-query
 # opens: its copy of the evaluation settings amp-api owns, the runs its
-# schedule makes from that copy, and each run's totals for each evaluator,
-# span label and hour. Single scores and their explanations are in
-# mod_observability_scores, not here. Never span content. Fractions are stored
-# as parts per million in int columns.
+# schedule makes from that copy, each run's totals for each evaluator, span
+# label and hour, and every score of a monitor run. Never span content: the
+# trace store is never written to, only asked for traces by ID. Fractions are
+# stored as parts per million in int columns.
 tables:
 
   # The number of the newest message from amp-api the copy of the settings
@@ -139,3 +139,40 @@ tables:
     primary_key: [name]
     seed:
       - {name: scheduler}
+
+  # A monitor's evaluator's newest result for one trace, or for one span of
+  # it. A later score for the same key replaces the row and an older one
+  # changes nothing, so a rerun replaces the earlier run's rows. project_id
+  # and agent_id are the trace's, so every read is scoped as a trace read is.
+  # Reads show only the rows of monitors the plane's copy still holds. A row
+  # is deleted with its agent's spans, and once its trace started longer ago
+  # than the traces are kept.
+  - name: mod_observability_scores
+    columns:
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      # The evaluator's display name in the monitor.
+      - {name: evaluator, type: text, size: 128}
+      - {name: trace_id, type: text, size: 64}
+      # The scored span; empty for the trace's own score.
+      - {name: span_id, type: text, size: 64}
+      - {name: project_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: run_id, type: id}
+      # trace, agent or llm.
+      - {name: level, type: text, size: 16}
+      # The score, 0 to 1,000,000; null when the evaluator skipped or failed.
+      - {name: score_ppm, type: int, nullable: true}
+      - {name: explanation, type: longtext}
+      # Why there is no score: the skip reason, or "error: " and the error.
+      - {name: skip_reason, type: longtext}
+      # The scored span's agent name or model; empty for the trace's own score.
+      - {name: span_label, type: text, size: 256}
+      # When the trace started, the same for every row of one trace, and the
+      # same cut to the whole minute, which the chart's minute points group by.
+      - {name: trace_start, type: time}
+      - {name: trace_minute, type: time}
+      # When the score was made; of two scores for one key the later wins.
+      - {name: scored_at, type: time}
+    primary_key: [org_id, monitor_id, evaluator, trace_id, span_id]
+    indexes: [[org_id, trace_id], [run_id, evaluator, trace_id, span_id], [org_id, agent_id, trace_start], [monitor_id, trace_start], [trace_start]]
