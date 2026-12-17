@@ -314,6 +314,45 @@ func resolveAllSecretsInYAML(yamlContent string, replace secretReplacer) (string
 	return string(out), nil
 }
 
+// resolveLLMProxySecretsInYAML resolves an LLM proxy's credentials: its primary provider's at provider.auth and
+// each additional provider's at additionalProviders[].auth. Nothing else in the proxy is touched.
+func resolveLLMProxySecretsInYAML(yamlContent string, replace secretReplacer) (string, error) {
+	resolved, err := resolveSecretsInYAML(yamlContent, "provider.auth", replace)
+	if err != nil {
+		return "", err
+	}
+	var doc map[string]interface{}
+	if err := yaml.Unmarshal([]byte(resolved), &doc); err != nil {
+		return "", fmt.Errorf("failed to parse YAML: %w", err)
+	}
+	spec, _ := doc["spec"].(map[string]interface{})
+	additional, _ := spec["additionalProviders"].([]interface{})
+	changed := false
+	for i, item := range additional {
+		entry, ok := item.(map[string]interface{})
+		if !ok {
+			return "", fmt.Errorf("unexpected type for spec.additionalProviders[%d]: expected map", i)
+		}
+		auth, ok := entry["auth"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		c, err := replaceSecretRefsIn(auth, replace)
+		if err != nil {
+			return "", err
+		}
+		changed = changed || c
+	}
+	if !changed {
+		return resolved, nil
+	}
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("failed to re-marshal YAML after secret resolution: %w", err)
+	}
+	return string(out), nil
+}
+
 // replaceSecretRefsIn recursively visits v. For every map that has a non-empty string
 // `secretRef`, it rewrites the map to carry `value: <replace(ref)>`
 // instead. Returns true if any rewrite happened.

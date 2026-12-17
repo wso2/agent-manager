@@ -370,9 +370,10 @@ card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_provide
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
      rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies",
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies, llm_proxy_providers",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
+     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to.",
      chips=["secret"])
 card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
