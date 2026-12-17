@@ -415,7 +415,7 @@ func (s *LLMProxyDeploymentService) SyncPlacement(
 	ctx context.Context, proxyID, ouID string, gatewayIDs []string,
 ) (deployed, undeployed []gwmodels.GatewayDeploymentResult, err error) {
 	// The guard may clean up in its own transaction and decides what the placement below means, so it goes first.
-	guarded, err := s.proxyByID(proxyID, ouID)
+	guarded, err := s.proxyByIDCtx(ctx, proxyID, ouID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -552,6 +552,18 @@ func (s *LLMProxyDeploymentService) RequireUserManaged(ctx context.Context, prox
 }
 
 // proxyByID is the proxy with the id or handle; gwerr.ErrLLMProxyNotFound when there is none.
+// proxyByIDCtx is proxyByID with the request context.
+func (s *LLMProxyDeploymentService) proxyByIDCtx(ctx context.Context, proxyID, ouID string) (*gwmodels.LLMProxy, error) {
+	proxy, err := s.proxyRepo.GetByIDCtx(ctx, proxyID, ouID)
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && proxy == nil) {
+		return nil, gwerr.ErrLLMProxyNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get proxy: %w", err)
+	}
+	return proxy, nil
+}
+
 func (s *LLMProxyDeploymentService) proxyByID(proxyID, ouID string) (*gwmodels.LLMProxy, error) {
 	proxy, err := s.proxyRepo.GetByID(proxyID, ouID)
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && proxy == nil) {

@@ -35,6 +35,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
@@ -327,19 +328,6 @@ func (f *mcpImportFixture) probedBy(prober *fakeProber) {
 	f.svc.probe.Use(func() (mcpprobev1.Prober, bool) { return prober, true })
 }
 
-// storedServer is a core that holds the organization MCP server s.
-type storedServer struct {
-	modkit.CoreAPI
-	s modkit.MCPServer
-}
-
-func (c storedServer) GetMCPServer(_ context.Context, _, handle string) (modkit.MCPServer, error) {
-	if handle != c.s.Handle {
-		return modkit.MCPServer{}, modkit.ErrNotFound
-	}
-	return c.s, nil
-}
-
 func lastServerSpec(t *testing.T, f *mcpImportFixture) managedv1.Server {
 	t.Helper()
 	require.NotEmpty(t, f.managed.Applied)
@@ -372,20 +360,18 @@ func TestImportOrgMCPStoresWhatTheServerOffers(t *testing.T) {
 
 func TestImportOrgMCPKeepsTheStoredOffersWhenTheProbeFails(t *testing.T) {
 	f := newMCPImportFixture(t)
-	prober := &fakeProber{err: errors.New("connection refused")}
+	prober := &fakeProber{offers: mcpprobev1.Offers{Tools: json.RawMessage(`[{"name":"ask"}]`)}}
 	f.probedBy(prober)
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
-	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success, "a failed probe still imports")
-	assert.Nil(t, lastServerSpec(t, f).Tools)
-	f.svc.core = storedServer{CoreAPI: f.svc.core, s: modkit.MCPServer{
-		Handle: "deepwiki", Tools: json.RawMessage(`[{"name":"kept"}]`), Prompts: json.RawMessage(`[]`),
-	}}
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	prober.offers, prober.err = mcpprobev1.Offers{}, errors.New("connection refused")
 
-	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at.Add(time.Minute))).Success)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at.Add(time.Minute))).Success, "a failed probe still imports")
 
 	spec := lastServerSpec(t, f)
-	assert.JSONEq(t, `[{"name":"kept"}]`, string(spec.Tools), "a server that is briefly down keeps its lists")
-	assert.JSONEq(t, `[]`, string(spec.Prompts))
+	assert.Nil(t, spec.Tools, "nil asks the core to keep the stored list")
+	assert.Nil(t, spec.Prompts)
+	assert.Nil(t, spec.Resources)
 	assert.Len(t, prober.calls, 2)
 }
 
@@ -415,6 +401,55 @@ func TestImportOrgMCPProbesWithinThePushBudget(t *testing.T) {
 
 	assert.Nil(t, tools)
 	assert.Empty(t, prober.calls, "a push past its probe budget probes nothing")
+}
+
+func TestImportOrgMCPSecondGatewayWithAnOlderRevisionSkipsARepeat(t *testing.T) {
+	f := newMCPImportFixture(t)
+	other, _ := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	older := f.item(t, "deepwiki", "", at.Add(-time.Minute))
+	require.Equal(t, 1, f.runOn(other, older).Success)
+	calls := f.managed.DoCalls
+
+	require.Equal(t, 1, f.runOn(other, f.item(t, "deepwiki", "", at.Add(-time.Minute))).Success)
+
+	assert.Equal(t, calls, f.managed.DoCalls, "a repeat is skipped on that gateway's own placement")
+}
+
+func TestImportProjectMCPOlderPlacementNamesNoUnsealedCredential(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	other, _ := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "proj-a", at)).Success)
+
+	require.Equal(t, 1, f.runOn(other, f.item(t, "deepwiki", "proj-a", at.Add(-time.Minute))).Success)
+
+	binding := bindings(f.proxy(t, "deepwiki"))[f.envOf(t, other)]
+	var d gwmodels.Deployment
+	require.NoError(t, db.GetDB().Where("artifact_id = ? AND gateway_id = ? AND name = ?", binding, other.UUID,
+		gwrepo.ImportedDeploymentName).Take(&d).Error)
+	assert.NotContains(t, string(d.Content), "secretRef", "the older push sealed nothing")
+	assert.NotContains(t, string(d.Content), "s3cret")
+}
+
+func TestImportedMCPProxyDescriptionSaveRechecksTheProxy(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", time.Now().UTC())).Success)
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, &recordingEventHub{}, deployments)
+	svc.gatewayRepo = gwrepo.NewGatewayRepo(db.GetDB())
+	dto, err := svc.Get(context.Background(), f.ouID, "deepwiki")
+	require.NoError(t, err)
+	stale := *f.proxy(t, "deepwiki")
+	stale.UUID = uuid.New()
+	desc := "Edited"
+	dto.Description = &desc
+
+	_, err = svc.updateImported(context.Background(), f.ouID, "deepwiki", &stale, dto)
+
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound, "the handle no longer names the proxy that was checked")
 }
 
 func TestImportOrgMCPOpensNoSavepoint(t *testing.T) {
@@ -685,24 +720,34 @@ func TestImportProjectMCPNewestRevisionWinsAcrossGateways(t *testing.T) {
 func TestImportMCPRepairsAgentBindings(t *testing.T) {
 	f := newMCPImportFixture(t)
 	f.project(t, "proj-a")
-	repaired := make(chan string, 8)
-	f.svc.bindingRepair = func(_ context.Context, ouID, handle string) { repaired <- ouID + "/" + handle }
+	var repaired []string
+	f.svc.bindingRepair = func(_ context.Context, ouID, handle string) { repaired = append(repaired, ouID+"/"+handle) }
+	f.svc.background = func(work func()) { work() }
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 
 	require.Equal(t, 2, f.run(f.item(t, "deepwiki", "", at), f.item(t, "local", "proj-a", at)).Success)
 
-	got := []string{}
-	for range 2 {
-		select {
-		case h := <-repaired:
-			got = append(got, h)
-		case <-time.After(5 * time.Second):
-			t.Fatal("the agent bindings were not repaired")
-		}
-	}
-	assert.Equal(t, []string{f.ouID + "/deepwiki", f.ouID + "/local"}, got, "one at a time, in push order")
+	assert.Equal(t, []string{f.ouID + "/deepwiki", f.ouID + "/local"}, repaired, "one at a time, in push order")
 	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success, "the same revision again")
-	assert.Empty(t, repaired, "a push that changes nothing repairs nothing")
+	assert.Len(t, repaired, 2, "a push that changes nothing repairs nothing")
+	gone := f.item(t, "deepwiki", "", at)
+	gone.Status, gone.UpdatedAt = ImportStatusUndeployed, at.Add(time.Hour)
+	require.Equal(t, 1, f.run(gone).Success)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at.Add(time.Minute))).Success, "a push dated before the removal")
+	assert.Len(t, repaired, 2, "a push the removal makes stale repairs nothing")
+}
+
+func TestImportProjectMCPByAUUIDShapedName(t *testing.T) {
+	f := newMCPImportFixture(t)
+	name := uuid.NewString()
+	projectID := f.project(t, name)
+
+	resp := f.run(f.item(t, "deepwiki", name, time.Now().UTC()))
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	proxy := f.proxy(t, "deepwiki")
+	require.NotNil(t, proxy.ProjectUUID)
+	assert.Equal(t, projectID.String(), *proxy.ProjectUUID, "no project has that id, so it is a name")
 }
 
 func TestImportProjectMCPByProjectID(t *testing.T) {
@@ -756,7 +801,23 @@ func TestImportOrgMCPMeetingAProjectProxy(t *testing.T) {
 	resp := f.run(org)
 
 	require.Equal(t, 1, resp.Failed, "%+v", resp)
-	assert.Equal(t, `MCP proxy "deepwiki" belongs to another project`, resp.Artifacts[org.DPID].Error)
+	assert.Equal(t, `an MCP server named "deepwiki" is already imported into a project; push it with that project, or rename it`,
+		resp.Artifacts[org.DPID].Error)
+}
+
+func TestImportProjectMCPMeetingAnOrgImport(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	other, _ := f.otherGateway(t)
+	project := f.item(t, "deepwiki", "proj-a", at.Add(time.Minute))
+
+	resp := f.runOn(other, project)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, `an MCP server named "deepwiki" is already imported for the whole organization; push it without a project, or rename it`,
+		resp.Artifacts[project.DPID].Error)
 }
 
 func TestImportProjectMCPUnchangedReportsProxyID(t *testing.T) {

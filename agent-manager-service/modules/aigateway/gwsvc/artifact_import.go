@@ -146,6 +146,8 @@ type ArtifactImportService struct {
 	bindingRepair func(ctx context.Context, ouID, proxyHandle string)
 	// probe asks an imported organization MCP server what it offers; nil probes nothing.
 	probe *MCPProbe
+	// background runs a push's follow-up work; nil runs it in a goroutine of its own.
+	background func(func())
 }
 
 // NewArtifactImportService creates the import service. Each kind importer registers itself in importers.
@@ -309,14 +311,20 @@ func (s *ArtifactImportService) Import(
 	if len(resync) > 0 || len(repair) > 0 {
 		// Detached and best-effort, as a console edit's follow-up runs, and one artifact at a time so that a large
 		// push does not start one per artifact at once.
-		go func(ctx context.Context) {
+		detached := context.WithoutCancel(ctx)
+		work := func() {
 			for _, id := range resync {
-				s.proxySync(ctx, id, ouID)
+				s.proxySync(detached, id, ouID)
 			}
 			for _, handle := range repair {
-				s.bindingRepair(ctx, ouID, handle)
+				s.bindingRepair(detached, ouID, handle)
 			}
-		}(context.WithoutCancel(ctx))
+		}
+		if s.background != nil {
+			s.background(work)
+		} else {
+			go work()
+		}
 	}
 	return resp
 }

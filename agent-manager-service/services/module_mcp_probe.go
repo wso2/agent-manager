@@ -42,11 +42,20 @@ func (m moduleMCPProbe) Probe(ctx context.Context, orgID, url, header, value str
 	}
 	out := mcpprobev1.Offers{SpecVersions: info.SupportedVersions}
 	for _, l := range []struct {
-		dst  *json.RawMessage
-		list []map[string]any
-	}{{&out.Tools, info.Tools}, {&out.Prompts, info.Prompts}, {&out.Resources, info.Resources}} {
-		if l.list == nil {
+		dst    *json.RawMessage
+		list   []map[string]any
+		listed bool
+	}{
+		{&out.Tools, info.Tools, info.Listed.Tools},
+		{&out.Prompts, info.Prompts, info.Listed.Prompts},
+		{&out.Resources, info.Resources, info.Listed.Resources},
+	} {
+		// A list the server didn't answer stays nil; an answered one is an array, even an empty one.
+		if !l.listed {
 			continue
+		}
+		if l.list == nil {
+			l.list = []map[string]any{}
 		}
 		raw, err := json.Marshal(l.list)
 		if err != nil {

@@ -28,8 +28,8 @@ import (
 // ID is the capability. The core provides it; a module looks it up when it probes.
 var ID = modkit.Cap[Prober]("mcp.probe/v1")
 
-// Offers is what an MCP server answered: its tools/list, prompts/list and resources/list, each a JSON array, and
-// the MCP versions it supports. A list the server does not offer is nil.
+// Offers is what an MCP server answered: its tools/list, prompts/list and resources/list, each a JSON array (empty
+// when the list is), and the MCP versions it supports. A list request that failed is nil.
 type Offers struct {
 	Tools, Prompts, Resources json.RawMessage
 	SpecVersions              []string

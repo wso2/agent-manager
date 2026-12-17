@@ -17,8 +17,12 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,7 +39,27 @@ func TestModuleMCPProbeReturnsTheListsAsJSON(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"name":"greet_old"}]`, string(offers.Tools))
-	assert.Nil(t, offers.Prompts, "a list the server doesn't offer stays nil")
+	assert.JSONEq(t, `[]`, string(offers.Prompts), "a list the server answered empty is an empty array")
+}
+
+func TestModuleMCPProbeLeavesAFailedListNil(t *testing.T) {
+	old := &oldMCPServerForTest{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), `"resources/list"`) {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		old.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	offers, err := NewModuleMCPProbe(loopbackProbe(srv)).Probe(context.Background(), "org-1", srv.URL, "", "")
+
+	require.NoError(t, err)
+	assert.NotNil(t, offers.Tools)
+	assert.Nil(t, offers.Resources, "a list request that failed is nil, so the stored list stays")
 }
 
 func TestModuleMCPProbeRefusesAPrivateURL(t *testing.T) {

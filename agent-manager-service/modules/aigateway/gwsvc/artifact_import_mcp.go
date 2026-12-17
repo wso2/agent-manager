@@ -35,7 +35,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 )
 
-const msgMCPProxyTaken = "an MCP proxy named %q was created in Agent Control Plane; rename the gateway's MCP server to import it"
+const (
+	msgMCPProxyTaken = "an MCP proxy named %q was created in Agent Control Plane; rename the gateway's MCP server to import it"
+	// msgMCPImportedForOrg and msgMCPImportedInProject refuse a push of a handle imported at the other level.
+	msgMCPImportedForOrg    = "an MCP server named %q is already imported for the whole organization; push it without a project, or rename it"
+	msgMCPImportedInProject = "an MCP server named %q is already imported into a project; push it with that project, or rename it"
+)
 
 // decodeImportedMCP reads a pushed Mcp: what the import keeps of it, and its metadata, which may name a project.
 func decodeImportedMCP(cfg json.RawMessage) (importedMCPConfig, importMetadata, error) {
@@ -136,7 +141,7 @@ func (p *importedProxy) id() string {
 }
 
 // unchanged is true when the proxy's placement for this gateway already holds this revision and status and, for an
-// organization proxy, the core server holds it too.
+// organization proxy, the core server is the one it imported.
 func (i *mcpImporter) unchanged(ctx context.Context, in importInput) (string, bool) {
 	found, err := i.imported(ctx, in)
 	if err != nil || found == nil {
@@ -152,8 +157,9 @@ func (i *mcpImporter) unchanged(ctx context.Context, in importInput) (string, bo
 	}
 	ref := importProjectRef(meta)
 	if found.proxy.ProjectUUID == nil {
+		// The core row keeps the newest revision any gateway pushed, so only this gateway's placement dates the push.
 		row, ok := in.Snapshot.Managed[coreKindName(string(managedv1.MCPServer))][in.Handle]
-		if ref != "" || !ok || row.Revision != in.Revision || row.ID != found.id() {
+		if ref != "" || !ok || row.ID != found.id() {
 			return "", false
 		}
 		return row.ID, true
@@ -204,9 +210,10 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 	s := i.svc
 	var id string
 	var itemErr error
+	var recorded bool
 	err = s.managed.Do(ctx, func(ctx context.Context, u modkit.ManagedTx) error {
 		// The core reruns the function on a retry, so nothing carries over from an earlier run.
-		id, itemErr = "", nil
+		id, itemErr, recorded = "", nil, false
 		// A push made before this gateway removed the server is stale: it changes nothing, the core row included.
 		removedID, err := i.removedSince(ctx, u.Tx(), in)
 		if err != nil || removedID != "" {
@@ -222,7 +229,11 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 			return applyError("MCP server", in.Handle, err)
 		}
 		id = res.ID
-		return i.recordOrg(ctx, u.Tx(), in, cfg, res, content)
+		if err := i.recordOrg(ctx, u.Tx(), in, cfg, res, content); err != nil {
+			return err
+		}
+		recorded = true
+		return nil
 	})
 	if errors.Is(err, gwrepo.ErrImportRemoved) {
 		// The gateway removed the server while this older push ran, so the unit rolled back: it changed nothing.
@@ -234,11 +245,11 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 	if err != nil {
 		return importOutcome{Err: err}
 	}
-	return importOutcome{ID: id, Err: itemErr, RepairBindings: itemErr == nil}
+	return importOutcome{ID: id, Err: itemErr, RepairBindings: recorded}
 }
 
-// offers is what the organization server at endpoint offers, probed when the push may change its core row. With no
-// probe, or a failed one (an upstream that isn't public is refused, as in the console), the row keeps its lists.
+// offers is what the organization server at endpoint offers, probed when the push may change its core row. A list
+// it has no answer for is nil, which keeps what the row holds (an upstream that isn't public is never probed).
 func (i *mcpImporter) offers(
 	ctx context.Context, in importInput, endpoint *managedv1.Endpoint,
 ) (tools, prompts, resources json.RawMessage) {
@@ -264,14 +275,7 @@ func (i *mcpImporter) offers(
 				"ouID", in.OUID, "handle", in.Handle, "error", err)
 		}
 	}
-	if !known {
-		return nil, nil, nil
-	}
-	current, err := s.core.GetMCPServer(ctx, in.OUID, in.Handle)
-	if err != nil {
-		return nil, nil, nil
-	}
-	return current.Tools, current.Prompts, current.Resources
+	return nil, nil, nil
 }
 
 // removedSince is the core id of the organization server when this gateway removed it after the push's revision, and
@@ -399,12 +403,15 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 				return err
 			}
 		}
-		withRef, err := withSealedRef(content, gwsecret.MCPEndpoint(proxyID, mcpImportEndpointHandle), cfg.Auth)
-		if err != nil {
-			return err
+		// Only a refresh sealed this push's credential, so only it may name where the credential is kept.
+		placed := content
+		if refresh {
+			if placed, err = withSealedRef(content, gwsecret.MCPEndpoint(proxyID, mcpImportEndpointHandle), cfg.Auth); err != nil {
+				return err
+			}
 		}
 		id = proxyID.String()
-		return i.place(ctx, tx, in, binding, withRef)
+		return i.place(ctx, tx, in, binding, placed)
 	})
 	if errors.Is(err, gwrepo.ErrImportRemoved) {
 		// The gateway removed the proxy while this older push ran, so the transaction rolled back.
@@ -419,8 +426,8 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 	return importOutcome{ID: id, RepairBindings: true}
 }
 
-// projectRefresh is false when any gateway runs a newer revision of the proxy, or this one removed it after the push,
-// so an older push leaves the proxy's settings alone. A project proxy has no core row to date the push by.
+// projectRefresh is true only for a push newer than any revision a gateway pushed of the proxy and not dated before
+// this gateway removed it, so any other push leaves the proxy's settings alone.
 func (i *mcpImporter) projectRefresh(ctx context.Context, tx *gorm.DB, in importInput) (bool, error) {
 	// Locked, so imports from every gateway and a delete take turns on the proxy.
 	proxy, err := i.svc.mcp.importedProxyRow(ctx, tx, in.OUID, in.Handle)
@@ -431,7 +438,7 @@ func (i *mcpImporter) projectRefresh(ctx context.Context, tx *gorm.DB, in import
 	if err != nil {
 		return false, fmt.Errorf("failed to read the revisions of MCP proxy %q: %w", in.Handle, err)
 	}
-	if newest > in.Revision {
+	if newest >= in.Revision {
 		return false, nil
 	}
 	binding, bound := mcpBindingArtifact(proxy, in.EnvironmentID)

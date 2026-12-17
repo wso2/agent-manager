@@ -799,10 +799,17 @@ func (s *MCPProxyService) updateImported(
 			}
 			return fmt.Errorf("failed to get MCP proxy before update: %w", err)
 		}
+		// The handle may have moved to another proxy since it was checked, perhaps a project's.
+		if proxy.UUID != existing.UUID {
+			return gwerr.ErrMCPProxyNotFound
+		}
+		if proxy.ProjectUUID != nil {
+			return gwerr.ErrMCPProxyProjectOwned
+		}
 		proxy.Description = valueOrEmpty(req.Description)
 		return s.repo.Update(ctx, tx, proxy, orgUUID)
 	}); err != nil {
-		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
+		if errors.Is(err, gwerr.ErrMCPProxyNotFound) || errors.Is(err, gwerr.ErrMCPProxyProjectOwned) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("failed to update MCP proxy: %w", err)
@@ -987,8 +994,12 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID stri
 		if imported {
 			// A push can bind the proxy to another environment, or record an import as deployed, after the check in
 			// Delete. Every import locks the proxy row first, so this waits for it and then reads the bindings again.
-			if _, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.MCPProxy{}.TableName(), "status", "id = ?", proxy.UUID); err != nil {
+			n, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.MCPProxy{}.TableName(), "status", "id = ?", proxy.UUID)
+			if err != nil {
 				return fmt.Errorf("failed to lock MCP proxy %s: %w", proxy.UUID, err)
+			}
+			if n == 0 {
+				return gwerr.ErrMCPProxyNotFound
 			}
 			var envs []gwmodels.MCPProxyEndpointEnvironment
 			if err := tx.WithContext(ctx).Where("mcp_proxy_id = ?", proxy.UUID).Find(&envs).Error; err != nil {

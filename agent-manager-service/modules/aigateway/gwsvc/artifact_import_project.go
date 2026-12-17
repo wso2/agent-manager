@@ -52,16 +52,18 @@ func importProjectRef(meta importMetadata) string {
 	return meta.Labels[importProjectLabel]
 }
 
-// findImportProject finds the project ref names, by id when ref is a UUID and by name otherwise. A project the Agent
-// Control Plane doesn't have fails the item.
+// findImportProject finds the project ref names, by id when ref is a UUID and else by name; a UUID that no project
+// has as its id may still be a name. A project the Agent Control Plane doesn't have fails the item.
 func findImportProject(ctx context.Context, core modkit.CoreAPI, ouID, ref string) (modkit.Project, error) {
 	var (
 		project modkit.Project
 		err     error
 	)
-	if _, parseErr := uuid.Parse(ref); parseErr == nil {
+	_, parseErr := uuid.Parse(ref)
+	if parseErr == nil {
 		project, err = core.GetProject(ctx, ouID, ref)
-	} else {
+	}
+	if parseErr != nil || errors.Is(err, modkit.ErrNotFound) {
 		project, err = core.GetProjectByName(ctx, ouID, ref)
 	}
 	if err != nil {

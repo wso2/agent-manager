@@ -64,7 +64,8 @@ type DeploymentRepository interface {
 	// ImportRemovedAfter reports whether the gateway removed the placement's import after revision, which makes a push
 	// of that revision stale.
 	ImportRemovedAfter(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error)
-	// NewestImportRevision is the newest revision any gateway still runs of the artifacts' imports, or 0.
+	// NewestImportRevision is the newest revision any gateway pushed of the artifacts' imports, removed ones included,
+	// or 0.
 	NewestImportRevision(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs ...uuid.UUID) (int64, error)
 	// ImportPlacements are the gateway's imported placements by artifact, with their status and revision.
 	ImportPlacements(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error)

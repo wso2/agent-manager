@@ -177,6 +177,17 @@ func (s *MCPProxyService) checkImportedOwner(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository, ouID string, proxy *gwmodels.MCPProxy,
 	project *modkit.Project, serverID *string, handle string,
 ) error {
+	mark, err := imports.Mark(ctx, tx, ouID, proxy.UUID)
+	if err != nil {
+		return fmt.Errorf("failed to read the mark of MCP proxy %q: %w", handle, err)
+	}
+	// A push of the handle at the other level than the one it was imported at.
+	if mark != nil && (project == nil) != (proxy.ProjectUUID == nil) {
+		if proxy.ProjectUUID == nil {
+			return newItemError(msgMCPImportedForOrg, handle)
+		}
+		return newItemError(msgMCPImportedInProject, handle)
+	}
 	if project == nil && proxy.ProjectUUID != nil {
 		return newItemError(msgOtherProject, "MCP proxy", handle)
 	}
@@ -185,10 +196,6 @@ func (s *MCPProxyService) checkImportedOwner(
 	}
 	if project != nil && !strings.EqualFold(*proxy.ProjectUUID, project.ID) {
 		return newItemError(msgOtherProject, "MCP proxy", handle)
-	}
-	mark, err := imports.Mark(ctx, tx, ouID, proxy.UUID)
-	if err != nil {
-		return fmt.Errorf("failed to read the mark of MCP proxy %q: %w", handle, err)
 	}
 	switch {
 	case mark == nil:

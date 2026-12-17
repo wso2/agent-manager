@@ -286,7 +286,7 @@ spec:
 EOT
 ```
 
-**An MCP server for the organization.** Without a project annotation, the server is imported for the whole organization: Agent Control Plane creates an MCP server and a proxy in front of it, and both show on the **MCP Servers** and MCP proxy pages. A second gateway in another environment that creates the same server adds an environment to the proxy.
+**An MCP server for the organization.** This needs a gateway controller that pushes an MCP server without a project (api-platform#4589), which isn't in a gateway release yet; until then the bundled controller pushes only a project's MCP servers. Without a project annotation, the server is imported for the whole organization: Agent Control Plane creates an MCP server and a proxy in front of it, and both show on the **MCP Servers** and MCP proxy pages. A second gateway in another environment that creates the same server adds an environment to the proxy.
 
 ```bash
 gw -X POST $GWM/mcp-proxies --data-binary @- <<'EOT'
@@ -304,7 +304,7 @@ spec:
 EOT
 ```
 
-**An MCP server for a project.** With the annotation `gateway.api-platform.wso2.com/project-id`, or else the label `project-id`, naming a project, Agent Control Plane imports only a proxy in that project, with no organization server. Agents in the project add it from their **Tools**, and `GET /api/v1/mcp-proxies/{server}` reads it. Change the sample's name so it doesn't clash with the one above.
+**An MCP server for a project.** With the annotation `gateway.api-platform.wso2.com/project-id`, or else the label `project-id`, naming a project, Agent Control Plane imports only a proxy in that project, with no organization server. Agents in the project add it from their **Tools**, and `GET /api/v1/mcp-proxies/{server}` reads it.
 
 ```bash
 gw -X POST $GWM/mcp-proxies --data-binary @- <<'EOT'
@@ -325,7 +325,7 @@ EOT
 
 The samples have no `api-key-auth` policy on the MCP servers, so anyone who can reach the gateway can call them. Agent Control Plane refuses an item whose handle, or name and version, an MCP proxy created in Agent Control Plane already holds.
 
-**If the gateway controller or Agent Control Plane refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, Agent Control Plane logged the cause: `docker compose logs amp-api | grep 'Failed to import a gateway artifact'` shows it.
+**If the gateway controller or Agent Control Plane refuses an item,** the gateway still reports it as deployed and serves it, and the console shows nothing. The reason is in the gateway controller's log, in a `DP->CP artifact push attempt failed` line's `error` field: `docker compose logs gateway-controller | grep 'DP->CP artifact push'` shows it. When that reason is only `import failed`, Agent Control Plane logged the cause, for one item or for the whole push: `docker compose logs amp-api | grep -E 'Failed to import a gateway artifact|Failed to read the gateway'` shows it.
 
 To remove an imported LLM provider, LLM proxy or MCP server, delete it on the gateway first, for example `gw -X DELETE $GWM/mcp-proxies/deepwiki-mcp`, and remove a proxy before the provider it uses. What you can then delete in Agent Control Plane depends on the kind:
 

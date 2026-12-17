@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
@@ -264,6 +265,51 @@ func TestImportLLMProxyOlderRepeatInOnePushChangesNothing(t *testing.T) {
 	assert.Equal(t, "/newer", *p.Configuration.Context)
 	placed, _ := f.placed(t, f.gateway, p.UUID)
 	assert.Equal(t, at.Add(2*time.Minute).UnixMicro(), placed.Revision)
+}
+
+func TestImportLLMProxyRemovedNewestRevisionStillWins(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	other, _ := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, func(spec map[string]any) { spec["context"] = "/new" })).Success)
+	gone := f.item(t, "proj-a", at, nil)
+	gone.Status, gone.UpdatedAt = ImportStatusUndeployed, at.Add(time.Minute)
+	require.Equal(t, 1, f.run(gone).Success)
+
+	older := f.item(t, "proj-a", at.Add(-time.Minute), func(spec map[string]any) { spec["context"] = "/old" })
+	require.Equal(t, 1, f.runOn(other, older).Success)
+
+	assert.Equal(t, "/new", *f.stored(t).Configuration.Context, "the newest revision any gateway pushed wins")
+}
+
+func TestImportLLMProxyEqualRevisionKeepsTheSettings(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	first := f.item(t, "proj-a", at, func(spec map[string]any) { spec["context"] = "/first" })
+	second := f.item(t, "proj-a", at, func(spec map[string]any) { spec["context"] = "/second" })
+
+	resp := f.run(first, second)
+
+	require.Equal(t, 2, resp.Success, "%+v", resp)
+	assert.Equal(t, "/first", *f.stored(t).Configuration.Context, "only a newer revision rewrites the settings")
+}
+
+func TestImportedLLMProxyDescriptionSaveGoesByTheCheckedID(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", time.Now().UTC(), nil)).Success)
+	svc := &LLMProxyService{proxyRepo: f.llm}
+
+	_, err := svc.updateDescription(context.Background(), uuid.New(), llmProxyHandle, f.ouID, "edited")
+
+	require.ErrorIs(t, err, gwerr.ErrLLMProxyNotFound, "a proxy that took the handle since is never written")
+	assert.Empty(t, f.stored(t).Description)
+}
+
+func TestImportedLLMProxyDeleteOfAProxyAlreadyGone(t *testing.T) {
+	require.ErrorIs(t, lockLLMProxy(context.Background(), db.GetDB(), uuid.New()), gwerr.ErrLLMProxyNotFound)
 }
 
 func TestImportLLMProxyUnknownProvider(t *testing.T) {

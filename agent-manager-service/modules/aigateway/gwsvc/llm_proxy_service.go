@@ -30,6 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -230,7 +231,7 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 	}
 	if imported {
 		// The gateway owns everything but the description, so nothing else is checked or written.
-		return s.updateDescription(ctx, proxyID, ouID, updates.Description)
+		return s.updateDescription(ctx, existing.UUID, proxyID, ouID, updates.Description)
 	}
 
 	// Validate provider if specified
@@ -288,8 +289,11 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 }
 
 // updateDescription saves only the description of a proxy a gateway created and returns the stored proxy.
-func (s *LLMProxyService) updateDescription(ctx context.Context, proxyID, ouID, description string) (*gwmodels.LLMProxy, error) {
-	if err := s.proxyRepo.UpdateDescription(ctx, proxyID, ouID, description); err != nil {
+// The save goes by the id that was checked, so a proxy that took the handle since is never written.
+func (s *LLMProxyService) updateDescription(
+	ctx context.Context, id uuid.UUID, proxyID, ouID, description string,
+) (*gwmodels.LLMProxy, error) {
+	if err := s.proxyRepo.UpdateDescription(ctx, id, ouID, description); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProxyNotFound
 		}
@@ -299,7 +303,7 @@ func (s *LLMProxyService) updateDescription(ctx context.Context, proxyID, ouID, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch updated proxy: %w", err)
 	}
-	if updated == nil {
+	if updated == nil || updated.UUID != id {
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
 	return updated, nil
@@ -449,4 +453,16 @@ func (s *LLMProxyService) ListByProvider(ctx context.Context, ouID, providerID s
 	}
 
 	return proxies, totalCount, nil
+}
+
+// lockLLMProxy locks the proxy's row for the rest of tx; a proxy that is gone is gwerr.ErrLLMProxyNotFound.
+func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
+	n, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id = ?", id)
+	if err != nil {
+		return fmt.Errorf("failed to lock LLM proxy %s: %w", id, err)
+	}
+	if n == 0 {
+		return gwerr.ErrLLMProxyNotFound
+	}
+	return nil
 }

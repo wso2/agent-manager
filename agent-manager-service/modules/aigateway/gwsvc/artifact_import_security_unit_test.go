@@ -120,7 +120,7 @@ func TestImportedLLMSecurityMapsAPIKeyAuthIntoSecurity(t *testing.T) {
 	}
 }
 
-func TestImportedMCPSecurityTurnsOnOnlyForTheRenderedPolicy(t *testing.T) {
+func TestImportedMCPSecurityKeepsAPolicyItCannotRender(t *testing.T) {
 	off := false
 	condition := "request.path == '/admin'"
 	params := map[string]any{"key": pushedKeyHeader, "in": "header"}
@@ -134,8 +134,8 @@ func TestImportedMCPSecurityTurnsOnOnlyForTheRenderedPolicy(t *testing.T) {
 	assert.Equal(t, []gwmodels.MCPPolicy{other}, policies, "the render asks for the key")
 
 	security, policies = importedMCPSecurity([]gwmodels.MCPPolicy{other, conditional})
-	assert.Equal(t, &gwmodels.SecurityConfig{Enabled: &off}, security, "a render would replace the condition")
-	assert.Equal(t, []gwmodels.MCPPolicy{other, conditional}, policies)
+	assert.Equal(t, keySecurity(pushedKeyHeader, "header"), security, "agents bound to it get keys")
+	assert.Equal(t, []gwmodels.MCPPolicy{other, conditional}, policies, "the condition stays the key check")
 
 	security, policies = importedMCPSecurity([]gwmodels.MCPPolicy{other})
 	assert.Equal(t, &gwmodels.SecurityConfig{Enabled: &off}, security)

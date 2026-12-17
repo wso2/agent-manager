@@ -58,8 +58,9 @@ type LLMProxyRepository interface {
 	CountByProject(ouID, projectUUID string) (int, error)
 	CountByProvider(ouID, providerUUID string) (int, error)
 	Update(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
-	// UpdateDescription writes only the proxy's description. It is gorm.ErrRecordNotFound when the proxy is gone.
-	UpdateDescription(ctx context.Context, handle, ouID, description string) error
+	// UpdateDescription writes only the description of the proxy with the id. It is gorm.ErrRecordNotFound when the
+	// proxy is gone.
+	UpdateDescription(ctx context.Context, id uuid.UUID, ouID, description string) error
 	Delete(proxyID, ouID string) error
 	DeleteInProject(ctx context.Context, proxyID, ouID, projectUUID string) error
 	DeleteInProjectTx(ctx context.Context, tx *gorm.DB, proxyID, ouID, projectUUID string) error
@@ -393,21 +394,16 @@ func (r *LLMProxyRepo) update(ctx context.Context, tx *gorm.DB, proxyUUID uuid.U
 }
 
 // UpdateDescription implements LLMProxyRepository.
-func (r *LLMProxyRepo) UpdateDescription(ctx context.Context, handle, ouID, description string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		proxyUUID, err := r.getProxyUUIDByHandle(tx, handle, ouID)
-		if err != nil {
-			return err
-		}
-		result := tx.Model(&gwmodels.LLMProxy{}).Where("id = ?", proxyUUID).Update("description", description)
-		if result.Error != nil {
-			return fmt.Errorf("failed to update proxy description: %w", result.Error)
-		}
-		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
-		}
-		return nil
-	})
+func (r *LLMProxyRepo) UpdateDescription(ctx context.Context, id uuid.UUID, ouID, description string) error {
+	result := r.db.WithContext(ctx).Model(&gwmodels.LLMProxy{}).Where("id = ? AND org_id = ?", id, ouID).
+		Update("description", description)
+	if result.Error != nil {
+		return fmt.Errorf("failed to update proxy description: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 // Delete removes an LLM proxy

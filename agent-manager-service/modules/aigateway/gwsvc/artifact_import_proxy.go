@@ -355,14 +355,11 @@ func (i *llmProxyImporter) write(
 	ctx context.Context, tx *gorm.DB, in importInput, cfg importedLLMProxy, projectID, providerID, newID uuid.UUID,
 ) (proxy *gwmodels.LLMProxy, refresh bool, err error) {
 	s := i.svc
-	stored, err := s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
-	if err == nil {
-		// Every gateway's import, and a delete, lock the row first, so they take turns; read it again under the lock.
-		if err := lockLLMProxy(ctx, tx, stored.UUID); err != nil {
-			return nil, false, err
-		}
-		stored, err = s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
+	// Every gateway's import, and a delete, lock the row first, so they take turns on whichever row holds the handle.
+	if err := lockLLMProxyHandle(ctx, tx, in.OUID, in.Handle); err != nil {
+		return nil, false, err
 	}
+	stored, err := s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, fmt.Errorf("failed to read LLM proxy %q: %w", in.Handle, err)
 	}
@@ -387,12 +384,12 @@ func (i *llmProxyImporter) write(
 	if stored.ProjectUUID != projectID {
 		return nil, false, newItemError(msgOtherProject, "LLM proxy", in.Handle)
 	}
-	// Gateways share the proxy, so the newest revision any of them runs wins.
+	// Gateways share the proxy, so the newest revision any of them pushed wins.
 	newest, err := s.deployments.NewestImportRevision(ctx, tx, in.OUID, stored.UUID)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to read the revisions of LLM proxy %q: %w", in.Handle, err)
 	}
-	if newest > in.Revision {
+	if newest >= in.Revision {
 		return stored, false, nil
 	}
 	removed, err := s.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, stored.UUID), in.Revision)
@@ -432,10 +429,13 @@ func pushedLLMProxy(cfg importedLLMProxy, projectID, providerID uuid.UUID) *gwmo
 	}
 }
 
-// lockLLMProxy locks the proxy's row for the rest of tx.
-func lockLLMProxy(ctx context.Context, tx *gorm.DB, id uuid.UUID) error {
-	if _, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id = ?", id); err != nil {
-		return fmt.Errorf("failed to lock LLM proxy %s: %w", id, err)
+// lockLLMProxyHandle locks, for the rest of tx, the row of the LLM proxy that holds handle, if one does.
+func lockLLMProxyHandle(ctx context.Context, tx *gorm.DB, ouID, handle string) error {
+	_, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id IN (?)",
+		tx.Session(&gorm.Session{NewDB: true}).Model(&gwmodels.Artifact{}).Select("id").
+			Where("handle = ? AND org_id = ? AND kind = ?", handle, ouID, gwmodels.KindLLMProxy))
+	if err != nil {
+		return fmt.Errorf("failed to lock LLM proxy %q: %w", handle, err)
 	}
 	return nil
 }

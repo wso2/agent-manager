@@ -259,8 +259,7 @@ func (r *DeploymentRepo) NewestImportRevision(
 		var rows []gwmodels.Deployment
 		err := r.on(ctx, tx).Table("mod_ai_gateway_artifact_gateway_status s").Select("d.metadata").
 			Joins("INNER JOIN mod_ai_gateway_artifact_deployments d ON d.id = s.deployment_id").
-			Where("s.org_id = ? AND s.artifact_id IN ? AND s.status <> ? AND d.name = ?",
-				ouID, chunk, gwmodels.DeploymentStatusUndeployed, ImportedDeploymentName).
+			Where("s.org_id = ? AND s.artifact_id IN ? AND d.name = ?", ouID, chunk, ImportedDeploymentName).
 			Scan(&rows).Error
 		if err != nil {
 			return 0, fmt.Errorf("failed to read the imported revisions: %w", err)

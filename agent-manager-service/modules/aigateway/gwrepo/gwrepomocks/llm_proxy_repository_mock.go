@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"gorm.io/gorm"
 )
@@ -71,7 +72,7 @@ import (
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
 //			},
-//			UpdateDescriptionFunc: func(ctx context.Context, handle string, ouID string, description string) error {
+//			UpdateDescriptionFunc: func(ctx context.Context, id uuid.UUID, ouID string, description string) error {
 //				panic("mock out the UpdateDescription method")
 //			},
 //			UpdateInTxFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error {
@@ -139,7 +140,7 @@ type LLMProxyRepositoryMock struct {
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
 
 	// UpdateDescriptionFunc mocks the UpdateDescription method.
-	UpdateDescriptionFunc func(ctx context.Context, handle string, ouID string, description string) error
+	UpdateDescriptionFunc func(ctx context.Context, id uuid.UUID, ouID string, description string) error
 
 	// UpdateInTxFunc mocks the UpdateInTx method.
 	UpdateInTxFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error
@@ -326,8 +327,8 @@ type LLMProxyRepositoryMock struct {
 		UpdateDescription []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
-			// Handle is the handle argument value.
-			Handle string
+			// ID is the id argument value.
+			ID uuid.UUID
 			// OuID is the ouID argument value.
 			OuID string
 			// Description is the description argument value.
@@ -1116,25 +1117,25 @@ func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
 }
 
 // UpdateDescription calls UpdateDescriptionFunc.
-func (mock *LLMProxyRepositoryMock) UpdateDescription(ctx context.Context, handle string, ouID string, description string) error {
+func (mock *LLMProxyRepositoryMock) UpdateDescription(ctx context.Context, id uuid.UUID, ouID string, description string) error {
 	if mock.UpdateDescriptionFunc == nil {
 		panic("LLMProxyRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProxyRepository.UpdateDescription was just called")
 	}
 	callInfo := struct {
 		Ctx         context.Context
-		Handle      string
+		ID          uuid.UUID
 		OuID        string
 		Description string
 	}{
 		Ctx:         ctx,
-		Handle:      handle,
+		ID:          id,
 		OuID:        ouID,
 		Description: description,
 	}
 	mock.lockUpdateDescription.Lock()
 	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
 	mock.lockUpdateDescription.Unlock()
-	return mock.UpdateDescriptionFunc(ctx, handle, ouID, description)
+	return mock.UpdateDescriptionFunc(ctx, id, ouID, description)
 }
 
 // UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
@@ -1143,13 +1144,13 @@ func (mock *LLMProxyRepositoryMock) UpdateDescription(ctx context.Context, handl
 //	len(mockedLLMProxyRepository.UpdateDescriptionCalls())
 func (mock *LLMProxyRepositoryMock) UpdateDescriptionCalls() []struct {
 	Ctx         context.Context
-	Handle      string
+	ID          uuid.UUID
 	OuID        string
 	Description string
 } {
 	var calls []struct {
 		Ctx         context.Context
-		Handle      string
+		ID          uuid.UUID
 		OuID        string
 		Description string
 	}
