@@ -52,7 +52,7 @@ type SubscriptionPlanRepository interface {
 	Create(ctx context.Context, orgID, actor string, p *models.SubscriptionPlan) (*models.SubscriptionPlan, error)
 	Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error)
 	Deprecate(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
-	Delete(ctx context.Context, orgID, handle, actor string) error
+	Delete(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error)
 	ApplyFromSource(ctx context.Context, c SubscriptionPlanSourceChange) error
 	DeprecateFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
 	DeleteFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
@@ -546,20 +546,29 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 // Delete deletes a plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions
 // (subscriptionplan.DeleteInUse otherwise; deprecate such a plan instead). The deletion is raised as
 // subscription_plan.deleted, so the AI Gateway tells the organization's gateways.
-func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) error {
+//
+// It returns the plan as it was when it was deleted.
+func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) (*models.SubscriptionPlan, error) {
 	existing, err := s.Get(ctx, orgID, handle)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	usage, err := s.Usage(ctx, existing)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if usage.InUse() {
-		return subscriptionplan.DeleteInUse(existing.Name)
+		return nil, subscriptionplan.DeleteInUse(existing.Name)
 	}
-	_, err = s.deleteUnused(ctx, orgID, handle, actor, nil)
-	return err
+	deleted, err := s.deleteUnused(ctx, orgID, handle, actor, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !deleted {
+		// A concurrent delete removed it first.
+		return nil, subscriptionplan.ErrNotFound
+	}
+	return existing, nil
 }
 
 // deleteUnused deletes a plan, under its lock, unless subscriptions use it (subscriptionplan.DeleteInUse); at,

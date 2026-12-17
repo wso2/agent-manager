@@ -54,10 +54,13 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 	t.Run("an unused plan is deleted through the plan API", func(t *testing.T) {
 		ou, own := withGold(t)
 		plans := api.(*coreReadAPI).plans()
-		require.NoError(t, plans.Delete(own, ou, "portal-gold", "admin"))
-		_, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		deleted, err := plans.Delete(own, ou, "portal-gold", "admin")
+		require.NoError(t, err)
+		assert.Equal(t, "portal-gold", deleted.Handle, "the deleted plan is returned")
+		_, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.ErrorIs(t, err, modkit.ErrNotFound)
-		require.ErrorIs(t, plans.Delete(own, ou, "portal-gold", "admin"), subscriptionplan.ErrNotFound)
+		_, err = plans.Delete(own, ou, "portal-gold", "admin")
+		require.ErrorIs(t, err, subscriptionplan.ErrNotFound)
 	})
 
 	t.Run("a deletion at the source deletes the plan; a repeat succeeds", func(t *testing.T) {

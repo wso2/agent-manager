@@ -29177,6 +29177,8 @@ func (r DeprecateSubscriptionPlanResp) StatusCode() int {
 type DeleteSubscriptionPlanResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON200      *SubscriptionPlanDocument
+	YAML200      *SubscriptionPlanDocument
 	JSONDefault  *SubscriptionPlanError
 }
 
@@ -47672,12 +47674,26 @@ func ParseDeleteSubscriptionPlanResp(rsp *http.Response) (*DeleteSubscriptionPla
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SubscriptionPlanDocument
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSONDefault = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "yaml") && rsp.StatusCode == 200:
+		var dest SubscriptionPlanDocument
+		if err := yaml.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.YAML200 = &dest
 
 	}
 

@@ -379,17 +379,19 @@ func (a *planController) DeprecateSubscriptionPlan(w http.ResponseWriter, r *htt
 }
 
 // DeleteSubscriptionPlan handles DELETE /subscription-plans/{subscriptionPlanId}: the plan is deleted, only while
-// nothing uses it (409 SUBSCRIPTION_PLAN_IN_USE otherwise; deprecate such a plan instead).
+// nothing uses it (409 SUBSCRIPTION_PLAN_IN_USE otherwise; deprecate such a plan instead). The response is the plan
+// as it was when it was deleted.
 func (a *planController) DeleteSubscriptionPlan(w http.ResponseWriter, r *http.Request) {
 	org, actor, ok := a.caller(w, r)
 	if !ok {
 		return
 	}
-	if err := a.plans.Delete(r.Context(), org, r.PathValue("subscriptionPlanId"), actor); err != nil {
+	p, err := a.plans.Delete(r.Context(), org, r.PathValue("subscriptionPlanId"), actor)
+	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	a.writeDocument(w, r, http.StatusOK, planDocumentFor(p, nil))
 }
 
 // decodePlanConditions reads the "conditions" field. null or a non-array is refused.
