@@ -1,0 +1,183 @@
+{{- $s := include "obs.secretNames" . | fromYaml -}}
+{{- $f := include "obs.fullname" . -}}
+{{- $labels := printf "app.kubernetes.io/name=%s app.kubernetes.io/instance=%s" (include "obs.name" .) .Release.Name -}}
+# Writes each reader's files into a Secret of its own, before every install,
+# upgrade and rollback, as observability-init writes them into Compose volumes:
+# amp-observability init, from observability.yaml (the values' config), then
+# kubectl. Passwords are kept: init gets back the ones the Secrets hold, or
+# your ClickHouse's from clickhouse.existingSecret. Settings follow the values.
+# The signing and encryption keys are made once. The Secrets are not the
+# release's, so an uninstall leaves them.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $f }}-init
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: init
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "obs.selectorLabels" (list . "init") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $f }}-init
+      restartPolicy: Never
+      securityContext:
+        {{- include "obs.podSecurity" 65532 | nindent 8 }}
+      {{- with include "obs.podPlacement" . | trim }}{{ . | nindent 6 }}{{ end }}
+      initContainers:
+        # The passwords init keeps: those the Secrets already hold, or your
+        # ClickHouse's.
+        - name: passwords
+          image: {{ include "obs.image" .Values.initJob.image | quote }}
+          imagePullPolicy: {{ .Values.initJob.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              umask 077
+              mkdir -p /work/out/query /work/out/migrate /work/out/collector
+              {{- if .Values.clickhouse.bundled }}
+              # exists NAME: whether the Secret is there; any error but
+              # NotFound stops the Job.
+              exists() {
+                if out=$(kubectl get secret "$1" -o name 2>&1); then return 0; fi
+                case "$out" in *NotFound*) return 1 ;; esac
+                echo "$out" >&2
+                exit 1
+              }
+              # restore DIR SECRET: the passwords SECRET holds, back into DIR.
+              restore() {
+                exists "$2" || return 0
+                kubectl get secret "$2" -o json >/work/secret.json
+                for key in $(jq -r '.data // {} | keys[] | select(endswith("-password"))' /work/secret.json); do
+                  jq -r --arg k "$key" '.data[$k]' /work/secret.json | base64 -d >"/work/out/$1/$key"
+                done
+                rm -f /work/secret.json
+              }
+              restore query {{ $s.query }}
+              restore migrate {{ $s.migrate }}
+              restore collector {{ $s.collector }}
+              {{- else }}
+              logins={{ .Values.clickhouse.existingSecret | quote }}
+              kubectl get secret "$logins" -o json >/work/secret.json || {
+                echo "clickhouse.existingSecret: Secret $logins is not in namespace {{ .Release.Namespace }}: create it with your ClickHouse logins' passwords (README.md)" >&2
+                exit 1
+              }
+              # take DIR KEY: one of your ClickHouse's passwords, into DIR.
+              take() {
+                jq -r --arg k "$2" '.data[$k] // empty' /work/secret.json | base64 -d >"/work/out/$1/$2"
+                [ -s "/work/out/$1/$2" ] || { echo "clickhouse.existingSecret: Secret $logins has no $2" >&2; exit 1; }
+              }
+              take migrate migrator-password
+              take query reader-password
+              take query cleaner-password
+              take collector writer-password
+              rm -f /work/secret.json
+              {{- end }}
+          env:
+            # kubectl's cache, on the writable /tmp.
+            - name: HOME
+              value: /tmp
+          {{- with .Values.initJob.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "obs.restricted" . | nindent 12 }}
+          volumeMounts:
+            - name: work
+              mountPath: /work
+            - name: tmp
+              mountPath: /tmp
+        # Each reader's files, from observability.yaml.
+        - name: init
+          image: {{ include "obs.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              printf '%s\n' "$SETTINGS" >/work/observability.yaml
+              exec amp-observability init /work/out --config /work/observability.yaml
+          env:
+            # observability.yaml, rendered from the values.
+            - name: SETTINGS
+              value: {{ include "obs.settings" . | quote }}
+          securityContext:
+            {{- include "obs.restricted" . | nindent 12 }}
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      containers:
+        - name: secrets
+          image: {{ include "obs.image" .Values.initJob.image | quote }}
+          imagePullPolicy: {{ .Values.initJob.image.pullPolicy }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              {{- .Files.Get "files/signing-key.sh" | trimSuffix "\n" | nindent 14 }}
+              # save NAME DIR: Secret NAME holds DIR's files, created or
+              # updated to them.
+              save() {
+                kubectl create secret generic "$1" --from-file="/work/out/$2" --dry-run=client -o yaml |
+                  kubectl label --local -f - {{ $labels }} -o yaml |
+                  kubectl apply --server-side --force-conflicts --field-manager=amp-observability-init -f -
+              }
+              save {{ $s.query }} query
+              save {{ $s.migrate }} migrate
+              save {{ $s.store }} store
+              save {{ $s.collector }} collector
+              # The signing key every observability-query copy mounts, and
+              # the encryption key of the judge keys it stores, made once and
+              # never replaced: a new signing key fails every span key signed
+              # before it, and a new encryption key can't read the stored
+              # judge keys. Created only if missing, without reading the ones
+              # there.
+              (umask 077 && signing_key /tmp/signing-key.pem && encryption_key /tmp/encryption-key)
+              made=0
+              out=$(kubectl create secret generic {{ $s.signing }} --from-file=signing-key.pem=/tmp/signing-key.pem \
+                --from-file=encryption-key=/tmp/encryption-key --dry-run=client -o yaml |
+                kubectl label --local -f - {{ $labels }} -o yaml |
+                kubectl create -f - 2>&1) || made=$?
+              rm -f /tmp/signing-key.pem /tmp/encryption-key
+              if [ "$made" = 0 ]; then
+                echo "made Secret {{ $s.signing }}"
+              else
+                case "$out" in
+                  *AlreadyExists*) echo "kept Secret {{ $s.signing }}" ;;
+                  *) echo "$out" >&2; exit 1 ;;
+                esac
+              fi
+          env:
+            # kubectl's cache, on the writable /tmp.
+            - name: HOME
+              value: /tmp
+          {{- with .Values.initJob.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "obs.restricted" . | nindent 12 }}
+          volumeMounts:
+            - name: work
+              mountPath: /work
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        # The passwords and files, in memory only.
+        - name: work
+          emptyDir:
+            medium: Memory
+        - name: tmp
+          emptyDir:
+            medium: Memory

@@ -118,6 +118,14 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
+	publicURL, authorizationServer, err := mcpSettings(config)
+	if err != nil {
+		return err
+	}
+	// Tokens for the MCP server's address are accepted too, as amp-api accepts its own MCP server's.
+	if publicURL != "" {
+		users.Audiences = append(users.Audiences, publicURL+"/mcp")
+	}
 	// With file login, user tokens are checked with amp-api's keys.
 	whose, keysURL := "the identity provider", idp.keysURL
 	if idp == (identityProvider{}) {
@@ -160,9 +168,11 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		}
 	}
 	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
+	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
-		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db).Handler(),
+		Addr: cmp.Or(config("query.listen"), defaultListen),
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db).
+			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -216,6 +226,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
+	channel.Handle(obsproto.KindNamesFound, names.Found)
 	go channel.Run(ctx)
 	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).ExpireOld(retention).Run(ctx) })
 	scheduling.Go(func() { runReports.Run(ctx) })
