@@ -41,9 +41,15 @@ const (
 	metadataPath = "/.well-known/oauth-protected-resource" + mcpPath
 	// maxMCPBody caps an MCP request's body.
 	maxMCPBody = 1 << 20
-	// projectRead and agentRead are the scopes of the core permissions that read a project and an agent.
-	projectRead = "amp:project:read"
-	agentRead   = "amp:agent:read"
+	// permProjectRead and permAgentRead are the core permissions that read a project and an agent.
+	permProjectRead = "project:read"
+	permAgentRead   = "agent:read"
+)
+
+// projectRead and agentRead are those permissions' scopes.
+var (
+	projectRead = "amp:" + permProjectRead
+	agentRead   = "amp:" + permAgentRead
 )
 
 // mcpSetup is what the MCP server needs beside the trace routes.
