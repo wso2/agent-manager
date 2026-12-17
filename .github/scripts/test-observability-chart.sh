@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# test-observability-chart.sh — renders the observability data plane's chart
+# (deployments/helm/amp-observability) with helm template and checks what it
+# renders: the names, the init Job and the Secrets it writes, the settings it
+# hands init, each workload's mounts and images, both ClickHouse modes, and
+# the values it refuses. It also checks the init Job's signing key with openssl.
+#
+# Needs helm, jq and openssl. Changes nothing. Runs from any directory.
+set -euo pipefail
+
+REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+chart="$REPO_ROOT/deployments/helm/amp-observability"
+defaults="$chart/ci/default-values.yaml"
+external="$chart/ci/external-values.yaml"
+fail=0
+pass=0
+
+ok() { pass=$((pass + 1)); }
+bad() {
+	echo "FAIL $*" >&2
+	fail=$((fail + 1))
+}
+check() { # check <description> <command...>
+	local what="$1"
+	shift
+	if "$@"; then ok; else bad "$what"; fi
+}
+none() { # none <description> <text> <grep args...>: the text has no match
+	local what="$1" text="$2"
+	shift 2
+	if grep -q "$@" <<<"$text"; then bad "$what"; else ok; fi
+}
+refuses() { # refuses <description> <text the error must contain> [helm args]
+	local what="$1" want="$2" out
+	shift 2
+	if out="$(helm template amp-observability "$chart" "$@" 2>&1)"; then
+		bad "$what: rendered"
+	elif [[ "$out" != *"$want"* ]]; then
+		bad "$what: the error does not name $want: $out"
+	else
+		ok
+	fi
+}
+names() { # names <manifests>: "<kind> <metadata.name>" for each object
+	awk '/^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k, $2; m=0} /^[^ ]/ && !/^metadata:/{m=0}' <<<"$1"
+}
+doc() { # doc <manifests> <kind> <name>: one object's document
+	awk -v k="kind: $2" -v n="  name: $3" 'BEGIN{RS="\n---\n"} index($0, "\n" k "\n") && index($0, "\n" n "\n")' <<<"$1"
+}
+settings() { # settings <manifests>: the observability.yaml the init Job hands init
+	grep -A1 'name: SETTINGS' <<<"$1" | sed -n 's/^ *value: //p' | jq -r .
+}
+
+def="$(helm template amp-observability "$chart" -n observability -f "$defaults")"
+ext="$(helm template obs "$chart" -n observability -f "$external")"
+
+# --- names follow the release ----------------------------------------------
+for n in "Deployment amp-observability-query" "Deployment amp-observability-collector" \
+	"StatefulSet amp-observability-clickhouse" "Service amp-observability-clickhouse" \
+	"Service amp-observability-query" "Service amp-observability-collector" \
+	"Job amp-observability-init" "Job amp-observability-migrate-1"; do
+	check "names: $n" grep -qx "$n" <<<"$(names "$def")"
+done
+check "names: another release" grep -qx 'Deployment obs-amp-observability-query' <<<"$(names "$ext")"
+long="$(printf 'a%.0s' $(seq 53))"
+lr="$(helm template "$long" "$chart" -f "$defaults")"
+toolong="$(names "$lr" | awk 'length($2) > 63' | tr '\n' ' ')"
+check "names fit 63 for the longest release: $toolong" test -z "$toolong"
+sts="$(names "$lr" | awk '$1 == "StatefulSet" {print $2}')"
+check "the bundled ClickHouse's volume name fits 63 ($sts)" test "$(printf 'data-%s-0' "$sts" | wc -c)" -le 63
+none "Helm renders no Secret: the init Job writes them" "$(names "$def")$(names "$ext")" -E '^Secret '
+
+# --- the init Job --------------------------------------------------------------
+init="$(doc "$def" Job amp-observability-init)"
+check "init: a pre-install, pre-upgrade and pre-rollback hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$init"
+check "init: its account is there for each of its hooks" \
+	test "$(grep -c 'helm.sh/hook: pre-install,pre-upgrade,pre-rollback' <<<"$def")" = 4
+for d in query migrate store collector; do
+	check "init: writes amp-observability-$d-files" grep -q "save amp-observability-$d-files $d\$" <<<"$init"
+done
+for d in query migrate collector; do
+	check "init: keeps the $d passwords" grep -q "restore $d amp-observability-$d-files\$" <<<"$init"
+done
+check "init: makes the signing key once" grep -q 'kept Secret amp-observability-signing-key' <<<"$init"
+none "init: never reads the signing key" "$init" 'kubectl get secret amp-observability-signing-key'
+check "init: runs amp-observability init" grep -q 'exec amp-observability init /work/out --config /work/observability.yaml' <<<"$init"
+role="$(doc "$def" Role amp-observability-init)"
+check "init: reads and updates only its Secrets" grep -q 'resourceNames: \[amp-observability-query-files, amp-observability-migrate-files, amp-observability-store-files, amp-observability-collector-files\]' <<<"$role"
+check "init: its account is a hook" grep -q 'helm.sh/hook-weight: "-10"' <<<"$(doc "$def" ServiceAccount amp-observability-init)"
+
+# The settings init gets: the values' config, with what the chart knows.
+s="$(settings "$def")"
+check "settings: the channel on the internal URL" grep -qx 'query.channel-url: wss://amp.amp.svc:9243/api/internal/v1/ws/observability/connect' <<<"$s"
+check "settings: the credential's file" grep -qx 'query.credential-file: /amp/credential/credential' <<<"$s"
+check "settings: the certificate is checked" grep -qx 'query.core-insecure-skip-verify: "false"' <<<"$s"
+check "settings: the collector reads observability-query's Service" grep -qx 'collector.keys-url: http://amp-observability-query:8080/keys' <<<"$s"
+check "settings: the bundled ClickHouse" grep -qx 'clickhouse.url: http://amp-observability-clickhouse:8123' <<<"$s"
+check "settings: config's keys" grep -qx 'query.keys-url: http://amp.amp.svc:8080/auth/external/jwks.json' <<<"$s"
+none "settings: no empty key" "$s" -E ': ""$'
+check "settings: a moved port follows" grep -qx 'collector.keys-url: http://amp-observability-query:9090/keys' \
+	<<<"$(settings "$(helm template amp-observability "$chart" -f "$defaults" --set query.service.port=9090)")"
+skip="$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.caSecret= --set agentManager.insecureSkipVerify=true)"
+check "settings: insecureSkipVerify" grep -qx 'query.core-insecure-skip-verify: "true"' <<<"$(settings "$skip")"
+
+# The signing key it makes is a P-256 key in PKCS #8, as observability-query reads it.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+sh -c '. "$1"; umask 077; signing_key "$2"' _ "$chart/files/signing-key.sh" "$work/key.pem"
+check "signing key: PKCS #8 PEM" test "$(head -1 "$work/key.pem")" = '-----BEGIN PRIVATE KEY-----'
+check "signing key: P-256" grep -q 'ASN1 OID: prime256v1' <<<"$(openssl pkey -in "$work/key.pem" -noout -text 2>&1)"
+check "signing key: no file left beside it" test "$(ls "$work")" = key.pem
+
+# --- the schema Job ------------------------------------------------------------
+mig="$(doc "$def" Job amp-observability-migrate-1)"
+none "migrate: not a hook, so it runs beside the bundled ClickHouse" "$mig" helm.sh/hook
+check "migrate: reads only its own Secret" grep -q 'secretName: amp-observability-migrate-files' <<<"$mig"
+check "migrate: one volume" test "$(grep -c 'secretName:' <<<"$mig")" = 1
+check "migrate: tries again until the store answers" grep -q 'until amp-observability migrate --config /amp/migrate/settings.yaml' <<<"$mig"
+
+# --- observability-query ----------------------------------------------------------
+q="$(doc "$def" Deployment amp-observability-query)"
+check "query: its files" grep -q 'secretName: amp-observability-query-files' <<<"$q"
+check "query: the signing key every copy mounts" grep -q 'secretName: amp-observability-signing-key' <<<"$q"
+check "query: the credential" grep -q 'secretName: observability-query-credential' <<<"$q"
+check "query: Agent Manager's CA" grep -q 'secretName: amp-ca' <<<"$q"
+check "query: trusts the CA beside the system's" grep -q 'value: /amp/core-ca' <<<"$(grep -A1 'name: SSL_CERT_DIR' <<<"$q")"
+check "query: read-only root" grep -q 'readOnlyRootFilesystem: true' <<<"$q"
+none "query: no other reader's Secret" "$q" -E 'secretName: amp-observability-(migrate|store|collector)-files'
+q2="$(doc "$skip" Deployment amp-observability-query)"
+none "query: no CA unless named" "$q2" -e SSL_CERT_DIR -e core-ca
+check "query: replicas" grep -q 'replicas: 3' <<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set query.replicas=3)" Deployment amp-observability-query)"
+check "query: the credential's key" grep -q 'key: token' \
+	<<<"$(doc "$(helm template amp-observability "$chart" -f "$defaults" --set agentManager.credential.key=token)" Deployment amp-observability-query)"
+
+# --- the collector ----------------------------------------------------------------
+c="$(doc "$def" Deployment amp-observability-collector)"
+check "collector: waits for the keys URL" grep -q 'value: "http://amp-observability-query:8080/keys"' <<<"$c"
+check "collector: its files" grep -q 'secretName: amp-observability-collector-files' <<<"$c"
+none "collector: no gateway port" "$c" 4319
+none "collector: no other reader's Secret" "$c" -E 'secretName: amp-observability-(query|migrate|store)-files|signing-key'
+
+# --- the bundled ClickHouse ------------------------------------------------------
+ch="$(doc "$def" StatefulSet amp-observability-clickhouse)"
+check "clickhouse: the users file" grep -q 'subPath: users.xml' <<<"$ch"
+check "clickhouse: no other reader's Secret" test "$(grep -c 'secretName:' <<<"$ch")" = 1
+
+# --- images ---------------------------------------------------------------------
+img="$(helm template amp-observability "$chart" -f "$defaults" \
+	--set image.repository=r/obs --set image.tag=t1 --set collector.image.repository=r/col --set collector.image.tag=t2 \
+	--set clickhouse.image.repository=r/ch --set clickhouse.image.tag=t3 --set initJob.image.repository=r/kubectl --set initJob.image.tag=t4)"
+images="$(sed -n 's/^ *image: "\(.*\)"$/\1/p' <<<"$img" | sort -u | tr '\n' ' ')"
+check "images: every workload's from the values ($images)" test "$images" = "r/ch:t3 r/col:t2 r/kubectl:t4 r/obs:t1 "
+
+# --- a change restarts the workloads --------------------------------------------
+sum() { sed -n 's/^ *checksum\/settings: //p' <<<"$1" | sort -u; }
+changed="$(helm template amp-observability "$chart" -f "$defaults" --set-string 'config.clickhouse\.ttl-days=7')"
+check "checksum: one per release" test "$(sum "$def" | wc -l | tr -d ' ')" = 1
+check "checksum: follows the settings" test "$(sum "$def")" != "$(sum "$changed")"
+
+# --- your own ClickHouse, and addresses outside the cluster ----------------------
+none "external: no bundled ClickHouse" "$(names "$ext")" clickhouse
+s="$(settings "$ext")"
+check "external: its URL" grep -qx 'clickhouse.url: https://clickhouse.example.com:8443' <<<"$s"
+check "external: the host shortcut" grep -qx 'query.core-host: amp.example.com' <<<"$s"
+eint="$(doc "$ext" Job obs-amp-observability-init)"
+check "external: init takes its passwords" grep -q 'take query reader-password' <<<"$eint"
+none "external: init keeps no generated password" "$eint" 'restore query'
+check "external: init may read its Secret" grep -q 'resourceNames: \[clickhouse-logins\]' <<<"$(doc "$ext" Role obs-amp-observability-init)"
+check "ingress: observability-query" grep -q 'host: "traces.example.com"' <<<"$(doc "$ext" Ingress obs-amp-observability-query)"
+check "ingress: the collector" grep -q 'name: otlp-http' <<<"$(doc "$ext" Ingress obs-amp-observability-collector)"
+none "ingress: none by default" "$(names "$def")" '^Ingress '
+lb="$(helm template amp-observability "$chart" -f "$defaults" --set query.service.type=LoadBalancer --set collector.service.type=LoadBalancer)"
+check "service: LoadBalancer" test "$(grep -c 'type: LoadBalancer' <<<"$lb")" = 2
+
+# --- refused values -----------------------------------------------------------------
+min=(--set agentManager.credential.existingSecret=c --set 'config.query\.keys-url=http://amp.amp.svc:8080/auth/external/jwks.json')
+refuses "no internal URL" agentManager.internalUrl "${min[@]}"
+refuses "an http internal URL" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=http://amp.amp.svc:9243
+refuses "an internal URL with a path" agentManager.internalUrl "${min[@]}" --set agentManager.internalUrl=https://amp.amp.svc:9243/x
+refuses "no credential" agentManager.credential.existingSecret -f "$defaults" --set agentManager.credential.existingSecret=
+refuses "a CA and no check" "set one" -f "$defaults" --set agentManager.insecureSkipVerify=true
+refuses "no user keys" config.query.keys-url -f "$defaults" --set 'config.query\.keys-url='
+refuses "the chart's channel" "set agentManager.internalUrl" -f "$defaults" --set 'config.query\.channel-url=wss://x:1/y'
+refuses "a config key with unescaped dots" "not a single value" -f "$defaults" --set config.query.allowed-origins=https://x
+refuses "gateway spans" "no AI Gateway spans" -f "$defaults" --set 'config.collector\.gateway-keys-file=/k'
+refuses "a URL beside the bundled ClickHouse" clickhouse.bundled -f "$defaults" --set 'config.clickhouse\.url=https://ch:8443'
+refuses "logins beside the bundled ClickHouse" clickhouse.existingSecret -f "$defaults" --set clickhouse.existingSecret=x
+refuses "your own ClickHouse without its URL" config.clickhouse.url -f "$defaults" --set clickhouse.bundled=false --set clickhouse.existingSecret=x
+refuses "your own ClickHouse without its logins" clickhouse.existingSecret -f "$external" --set clickhouse.existingSecret=
+refuses "an Ingress without a host" query.ingress.host -f "$defaults" --set query.ingress.enabled=true
+check "an identity provider needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com' >/dev/null
+check "an issuer with its keys address needs no keys URL" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp' \
+	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys' >/dev/null
+refuses "an issuer that is no URL, with no keys" config.query.keys-url -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=my-idp'
+refuses "a keys address with file sign-in's issuer" config.query.key-manager-issuer -f "$defaults" \
+	--set 'config.query\.key-manager-jwks-url=https://idp.example.com/keys'
+refuses "a password in config" "config.clickhouse.cleaner-password is a password" -f "$defaults" \
+	--set 'config.clickhouse\.cleaner-password=from-a-file'
+refuses "an identity provider beside other issuers, with no keys address" config.query.key-manager-jwks-url -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\,amp-file-auth'
+check "an upper-case issuer URL is an identity provider" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=HTTPS://idp.example.com' >/dev/null
+check "blank issuers are not counted" helm template amp-observability "$chart" -f "$defaults" \
+	--set 'config.query\.keys-url=' --set 'config.query\.key-manager-issuer=https://idp.example.com\, \,' >/dev/null
+
+echo "== observability chart: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

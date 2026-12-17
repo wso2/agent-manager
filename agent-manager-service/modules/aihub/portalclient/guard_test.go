@@ -73,7 +73,7 @@ func TestClientRefusesMetadataWithPrivateAllowed(t *testing.T) {
 	c, err := New(Config{AllowPrivateAddresses: true, Timeout: 2 * time.Second})
 	require.NoError(t, err)
 	start := time.Now()
-	err = c.CheckConnection(context.Background(), Target{BaseURL: "https://169.254.169.254", Authorization: "Bearer k"})
+	_, err = c.Exists(context.Background(), Target{BaseURL: "https://169.254.169.254", Authorization: "Bearer k"}, MCPServer, "x")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrAddressRefused)
 	// Refused once, not retried with backoff.

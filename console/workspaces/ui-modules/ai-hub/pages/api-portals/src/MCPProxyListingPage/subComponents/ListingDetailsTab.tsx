@@ -76,6 +76,10 @@ interface ListingDetailsTabProps {
   disabled: boolean;
   /** What is listed, as the texts name it: "MCP proxy" (default) or "agent". */
   itemNoun?: string;
+  /** What gatewayUrl is, shown beside it: "Gateway" (default), or "Agent" when served directly. */
+  offeredLabel?: string;
+  /** Publishing needs a production URL (agents): its label drops "(optional)" and says so. */
+  productionUrlRequired?: boolean;
 }
 
 /** A Blob as an object URL that lives as long as the Blob is shown. */
@@ -221,6 +225,8 @@ export function ListingDetailsTab({
   thumbnailError,
   disabled,
   itemNoun = "MCP proxy",
+  offeredLabel,
+  productionUrlRequired = false,
 }: ListingDetailsTabProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbnailUrl = useObjectUrl(thumbnail);
@@ -364,11 +370,13 @@ export function ListingDetailsTab({
       <Grid size={{ xs: 12, xl: 8 }}>
         <UrlField
           id="listing-production-url"
-          label="Production URL (optional)"
+          label={productionUrlRequired ? "Production URL" : "Production URL (optional)"}
+          helperText={productionUrlRequired ? "Needed to publish" : undefined}
           value={value.productionUrl}
           onChange={(next) => onChange({ ...value, productionUrl: next })}
           onBlur={() => onBlurField?.("productionUrl")}
           gatewayUrl={gatewayUrl}
+          optionLabel={offeredLabel}
           placeholder="e.g. https://api.example.com"
           error={errors.productionUrl}
           disabled={disabled}

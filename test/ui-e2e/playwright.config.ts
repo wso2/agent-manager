@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 import { baseURL } from './support/env';
 
 /** The specs that need an API portal. */
-const portalSpecs = /(portal-add|portal-events|mcp-listing)\.spec\.ts$/;
+const portalSpecs = /(portal-add|portal-events|mcp-listing|agent-listing)\.spec\.ts$/;
 
 // Runs against a stack that is already up (`make up`): the console is served
 // by the API, so the API's address is the base URL.

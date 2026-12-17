@@ -163,9 +163,9 @@ function Where() {
 
 const renderList = () =>
   render(
-    <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+    <MemoryRouter initialEntries={["/org/acme/ai-hubs"]}>
       <Routes>
-        <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+        <Route path="/org/:orgId/ai-hubs" element={<APIPortalsList />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -249,11 +249,11 @@ describe("APIPortalsList", () => {
     state.portals = [portal("partners", "Partners")];
     const { unmount } = renderList();
     fireEvent.click(screen.getByText("Partners"));
-    expect(screen.getByText("At /org/acme/api-portals/partners")).toBeInTheDocument();
+    expect(screen.getByText("At /org/acme/ai-hubs/partners")).toBeInTheDocument();
     unmount();
     renderList();
     fireEvent.click(screen.getByRole("button", { name: "Add AI Hub" }));
-    expect(screen.getByText("At /org/acme/api-portals/create")).toBeInTheDocument();
+    expect(screen.getByText("At /org/acme/ai-hubs/create")).toBeInTheDocument();
   });
 
   it("deletes a portal after confirming, without opening it", () => {
@@ -306,9 +306,9 @@ describe("APIPortalsList", () => {
     const view = renderList();
     const rerender = () =>
       view.rerender(
-        <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+        <MemoryRouter initialEntries={["/org/acme/ai-hubs"]}>
           <Routes>
-            <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+            <Route path="/org/:orgId/ai-hubs" element={<APIPortalsList />} />
           </Routes>
         </MemoryRouter>,
       );
@@ -327,9 +327,9 @@ describe("APIPortalsList", () => {
     const view = renderList();
     const rerender = () =>
       view.rerender(
-        <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+        <MemoryRouter initialEntries={["/org/acme/ai-hubs"]}>
           <Routes>
-            <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+            <Route path="/org/:orgId/ai-hubs" element={<APIPortalsList />} />
           </Routes>
         </MemoryRouter>,
       );
@@ -350,9 +350,9 @@ describe("APIPortalsList", () => {
     fireEvent.change(screen.getByPlaceholderText("Search AI Hubs"), { target: { value: "part" } });
     state.portals = [];
     rerender(
-      <MemoryRouter initialEntries={["/org/acme/api-portals"]}>
+      <MemoryRouter initialEntries={["/org/acme/ai-hubs"]}>
         <Routes>
-          <Route path="/org/:orgId/api-portals" element={<APIPortalsList />} />
+          <Route path="/org/:orgId/ai-hubs" element={<APIPortalsList />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -364,7 +364,7 @@ describe("APIPortalsList", () => {
     renderList();
     expect(screen.getByRole("link", { name: "Partners" })).toHaveAttribute(
       "href",
-      "/org/acme/api-portals/partners",
+      "/org/acme/ai-hubs/partners",
     );
   });
 

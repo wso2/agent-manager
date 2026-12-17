@@ -1,0 +1,108 @@
+{{- $s := include "obs.secretNames" . | fromYaml -}}
+{{- $f := include "obs.fullname" . -}}
+{{- $am := .Values.agentManager -}}
+# observability-query: serves traces to signed-in users, whose tokens it
+# checks with Agent Manager's public keys; opens one WebSocket to Agent
+# Manager's internal server with its workload credential; signs agents' span
+# keys with the signing key every copy mounts, and serves its public key at
+# /keys for the collector. The only holder of the store's reader and cleaner
+# logins, of the credential and of the signing key. It refuses to start until
+# the schema Job has applied the schema.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $f }}-query
+  labels:
+    {{- include "obs.labels" . | nindent 4 }}
+    app.kubernetes.io/component: query
+spec:
+  replicas: {{ int .Values.query.replicas }}
+  selector:
+    matchLabels:
+      {{- include "obs.selectorLabels" (list . "query") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "obs.selectorLabels" (list . "query") | nindent 8 }}
+      annotations:
+        {{- include "obs.podAnnotations" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "obs.podSecurity" 1000 | nindent 8 }}
+      {{- with include "obs.podPlacement" . | trim }}{{ . | nindent 6 }}{{ end }}
+      containers:
+        - name: observability-query
+          image: {{ include "obs.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve", "--config", "/amp/query/settings.yaml"]
+          env:
+            - name: MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE
+              value: /amp/query/reader-password
+            - name: MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE
+              value: /amp/query/cleaner-password
+            {{- if $am.caSecret }}
+            # Agent Manager's CA, beside the system's.
+            - name: SSL_CERT_DIR
+              value: /amp/core-ca
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with .Values.query.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "obs.restricted" . | nindent 12 }}
+          volumeMounts:
+            - name: files
+              mountPath: /amp/query
+              readOnly: true
+            - name: signing
+              mountPath: /amp/signing
+              readOnly: true
+            - name: credential
+              mountPath: /amp/credential
+              readOnly: true
+            {{- if $am.caSecret }}
+            - name: core-ca
+              mountPath: /amp/core-ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: files
+          secret:
+            secretName: {{ $s.query }}
+            defaultMode: 0440
+        - name: signing
+          secret:
+            secretName: {{ $s.signing }}
+            defaultMode: 0440
+        - name: credential
+          secret:
+            secretName: {{ $am.credential.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ $am.credential.key | default "credential" }}
+                path: credential
+        {{- with $am.caSecret }}
+        - name: core-ca
+          secret:
+            secretName: {{ . }}
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}

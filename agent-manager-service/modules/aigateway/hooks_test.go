@@ -604,3 +604,55 @@ func TestPruneCutoffLeavesRulesSavedWithinTheMargin(t *testing.T) {
 	}
 	assert.True(t, start.Add(-time.Minute).Before(cutoff), "an older rule is pruned")
 }
+
+type templateNotices struct {
+	sent []string
+	err  error
+}
+
+func (n *templateNotices) Notify(_ context.Context, ouID, eventType, handle string) error {
+	n.sent = append(n.sent, ouID+"/"+eventType+"/"+handle)
+	return n.err
+}
+
+// Each change of an organization's template goes to its gateways as the gateway event of the same kind, naming the
+// template's handle.
+func TestTemplateEventsAreSentToTheGateways(t *testing.T) {
+	notices := &templateNotices{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+
+	for _, eventType := range []string{
+		modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated, modkit.EventLLMProviderTemplateDeleted,
+	} {
+		h := rt.handlers[eventType]
+		require.NotNil(t, h, eventType)
+		deliver(t, eventType, h, `{"id":"t1","handle":"acme-llm"}`)
+	}
+
+	assert.Equal(t, []string{
+		"org/llmprovidertemplate.created/acme-llm",
+		"org/llmprovidertemplate.updated/acme-llm",
+		"org/llmprovidertemplate.deleted/acme-llm",
+	}, notices.sent)
+}
+
+// A delivery the gateways did not all get, or one naming no template, fails so the event is retried or reported.
+func TestTemplateEventDeliveryFailures(t *testing.T) {
+	notices := &templateNotices{err: errors.New("gateway unreachable")}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+	h := rt.handlers[modkit.EventLLMProviderTemplateUpdated]
+
+	ev := modkit.Event{Type: modkit.EventLLMProviderTemplateUpdated, OrgID: "org"}
+	ev.Data = json.RawMessage(`{"handle":"acme-llm"}`)
+	assert.Error(t, h(context.Background(), ev))
+
+	notices.err = nil
+	notices.sent = nil
+	ev.Data = json.RawMessage(`{"id":"t1"}`)
+	assert.Error(t, h(context.Background(), ev))
+	ev.Data = json.RawMessage(`not json`)
+	assert.Error(t, h(context.Background(), ev))
+	assert.Empty(t, notices.sent)
+}
