@@ -38,7 +38,7 @@ import (
 func newDestination(t *testing.T, repo EventRepository, ou, name string) *models.EventDestination {
 	t.Helper()
 	d := &models.EventDestination{
-		OUID: ou, Name: name, Kind: models.DestinationKindWebhook,
+		OUID: ou, Handle: name, Name: name, Kind: models.DestinationKindWebhook,
 		Config:       json.RawMessage(`{"url":"https://hooks.example.com"}`),
 		Availability: models.DestinationAvailableAll, Projects: []string{},
 	}
@@ -202,20 +202,20 @@ func TestEventDestinationNamesAndAvailability(t *testing.T) {
 
 	first := newDestination(t, repo, ou, "Alerts")
 	dup := &models.EventDestination{
-		OUID: ou, Name: "aLERTS", Kind: models.DestinationKindWebhook,
+		OUID: ou, Handle: "alerts-2", Name: "aLERTS", Kind: models.DestinationKindWebhook,
 		Config: json.RawMessage(`{"url":"https://x.example.com"}`), Availability: models.DestinationAvailableAll, Projects: []string{},
 	}
 	require.ErrorIs(t, repo.CreateDestination(ctx, dup), utils.ErrEventDestinationNameTaken, "names are unique in any case")
 	newDestination(t, repo, newOrg(t), "alerts") // another org may reuse it
 
 	shared := &models.EventDestination{
-		OUID: ou, Name: "shared", Kind: models.DestinationKindWebhook,
+		OUID: ou, Handle: "shared", Name: "shared", Kind: models.DestinationKindWebhook,
 		Config:       json.RawMessage(`{"url":"https://x.example.com"}`),
 		Availability: models.DestinationAvailableProjects, Projects: []string{"p1", "p2"},
 	}
 	require.NoError(t, repo.CreateDestination(ctx, shared))
 	single := &models.EventDestination{
-		OUID: ou, Name: "single", Kind: models.DestinationKindWebhook,
+		OUID: ou, Handle: "single", Name: "single", Kind: models.DestinationKindWebhook,
 		Config:       json.RawMessage(`{"url":"https://x.example.com"}`),
 		Availability: models.DestinationAvailableProjects, Projects: []string{"p1"},
 	}

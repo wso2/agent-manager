@@ -46,7 +46,7 @@ func TestModuleNotifier(t *testing.T) {
 	repo := repositories.NewEventRepository(gdb, nil)
 	add := func(name, availability string, projects ...string) uuid.UUID {
 		d := &models.EventDestination{
-			ID: uuid.New(), OUID: org, Name: name, Kind: models.DestinationKindWebhook,
+			ID: uuid.New(), OUID: org, Handle: name, Name: name, Kind: models.DestinationKindWebhook,
 			Config: json.RawMessage(`{"url":"https://hooks.example.com"}`), Availability: availability, Projects: projects,
 		}
 		if projects == nil {
@@ -62,7 +62,7 @@ func TestModuleNotifier(t *testing.T) {
 
 	unusable, err := n.Unusable(ctx, org, "", []string{"finance", "shop-hook", "nope"})
 	require.NoError(t, err)
-	assert.Equal(t, []notifyv1.Unusable{{Name: "shop-hook"}, {Name: "nope", Missing: true}}, unusable)
+	assert.Equal(t, []notifyv1.Unusable{{Handle: "shop-hook"}, {Handle: "nope", Missing: true}}, unusable)
 	unusable, err = n.Unusable(ctx, org, "shop", []string{"finance", "shop-hook"})
 	require.NoError(t, err)
 	assert.Empty(t, unusable)
@@ -112,4 +112,37 @@ func TestModuleNotifier(t *testing.T) {
 	require.NoError(t, n.Notify(ctx, nil, none))
 	assert.Nil(t, outbox(none.ID), "no usable channel, nothing queued")
 	require.NoError(t, gdb.Exec("DELETE FROM event_outbox WHERE org_id = ?", org).Error)
+}
+
+// A channel's name can be edited and its handle cannot, so a notification that names the handle still
+// finds the channel after a rename.
+func TestModuleNotifier_ARenamedChannelIsStillFound(t *testing.T) {
+	ctx := context.Background()
+	gdb := db.GetDB()
+	org := dbtest.Org(t, gdb)
+	repo := repositories.NewEventRepository(gdb, nil)
+	d := &models.EventDestination{
+		ID: uuid.New(), OUID: org, Handle: "finance", Name: "Finance", Kind: models.DestinationKindWebhook,
+		Config: json.RawMessage(`{"url":"https://hooks.example.com"}`), Availability: models.DestinationAvailableOrg, Projects: []string{},
+	}
+	require.NoError(t, repo.CreateDestination(ctx, d))
+	t.Cleanup(func() { _, _ = repo.DeleteDestination(ctx, org, d.ID) })
+
+	d.Name, d.Handle = "Finance team", "something-else"
+	require.NoError(t, repo.UpdateDestination(ctx, d, nil))
+	stored, err := repo.GetDestination(ctx, org, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Finance team", stored.Name)
+	assert.Equal(t, "finance", stored.Handle, "an update never writes the handle")
+
+	n := NewModuleNotifier(func(d *gorm.DB) repositories.EventRepository { return repositories.NewEventRepository(d, nil) }, repositories.NewEventOutboxRepository, gdb)
+	unusable, err := n.Unusable(ctx, org, "", []string{"finance"})
+	require.NoError(t, err)
+	assert.Empty(t, unusable)
+	require.NoError(t, n.Notify(ctx, nil, notifyv1.Notification{
+		OrgID: org, Channels: []string{"finance"}, Type: "mo.crossed", ID: "mo:" + uuid.NewString(), Subject: "s",
+	}))
+	var queued int64
+	require.NoError(t, gdb.Raw("SELECT COUNT(*) FROM event_outbox WHERE org_id = ?", org).Scan(&queued).Error)
+	assert.EqualValues(t, 1, queued)
 }

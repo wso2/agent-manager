@@ -65,17 +65,20 @@ export function MonitorAlertSettings({
     projName: projectId,
     agentName: agentId,
   });
-  const available = useMemo(
-    () => (destinations.data?.destinations ?? []).map((d) => d.name),
+  // Channels are stored by handle and shown by name; one the list doesn't have shows its handle.
+  const names = useMemo(
+    () => new Map((destinations.data?.destinations ?? []).map((d) => [d.handle, d.name])),
     [destinations.data],
   );
+  const available = useMemo(() => [...names.keys()], [names]);
+  const labelOf = (handle: string) => names.get(handle) ?? handle;
   // Chosen channels stay listed so one that is gone can still be removed.
   const options = useMemo(
     () => [...new Set([...available, ...alertChannels])],
     [available, alertChannels],
   );
   const gone = destinations.data
-    ? alertChannels.filter((name) => !available.includes(name))
+    ? alertChannels.filter((handle) => !names.has(handle))
     : [];
   const full = alertChannels.length >= MAX_ALERT_CHANNELS;
 
@@ -100,7 +103,8 @@ export function MonitorAlertSettings({
               options={options}
               value={alertChannels}
               onChange={(_, value) => onAlertChannelsChange(value)}
-              getOptionDisabled={(name) => full && !alertChannels.includes(name)}
+              getOptionLabel={labelOf}
+              getOptionDisabled={(handle) => full && !alertChannels.includes(handle)}
               loading={destinations.isLoading}
               loadingText="Loading notification channels…"
               noOptionsText={
@@ -108,10 +112,10 @@ export function MonitorAlertSettings({
                   ? "Every channel is chosen"
                   : "No notification channels yet"
               }
-              renderTags={(names, getTagProps) =>
-                names.map((name, i) => {
+              renderTags={(handles, getTagProps) =>
+                handles.map((handle, i) => {
                   const { key, ...props } = getTagProps({ index: i });
-                  return <Chip key={key} size="small" label={name} {...props} />;
+                  return <Chip key={key} size="small" label={labelOf(handle)} {...props} />;
                 })
               }
               renderInput={(params) => (

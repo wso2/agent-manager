@@ -35,6 +35,7 @@ var (
 	ErrEventDestinationNotFound     = errors.New("event destination not found")
 	ErrEventDestinationInUse        = errors.New("event destination is used by one or more subscriptions")
 	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
+	ErrEventDestinationHandleTaken  = errors.New("an event destination with this handle already exists")
 	ErrEventSubscriptionNotFound    = errors.New("event subscription not found")
 	ErrImmutableFieldChange         = errors.New("cannot change immutable field")
 	ErrLLMProviderTemplateNotFound  = errors.New("LLM provider template not found")

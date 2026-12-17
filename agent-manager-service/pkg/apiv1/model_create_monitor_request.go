@@ -35,7 +35,7 @@ type CreateMonitorRequest struct {
 	TraceEnd *time.Time `json:"traceEnd,omitempty"`
 	// The share of traces scored, above 0 and at most 1; 1 when left out.
 	SamplingRate *float64 `json:"samplingRate,omitempty"`
-	// The organization's notification channels, by name, that the monitor's alerts go to. Each must be available to the monitor's project. Needed when an evaluator has alertBelow; none when left out.
+	// The organization's notification channels, by handle, that the monitor's alerts go to. Each must be available to the monitor's project. Needed when an evaluator has alertBelow; none when left out.
 	AlertChannels []string `json:"alertChannels,omitempty"`
 }
 

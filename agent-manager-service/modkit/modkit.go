@@ -290,7 +290,7 @@ const (
 	// Object carries its handle.
 	ResourceMCPServer = "mcp_server"
 	// ResourceEventDestination is a notification channel; its ID is the
-	// channel's id and Object carries its "name". A module that names channels
+	// channel's id and Object carries its "handle" and "name". A module that names channels
 	// may refuse its delete in Validate.
 	ResourceEventDestination = "event_destination"
 	// ResourceSubscriptionPlan is a subscription plan. It takes only

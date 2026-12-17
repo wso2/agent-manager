@@ -237,6 +237,12 @@ services:
       GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
       GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
       GATEWAY_FILE_OWNER: "10001:10001"
+      # Where the controller reads policy definitions, and so the policies it
+      # reports to Agent Manager's pickers. The stock image's list is
+      # ./default-policies; a custom build (ap gateway image build) writes its
+      # policies, custom ones included, to ./policies. The stock image has no
+      # ./policies, so set this only with GATEWAY_CONTROLLER_IMAGE.
+      GATEWAY_POLICY_DEFINITIONS_PATH: ${GATEWAY_POLICY_DEFINITIONS_PATH:-./default-policies}
     volumes:
       - ./gateway:/amp/gateway:ro
       - gateway-config:/amp/gw

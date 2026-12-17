@@ -255,22 +255,22 @@ func plainText(s string) string {
 	return chatMarkup.Replace(oneLine(s))
 }
 
-// checkAlertChannels checks a monitor's notification channels and returns them trimmed. Each must be one of the
-// organization's channels and available to the project.
-func (e evaluation) checkAlertChannels(ctx context.Context, orgID, project string, names []string) ([]string, error) {
-	if len(names) > maxAlertChannels {
+// checkAlertChannels checks a monitor's notification channels, given by handle, and returns them trimmed. Each must be
+// one of the organization's channels and available to the project.
+func (e evaluation) checkAlertChannels(ctx context.Context, orgID, project string, handles []string) ([]string, error) {
+	if len(handles) > maxAlertChannels {
 		return nil, badRequest(fmt.Sprintf("alertChannels: a monitor can have at most %d notification channels", maxAlertChannels))
 	}
-	out := make([]string, 0, len(names))
-	for i, raw := range names {
-		name := strings.TrimSpace(raw)
+	out := make([]string, 0, len(handles))
+	for i, raw := range handles {
+		handle := strings.TrimSpace(raw)
 		switch {
-		case !lengthOK(name, 1, 100):
-			return nil, badRequest(fmt.Sprintf("alertChannels[%d]: a channel name must have 1 to 100 characters", i))
-		case slices.Contains(out, name):
-			return nil, badRequest(fmt.Sprintf("alertChannels[%d]: %q is named twice", i, name))
+		case !lengthOK(handle, 1, 63):
+			return nil, badRequest(fmt.Sprintf("alertChannels[%d]: a channel handle must have 1 to 63 characters", i))
+		case slices.Contains(out, handle):
+			return nil, badRequest(fmt.Sprintf("alertChannels[%d]: %q is named twice", i, handle))
 		}
-		out = append(out, name)
+		out = append(out, handle)
 	}
 	if len(out) == 0 || e.notify == nil {
 		return out, nil
@@ -285,8 +285,8 @@ func (e evaluation) checkAlertChannels(ctx context.Context, orgID, project strin
 	}
 	if len(unusable) > 0 {
 		// One message for a missing channel and one not available, so neither tells the other apart.
-		name := unusable[0].Name
-		return nil, badRequest(fmt.Sprintf("alertChannels[%d]: no notification channel %q is available to project %s", slices.Index(out, name), name, project))
+		handle := unusable[0].Handle
+		return nil, badRequest(fmt.Sprintf("alertChannels[%d]: no notification channel %q is available to project %s", slices.Index(out, handle), handle, project))
 	}
 	return out, nil
 }

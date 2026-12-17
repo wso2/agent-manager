@@ -101,7 +101,7 @@ tables:
   # A monitor: a saved choice of evaluators for one agent, for every
   # interval_minutes from now on (future) or for trace_start to trace_end
   # (past). started says whether it is started or stopped. alert_channels
-  # are the notification channels, by name, its alerts go to.
+  # are the notification channels, by handle, its alerts go to.
   - name: mod_observability_monitors
     columns:
       - {name: id, type: id}

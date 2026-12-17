@@ -27,7 +27,7 @@ import (
 
 // Notifications is the gateway's way to notifications/v1, which the core provides.
 // Activate points it at the module's Runtime; until then, or when the Runtime has none,
-// nothing is sent and every channel name is accepted.
+// nothing is sent and every channel handle is accepted.
 type Notifications struct {
 	lookup atomic.Pointer[func() (notifyv1.Notifier, bool)]
 }
@@ -53,10 +53,10 @@ func (n *Notifications) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.Not
 	return nil
 }
 
-// Unusable checks through the capability, or accepts every name without one.
-func (n *Notifications) Unusable(ctx context.Context, orgID, project string, names []string) ([]notifyv1.Unusable, error) {
+// Unusable checks through the capability, or accepts every handle without one.
+func (n *Notifications) Unusable(ctx context.Context, orgID, project string, handles []string) ([]notifyv1.Unusable, error) {
 	if notifier, ok := n.get(); ok {
-		return notifier.Unusable(ctx, orgID, project, names)
+		return notifier.Unusable(ctx, orgID, project, handles)
 	}
 	return nil, nil
 }

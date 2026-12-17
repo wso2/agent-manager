@@ -86,7 +86,11 @@ function setUp(source?: Record<string, unknown>) {
   );
   vi.mocked(useAvailableEventDestinations).mockReturnValue(
     mocked({
-      data: { destinations: [{ id: "d-1", name: "ops-alerts", kind: "webhook", health: "healthy" }] },
+      data: {
+        destinations: [
+          { id: "d-1", handle: "ops-alerts", name: "Ops alerts", kind: "webhook", health: "healthy" },
+        ],
+      },
       isLoading: false,
       error: null,
     }),
@@ -122,7 +126,7 @@ describe("CreateMonitorComponent alerts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Add Accuracy" }));
     fireEvent.keyDown(screen.getByLabelText("Notification channels"), { key: "ArrowDown" });
-    fireEvent.click(screen.getByRole("option", { name: "ops-alerts" }));
+    fireEvent.click(screen.getByRole("option", { name: "Ops alerts" }));
     fireEvent.change(rule("Accuracy"), { target: { value: "70" } });
     fireEvent.click(screen.getByRole("button", { name: "Create monitor" }));
     expect(sent()).toMatchObject({

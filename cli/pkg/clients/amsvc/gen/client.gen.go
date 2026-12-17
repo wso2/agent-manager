@@ -849,7 +849,7 @@ type ClientInterface interface {
 	CreateMCPProxy(ctx context.Context, body CreateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListAvailableMCPPolicies request
-	ListAvailableMCPPolicies(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListAvailableMCPPolicies(ctx context.Context, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteMCPProxy request
 	DeleteMCPProxy(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4436,8 +4436,8 @@ func (c *Client) CreateMCPProxy(ctx context.Context, body CreateMCPProxyJSONRequ
 	return c.Client.Do(req)
 }
 
-func (c *Client) ListAvailableMCPPolicies(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListAvailableMCPPoliciesRequest(c.Server)
+func (c *Client) ListAvailableMCPPolicies(ctx context.Context, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAvailableMCPPoliciesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -16772,7 +16772,7 @@ func NewCreateMCPProxyRequestWithBody(server string, contentType string, body io
 }
 
 // NewListAvailableMCPPoliciesRequest generates requests for ListAvailableMCPPolicies
-func NewListAvailableMCPPoliciesRequest(server string) (*http.Request, error) {
+func NewListAvailableMCPPoliciesRequest(server string, params *ListAvailableMCPPoliciesParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -16788,6 +16788,60 @@ func NewListAvailableMCPPoliciesRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.ProxyId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "proxyId", *params.ProxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.EndpointId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "endpointId", *params.EndpointId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.EnvironmentUuid != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environmentUuid", *params.EnvironmentUuid, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: "uuid"}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
 	}
 
 	req, err := http.NewRequest("GET", queryURL.String(), nil)
@@ -21507,7 +21561,7 @@ type ClientWithResponsesInterface interface {
 	CreateMCPProxyWithResponse(ctx context.Context, body CreateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateMCPProxyResp, error)
 
 	// ListAvailableMCPPoliciesWithResponse request
-	ListAvailableMCPPoliciesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error)
+	ListAvailableMCPPoliciesWithResponse(ctx context.Context, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error)
 
 	// DeleteMCPProxyWithResponse request
 	DeleteMCPProxyWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyResp, error)
@@ -26490,7 +26544,7 @@ func (r CreateLLMProviderResp) StatusCode() int {
 type ListAvailableLLMPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *LLMPolicyAvailabilityResponse
+	JSON200      *PolicyCatalogResponse
 	JSON401      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -27224,8 +27278,10 @@ func (r CreateMCPProxyResp) StatusCode() int {
 type ListAvailableMCPPoliciesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *MCPPolicyAvailabilityResponse
+	JSON200      *PolicyCatalogResponse
+	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -31674,8 +31730,8 @@ func (c *ClientWithResponses) CreateMCPProxyWithResponse(ctx context.Context, bo
 }
 
 // ListAvailableMCPPoliciesWithResponse request returning *ListAvailableMCPPoliciesResp
-func (c *ClientWithResponses) ListAvailableMCPPoliciesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error) {
-	rsp, err := c.ListAvailableMCPPolicies(ctx, reqEditors...)
+func (c *ClientWithResponses) ListAvailableMCPPoliciesWithResponse(ctx context.Context, params *ListAvailableMCPPoliciesParams, reqEditors ...RequestEditorFn) (*ListAvailableMCPPoliciesResp, error) {
+	rsp, err := c.ListAvailableMCPPolicies(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -42216,7 +42272,7 @@ func ParseListAvailableLLMPoliciesResp(rsp *http.Response) (*ListAvailableLLMPol
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest LLMPolicyAvailabilityResponse
+		var dest PolicyCatalogResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -43898,11 +43954,18 @@ func ParseListAvailableMCPPoliciesResp(rsp *http.Response) (*ListAvailableMCPPol
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest MCPPolicyAvailabilityResponse
+		var dest PolicyCatalogResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest ErrorResponse
@@ -43910,6 +43973,13 @@ func ParseListAvailableMCPPoliciesResp(rsp *http.Response) (*ListAvailableMCPPol
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

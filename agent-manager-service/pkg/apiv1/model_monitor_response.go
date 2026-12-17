@@ -29,7 +29,7 @@ type MonitorResponse struct {
 	AgentName   string             `json:"agentName"`
 	AgentId     string             `json:"agentId"`
 	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	// The notification channels, by name, that the monitor's alerts go to.
+	// The notification channels, by handle, that the monitor's alerts go to.
 	AlertChannels []string `json:"alertChannels"`
 	// A future monitor's interval.
 	IntervalMinutes *int32     `json:"intervalMinutes,omitempty"`

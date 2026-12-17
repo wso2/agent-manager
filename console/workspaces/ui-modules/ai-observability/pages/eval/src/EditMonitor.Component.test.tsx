@@ -112,8 +112,8 @@ function setUp({
     mocked({
       data: {
         destinations: [
-          { id: "d-1", name: "ops-alerts", kind: "webhook", health: "healthy" },
-          { id: "d-2", name: "pager", kind: "webhook", health: "healthy" },
+          { id: "d-1", handle: "ops-alerts", name: "Ops alerts", kind: "webhook", health: "healthy" },
+          { id: "d-2", handle: "pager", name: "Pager", kind: "webhook", health: "healthy" },
         ],
       },
       isLoading: false,
@@ -156,7 +156,8 @@ describe("EditMonitorComponent alerts", () => {
     expect(screen.getByText("Alerts")).toBeInTheDocument();
     expect(rule("Accuracy").value).toBe("80");
     expect(rule("Tone").value).toBe("");
-    expect(screen.getByText("ops-alerts")).toBeInTheDocument();
+    // A channel is stored by its handle and shown by its name.
+    expect(screen.getByText("Ops alerts")).toBeInTheDocument();
     expect(vi.mocked(useAvailableEventDestinations)).toHaveBeenCalledWith({
       scope: "agent",
       orgName: "default",
@@ -277,7 +278,7 @@ describe("EditMonitorComponent alerts", () => {
     expect(screen.getByText("Choose a notification channel for the alert rules")).toBeInTheDocument();
     const channels = screen.getByLabelText("Notification channels");
     fireEvent.keyDown(channels, { key: "ArrowDown" });
-    fireEvent.click(screen.getByRole("option", { name: "pager" }));
+    fireEvent.click(screen.getByRole("option", { name: "Pager" }));
     expect(
       screen.queryByText("Choose a notification channel for the alert rules"),
     ).not.toBeInTheDocument();

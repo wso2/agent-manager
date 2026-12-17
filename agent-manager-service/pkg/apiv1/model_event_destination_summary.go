@@ -20,6 +20,7 @@ var _ MappedNullable = &EventDestinationSummary{}
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
 type EventDestinationSummary struct {
 	Id      string  `json:"id"`
+	Handle  string  `json:"handle"`
 	Name    string  `json:"name"`
 	Kind    string  `json:"kind"`
 	Service *string `json:"service,omitempty"`
@@ -30,9 +31,10 @@ type EventDestinationSummary struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewEventDestinationSummary(id string, name string, kind string, health string) *EventDestinationSummary {
+func NewEventDestinationSummary(id string, handle string, name string, kind string, health string) *EventDestinationSummary {
 	this := EventDestinationSummary{}
 	this.Id = id
+	this.Handle = handle
 	this.Name = name
 	this.Kind = kind
 	this.Health = health
@@ -69,6 +71,30 @@ func (o *EventDestinationSummary) GetIdOk() (*string, bool) {
 // SetId sets field value
 func (o *EventDestinationSummary) SetId(v string) {
 	o.Id = v
+}
+
+// GetHandle returns the Handle field value
+func (o *EventDestinationSummary) GetHandle() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.Handle
+}
+
+// GetHandleOk returns a tuple with the Handle field value
+// and a boolean to check if the value has been set.
+func (o *EventDestinationSummary) GetHandleOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Handle, true
+}
+
+// SetHandle sets field value
+func (o *EventDestinationSummary) SetHandle(v string) {
+	o.Handle = v
 }
 
 // GetName returns the Name field value
@@ -186,6 +212,7 @@ func (o EventDestinationSummary) MarshalJSON() ([]byte, error) {
 func (o EventDestinationSummary) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["id"] = o.Id
+	toSerialize["handle"] = o.Handle
 	toSerialize["name"] = o.Name
 	toSerialize["kind"] = o.Kind
 	if !IsNil(o.Service) {

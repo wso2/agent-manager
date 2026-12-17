@@ -61,7 +61,7 @@ export interface MonitorResponse {
   traceStart?: string;
   traceEnd?: string;
   samplingRate: number;
-  /** The notification channels, by name, the monitor's alerts go to. */
+  /** The notification channels, by handle, the monitor's alerts go to. */
   alertChannels: string[];
   status: MonitorStatus;
   latestRun?: MonitorLatestRun;

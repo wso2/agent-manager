@@ -92,6 +92,8 @@ type LLMProviderService struct {
 	agentMappingRepo gwrepo.EnvAgentModelMappingRepository
 	apiKeyService    *LLMProviderAPIKeyService
 	guard            *ImportGuard
+	// policyHub supplies the public policy catalog merged into the guardrail listing; nil disables it.
+	policyHub PolicyHubClient
 
 	// proxySyncLocks serialises dependent-proxy syncs per provider. Zero value is
 	// usable, so it needs no wiring in the constructor.
@@ -120,6 +122,7 @@ func NewLLMProviderService(
 	deploymentRepo gwrepo.DeploymentRepository,
 	agentMappingRepo gwrepo.EnvAgentModelMappingRepository,
 	apiKeyService *LLMProviderAPIKeyService,
+	policyHub PolicyHubClient,
 ) *LLMProviderService {
 	return &LLMProviderService{
 		db:               db,
@@ -130,6 +133,7 @@ func NewLLMProviderService(
 		deploymentRepo:   deploymentRepo,
 		agentMappingRepo: agentMappingRepo,
 		apiKeyService:    apiKeyService,
+		policyHub:        policyHub,
 	}
 }
 
@@ -186,57 +190,21 @@ func (s *LLMProviderService) List(ctx context.Context, ouID string, limit, offse
 	return providers, totalCount, nil
 }
 
-// ListAvailableLLMPolicies returns full guardrail policy definitions reported by active
-// gateways in the organization, leaving out the policies that are not guardrails, so the console can list and configure them directly
-// without depending on the external policy hub. When providerID is non-empty, the result
-// is scoped to the gateways that provider is currently deployed to, instead of every
-// active gateway in the org.
-func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	var available map[string]llmPolicyManifestItem
-	var err error
+// ListAvailableLLMPolicies returns the guardrail policy catalog: policies installed on the gateways the provider is
+// checked against, merged with the public policy hub, leaving out the gateway policies that are not guardrails. When
+// providerID is set and the provider is placed on gateways, those gateways are used (deployed scope), even when they
+// report no guardrails: a guardrail only another gateway has would be saved and then fail to deploy. A provider placed
+// on none, or no provider, gets the org's active managed gateways (org_managed scope), since it can be deployed to any.
+func (s *LLMProviderService) ListAvailableLLMPolicies(ctx context.Context, ouID, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
+	var artifactUUIDs []uuid.UUID
 	if providerID != "" {
-		provider, resolveErr := s.policyProvider(ctx, providerID, ouID)
-		if resolveErr != nil {
-			return nil, resolveErr
+		provider, err := s.policyProvider(ctx, providerID, ouID)
+		if err != nil {
+			return nil, err
 		}
-		available, err = intersectDeployedGatewayLLMPolicies(ctx, s.gatewayRepo, s.deploymentRepo, provider.UUID, ouID)
-	} else {
-		available, err = intersectActiveGatewayLLMPolicies(s.gatewayRepo, ouID)
+		artifactUUIDs = []uuid.UUID{provider.UUID}
 	}
-	if err != nil {
-		return nil, err
-	}
-	return llmPolicyAvailability(available), nil
-}
-
-// ListDeployableLLMPolicies is the guardrail catalog a provider's guardrails are
-// checked against before they are saved: what the gateways it is placed on
-// report, or, for a provider placed on no gateway yet, what the organization's
-// active gateways report, since it can be deployed to any of them. A provider
-// placed only on gateways that report no guardrails, or that are inactive, gets
-// an empty list rather than the organization's: a guardrail its gateways do not
-// have would be saved and then fail to deploy.
-func (s *LLMProviderService) ListDeployableLLMPolicies(ctx context.Context, ouID, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	provider, err := s.policyProvider(ctx, providerID, ouID)
-	if err != nil {
-		return nil, err
-	}
-	var placed []string
-	if s.deploymentRepo != nil {
-		if placed, err = s.deploymentRepo.PlacedGateways(ctx, ouID, provider.UUID); err != nil {
-			return nil, fmt.Errorf("failed to list deployed gateways for provider: %w", err)
-		}
-	}
-	var available map[string]llmPolicyManifestItem
-	if len(placed) == 0 {
-		available, err = intersectActiveGatewayLLMPolicies(s.gatewayRepo, ouID)
-	} else if s.gatewayRepo != nil {
-		available, err = intersectGatewayLLMPolicies(s.gatewayRepo, placed, ouID)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return llmPolicyAvailability(available), nil
+	return buildCatalogResponse(ctx, gwmodels.PolicyCatalogKindLLM, s.gatewayRepo, s.deploymentRepo, s.policyHub, ouID, artifactUUIDs)
 }
 
 // policyProvider resolves the provider a policy catalog is scoped to.
@@ -252,31 +220,6 @@ func (s *LLMProviderService) policyProvider(ctx context.Context, providerID, ouI
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
 	return provider, nil
-}
-
-// llmPolicyAvailability lists the guardrails among the available policies, by
-// name and version.
-func llmPolicyAvailability(available map[string]llmPolicyManifestItem) *gwmodels.LLMPolicyAvailabilityResponse {
-	sorted := sortedLLMPolicyManifestItems(available)
-	items := make([]gwmodels.LLMPolicyDefinition, 0, len(sorted))
-	for _, item := range sorted {
-		if !IsGuardrailPolicy(item.Name) {
-			continue
-		}
-		items = append(items, gwmodels.LLMPolicyDefinition{
-			Name:             item.Name,
-			Version:          item.Version,
-			DisplayName:      item.DisplayName,
-			Description:      item.Description,
-			Parameters:       item.Parameters,
-			SystemParameters: item.SystemParameters,
-		})
-	}
-
-	return &gwmodels.LLMPolicyAvailabilityResponse{
-		Count: int32(len(items)),
-		List:  items,
-	}
 }
 
 // Get retrieves an LLM provider by ID

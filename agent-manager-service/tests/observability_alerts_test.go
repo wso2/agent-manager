@@ -45,7 +45,7 @@ func TestObservabilityAlertWaitsForAmpAPI(t *testing.T) {
 	w.withAgents(t)
 	t.Cleanup(func() { _ = w.db.Exec("DELETE FROM event_outbox WHERE org_id IN ?", []string{w.a.id, w.b.id}).Error })
 	code, raw := w.call(t, w.a.full, http.MethodPost, "/api/v1/events/destinations", map[string]any{
-		"name": "alerts", "kind": "webhook", "config": map[string]any{"url": "http://127.0.0.1:9/hook"}, "availability": "all",
+		"name": "alerts", "handle": "alerts", "kind": "webhook", "config": map[string]any{"url": "http://127.0.0.1:9/hook"}, "availability": "all",
 	})
 	require.Equal(t, http.StatusCreated, code, string(raw))
 

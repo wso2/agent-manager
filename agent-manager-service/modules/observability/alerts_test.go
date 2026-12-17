@@ -56,17 +56,17 @@ func (f *fakeNotifier) Notify(_ context.Context, tx *gorm.DB, n notifyv1.Notific
 	return nil
 }
 
-func (f *fakeNotifier) Unusable(_ context.Context, _, project string, names []string) ([]notifyv1.Unusable, error) {
+func (f *fakeNotifier) Unusable(_ context.Context, _, project string, handles []string) ([]notifyv1.Unusable, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []notifyv1.Unusable
-	for _, name := range names {
-		projects, ok := f.channels[name]
+	for _, handle := range handles {
+		projects, ok := f.channels[handle]
 		switch {
 		case !ok:
-			out = append(out, notifyv1.Unusable{Name: name, Missing: true})
+			out = append(out, notifyv1.Unusable{Handle: handle, Missing: true})
 		case len(projects) > 0 && !slices.Contains(projects, project):
-			out = append(out, notifyv1.Unusable{Name: name})
+			out = append(out, notifyv1.Unusable{Handle: handle})
 		}
 	}
 	return out, nil
@@ -381,9 +381,9 @@ func TestAlertRulesOnTheMonitor(t *testing.T) {
 			map[string]any{"alertChannels": []string{"lab"}},
 			`alertChannels[0]: no notification channel "lab" is available to project shop`,
 		},
-		"a channel named twice":  {map[string]any{"alertChannels": []string{"ops", "ops "}}, `alertChannels[1]: "ops" is named twice`},
-		"a channel with no name": {map[string]any{"alertChannels": []string{" "}}, "alertChannels[0]: a channel name must have 1 to 100 characters"},
-		"too many channels":      {map[string]any{"alertChannels": make([]string, maxAlertChannels+1)}, "alertChannels: a monitor can have at most 20 notification channels"},
+		"a channel named twice":    {map[string]any{"alertChannels": []string{"ops", "ops "}}, `alertChannels[1]: "ops" is named twice`},
+		"a channel with no handle": {map[string]any{"alertChannels": []string{" "}}, "alertChannels[0]: a channel handle must have 1 to 63 characters"},
+		"too many channels":        {map[string]any{"alertChannels": make([]string, maxAlertChannels+1)}, "alertChannels: a monitor can have at most 20 notification channels"},
 	}
 	for name, tc := range refused {
 		var answer struct {

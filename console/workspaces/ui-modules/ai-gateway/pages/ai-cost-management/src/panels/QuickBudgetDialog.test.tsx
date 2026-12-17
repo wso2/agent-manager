@@ -38,7 +38,9 @@ const hoisted = vi.hoisted(() => ({
   allowed: 0,
   budgets: [] as unknown[],
   destinations: {
-    data: { destinations: [{ name: "finance-alerts" }] } as unknown,
+    data: {
+      destinations: [{ name: "Finance alerts", handle: "finance-alerts" }],
+    } as unknown,
     isLoading: false,
     error: undefined as unknown,
   },
@@ -133,7 +135,9 @@ beforeEach(() => {
   hoisted.allowed = 0;
   hoisted.budgets = [];
   hoisted.destinations = {
-    data: { destinations: [{ name: "finance-alerts" }] },
+    data: {
+      destinations: [{ name: "Finance alerts", handle: "finance-alerts" }],
+    },
     isLoading: false,
     error: undefined,
   };
@@ -327,7 +331,7 @@ describe("QuickBudgetDialog", () => {
     fireEvent.keyDown(screen.getByLabelText("Warn at"), { key: "Enter" });
     const channels = screen.getByLabelText("Notification channels");
     fireEvent.mouseDown(channels);
-    fireEvent.click(screen.getByRole("option", { name: "finance-alerts" }));
+    fireEvent.click(screen.getByRole("option", { name: "Finance alerts" }));
     create();
     expect(hoisted.create).toHaveBeenCalledTimes(1);
     const [vars] = hoisted.create.mock.calls[0];
@@ -524,7 +528,7 @@ describe("QuickBudgetDialog typed input", () => {
     fireEvent.change(warn, { target: { value: "80" } });
     fireEvent.keyDown(warn, { key: "Enter" });
     fireEvent.mouseDown(screen.getByLabelText("Notification channels"));
-    fireEvent.click(await screen.findByRole("option", { name: "finance-alerts" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Finance alerts" }));
     fireEvent.keyDown(screen.getByLabelText("Notification channels"), { key: "Escape" });
     fireEvent.click(
       within(screen.getByRole("button", { name: "80%" })).getByTestId("CancelIcon"),

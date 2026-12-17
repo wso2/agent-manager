@@ -58,7 +58,7 @@ const fromOrg = subscription({
   id: "s2",
   scope: "org",
   name: "Org wide alerts",
-  destination: { id: "d2", name: "Ops pager", kind: "notify", service: "pagerduty", health: "failing" },
+  destination: { id: "d2", handle: "ops-pager", name: "Ops pager", kind: "notify", service: "pagerduty", health: "failing" },
   eventTypes: ["*"],
   last24h: { delivered: 0, failed: 2, pending: 0, skipped: 0 },
 });
@@ -66,7 +66,7 @@ const fromProject = subscription({
   id: "s3",
   scope: "project",
   name: "Project hooks",
-  destination: { id: "d3", name: "CI hook", kind: "webhook", health: "idle" },
+  destination: { id: "d3", handle: "ci-hook", name: "CI hook", kind: "webhook", health: "idle" },
   last24h: { delivered: 0, failed: 0, pending: 3, skipped: 0 },
 });
 
