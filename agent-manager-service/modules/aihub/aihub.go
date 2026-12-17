@@ -242,6 +242,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
 	// The core counts a plan's subscriptions, which keep its name, conditions and expiry from changing.
 	modkit.Provide(rt, subplanv1.Subscriptions, subplanv1.SubscriptionCounter(subs.countOnPlan))
+	// and the listings, drafts and published, that offer it: a plan any of them uses isn't deleted.
+	modkit.Provide(rt, subplanv1.Publications, subplanv1.PublicationCounter(countListingsOnPlan(rt.DB())))
 	// Publishing: API portals and listings, under /api/v1/ai-hubs and /api/v1/mcp-proxies/{proxyId}/publications.
 	return activatePublishing(rt, secrets)
 }

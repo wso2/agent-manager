@@ -41,7 +41,8 @@ func TestUnimplementedCoreSubscriptionPlans(t *testing.T) {
 	require.ErrorIs(t, err, modkit.ErrNotImplemented)
 	assert.Nil(t, plans)
 	require.ErrorIs(t, core.ApplySubscriptionPlanSourceChange(ctx, modkit.SubscriptionPlanSourceChange{}), modkit.ErrNotImplemented)
-	require.ErrorIs(t, core.DeprecateSubscriptionPlanFromSource(ctx, "org", "gold", time.Now()), modkit.ErrNotImplemented)
+	require.ErrorIs(t, core.DeprecateSubscriptionPlanFromSource(ctx, "org", "portal", "gold", time.Now()), modkit.ErrNotImplemented)
+	require.ErrorIs(t, core.DeleteSubscriptionPlanFromSource(ctx, "org", "portal", "gold", time.Now()), modkit.ErrNotImplemented)
 }
 
 // The core's plan events can be subscribed to like its other events.

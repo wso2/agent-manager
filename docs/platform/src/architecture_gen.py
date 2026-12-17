@@ -120,8 +120,8 @@ sub("core", 520, 404, 290, 234,
     "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
     "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
-    "<i>provides identity.directory/v1 (the identity provider's; empty with file sign-in) · uses subscription.plan-offers/v1, "
-    "subscription.plan-subscriptions/v1</i><br/>"
+    "<i>provides identity.directory/v1 (empty with file sign-in) · uses subscription.plan-offers/v1, "
+    "subscription.plan-subscriptions/v1, subscription.plan-publications/v1</i><br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
@@ -140,7 +140,7 @@ MODS = (
      "observability.gateway-keys/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
      "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
-     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
+     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1, subscription.plan-publications/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
      "tells agents where to send spans and read traces; owns the evaluation settings; sends them, "
      "key requests, gateway key cancels and deletes to the data plane<br/>"
