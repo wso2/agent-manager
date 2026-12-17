@@ -536,6 +536,8 @@ func TestFirstIdentityReleasesUnprovisionedBindingsOnly(t *testing.T) {
 
 	for name, status := range map[string]models.AgentThunderStatus{
 		"in-progress": models.AgentThunderStatusInProgress, "completed": models.AgentThunderStatusCompleted,
+		// Failed without ids: a created Thunder agent may exist, and this row is the only record of it.
+		"failed-no-ids": models.AgentThunderStatusFailed,
 	} {
 		bind(name)
 		require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
@@ -545,6 +547,15 @@ func TestFirstIdentityReleasesUnprovisionedBindingsOnly(t *testing.T) {
 		require.ErrorIs(t, setIdentity(name), utils.ErrAgentHasAMPCredentials, name)
 		assert.Equal(t, 1, rows(name), "a binding that is or may be provisioned is kept")
 	}
+
+	// Pending, but an attempt has been made (a lost response may have created the Thunder agent).
+	bind("attempted")
+	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
+		Where("org_id = ? AND agent_id IN (?)", ou,
+			db.GetDB().Model(&models.Agent{}).Select("id").Where("org_id = ? AND name = ?", ou, "attempted")).
+		Updates(map[string]any{"attempt_count": 1, "last_error": "response lost"}).Error)
+	require.ErrorIs(t, setIdentity("attempted"), utils.ErrAgentHasAMPCredentials, "a pending binding an attempt reached")
+	assert.Equal(t, 1, rows("attempted"))
 
 	bind("provisioned")
 	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
