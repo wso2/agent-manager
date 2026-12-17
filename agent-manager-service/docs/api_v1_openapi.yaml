@@ -13026,6 +13026,36 @@ paths:
           $ref: "#/components/responses/ObservabilityResourceNotFound"
         "409":
           $ref: "#/components/responses/ObservabilityConflict"
+  /observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityRunId"
+      - $ref: "#/components/parameters/ObservabilityProject"
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Run a monitor again over one of its runs' window
+      description: |
+        Asks the observability plane for a new run over the named run's time window, with
+        that run's evaluators and their settings. The request is passed to the plane as a
+        message, which waits while the plane is away; the plane skips it when it has no such
+        run, or when the monitor already has 5 runs waiting to start. Recorded in the audit
+        log as `monitor:rerun`.
+      operationId: rerunMonitorRun
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "202":
+          description: The rerun was passed to the plane
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
   /observability/judge-connection:
     get:
       x-amp-module: observability
@@ -13821,6 +13851,14 @@ components:
       description: The monitor's name.
       schema:
         type: string
+    ObservabilityRunId:
+      name: runId
+      in: path
+      required: true
+      description: The ID of one of the monitor's runs.
+      schema:
+        type: string
+        format: uuid
     ObservabilityEvaluatorIdentifier:
       name: identifier
       in: path
@@ -20392,7 +20430,9 @@ components:
         nextRunTime:
           type: string
           format: date-time
-          description: When a future monitor next runs; left out while it is stopped.
+          description: |
+            When a started future monitor runs next, as its plane last reported; left out
+            while it is stopped, before its first run ends, and once that time has passed.
         createdAt:
           type: string
           format: date-time

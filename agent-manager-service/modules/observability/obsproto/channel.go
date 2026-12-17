@@ -57,6 +57,8 @@ const (
 	KindKeySigned = "key.signed"
 	// KindRunReport, from the plane, says how a monitor's run ended; its body is a RunReport and its ID the run's.
 	KindRunReport = "run.report"
+	// KindRunRerun, from amp-api, asks for a new run over an ended run's window; its body is a RunRerun.
+	KindRunRerun = "run.rerun"
 	// KindNamesLookup, from the plane, asks for a project's and an agent's IDs by name; its body is a NamesLookup.
 	KindNamesLookup = "names.lookup"
 	// KindNamesFound, from amp-api, answers a names.lookup on the same connection; its body is a NamesFound.

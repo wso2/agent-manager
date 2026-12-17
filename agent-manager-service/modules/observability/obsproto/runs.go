@@ -43,6 +43,13 @@ type RunReport struct {
 	NextRunAt *time.Time `json:"nextRunAt,omitempty"`
 }
 
+// RunRerun names the run of a monitor that a user asked to run again.
+type RunRerun struct {
+	OrgID     string `json:"orgId"`
+	MonitorID string `json:"monitorId"`
+	RunID     string `json:"runId"`
+}
+
 // RunTotal is a run's totals for one of its evaluators.
 type RunTotal struct {
 	// Evaluator is the evaluator's display name in the monitor, and Identifier the evaluator it is.

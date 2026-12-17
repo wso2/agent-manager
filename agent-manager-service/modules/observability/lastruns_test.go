@@ -282,6 +282,32 @@ func TestPastMonitorFailsWithItsRun(t *testing.T) {
 	assert.Equal(t, []any{"Active", again.RunID}, []any{m.Status, m.LatestRun.ID})
 }
 
+// TestNextRunTimeOnlyWhileAhead: a report whose next run time has passed shows none, and one still ahead shows it.
+func TestNextRunTimeOnlyWhileAhead(t *testing.T) {
+	w, p := lastRunWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for i, tc := range []struct {
+		next time.Time
+		show bool
+	}{{now.Add(-time.Minute), false}, {now.Add(time.Hour), true}} {
+		rep := reportOf(m, orgA, obsproto.RunSuccess, now.Add(time.Duration(i)*time.Second))
+		rep.NextRunAt = &tc.next
+		sendReport(t, p, rep)
+		var got MonitorResponse
+		require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &got))
+		require.Equal(t, rep.RunID, got.LatestRun.ID)
+		if !tc.show {
+			assert.Nil(t, got.NextRunTime, "a time that has passed")
+			continue
+		}
+		if assert.NotNil(t, got.NextRunTime, "a time still ahead") {
+			assert.True(t, got.NextRunTime.Equal(tc.next), "%s", got.NextRunTime)
+		}
+	}
+}
+
 // TestNextRunTimeIsTheLastReports: a started future monitor shows when it runs next as its last report said. Stopping
 // and starting it, and changing its interval, clear the stored time, and a stopped monitor and a past monitor never
 // show one.

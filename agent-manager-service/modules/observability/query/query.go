@@ -158,12 +158,6 @@ type scopeKey struct{}
 // grantKey carries what a request's verified token grants.
 type grantKey struct{}
 
-// userFrom is the user of the request's verified token.
-func userFrom(ctx context.Context) string {
-	g, _ := ctx.Value(grantKey{}).(tokenGrant)
-	return g.User
-}
-
 // mayReadScores reports whether the request's token may read scores.
 func mayReadScores(ctx context.Context) bool {
 	g, _ := ctx.Value(grantKey{}).(tokenGrant)

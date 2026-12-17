@@ -161,10 +161,9 @@ type userClaims struct {
 // parser checks the header and signature; userClaims.valid checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}), jwt.WithoutClaimsValidation())
 
-// tokenGrant is a good user token's organization, user and scopes.
+// tokenGrant is a good user token's organization and scopes.
 type tokenGrant struct {
 	OrgID  string
-	User   string
 	scopes []string
 }
 
@@ -197,7 +196,7 @@ func (u UserTokens) grant(raw string, now time.Time) (tokenGrant, error) {
 	if c.OrgID == "" {
 		return tokenGrant{}, errPermission
 	}
-	return tokenGrant{OrgID: c.OrgID, User: c.Subject, scopes: strings.Fields(c.Scope)}, nil
+	return tokenGrant{OrgID: c.OrgID, scopes: strings.Fields(c.Scope)}, nil
 }
 
 // audienceAllowed matches aud, trimmed, exactly or by prefix to an entry ending in *, as the core does.

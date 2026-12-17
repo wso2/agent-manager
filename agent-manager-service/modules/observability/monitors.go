@@ -507,6 +507,31 @@ func (e evaluation) setStarted(w http.ResponseWriter, r *http.Request, on bool) 
 	e.writeMonitor(w, r, http.StatusOK, t, row)
 }
 
+// rerunRun serves POST .../{monitorName}/runs/{runId}/rerun: the plane is asked, as a run.rerun message, for a new
+// run over that run's window with its evaluators.
+func (e evaluation) rerunRun(w http.ResponseWriter, r *http.Request) {
+	t, row, ok := e.monitor(w, r)
+	if !ok {
+		return
+	}
+	runID := r.PathValue("runId")
+	if !isUUID(runID) {
+		writeError(w, http.StatusBadRequest, "runId must be a run's ID")
+		return
+	}
+	err := e.copy.hub.queue(r.Context(), planeFor(row.OrgID), outbound{
+		ID: uuid.NewString(), Kind: obsproto.KindRunRerun,
+		Body: obsproto.RunRerun{OrgID: row.OrgID, MonitorID: row.ID, RunID: runID},
+	})
+	if err != nil {
+		e.fail(w, r, "asking for the rerun", err)
+		return
+	}
+	auditMonitor(r, t, row, nil)
+	modkit.AuditDetail(r.Context(), "runId", runID)
+	w.WriteHeader(http.StatusAccepted)
+}
+
 // refused answers err: 400 with its message when the caller must fix it, else 500.
 func (e evaluation) refused(w http.ResponseWriter, r *http.Request, what string, err error) bool {
 	var bad badRequest
@@ -661,7 +686,8 @@ func (e evaluation) writeMonitor(w http.ResponseWriter, r *http.Request, status 
 	writeJSON(w, status, out[0])
 }
 
-// monitorResponses builds the responses of an agent's monitors, with their evaluators and last reported runs.
+// monitorResponses builds the responses of an agent's monitors, with their evaluators and last reported runs; a next
+// run time is shown only while it is ahead.
 func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []monitorRow) ([]MonitorResponse, error) {
 	out := make([]MonitorResponse, 0, len(rows))
 	if len(rows) == 0 {
@@ -686,6 +712,7 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	}
 	// A run's means are scores: shown only to a caller who may read scores and traces.
 	showScores := e.can(r.Context(), PermScoreRead) && e.can(r.Context(), PermTracesRead)
+	now := dbx.Now()
 	for _, row := range rows {
 		m := MonitorResponse{
 			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
@@ -701,7 +728,7 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 			if !showScores {
 				m.LatestRun.Scores = []EvaluatorScoreSummary{}
 			}
-			if row.Kind == monitorFuture && row.Started {
+			if row.Kind == monitorFuture && row.Started && run.NextRunAt != nil && run.NextRunAt.After(now) {
 				m.NextRunTime = run.NextRunAt
 			}
 		}

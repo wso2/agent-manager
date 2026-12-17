@@ -1570,8 +1570,6 @@ CREATE TABLE mod_observability_reports (
     CONSTRAINT ck_mod_observability_reports_2 CHECK (LEN(CONCAT(CAST(store AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
     CONSTRAINT ck_mod_observability_reports_3 CHECK (LEN(CONCAT(CAST(error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32)
 );
-
--- module observability 002_evaluation
 CREATE TABLE mod_observability_evaluators (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1657,8 +1655,6 @@ CREATE TABLE mod_observability_judge_connections (
     CONSTRAINT ck_mod_observability_judge_connections_2 CHECK (LEN(CONCAT(CAST(model AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
-
--- module observability 003_last_runs
 CREATE TABLE mod_observability_last_runs (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     monitor_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1694,8 +1690,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'444cf9314b5f7e4b92f4f846d9f177fd26a13b0e1bec990121b12fdfc0beedca', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_mcp_proxy_issuers', N'e9b914f42c3cd88a3db337f6fa818ea7dfa77f0b40bcc9a5c1483e248d1e9622', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'd0727ba3d436bad07f0c122998db1a83cac738b541cc56ba972201df20226d4d', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'003_last_runs', N'cd897133f0612b3139bfbef10b1a0454ca6fcb4581c83e018ee8f8c2489e93f3', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'd167282ef2ef7dcd74357c7e0c3749879fb50f022af8032077e61f3de3e8a372', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

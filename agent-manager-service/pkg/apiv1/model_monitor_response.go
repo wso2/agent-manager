@@ -37,7 +37,7 @@ type MonitorResponse struct {
 	// A future monitor is Active while started and Suspended while stopped. A past monitor is Failed once the run over its window failed, and Active otherwise.
 	Status    string            `json:"status"`
 	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
-	// When a future monitor next runs; left out while it is stopped.
+	// When a started future monitor runs next, as its plane last reported; left out while it is stopped, before its first run ends, and once that time has passed.
 	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 }

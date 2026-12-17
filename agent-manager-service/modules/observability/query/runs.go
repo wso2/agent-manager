@@ -18,6 +18,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -48,11 +49,9 @@ type runRoute struct {
 // routes are the run routes, as the OpenAPI document describes them.
 func (h runRoutes) routes() []runRoute {
 	read := permission{obsproto.UserMonitorReadScope, "read monitors"}
-	run := permission{obsproto.UserMonitorExecuteScope, "run monitors"}
 	return []runRoute{
 		{http.MethodGet, "/monitors/{monitorId}/runs", read, h.list},
 		{http.MethodGet, "/monitors/{monitorId}/runs/{runId}", read, h.get},
-		{http.MethodPost, "/monitors/{monitorId}/runs/{runId}/rerun", run, h.rerun},
 	}
 }
 
@@ -243,73 +242,79 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
 }
 
-// Why a rerun is refused.
+// Why a rerun is skipped.
 var (
 	errRunNotFound = errors.New("run not found")
 	errWindowTaken = errors.New("a later run covers this run's window")
 )
 
-// rerun serves POST /monitors/{monitorId}/runs/{runId}/rerun: a new pending run over the same window with the same
-// evaluators; 409 while the monitor has maxWaitingRuns runs waiting, or for a run that failed without starting once
-// a later run over another window covers part of its window, since that time would count twice.
-func (h runRoutes) rerun(w http.ResponseWriter, r *http.Request) {
-	mon, ok := h.monitor(w, r)
-	if !ok {
-		return
-	}
-	id := r.PathValue("runId")
-	if uuid.Validate(id) != nil {
-		writeError(w, http.StatusNotFound, "run not found")
-		return
-	}
-	var run runRow
-	err := h.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		// Locked for addPendingRun.
-		if err := lockMonitor(tx, mon.OrgID, mon.ID); err != nil {
-			return err
+// Reruns handles run.rerun: a new pending run over the named run's window with its evaluators. A message that names
+// no run, a monitor or run the plane doesn't have, a monitor with maxWaitingRuns runs waiting, and a run that failed
+// without starting once a later run over another window covers part of its window, since that time would count twice,
+// are confirmed with a warning; a database error has the message tried again.
+func Reruns(db *gorm.DB, log *slog.Logger) Handler {
+	return func(ctx context.Context, msg obsproto.Message) error {
+		var rr obsproto.RunRerun
+		if err := json.Unmarshal(msg.Body, &rr); err != nil {
+			log.WarnContext(ctx, "observability-query: dropped an unreadable run.rerun message", "message", msg.ID, "error", err)
+			return nil
 		}
-		var orig runRow
-		err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", mon.OrgID, mon.ID, id).Take(&orig).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return errRunNotFound
+		if !isUUID(rr.OrgID) || !isUUID(rr.MonitorID) || !isUUID(rr.RunID) {
+			log.WarnContext(ctx, "observability-query: dropped a run.rerun message that names no organization, monitor and run", "message", msg.ID)
+			return nil
 		}
-		if err != nil {
-			return err
-		}
-		if orig.State == runFailed && orig.StartedAt == nil {
-			var later int64
-			err := tx.Model(&runRow{}).Where("org_id = ? AND monitor_id = ? AND created_at > ?", mon.OrgID, mon.ID, orig.CreatedAt).
-				Where("trace_start < ? AND trace_end > ?", orig.TraceEnd, orig.TraceStart).
-				Where("NOT (trace_start = ? AND trace_end = ?)", orig.TraceStart, orig.TraceEnd).
-				Where("NOT (state = ? AND started_at IS NULL)", runFailed).
-				Count(&later).Error
+		var run runRow
+		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			// Locked for addPendingRun.
+			if err := lockMonitor(tx, rr.OrgID, rr.MonitorID); err != nil {
+				return err
+			}
+			var orig runRow
+			err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", rr.OrgID, rr.MonitorID, rr.RunID).Take(&orig).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errRunNotFound
+			}
 			if err != nil {
 				return err
 			}
-			if later > 0 {
-				return errWindowTaken
+			if orig.State == runFailed && orig.StartedAt == nil {
+				var later int64
+				err := tx.Model(&runRow{}).Where("org_id = ? AND monitor_id = ? AND created_at > ?", rr.OrgID, rr.MonitorID, orig.CreatedAt).
+					Where("trace_start < ? AND trace_end > ?", orig.TraceEnd, orig.TraceStart).
+					Where("NOT (trace_start = ? AND trace_end = ?)", orig.TraceStart, orig.TraceEnd).
+					Where("NOT (state = ? AND started_at IS NULL)", runFailed).
+					Count(&later).Error
+				if err != nil {
+					return err
+				}
+				if later > 0 {
+					return errWindowTaken
+				}
 			}
+			run = runRow{
+				ID: uuid.NewString(), OrgID: rr.OrgID, MonitorID: rr.MonitorID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
+				Evaluators: orig.Evaluators, CreatedAt: dbx.Now(),
+			}
+			return addPendingRun(tx, run)
+		})
+		skipped := func(why string) error {
+			log.WarnContext(ctx, "observability-query: a rerun was skipped: "+why, "org", rr.OrgID, "monitor", rr.MonitorID, "run", rr.RunID)
+			return nil
 		}
-		run = runRow{
-			ID: uuid.NewString(), OrgID: mon.OrgID, MonitorID: mon.ID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
-			Evaluators: orig.Evaluators, State: runPending, CreatedAt: dbx.Now(),
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return skipped("the plane has no such monitor")
+		case errors.Is(err, errRunNotFound):
+			return skipped("the monitor has no such run")
+		case errors.Is(err, errTooManyWaiting):
+			return skipped(fmt.Sprintf("the monitor already has %d runs waiting", maxWaitingRuns))
+		case errors.Is(err, errWindowTaken):
+			return skipped("the run never started and a later run covers its window, so its time would count twice")
+		case err != nil:
+			return fmt.Errorf("rerunning run %s of monitor %s: %w", rr.RunID, rr.MonitorID, err)
 		}
-		return addPendingRun(tx, run)
-	})
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		writeError(w, http.StatusNotFound, "monitor not found")
-	case errors.Is(err, errRunNotFound):
-		writeError(w, http.StatusNotFound, "run not found")
-	case errors.Is(err, errTooManyWaiting):
-		writeError(w, http.StatusConflict, fmt.Sprintf("the monitor already has %d runs waiting; rerun once one has started", maxWaitingRuns))
-	case errors.Is(err, errWindowTaken):
-		writeError(w, http.StatusConflict, "this run never started and a later run covers its window; rerun the later run instead, so no time counts twice")
-	case err != nil:
-		h.fail(w, r, "rerunning the run", err)
-	default:
-		h.log.InfoContext(r.Context(), "observability-query: a run was asked for again", "org", mon.OrgID, "monitor", mon.ID, "run", run.ID, "rerunOf", id, "user", userFrom(r.Context()))
-		writeJSON(w, http.StatusCreated, run.response(mon.Name, nil))
+		log.InfoContext(ctx, "observability-query: a run was asked for again", "org", rr.OrgID, "monitor", rr.MonitorID, "run", run.ID, "rerunOf", rr.RunID)
+		return nil
 	}
 }
 

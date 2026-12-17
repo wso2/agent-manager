@@ -6582,7 +6582,8 @@ type MonitorResponse struct {
 	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
 	Name      string            `json:"name"`
 
-	// NextRunTime When a future monitor next runs; left out while it is stopped.
+	// NextRunTime When a started future monitor runs next, as its plane last reported; left out
+	// while it is stopped, before its first run ends, and once that time has passed.
 	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
 	ProjectName  string     `json:"projectName"`
 	SamplingRate float64    `json:"samplingRate"`
@@ -7595,6 +7596,9 @@ type ObservabilityOffset = int
 // ObservabilityProject defines model for ObservabilityProject.
 type ObservabilityProject = string
 
+// ObservabilityRunId defines model for ObservabilityRunId.
+type ObservabilityRunId = openapi_types.UUID
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
@@ -8569,6 +8573,12 @@ type GetMonitorParams struct {
 
 // UpdateMonitorParams defines parameters for UpdateMonitor.
 type UpdateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// RerunMonitorRunParams defines parameters for RerunMonitorRun.
+type RerunMonitorRunParams struct {
 	// Project The name of the agent's project.
 	Project ObservabilityProject `form:"project" json:"project"`
 }
