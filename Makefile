@@ -92,6 +92,10 @@ CORE_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-c
 # The stop targets name every profile, so they stop the optional modules'
 # containers whatever COMPOSE_PROFILES says now.
 ALL_PROFILES := --profile observability
+# Likewise they include ThunderID's overlay, so a stack started with
+# THUNDER=1 stops (and with -v loses ThunderID's data) without it.
+STOP_COMPOSE     := $(THUNDER_COMPOSE)
+DEV_STOP_COMPOSE := $(THUNDER_COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 
 # Complete setup
 setup: tools
@@ -108,13 +112,13 @@ up:
 	@echo "   API:     http://localhost:9000/api/v1"
 
 down:
-	@$(COMPOSE) $(ALL_PROFILES) down
+	@$(STOP_COMPOSE) $(ALL_PROFILES) down
 
 logs:
 	@$(COMPOSE) logs -f
 
 reset:
-	@$(COMPOSE) $(ALL_PROFILES) down -v
+	@$(STOP_COMPOSE) $(ALL_PROFILES) down -v
 
 up-core:
 	@echo "🚀 Building the amp-core image and starting AMP core (no AI Gateway)..."
@@ -192,7 +196,7 @@ dev-up:
 
 dev-down:
 	@echo "🛑 Stopping Agent Manager..."
-	@$(DEV_COMPOSE) $(ALL_PROFILES) down
+	@$(DEV_STOP_COMPOSE) $(ALL_PROFILES) down
 	@$(MAKE) stop-console
 	@echo "✅ Platform stopped"
 
@@ -392,4 +396,4 @@ security-test-live:
 # Cleanup
 teardown:
 	@$(MAKE) stop-console
-	@$(DEV_COMPOSE) $(ALL_PROFILES) down -v
+	@$(DEV_STOP_COMPOSE) $(ALL_PROFILES) down -v

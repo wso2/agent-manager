@@ -207,3 +207,11 @@ func TestValidateIdentityProviderAudience(t *testing.T) {
 		})
 	}
 }
+
+// With idp sign-in and no ThunderID there is no provider: the server would
+// start and refuse every token, so it warns.
+func TestIdentityProviderMissing(t *testing.T) {
+	assert.True(t, identityProviderMissing(AuthModeIDP, ""))
+	assert.False(t, identityProviderMissing(AuthModeIDP, "https://idp.example.com"))
+	assert.False(t, identityProviderMissing(AuthModeFile, ""))
+}

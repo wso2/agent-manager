@@ -21,8 +21,9 @@ The platform smoke uses `external_agent.py`:
    sample stops, at least one span export must have carried that key.
 
 The smoke signs in with client credentials against ThunderID, so the stack
-must run in idp mode. Set both lines in `deployments/compose/.env` before
-`make up` or `make dev-up`; `AUTH_MODE` alone leaves the API validating its
+must run in idp mode with ThunderID. Set both lines in
+`deployments/compose/.env` before `make up THUNDER=1` or
+`make dev-up THUNDER=1`; `AUTH_MODE` alone leaves the API validating its
 own keys and refusing ThunderID's tokens:
 
 ```bash

@@ -215,6 +215,9 @@ func loadSettings(strict bool) {
 	idpIssuer := strings.TrimSpace(r.readOptionalString("IDP_ISSUER", ""))
 	idpAudience := strings.TrimSpace(r.readOptionalString("IDP_AUDIENCE", ""))
 	config.IdentityProvider = IdentityProviderConfig{Issuer: d.idpIssuer, Bundled: d.bundledIdP}
+	if identityProviderMissing(config.AuthMode, d.idpIssuer) {
+		slog.Warn("AUTH_MODE is idp but neither IDP_ISSUER nor THUNDER_BASE_URL is set: every sign-in token will be refused; set idp.issuer or use AUTH_MODE=file")
+	}
 	if config.AuthMode == AuthModeIDP && !d.bundledIdP {
 		// Another provider's key set is found through its discovery document,
 		// unless KEY_MANAGER_JWKS_URL names it.
@@ -530,6 +533,13 @@ func validateOAuthAuthorizationServers(cfg *Config, r *configReader) {
 			r.errors = append(r.errors, fmt.Errorf("OAUTH_AUTHORIZATION_SERVERS entry %q must have a non-empty host", raw))
 		}
 	}
+}
+
+// identityProviderMissing reports idp sign-in with no provider: with neither
+// IDP_ISSUER nor a ThunderID (THUNDER_BASE_URL) the server refuses every
+// token. Warned about rather than refused, as idp is the built-in default.
+func identityProviderMissing(authMode, issuer string) bool {
+	return authMode == AuthModeIDP && issuer == ""
 }
 
 func validateThunderConfig(cfg *Config, r *configReader) {
