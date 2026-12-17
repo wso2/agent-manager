@@ -192,6 +192,8 @@ describe("ObservabilityPlane", () => {
       ],
     ]);
     expect(screen.getAllByText(state.credential)).toHaveLength(1);
+    expect(screen.getByText("cp .env.example .env")).toBeInTheDocument();
+    expect(screen.queryByText(/echo "OBSERVABILITY_QUERY_CREDENTIAL/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Create credential" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Waiting for your plane")).toBeInTheDocument();
 

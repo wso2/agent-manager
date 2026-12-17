@@ -126,8 +126,7 @@ export function ConnectPlane() {
   const isDirty = !credential && Object.values(values).some((v) => v.trim() !== "");
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const locked = connect.isPending || !!credential;
-  const shown = planeCommands(CREDENTIAL_PLACEHOLDER);
-  const copied = planeCommands(credential ?? CREDENTIAL_PLACEHOLDER);
+  const shown = planeCommands();
 
   // Once the plane serves the organization, the setup's addresses and span keys are the plane's.
   useEffect(() => {
@@ -246,8 +245,18 @@ export function ConnectPlane() {
                 page.
               </Alert>
               <CommandBlock display={credential} copyLabel="credential" language="text" />
-              <Text>In the observability folder, write it to .env:</Text>
-              <CommandBlock display={shown.env} copyValue={copied.env} copyLabel=".env lines" />
+              <Text>In the observability folder, make .env:</Text>
+              <CommandBlock display={shown.env} copyLabel=".env command" />
+              <Text>
+                Then add this line to .env in an editor, so the credential stays out of your shell
+                history:
+              </Text>
+              <CommandBlock
+                display={`${CREDENTIAL_ENV}=${CREDENTIAL_PLACEHOLDER}`}
+                copyValue={`${CREDENTIAL_ENV}=${credential}`}
+                copyLabel=".env line"
+                language="text"
+              />
               <Text>
                 In observability.yaml, one folder up, set this Agent Manager&apos;s host and your
                 ClickHouse:
@@ -279,7 +288,7 @@ export function ConnectPlane() {
           )}
           {credential === undefined && (
             <Text>
-              {`The credential goes in .env as ${CREDENTIAL_ENV}; the lines to copy show here once it is created.`}
+              {`The credential goes in .env as ${CREDENTIAL_ENV}; the line to copy shows here once it is created.`}
             </Text>
           )}
         </Step>

@@ -144,15 +144,15 @@ export function agentManagerHost(): string {
 export const CREDENTIAL_ENV = "OBSERVABILITY_QUERY_CREDENTIAL";
 export const CREDENTIAL_PLACEHOLDER = "<the credential above>";
 
-/** The commands and lines of the connect steps; credential is what the .env line copies. */
-export function planeCommands(credential: string) {
+/** The commands and lines of the connect steps. */
+export function planeCommands() {
   const bundle = composeBundle(globalConfig.ampVersion ?? "");
   return {
     download: [
       `curl -fsSL ${shellQuote(bundle.url)} | tar -xz`,
       `cd ${bundle.dir}/observability`,
     ].join("\n"),
-    env: `cp .env.example .env\necho "${CREDENTIAL_ENV}=${credential}" >> .env`,
+    env: "cp .env.example .env",
     yaml: [
       `query.core-host: ${agentManagerHost()}`,
       "clickhouse.url: <your ClickHouse's https URL>",
