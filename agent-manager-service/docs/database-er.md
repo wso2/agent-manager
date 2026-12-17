@@ -145,6 +145,11 @@ erDiagram
         binary params
         int sort_order
     }
+    subscription_plan_source_deletions {
+        id org_id PK
+        text handle PK
+        time deleted_at
+    }
     managed_resources {
         text kind PK
         id resource_id PK

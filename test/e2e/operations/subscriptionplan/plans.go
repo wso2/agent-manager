@@ -80,17 +80,33 @@ func UpdatePlan(g Gomega, client *framework.AMPClient, id string, req framework.
 	return framework.ExpectStatusAndDecode[framework.SubscriptionPlanResponse](g, resp, http.StatusOK)
 }
 
-// DeprecatePlan deprecates a subscription plan (DELETE is a soft delete) and returns it.
+// DeprecatePlan deprecates a subscription plan (POST /subscription-plans/deprecate) and returns it.
 func DeprecatePlan(g Gomega, client *framework.AMPClient, id string) framework.SubscriptionPlanResponse {
-	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
+	resp, err := client.Post(PlansPath+"/deprecate", map[string]string{"id": id})
 	g.Expect(err).NotTo(HaveOccurred(), "deprecate subscription plan request failed")
 	defer resp.Body.Close()
 	return framework.ExpectStatusAndDecode[framework.SubscriptionPlanResponse](g, resp, http.StatusOK)
 }
 
-// DeprecatePlanBestEffort deprecates a plan in cleanup, whatever state an earlier failure left it in.
+// DeletePlan deletes a subscription plan nothing uses and expects 204.
+func DeletePlan(g Gomega, client *framework.AMPClient, id string) {
+	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
+	g.Expect(err).NotTo(HaveOccurred(), "delete subscription plan request failed")
+	defer resp.Body.Close()
+	framework.ExpectStatus(g, resp, http.StatusNoContent)
+}
+
+// DeprecatePlanBestEffort removes a plan in cleanup, whatever state an earlier failure left it in: it deletes the
+// plan, and deprecates it when something still uses it.
 func DeprecatePlanBestEffort(client *framework.AMPClient, id string) {
-	if resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id)); err == nil {
-		resp.Body.Close()
+	resp, err := client.Delete(PlansPath + "/" + url.PathEscape(id))
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict {
+		if resp, err := client.Post(PlansPath+"/deprecate", map[string]string{"id": id}); err == nil {
+			resp.Body.Close()
+		}
 	}
 }

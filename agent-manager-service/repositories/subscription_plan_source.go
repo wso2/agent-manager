@@ -95,11 +95,11 @@ func (s *planService) applyFromSource(ctx context.Context, orgID, origin, handle
 		return nil, err
 	}
 	if existing == nil {
-		deletedAt, err := sourceDeletedAt(s.db.WithContext(ctx), orgID, handle)
+		deletedAt, deleted, err := sourceDeletedAt(s.db.WithContext(ctx), orgID, handle)
 		if err != nil {
 			return nil, err
 		}
-		if deletedAt != nil && !at.After(*deletedAt) {
+		if deleted && !at.After(deletedAt) {
 			// The source deleted this plan, and the deletion is newer than this event: a late or repeated
 			// delivery doesn't make it again.
 			return nil, subscriptionplan.ErrStaleEvent
@@ -286,16 +286,15 @@ func recordSourceDeletionTx(tx *gorm.DB, orgID, handle string, at time.Time) err
 	return nil
 }
 
-// sourceDeletedAt returns when the source last deleted the plan with the handle, or nil when it never did.
-func sourceDeletedAt(db *gorm.DB, orgID, handle string) (*time.Time, error) {
+// sourceDeletedAt returns when the source last deleted the plan with the handle; found is false when it never did.
+func sourceDeletedAt(db *gorm.DB, orgID, handle string) (at time.Time, found bool, err error) {
 	var rows []struct{ DeletedAt time.Time }
 	if err := db.Raw(`SELECT deleted_at FROM subscription_plan_source_deletions WHERE org_id = ? AND handle = ?`,
 		orgID, handle).Scan(&rows).Error; err != nil {
-		return nil, fmt.Errorf("read the source deletion of plan %s: %w", handle, err)
+		return time.Time{}, false, fmt.Errorf("read the source deletion of plan %s: %w", handle, err)
 	}
 	if len(rows) == 0 {
-		return nil, nil
+		return time.Time{}, false, nil
 	}
-	at := rows[0].DeletedAt.UTC()
-	return &at, nil
+	return rows[0].DeletedAt.UTC(), true, nil
 }

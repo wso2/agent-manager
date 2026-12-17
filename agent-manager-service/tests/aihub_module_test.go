@@ -672,8 +672,9 @@ func TestSubscriptionPlansModule(t *testing.T) {
 			assert.Equal(t, want, found.List[0].ID, query)
 		}
 		for _, id := range []string{"partner-gold", "equipe"} {
-			code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
-			require.Equal(t, http.StatusOK, code)
+			code, body = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
+			require.Equal(t, http.StatusNoContent, code)
+			assert.Empty(t, body, "a deletion answers with no body")
 		}
 	})
 

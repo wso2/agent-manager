@@ -10118,17 +10118,9 @@ paths:
         Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the
         request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead
         (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.
-        Returns the plan as it was when it was deleted.
       responses:
-        "200":
-          description: The deleted plan, as it was when it was deleted
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SubscriptionPlanDocument"
-            application/yaml:
-              schema:
-                $ref: "#/components/schemas/SubscriptionPlanDocument"
+        "204":
+          description: Subscription plan deleted
         default:
           $ref: "#/components/responses/SubscriptionPlanError"
   /subscription-plans/deprecate:

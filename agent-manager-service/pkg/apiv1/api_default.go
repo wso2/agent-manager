@@ -1508,14 +1508,14 @@ type ApiDeleteSubscriptionPlanRequest struct {
 	subscriptionPlanId string
 }
 
-func (r ApiDeleteSubscriptionPlanRequest) Execute() (*SubscriptionPlanDocument, *http.Response, error) {
+func (r ApiDeleteSubscriptionPlanRequest) Execute() (*http.Response, error) {
 	return r.ApiService.DeleteSubscriptionPlanExecute(r)
 }
 
 /*
 DeleteSubscriptionPlan Delete a subscription plan
 
-Deletes the plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions. Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted. Returns the plan as it was when it was deleted.
+Deletes the plan, only while nothing uses it: no MCP proxy offers it and it has no subscriptions. Otherwise, or while that can't be checked (the ai-hub or ai-gateway module is off), it is kept and the request is refused with 409 SUBSCRIPTION_PLAN_IN_USE; deprecate such a plan instead (POST /subscription-plans/deprecate). The organization's gateways are told the plan is deleted.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param subscriptionPlanId The plan's id (its handle).
@@ -1530,19 +1530,16 @@ func (a *DefaultAPIService) DeleteSubscriptionPlan(ctx context.Context, subscrip
 }
 
 // Execute executes the request
-//
-//	@return SubscriptionPlanDocument
-func (a *DefaultAPIService) DeleteSubscriptionPlanExecute(r ApiDeleteSubscriptionPlanRequest) (*SubscriptionPlanDocument, *http.Response, error) {
+func (a *DefaultAPIService) DeleteSubscriptionPlanExecute(r ApiDeleteSubscriptionPlanRequest) (*http.Response, error) {
 	var (
-		localVarHTTPMethod  = http.MethodDelete
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *SubscriptionPlanDocument
+		localVarHTTPMethod = http.MethodDelete
+		localVarPostBody   interface{}
+		formFiles          []formFile
 	)
 
 	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "DefaultAPIService.DeleteSubscriptionPlan")
 	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
+		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
 	localVarPath := localBasePath + "/subscription-plans/{subscriptionPlanId}"
@@ -1562,7 +1559,7 @@ func (a *DefaultAPIService) DeleteSubscriptionPlanExecute(r ApiDeleteSubscriptio
 	}
 
 	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json", "application/yaml"}
+	localVarHTTPHeaderAccepts := []string{"application/json"}
 
 	// set Accept header
 	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
@@ -1571,19 +1568,19 @@ func (a *DefaultAPIService) DeleteSubscriptionPlanExecute(r ApiDeleteSubscriptio
 	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
-		return localVarReturnValue, nil, err
+		return nil, err
 	}
 
 	localVarHTTPResponse, err := a.client.callAPI(req)
 	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
+		return localVarHTTPResponse, err
 	}
 
 	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
 	localVarHTTPResponse.Body.Close()
 	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
 	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
+		return localVarHTTPResponse, err
 	}
 
 	if localVarHTTPResponse.StatusCode >= 300 {
@@ -1595,23 +1592,14 @@ func (a *DefaultAPIService) DeleteSubscriptionPlanExecute(r ApiDeleteSubscriptio
 		err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 		if err != nil {
 			newErr.error = err.Error()
-			return localVarReturnValue, localVarHTTPResponse, newErr
+			return localVarHTTPResponse, newErr
 		}
 		newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
 		newErr.model = v
-		return localVarReturnValue, localVarHTTPResponse, newErr
+		return localVarHTTPResponse, newErr
 	}
 
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
+	return localVarHTTPResponse, nil
 }
 
 type ApiDeleteWebhookSecretRequest struct {
