@@ -178,7 +178,8 @@ func (s *planService) DeprecateFromSource(ctx context.Context, orgID, origin, ha
 			"orgId", orgID, "plan", handle)
 		return nil
 	}
-	_, err = s.deprecateAt(ctx, orgID, handle, "", &at)
+	// Only the plan checked above: one made again with the handle since is not found, and left as it is.
+	_, err = s.deprecatePlan(ctx, orgID, handle, existing.UUID, "", &at)
 	if errors.Is(err, subscriptionplan.ErrNotFound) {
 		return nil
 	}
