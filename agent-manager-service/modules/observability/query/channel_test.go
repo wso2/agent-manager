@@ -411,6 +411,38 @@ func TestChannelHandlesAMessageOnce(t *testing.T) {
 	}
 }
 
+// TestChannelSendGivesUpWhileWaitingItsTurn: a send waiting for another
+// frame to be written gives up when its context ends, and is never sent;
+// nor is one whose context already ended.
+func TestChannelSendGivesUpWhileWaitingItsTurn(t *testing.T) {
+	f, c, _ := newFakeAmp(t)
+	run(t, c)
+	f.accepted(t)
+	waitFor(t, func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.conn != nil }, "open channel")
+	c.write <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := c.SendContext(ctx, "test.note", "late"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a send that waited past its context = %v, want it given up", err)
+	}
+	<-c.write
+	f.silent(t, "a send that gave up")
+	ended, end := context.WithCancel(context.Background())
+	end()
+	for range 20 {
+		if err := c.SendContext(ended, "test.note", "ended"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a send whose context already ended = %v, want it given up", err)
+		}
+	}
+	f.silent(t, "a send whose context already ended")
+	if err := c.SendContext(context.Background(), "test.note", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sent(t); got.Kind != "test.note" || string(got.Body) != `"hello"` {
+		t.Errorf("sent %+v, want the next send written", got)
+	}
+}
+
 // TestChannelTriesAFailedMessageAgain: a message whose handler fails is tried again and confirmed only once it succeeds, and a repeat meanwhile adds no work.
 func TestChannelTriesAFailedMessageAgain(t *testing.T) {
 	f, c, logs := newFakeAmp(t)
