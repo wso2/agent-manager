@@ -302,7 +302,7 @@ func TestSchedulerEndsExpiredRuns(t *testing.T) {
 		returns, stops := leaseEnded(m), leaseEnded(stopped)
 		old := runRow{
 			ID: uuid.NewString(), OrgID: orgOne, MonitorID: m.ID, TraceStart: now.Add(-time.Hour), TraceEnd: now,
-			Evaluators: speed, State: runPending, CreatedAt: now.Add(-runDeadline - time.Second),
+			Evaluators: speed, State: runPending, CreatedAt: now.Add(-runWait - time.Second),
 		}
 		require.NoError(t, db.Create(&[]runRow{returns, stops, old}).Error)
 
@@ -687,8 +687,8 @@ func TestExpiredWaitingRunFailsTheMonitorsOtherWaitingRuns(t *testing.T) {
 			require.Equal(t, runPending, run.State)
 		}
 
-		clock.t = waiting[0].CreatedAt.Add(runDeadline + time.Second)
-		run, err := runQueue{db: db, now: clock.now}.claim(ctx)
+		clock.t = waiting[0].CreatedAt.Add(runWait + time.Second)
+		run, err := runQueue{db: db, now: clock.now}.claim(ctx, true)
 		require.NoError(t, err)
 		require.Nil(t, run, "no later run is taken before the expired one ends")
 		require.NoError(t, s.Tick(ctx))
