@@ -92,7 +92,7 @@ interface AgentConfigTableSectionProps {
 
 /**
  * A searchable, paginated listing of an agent's model configs of a given type.
- * The LLM Configurations and MCP Servers tables are identical apart from their copy
+ * The model configurations and MCP Servers tables are identical apart from their copy
  * and routes, so both render through this component.
  */
 export function AgentConfigTableSection({
