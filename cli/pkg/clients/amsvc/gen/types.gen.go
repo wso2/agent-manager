@@ -8640,6 +8640,9 @@ type ListAvailableMCPPoliciesParams struct {
 	// ProxyId MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
 	ProxyId *string `form:"proxyId,omitempty" json:"proxyId,omitempty"`
 
+	// EndpointId Endpoint handle (the endpoint's id in the MCP proxy document); with proxyId, availability is checked only against the gateways this endpoint is deployed to, since policies are saved per endpoint.
+	EndpointId *string `form:"endpointId,omitempty" json:"endpointId,omitempty"`
+
 	// EnvironmentUuid Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
 	EnvironmentUuid *openapi_types.UUID `form:"environmentUuid,omitempty" json:"environmentUuid,omitempty"`
 }
