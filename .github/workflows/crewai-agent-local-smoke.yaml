@@ -14,7 +14,8 @@ concurrency:
 jobs:
   smoke:
     name: CrewAI local smoke
-    runs-on: ubuntu-24.04
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
