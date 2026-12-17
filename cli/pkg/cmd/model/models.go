@@ -37,6 +37,7 @@ type ModelListOptions struct {
 	Scope    render.Scope
 	Provider string
 	Endpoint string
+	Page     cmdutil.Page
 }
 
 // NewModelListCmd builds "model list".
@@ -53,16 +54,20 @@ func NewModelListCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&opts.Provider, "provider", "", "Only the Models with a target on this LLM provider")
 	cmd.Flags().StringVar(&opts.Endpoint, "endpoint", "", "Only the Models that name this model endpoint")
+	cmdutil.AddPageFlags(cmd, &opts.Page)
 	return cmd
 }
 
 func runModelList(ctx context.Context, o *ModelListOptions) error {
+	if err := o.Page.Validate(); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
 	client, err := o.Client(ctx)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	limit := int32(defaultListLimit)
-	params := &amsvc.ListModelsParams{Limit: &limit}
+	limit, offset := o.Page.Query()
+	params := &amsvc.ListModelsParams{Limit: limit, Offset: offset}
 	if o.Provider != "" {
 		params.Provider = &o.Provider
 	}
@@ -97,7 +102,11 @@ func runModelList(ctx context.Context, o *ModelListOptions) error {
 		tp.AddField(cmdutil.DateOf(m.Metadata.CreationTimestamp), tableprinter.WithColor(cs.Gray))
 		tp.EndRow()
 	}
-	return tp.Render()
+	if err := tp.Render(); err != nil {
+		return err
+	}
+	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), &resp.JSON200.Pagination)
+	return nil
 }
 
 // targetsText renders targets as provider:name, the --target form.

@@ -28,6 +28,7 @@ import (
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
@@ -212,3 +213,6 @@ func endpointGateway() map[string]any {
 }
 
 var moduleOff = reply{status: 501, body: map[string]any{"code": "MODULE_DISABLED", "message": "off", "module": "ai-gateway"}}
+
+// page50 is what the --limit and --offset defaults parse to.
+var page50 = cmdutil.Page{Limit: cmdutil.DefaultPageLimit}

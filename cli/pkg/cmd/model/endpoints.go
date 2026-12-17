@@ -37,8 +37,8 @@ var inboundFormats = []string{string(amsvc.Openai), string(amsvc.Anthropic), str
 
 // NewEndpointListCmd builds "model-endpoint list".
 func NewEndpointListCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &NameOptions{IO: f.IOStreams, Client: f.AIGateway}
-	return &cobra.Command{
+	opts := &EndpointListOptions{IO: f.IOStreams, Client: f.AIGateway}
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List the model endpoints in your organization",
 		Long:  "List the model endpoints in your organization; the built-in openai endpoint comes first.",
@@ -48,15 +48,28 @@ func NewEndpointListCmd(f *cmdutil.Factory) *cobra.Command {
 			return runEndpointList(cmd.Context(), opts)
 		},
 	}
+	cmdutil.AddPageFlags(cmd, &opts.Page)
+	return cmd
 }
 
-func runEndpointList(ctx context.Context, o *NameOptions) error {
+// EndpointListOptions carries `model-endpoint list`.
+type EndpointListOptions struct {
+	IO     *iostreams.IOStreams
+	Client clientFn
+	Scope  render.Scope
+	Page   cmdutil.Page
+}
+
+func runEndpointList(ctx context.Context, o *EndpointListOptions) error {
+	if err := o.Page.Validate(); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
 	c, err := o.Client(ctx)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	limit := int32(defaultListLimit)
-	resp, err := c.ListModelEndpointsWithResponse(ctx, &amsvc.ListModelEndpointsParams{Limit: &limit})
+	limit, offset := o.Page.Query()
+	resp, err := c.ListModelEndpointsWithResponse(ctx, &amsvc.ListModelEndpointsParams{Limit: limit, Offset: offset})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, transport(err))
 	}
@@ -90,7 +103,11 @@ func runEndpointList(ctx context.Context, o *NameOptions) error {
 		tp.AddField(managed)
 		tp.EndRow()
 	}
-	return tp.Render()
+	if err := tp.Render(); err != nil {
+		return err
+	}
+	cmdutil.PrintMore(o.IO, o.Page, len(resp.JSON200.List), &resp.JSON200.Pagination)
+	return nil
 }
 
 // formatOf is the endpoint's inbound format; openai when unset.

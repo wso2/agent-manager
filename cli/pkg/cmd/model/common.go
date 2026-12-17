@@ -44,8 +44,6 @@ const (
 	apiVersion = "ai-control-plane.choreolabs.com/v1"
 	// defaultVersion is the version the console gives a new Model or endpoint.
 	defaultVersion = "v1.0"
-	// defaultListLimit is the page size `list` requests, matching `llm-provider list`.
-	defaultListLimit = 50
 	// gatewayNameMaxLen mirrors the spec's maxLength on a gateway name.
 	gatewayNameMaxLen = 64
 	gatewayOff        = "AI Gateway is disabled; gateway placement and deployment status are unavailable"

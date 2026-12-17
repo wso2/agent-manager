@@ -31,7 +31,7 @@ func TestEndpointList(t *testing.T) {
 	list := map[string]any{"count": 2, "list": []any{endpointDoc("openai", true), plain}, "pagination": map[string]any{}}
 	client, _ := newServer(t, map[string]reply{"GET /model-endpoints": {200, list}})
 	ios, out, _ := testIO(false, false)
-	if err := runEndpointList(context.Background(), &NameOptions{IO: ios, Client: client, Scope: scope()}); err != nil {
+	if err := runEndpointList(context.Background(), &EndpointListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"openai (built-in)", "/partners/v1", "anthropic", "openai\t", "ai-gateway"} {
@@ -40,22 +40,22 @@ func TestEndpointList(t *testing.T) {
 		}
 	}
 	ios, out, _ = testIO(true, false)
-	if err := runEndpointList(context.Background(), &NameOptions{IO: ios, Client: client, Scope: scope()}); err != nil || data(t, out.String())["count"] != float64(2) {
+	if err := runEndpointList(context.Background(), &EndpointListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err != nil || data(t, out.String())["count"] != float64(2) {
 		t.Fatalf("err = %v, out = %s", err, out)
 	}
 	client, _ = newServer(t, map[string]reply{"GET /model-endpoints": {200, map[string]any{"count": 0, "list": []any{}, "pagination": map[string]any{}}}})
 	ios, _, errOut := testIO(false, true)
-	if err := runEndpointList(context.Background(), &NameOptions{IO: ios, Client: client, Scope: scope()}); err != nil || !strings.Contains(errOut.String(), "No model endpoints found.") {
+	if err := runEndpointList(context.Background(), &EndpointListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err != nil || !strings.Contains(errOut.String(), "No model endpoints found.") {
 		t.Fatalf("err = %v, stderr = %s", err, errOut)
 	}
 	client, _ = newServer(t, map[string]reply{"GET /model-endpoints": {400, errBody("VALIDATION", "bad")}})
 	ios, out, _ = testIO(true, false)
-	if err := runEndpointList(context.Background(), &NameOptions{IO: ios, Client: client, Scope: scope()}); err == nil || errCode(t, out.String()) != "VALIDATION" {
+	if err := runEndpointList(context.Background(), &EndpointListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err == nil || errCode(t, out.String()) != "VALIDATION" {
 		t.Fatalf("err = %v", err)
 	}
 	for _, c := range []clientFn{noClient, failingClient(t)} {
 		ios, _, _ = testIO(true, false)
-		if err := runEndpointList(context.Background(), &NameOptions{IO: ios, Client: c, Scope: scope()}); err == nil {
+		if err := runEndpointList(context.Background(), &EndpointListOptions{Page: page50, IO: ios, Client: c, Scope: scope()}); err == nil {
 			t.Fatal("want an error")
 		}
 	}

@@ -29,7 +29,7 @@ func TestModelList(t *testing.T) {
 	list := map[string]any{"count": 1, "list": []any{modelDoc()}, "pagination": map[string]any{"count": 1, "limit": 50, "offset": 0}}
 	client, rec := newServer(t, map[string]reply{"GET /models": {200, list}})
 	ios, out, _ := testIO(false, false)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: client, Scope: scope(), Provider: "azure", Endpoint: "partners"}); err != nil {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: client, Scope: scope(), Provider: "azure", Endpoint: "partners"}); err != nil {
 		t.Fatal(err)
 	}
 	if q := rec.query["GET /models"]; !strings.Contains(q, "provider=azure") || !strings.Contains(q, "endpoint=partners") || !strings.Contains(q, "limit=50") {
@@ -42,7 +42,7 @@ func TestModelList(t *testing.T) {
 	}
 
 	ios, out, _ = testIO(true, false)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: client, Scope: scope()}); err != nil {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err != nil {
 		t.Fatal(err)
 	}
 	if d := data(t, out.String()); d["count"] != float64(1) {
@@ -53,7 +53,7 @@ func TestModelList(t *testing.T) {
 func TestModelListEmptyAndErrors(t *testing.T) {
 	client, _ := newServer(t, map[string]reply{"GET /models": {200, map[string]any{"count": 0, "list": []any{}, "pagination": map[string]any{}}}})
 	ios, out, errOut := testIO(false, true)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: client, Scope: scope()}); err != nil {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String()+errOut.String(), "No Models found.") {
@@ -61,15 +61,15 @@ func TestModelListEmptyAndErrors(t *testing.T) {
 	}
 	client, _ = newServer(t, map[string]reply{"GET /models": {401, errBody("UNAUTHORIZED", "who")}})
 	ios, out, _ = testIO(true, false)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: client, Scope: scope()}); err == nil || errCode(t, out.String()) != "UNAUTHORIZED" {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: client, Scope: scope()}); err == nil || errCode(t, out.String()) != "UNAUTHORIZED" {
 		t.Fatalf("err = %v, out = %s", err, out)
 	}
 	ios, out, _ = testIO(true, false)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: failingClient(t), Scope: scope()}); err == nil || errCode(t, out.String()) != clierr.Transport {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: failingClient(t), Scope: scope()}); err == nil || errCode(t, out.String()) != clierr.Transport {
 		t.Fatalf("err = %v, out = %s", err, out)
 	}
 	ios, _, _ = testIO(true, false)
-	if err := runModelList(context.Background(), &ModelListOptions{IO: ios, Client: noClient, Scope: scope()}); err == nil {
+	if err := runModelList(context.Background(), &ModelListOptions{Page: page50, IO: ios, Client: noClient, Scope: scope()}); err == nil {
 		t.Fatal("want the client error")
 	}
 }
@@ -193,7 +193,7 @@ func TestModelCreateJSONAndNoPlacement(t *testing.T) {
 func TestModelCreateValidation(t *testing.T) {
 	ios, out, _ := testIO(true, false)
 	o := &ModelWriteOptions{IO: ios, Client: noClient, Scope: scope(), Name: "chat", Targets: []string{"nocolon", ":m"},
-		Routing: "random", Gateways: []string{uid1}}
+		Gateways: []string{uid1}}
 	if err := runModelCreate(context.Background(), o); err == nil {
 		t.Fatal("want a flag error")
 	}
@@ -202,7 +202,7 @@ func TestModelCreateValidation(t *testing.T) {
 	for _, d := range details {
 		joined += d.(string) + "\n"
 	}
-	for _, want := range []string{`--target "nocolon"`, `--target ":m"`, "--display-name is required", "--routing must be one of", "is a UUID"} {
+	for _, want := range []string{`--target "nocolon"`, `--target ":m"`, "--display-name is required", "is a UUID"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("details lack %q: %s", want, joined)
 		}

@@ -20,10 +20,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -35,8 +37,15 @@ import (
 // routingNone removes a Model's routing on update.
 const routingNone = "none"
 
-// routingPolicies are the routers gateways ship.
+// defaultRoutingVersion is the version --routing gets when it names none.
+const defaultRoutingVersion = "v1"
+
+// routingPolicies are offered by shell completion only: which routers a
+// Model may name is the server's to say.
 var routingPolicies = []string{string(amsvc.ModelRoundRobin), string(amsvc.ModelWeightedRoundRobin)}
+
+// targetKeys are the keys of the provider=<p>,model=<m>[,alias=<a>] form of --target.
+var targetKeys = []string{"provider", "model", "alias"}
 
 // ModelWriteOptions carries `model create` and `model update`. The *Set
 // fields record which flags were given, so update changes only those.
@@ -53,9 +62,20 @@ type ModelWriteOptions struct {
 	Targets     []string
 	Endpoints   []string
 	Routing     string
-	Gateways    []string
+	// RoutingParams is a JSON or YAML object, or @<file> holding one.
+	RoutingParams string
+	Gateways      []string
 
-	DisplayNameSet, DescriptionSet, ModelNameSet, VersionSet, TargetsSet, EndpointsSet, RoutingSet bool
+	DisplayNameSet, DescriptionSet, ModelNameSet, VersionSet, TargetsSet, EndpointsSet, RoutingSet, RoutingParamsSet bool
+}
+
+// modelInput is what the flags of a create or update parsed to.
+type modelInput struct {
+	targets []amsvc.ModelTarget
+	// routingName and routingVersion are --routing split at '@'.
+	routingName, routingVersion string
+	// params is --routing-params decoded; nil when not given.
+	params *map[string]interface{}
 }
 
 func modelWriteFlags(cmd *cobra.Command, o *ModelWriteOptions, create bool) {
@@ -63,14 +83,21 @@ func modelWriteFlags(cmd *cobra.Command, o *ModelWriteOptions, create bool) {
 	cmd.Flags().StringVar(&o.Description, "description", "", "Description")
 	cmd.Flags().StringVar(&o.ModelName, "model-name", "", "The name clients send in `model`; unique in the organization")
 	cmd.Flags().StringVar(&o.Version, "version", "", "Version, such as v1.0")
-	cmd.Flags().StringSliceVar(&o.Targets, "target", nil,
-		"LLM provider and the model name it knows, as <provider>:<model>; repeatable, the first is the default")
+	cmd.Flags().StringArrayVar(&o.Targets, "target", nil,
+		"LLM provider and the model name it knows, as <provider>:<model> or provider=<p>,model=<m>[,alias=<a>]; "+
+			"repeatable, the first is the default. An alias names the target in routing params")
 	cmd.Flags().StringSliceVar(&o.Endpoints, "endpoints", nil, "Model endpoints that serve the Model (default: the built-in openai)")
-	routingHelp := "Routing policy, required with 2+ targets: " + strings.Join(routingPolicies, " or ")
+	routingHelp := "Routing policy as <name>[@<version>] (version v1 when omitted), required with 2+ targets, " +
+		"such as " + strings.Join(routingPolicies, " or ")
 	if !create {
-		routingHelp += ", or none to remove it"
+		routingHelp += "; none removes it"
 	}
 	cmd.Flags().StringVar(&o.Routing, "routing", "", routingHelp)
+	paramsHelp := "Routing params as a JSON or YAML object, or @<file>; they name targets by alias or model name"
+	if !create {
+		paramsHelp += ". Replaces the current params; without it, re-giving the same policy keeps them"
+	}
+	cmd.Flags().StringVar(&o.RoutingParams, "routing-params", "", paramsHelp)
 	_ = cmd.RegisterFlagCompletionFunc("routing", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return routingPolicies, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -80,6 +107,7 @@ func (o *ModelWriteOptions) markSet(cmd *cobra.Command) {
 	ch := cmd.Flags().Changed
 	o.DisplayNameSet, o.DescriptionSet, o.ModelNameSet = ch("display-name"), ch("description"), ch("model-name")
 	o.VersionSet, o.TargetsSet, o.EndpointsSet, o.RoutingSet = ch("version"), ch("target"), ch("endpoints"), ch("routing")
+	o.RoutingParamsSet = ch("routing-params")
 }
 
 // NewModelCreateCmd builds "model create".
@@ -90,9 +118,18 @@ func NewModelCreateCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Create a Model",
 		Long: "Create a Model. --model-name defaults to <name>. With --gateways the Model is also placed on " +
 			"those gateways, in a second call; if that call fails the Model exists and is not deployed, so " +
-			"retry with 'amctl model deploy'. Aliases and routing params need a document: see 'amctl apply'.",
-		Example: "  amctl model create chat --display-name Chat --target openai-main:gpt-4o-mini --gateways dev-gw",
-		Args:    cobra.ExactArgs(1),
+			"retry with 'amctl model deploy'.\n\n" +
+			"Two or more targets need --routing. Routing params name targets by alias, or by model name when " +
+			"it is unique: model-weighted-round-robin takes {\"models\": [{\"model\": <alias>, \"weight\": <n>}, ...]} " +
+			"and an optional \"suspendDuration\" in seconds.",
+		Example: "  amctl model create chat --display-name Chat --target openai-main:gpt-4o-mini --gateways dev-gw\n\n" +
+			"  # Weighted round robin over two targets that share a model name\n" +
+			"  amctl model create chat --display-name Chat \\\n" +
+			"    --target provider=openai-main,model=gpt-4o,alias=primary \\\n" +
+			"    --target provider=azure-openai,model=gpt-4o,alias=azure \\\n" +
+			"    --routing model-weighted-round-robin \\\n" +
+			"    --routing-params '{\"models\": [{\"model\": \"primary\", \"weight\": 3}, {\"model\": \"azure\", \"weight\": 1}]}'",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			opts.markSet(cmd)
@@ -114,9 +151,11 @@ func NewModelUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Change a Model",
 		Long: "Change the fields given and keep the rest. --target and --endpoints replace the whole list. " +
 			"The server refuses a change the gateways the Model is placed on cannot serve, and a change to a " +
-			"field a module manages; its message says why.",
-		Example: "  amctl model update chat --target openai-main:gpt-4o --target anthropic-main:claude-sonnet --routing model-round-robin",
-		Args:    cobra.ExactArgs(1),
+			"field a module manages; its message says why. --routing-params replaces the routing params; " +
+			"re-giving the current policy without it keeps them, and --routing none removes routing.",
+		Example: "  amctl model update chat --target openai-main:gpt-4o --target anthropic-main:claude-sonnet --routing model-round-robin\n" +
+			"  amctl model update chat --routing-params @weights.yaml",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Name = args[0]
 			opts.markSet(cmd)
@@ -128,28 +167,110 @@ func NewModelUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-// parseTargets reads --target values: the provider handle, then the model
-// name after the first ':' (model names may hold ':' themselves).
+// parseTargets reads --target values in either form: provider=<p>,model=<m>
+// [,alias=<a>], or <provider>:<model> split at the first ':' (model names may
+// hold ':' themselves).
 func parseTargets(raw []string) ([]amsvc.ModelTarget, []string) {
 	var out []amsvc.ModelTarget
 	var v []string
 	for _, r := range raw {
-		provider, name, ok := strings.Cut(strings.TrimSpace(r), ":")
-		if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(name) == "" {
-			v = append(v, fmt.Sprintf("--target %q must be <provider>:<model>", r))
+		t, msg := parseTarget(strings.TrimSpace(r))
+		if msg != "" {
+			v = append(v, msg)
 			continue
 		}
-		out = append(out, amsvc.ModelTarget{Provider: strings.TrimSpace(provider), Name: strings.TrimSpace(name)})
+		out = append(out, t)
 	}
 	return out, v
 }
 
-func validateModelWrite(o *ModelWriteOptions, create bool) ([]amsvc.ModelTarget, error) {
+// isKeyedTarget reports whether r is the provider=…,model=… form: it starts
+// with one of the target keys and '='.
+func isKeyedTarget(r string) bool {
+	key, _, ok := strings.Cut(r, "=")
+	return ok && slices.Contains(targetKeys, strings.TrimSpace(key))
+}
+
+func parseTarget(r string) (amsvc.ModelTarget, string) {
+	if !isKeyedTarget(r) {
+		provider, name, ok := strings.Cut(r, ":")
+		if !ok || strings.TrimSpace(provider) == "" || strings.TrimSpace(name) == "" {
+			return amsvc.ModelTarget{}, fmt.Sprintf("--target %q must be <provider>:<model> or provider=<p>,model=<m>[,alias=<a>]", r)
+		}
+		return amsvc.ModelTarget{Provider: strings.TrimSpace(provider), Name: strings.TrimSpace(name)}, ""
+	}
+	fields := map[string]string{}
+	for _, part := range strings.Split(r, ",") {
+		key, val, ok := strings.Cut(part, "=")
+		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+		switch {
+		case !ok || !slices.Contains(targetKeys, key):
+			return amsvc.ModelTarget{}, fmt.Sprintf("--target %q: %q is not one of %s=<value>", r, part, strings.Join(targetKeys, ", "))
+		case val == "":
+			return amsvc.ModelTarget{}, fmt.Sprintf("--target %q: %s is empty", r, key)
+		}
+		if _, dup := fields[key]; dup {
+			return amsvc.ModelTarget{}, fmt.Sprintf("--target %q gives %s twice", r, key)
+		}
+		fields[key] = val
+	}
+	if fields["provider"] == "" || fields["model"] == "" {
+		return amsvc.ModelTarget{}, fmt.Sprintf("--target %q needs provider= and model=", r)
+	}
+	t := amsvc.ModelTarget{Provider: fields["provider"], Name: fields["model"]}
+	if a := fields["alias"]; a != "" {
+		t.Alias = &a
+	}
+	return t, ""
+}
+
+// parseRouting splits --routing at '@' into the policy name and version,
+// defaulting the version to v1. Whether the server serves that router is its
+// to say.
+func parseRouting(raw string) (string, string, string) {
+	name, version, hasVersion := strings.Cut(strings.TrimSpace(raw), "@")
+	name, version = strings.TrimSpace(name), strings.TrimSpace(version)
+	switch {
+	case name == "":
+		return "", "", fmt.Sprintf("--routing %q needs a policy name", raw)
+	case hasVersion && version == "":
+		return "", "", fmt.Sprintf("--routing %q has an empty version after '@'", raw)
+	case !hasVersion:
+		version = defaultRoutingVersion
+	}
+	return name, version, ""
+}
+
+// parseRoutingParams decodes --routing-params: an object written inline, or
+// in the file named after '@', as JSON or YAML (JSON is YAML).
+func parseRoutingParams(raw string) (map[string]interface{}, string) {
+	src := []byte(raw)
+	if path, ok := strings.CutPrefix(strings.TrimSpace(raw), "@"); ok {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Sprintf("--routing-params: read %s: %v", path, err)
+		}
+		src = data
+	}
+	var v any
+	if err := yaml.Unmarshal(src, &v); err != nil {
+		return nil, fmt.Sprintf("--routing-params is not valid JSON or YAML: %v", err)
+	}
+	m, ok := v.(map[string]interface{})
+	if !ok {
+		return nil, "--routing-params must be an object, such as {\"models\": [{\"model\": \"primary\", \"weight\": 1}]}"
+	}
+	return m, ""
+}
+
+func validateModelWrite(o *ModelWriteOptions, create bool) (modelInput, error) {
 	var v []string
 	if err := cmdutil.ValidatePathParam("name", o.Name); err != nil {
-		return nil, err
+		return modelInput{}, err
 	}
-	targets, tv := parseTargets(o.Targets)
+	var in modelInput
+	var tv []string
+	in.targets, tv = parseTargets(o.Targets)
 	v = append(v, tv...)
 	if create {
 		if strings.TrimSpace(o.DisplayName) == "" {
@@ -158,24 +279,43 @@ func validateModelWrite(o *ModelWriteOptions, create bool) ([]amsvc.ModelTarget,
 		if len(o.Targets) == 0 {
 			v = append(v, "at least one --target is required")
 		}
-	} else if noneSet(o.DisplayNameSet, o.DescriptionSet, o.ModelNameSet, o.VersionSet, o.TargetsSet, o.EndpointsSet, o.RoutingSet) {
+	} else if noneSet(o.DisplayNameSet, o.DescriptionSet, o.ModelNameSet, o.VersionSet, o.TargetsSet, o.EndpointsSet, o.RoutingSet, o.RoutingParamsSet) {
 		v = append(v, "nothing to change: give at least one flag")
 	}
 	if o.TargetsSet && len(o.Targets) == 0 {
 		v = append(v, "--target needs at least one value")
 	}
-	if o.Routing != "" && !slices.Contains(routingPolicies, o.Routing) && (create || o.Routing != routingNone) {
-		v = append(v, fmt.Sprintf("--routing must be one of: %s", strings.Join(routingPolicies, ", ")))
+	removing := o.RoutingSet && strings.TrimSpace(o.Routing) == routingNone
+	switch {
+	case removing && o.RoutingParamsSet:
+		v = append(v, "--routing-params cannot be given with --routing none")
+	case o.RoutingSet && !removing:
+		var msg string
+		if in.routingName, in.routingVersion, msg = parseRouting(o.Routing); msg != "" {
+			v = append(v, msg)
+		}
+	case create && o.RoutingParamsSet:
+		v = append(v, "--routing-params needs --routing")
+	}
+	if o.RoutingParamsSet && !removing {
+		params, msg := parseRoutingParams(o.RoutingParams)
+		if msg != "" {
+			v = append(v, msg)
+		} else {
+			in.params = &params
+		}
 	}
 	v = append(v, gatewayViolations(o.Gateways)...)
 	if len(v) > 0 {
-		return nil, cmdutil.FlagErrors(v)
+		return modelInput{}, cmdutil.FlagErrors(v)
 	}
-	return targets, nil
+	return in, nil
 }
 
-// applyModelFlags writes the given flags into spec.
-func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsvc.ModelTarget) {
+// applyModelFlags writes the given flags into spec. --routing-params without
+// --routing replaces the params of the routing the Model has; without any
+// routing it is refused, since params belong to a policy.
+func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, in modelInput) error {
 	if o.DisplayNameSet {
 		spec.DisplayName = o.DisplayName
 	}
@@ -189,29 +329,34 @@ func applyModelFlags(o *ModelWriteOptions, spec *amsvc.ModelSpec, targets []amsv
 		spec.Version = o.Version
 	}
 	if o.TargetsSet {
-		spec.Targets = targets
+		spec.Targets = in.targets
 	}
 	if o.EndpointsSet {
 		eps := splitList(o.Endpoints)
 		spec.Endpoints = &eps
 	}
 	switch {
-	case !o.RoutingSet:
-	case o.Routing == routingNone || o.Routing == "":
+	case o.RoutingSet && in.routingName == "":
 		spec.Routing = nil
-	default:
+	case o.RoutingSet:
 		r := &amsvc.ModelRouting{}
-		if spec.Routing != nil && string(spec.Routing.Policy.Name) == o.Routing {
+		if spec.Routing != nil && string(spec.Routing.Policy.Name) == in.routingName {
 			r.Params = spec.Routing.Params
 		}
-		r.Policy.Name = amsvc.ModelRoutingPolicyName(o.Routing)
-		r.Policy.Version = amsvc.V1
+		r.Policy.Name = amsvc.ModelRoutingPolicyName(in.routingName)
+		r.Policy.Version = amsvc.ModelRoutingPolicyVersion(in.routingVersion)
 		spec.Routing = r
+	case in.params != nil && spec.Routing == nil:
+		return cmdutil.FlagErrorf("--routing-params needs --routing: the Model has no routing policy")
 	}
+	if in.params != nil {
+		spec.Routing.Params = in.params
+	}
+	return nil
 }
 
 func runModelCreate(ctx context.Context, o *ModelWriteOptions) error {
-	targets, err := validateModelWrite(o, true)
+	in, err := validateModelWrite(o, true)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -222,7 +367,9 @@ func runModelCreate(ctx context.Context, o *ModelWriteOptions) error {
 		Spec:       amsvc.ModelSpec{ModelName: o.Name, Version: defaultVersion},
 	}
 	o.DisplayNameSet, o.TargetsSet = true, true
-	applyModelFlags(o, &doc.Spec, targets)
+	if err := applyModelFlags(o, &doc.Spec, in); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
 	c, err := o.Client(ctx)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
@@ -277,7 +424,7 @@ func notPlaced(k kind, name string, handles []string, cause error) clierr.CLIErr
 }
 
 func runModelUpdate(ctx context.Context, o *ModelWriteOptions) error {
-	targets, err := validateModelWrite(o, false)
+	in, err := validateModelWrite(o, false)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -294,7 +441,9 @@ func runModelUpdate(ctx context.Context, o *ModelWriteOptions) error {
 	}
 	doc := *got.JSON200
 	doc.Status = nil
-	applyModelFlags(o, &doc.Spec, targets)
+	if err := applyModelFlags(o, &doc.Spec, in); err != nil {
+		return render.Error(o.IO, o.Scope, err)
+	}
 	resp, err := c.UpdateModelWithResponse(ctx, o.Name, doc)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, transport(err))

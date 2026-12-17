@@ -71,7 +71,10 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 		"DELETE " + keysPath + "/k":                    {204, nil},
 	})
 	runs := [][]string{
-		{"model", "list", "--provider", "p"},
+		{"model", "list", "--provider", "p", "--limit", "10", "--offset", "20"},
+		{"model", "create", "chat", "--display-name", "Chat", "--target", "provider=a,model=m,alias=x",
+			"--target", "provider=b,model=m,alias=y", "--routing", "model-weighted-round-robin@v1",
+			"--routing-params", `{"models": [{"model": "x", "weight": 2}]}`},
 		{"model", "show", "chat"},
 		{"model", "create", "chat", "--display-name", "Chat", "--target", "p:m", "--gateways", "blue"},
 		{"model", "update", "chat", "--description", "x", "--endpoints", "partners"},
@@ -79,7 +82,7 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 		{"model", "export", "chat"},
 		{"model", "detach", "chat", "--yes"},
 		{"model", "delete", "chat", "--yes"},
-		{"model-endpoint", "list"},
+		{"model-endpoint", "list", "--limit", "5"},
 		{"model-endpoint", "show", "partners"},
 		{"model-endpoint", "create", "partners", "--display-name", "P", "--context", "/p", "--inbound-format", "openai"},
 		{"model-endpoint", "update", "partners", "--version", "v2.0"},
@@ -103,8 +106,33 @@ func TestCommandsRunThroughCobra(t *testing.T) {
 	if spec["description"] != "x" || !reflect.DeepEqual(spec["endpoints"], []any{"partners"}) || spec["modelName"] != "chat-standard" {
 		t.Errorf("update spec = %v", spec)
 	}
+	if q := rec.query["GET /models"]; q != "limit=10&offset=20&provider=p" {
+		t.Errorf("list query = %q", q)
+	}
+	if q := rec.query["GET /model-endpoints"]; q != "limit=5&offset=0" {
+		t.Errorf("endpoint list query = %q", q)
+	}
 	// export reads only.
 	if spec := rec.body("PUT /model-endpoints/partners")["spec"].(map[string]any); spec["version"] != "v2.0" {
 		t.Errorf("endpoint update spec = %v", spec)
+	}
+}
+
+// --target is a string array, so the commas of the keyed form are not split.
+func TestKeyedTargetFlagKeepsCommas(t *testing.T) {
+	client, rec := newServer(t, map[string]reply{"POST /models": {201, modelDoc()}})
+	root := testRoot(t, client)
+	root.SetArgs([]string{"model", "create", "chat", "--display-name", "Chat",
+		"--target", "provider=a,model=m,alias=x", "--target", "b:m", "--routing", "model-round-robin"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	spec := rec.body("POST /models")["spec"].(map[string]any)
+	want := []any{map[string]any{"provider": "a", "name": "m", "alias": "x"}, map[string]any{"provider": "b", "name": "m"}}
+	if !reflect.DeepEqual(spec["targets"], want) {
+		t.Errorf("targets = %v", spec["targets"])
+	}
+	if r := spec["routing"].(map[string]any)["policy"]; !reflect.DeepEqual(r, map[string]any{"name": "model-round-robin", "version": "v1"}) {
+		t.Errorf("policy = %v", r)
 	}
 }
