@@ -39,6 +39,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
@@ -161,6 +162,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		if gw.WebSocketController != nil {
 			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
 		}
+	}
+	if gw.MCPProbe != nil {
+		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
 	}
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)

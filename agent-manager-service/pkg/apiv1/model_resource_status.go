@@ -29,7 +29,8 @@ type ResourceStatus struct {
 	// Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways []DeploymentSummary `json:"gateways,omitempty"`
 	// Non-fatal findings from the last reconcile - the resource is live, but something about it is worth surfacing. Empty or absent means none.
-	Warnings             []string `json:"warnings,omitempty"`
+	Warnings             []string       `json:"warnings,omitempty"`
+	Managed              *ManagedStatus `json:"managed,omitempty"`
 	AdditionalProperties map[string]interface{}
 }
 
@@ -212,6 +213,38 @@ func (o *ResourceStatus) SetWarnings(v []string) {
 	o.Warnings = v
 }
 
+// GetManaged returns the Managed field value if set, zero value otherwise.
+func (o *ResourceStatus) GetManaged() ManagedStatus {
+	if o == nil || IsNil(o.Managed) {
+		var ret ManagedStatus
+		return ret
+	}
+	return *o.Managed
+}
+
+// GetManagedOk returns a tuple with the Managed field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ResourceStatus) GetManagedOk() (*ManagedStatus, bool) {
+	if o == nil || IsNil(o.Managed) {
+		return nil, false
+	}
+	return o.Managed, true
+}
+
+// HasManaged returns a boolean if a field has been set.
+func (o *ResourceStatus) HasManaged() bool {
+	if o != nil && !IsNil(o.Managed) {
+		return true
+	}
+
+	return false
+}
+
+// SetManaged gets a reference to the given ManagedStatus and assigns it to the Managed field.
+func (o *ResourceStatus) SetManaged(v ManagedStatus) {
+	o.Managed = &v
+}
+
 func (o ResourceStatus) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -237,6 +270,9 @@ func (o ResourceStatus) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.Warnings) {
 		toSerialize["warnings"] = o.Warnings
 	}
+	if !IsNil(o.Managed) {
+		toSerialize["managed"] = o.Managed
+	}
 
 	for key, value := range o.AdditionalProperties {
 		toSerialize[key] = value
@@ -260,6 +296,7 @@ func (o *ResourceStatus) UnmarshalJSON(bytes []byte) (err error) {
 		delete(additionalProperties, "deployedAt")
 		delete(additionalProperties, "gateways")
 		delete(additionalProperties, "warnings")
+		delete(additionalProperties, "managed")
 		o.AdditionalProperties = additionalProperties
 	}
 

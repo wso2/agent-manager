@@ -2314,7 +2314,7 @@ func (s *agentConfigurationService) deleteMCPMappingArtifacts(ctx context.Contex
 	var events []reconcile.DeleteEvents
 	if s.mcpProxyService != nil {
 		var err error
-		if events, err = s.mcpProxyService.prepareMCPArtifactDeletes(ctx, tx, ouID, artifactUUIDs); err != nil {
+		if events, err = s.mcpProxyService.prepareMCPArtifactDeletes(ctx, tx, ouID, artifactUUIDs, false); err != nil {
 			return err
 		}
 	}
@@ -4059,7 +4059,8 @@ func (s *agentConfigurationService) restorePriorDeployment(res rollbackResource,
 	if res.restoreDeploymentID == uuid.Nil {
 		return
 	}
-	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(
+	// A rollback runs whatever became of the request that started it.
+	_, err := s.llmProxyDeploymentService.RestoreLLMProxyDeployment(context.Background(),
 		res.proxyHandle, res.restoreDeploymentID.String(), res.gatewayID, ouID,
 	)
 	if err != nil && !errors.Is(err, gwerr.ErrDeploymentAlreadyDeployed) {

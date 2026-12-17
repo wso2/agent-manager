@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -411,14 +412,15 @@ func deleteMCPArtifactRows(tx *gorm.DB, artifactUUID uuid.UUID, ouID string) err
 	return gwrepo.NewArtifactRepo(tx, nil).Delete(tx, artifactUUID.String())
 }
 
-// prepareMCPArtifactDeletes builds the artifacts' delete events in tx, before their rows are deleted.
+// prepareMCPArtifactDeletes builds the artifacts' delete events in tx, before their rows are deleted. A proxy a
+// gateway created tells only the gateways the control plane sent it to, never the other active ones.
 func (s *MCPProxyService) prepareMCPArtifactDeletes(
-	ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID,
+	ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID, sentOnly bool,
 ) ([]reconcile.DeleteEvents, error) {
 	events := make([]reconcile.DeleteEvents, 0, len(artifactUUIDs))
 	for _, artifactUUID := range artifactUUIDs {
 		ref := gwmodels.ArtifactRef{OUID: ouID, ArtifactUUID: artifactUUID, Kind: gwmodels.KindMCPMapping}
-		artifactEvents, err := s.core.PrepareDelete(ctx, tx, ref)
+		artifactEvents, err := prepareDeleteEvents(ctx, tx, s.core, ref, sentOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -557,6 +559,14 @@ func appendMCPAPIKeyAuthPolicy(policies []gwmodels.MCPPolicy, security *gwmodels
 		return nil, fmt.Errorf("invalid api key security configuration: in must be 'header' or 'query', got %q", security.APIKey.In)
 	}
 
+	// A proxy's own api-key-auth policy for the same key, such as a gateway's conditional one, stays the key check;
+	// one for another key is replaced, so agents and the gateway agree on the header.
+	if slices.ContainsFunc(policies, func(p gwmodels.MCPPolicy) bool {
+		ownKey, ownIn, ok := pushedAPIKey(p.Params)
+		return p.Name == apiKeyAuthPolicyName && ok && ownIn == in && sameAPIKeyName(ownKey, key, in)
+	}) {
+		return policies, nil
+	}
 	out := make([]gwmodels.MCPPolicy, 0, len(policies)+1)
 	out = append(out, policies...)
 	out = append(out, gwmodels.MCPPolicy{
