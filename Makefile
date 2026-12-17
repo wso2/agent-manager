@@ -20,7 +20,7 @@ help:
 	@echo "  make reset                   - Stop the stack and delete all its data"
 	@echo "  make up-core                 - The same with the amp-core binary (no AI Gateway)"
 	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
-	@echo "  COMPOSE_PROFILES=observability,ai-hub make up - also the optional modules (or set it in deployments/compose/.env)"
+	@echo "  COMPOSE_PROFILES=observability,ai-hub,shadow-ai-discovery make up - also the optional modules (or set it in deployments/compose/.env)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
 	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
@@ -86,7 +86,7 @@ CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
 # environment or the stack's .env) names their modules; Compose reads it.
 # The stop targets name every profile, so they stop the optional modules'
 # containers whatever COMPOSE_PROFILES says now.
-ALL_PROFILES := --profile observability
+ALL_PROFILES := --profile observability --profile shadow-ai-discovery
 
 # Complete setup
 setup: tools

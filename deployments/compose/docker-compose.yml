@@ -19,11 +19,11 @@
 # Each file configures one thing:
 # - amp.yaml: Agent Manager (the control plane) and each module's settings.
 # - .env (optional): what Compose runs. COMPOSE_PROFILES names the optional
-#   modules (observability, ai-hub; the AI Gateway is always on), which both
-#   starts their containers and turns the modules on. BUNDLED_GATEWAY and
-#   BUNDLED_CLICKHOUSE set to 0 leave out the bundled gateway and ClickHouse
-#   when you bring your own. Also images, host ports, host names and
-#   ThunderID's own settings.
+#   modules (observability, ai-hub, shadow-ai-discovery; the AI Gateway is
+#   always on), which both starts their containers and turns the modules on.
+#   BUNDLED_GATEWAY and BUNDLED_CLICKHOUSE set to 0 leave out the bundled
+#   gateway and ClickHouse when you bring your own. Also images, host ports,
+#   host names and ThunderID's own settings.
 # - observability.yaml: the observability data plane (its trace store, and
 #   who may read traces).
 # - gateway/ and thunder/: the bundled gateway's and ThunderID's own
