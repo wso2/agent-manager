@@ -16,9 +16,9 @@
 
 package api
 
-// [model-split] The Model API arrives in parts: this part (the spec, generated types, CLI and e2e scopes) merges
+// [model-split] The Model API arrives in parts: this part (the spec, generated types and CLI) merges
 // before the parts that register the Model routes and declare their permissions. Until they do, the invariant tests
-// skip exactly these Model entries and keep checking everything else. Delete this file, and the three
+// skip exactly these Model entries and keep checking everything else. Delete this file, and the two
 // [model-split] skips, when the Model routes and permissions are registered.
 
 // pendingModelEventRoutes are the spec's Model event routes the core registers in a later part.
@@ -38,15 +38,6 @@ var pendingModelGatewayOperations = map[string]bool{
 	"POST /model-endpoints/{endpointId}/api-keys":             true,
 	"PUT /model-endpoints/{endpointId}/api-keys/{keyName}":    true,
 	"DELETE /model-endpoints/{endpointId}/api-keys/{keyName}": true,
-}
-
-// pendingModelScopes are the e2e client's Model scopes whose permissions a later part declares.
-var pendingModelScopes = map[string]bool{
-	"amp:model:create": true, "amp:model:read": true, "amp:model:update": true, "amp:model:delete": true,
-	"amp:model_endpoint:create": true, "amp:model_endpoint:read": true,
-	"amp:model_endpoint:update": true, "amp:model_endpoint:delete": true,
-	"amp:ai_gateway:model_gateway:read": true, "amp:ai_gateway:model_gateway:update": true,
-	"amp:ai_gateway:model_gateway:deploy": true, "amp:ai_gateway:model_gateway:api_key_manage": true,
 }
 
 // withoutPendingModelOperations drops the pending Model operations from a module's documented operations.
