@@ -29,6 +29,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({ hasAccess: (key: string) => hoisted.access.has(key) }),
 }));
 
+import type { PluginNavItemContribution } from "@agent-management-platform/types";
 import { mcpProxiesPlugin } from "./plugin";
 
 const contribution = (type: string) =>
@@ -70,6 +71,24 @@ describe("mcpProxiesPlugin", () => {
     hoisted.access = new Set(["mcp_proxy_read"]);
     renderAtOrg(<Activation />);
     expect(screen.getByText("active=true")).toBeInTheDocument();
+  });
+
+  it.each([
+    [["mcp_proxy_read"], ["/org/:orgId/project/:projectId/mcp-proxies"]],
+    [["mcp_proxy_read", "a2a_proxy_read"], ["/org/:orgId/project/:projectId/mcp-proxies"]],
+    [["a2a_proxy_read"], ["/org/:orgId/project/:projectId/a2a-proxies"]],
+    [[], []],
+  ])("gives a project one Proxies item for a user with %j, at %j", (access, paths) => {
+    hoisted.access = new Set(access);
+    const items = mcpProxiesPlugin.contributions.filter(
+      (c): c is PluginNavItemContribution => c.type === "nav-item" && c.level === "project",
+    );
+    const Shown = () => {
+      const shown = items.map((i) => i.useActivation!() && i.route.path).filter(Boolean);
+      return <div>{JSON.stringify(shown)}</div>;
+    };
+    renderAtOrg(<Shown />);
+    expect(screen.getByText(JSON.stringify(paths))).toBeInTheDocument();
   });
 
   it("offers gateway routing on Register only to users who can read and write proxies", () => {

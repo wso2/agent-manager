@@ -135,8 +135,9 @@ export function AgentCardSourceForm({
         </>
       )}
       <Stack direction="row" spacing={1}>
-        {onDone && <Button variant="outlined" onClick={onDone}>Cancel</Button>}
-        <Button type="submit" variant="contained" disabled={!canSave}>
+        {onDone && <Button variant="text" onClick={onDone}>Cancel</Button>}
+        {/* While editing, the routing section below has the card's contained Save. */}
+        <Button type="submit" variant={onDone ? "outlined" : "contained"} disabled={!canSave}>
           {onDone ? "Save URL" : "Save"}
         </Button>
       </Stack>

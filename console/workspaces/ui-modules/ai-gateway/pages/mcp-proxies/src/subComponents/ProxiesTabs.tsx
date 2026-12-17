@@ -26,6 +26,8 @@ export type ProxiesTab = "mcp" | "a2a";
 /** The Proxies page's tabs, in the project the URL names if any; each tab is its own URL. */
 export function ProxiesTabs({ active }: { active: ProxiesTab }) {
   const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
+  // A project's Proxies page also opens for users who can read only its A2A proxies.
+  const showMCP = useFeatureAccess("mcp_proxy_read") || !projectId;
   // The organization's A2A tab is a notice with nothing to read.
   const showA2A = useFeatureAccess("a2a_proxy_read") || !projectId;
   const org = absoluteRouteMap.children.org.children;
@@ -34,12 +36,14 @@ export function ProxiesTabs({ active }: { active: ProxiesTab }) {
   return (
     <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
       <Tabs value={active}>
-        <Tab
-          value="mcp"
-          label="MCP proxies"
-          component={Link}
-          to={generatePath(routes.mcpProxies.path, params)}
-        />
+        {showMCP && (
+          <Tab
+            value="mcp"
+            label="MCP proxies"
+            component={Link}
+            to={generatePath(routes.mcpProxies.path, params)}
+          />
+        )}
         {showA2A && (
           <Tab
             value="a2a"

@@ -17,7 +17,7 @@
  */
 
 import { useMemo, useState } from "react";
-import { Box, Button, Chip, SearchBar, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Box, Button, Chip, CircularProgress, SearchBar, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { Network, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -124,6 +124,11 @@ export function A2AProxyTable() {
       }
       error={error}
       isLoading={isLoading}
+      loadingPlaceholder={
+        <Box sx={{ display: "grid", placeItems: "center", minHeight: 240 }}>
+          <CircularProgress aria-label="Loading A2A proxies" />
+        </Box>
+      }
       isEmpty={!proxies.length}
       isSearchEmpty={!filtered.length}
       emptyState={{

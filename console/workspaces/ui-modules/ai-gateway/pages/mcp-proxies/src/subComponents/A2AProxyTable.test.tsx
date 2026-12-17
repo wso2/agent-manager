@@ -25,6 +25,7 @@ vi.setConfig({ testTimeout: 30000 });
 
 const hoisted = vi.hoisted(() => ({
   access: true,
+  denied: [] as string[],
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   listProxies: vi.fn(),
   deleteProxy: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useDeleteA2AProxy: () => ({ mutate: hoisted.deleteProxy }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureAccess: () => hoisted.access,
+  useFeatureAccess: (key: string) => hoisted.access && !hoisted.denied.includes(key),
 }));
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -82,6 +83,7 @@ const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElemen
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.access = true;
+  hoisted.denied = [];
   hoisted.list = {
     data: [
       proxy("triage-bot", "Triage Bot", {
@@ -162,6 +164,19 @@ describe("A2AProxyTable", () => {
       "href",
       "/org/acme/project/web/agents",
     );
+  });
+
+  it("shows a spinner while the proxies load", () => {
+    hoisted.list = { data: undefined, isLoading: true, error: null };
+    renderPage();
+    expect(screen.getByRole("progressbar", { name: "Loading A2A proxies" })).toBeInTheDocument();
+  });
+
+  it("leaves out the MCP tab for users who can read only A2A proxies", () => {
+    hoisted.denied = ["mcp_proxy_read"];
+    renderPage();
+    expect(screen.getByRole("tab", { name: "A2A proxies" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "MCP proxies" })).not.toBeInTheDocument();
   });
 
   it("shows a load error, not an empty list", () => {

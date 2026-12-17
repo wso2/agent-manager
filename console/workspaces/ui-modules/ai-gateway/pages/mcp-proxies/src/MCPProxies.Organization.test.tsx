@@ -51,7 +51,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
-  useFeatureAccess: () => hoisted.canReadA2A,
+  useFeatureAccess: (key: string) => key !== "a2a_proxy_read" || hoisted.canReadA2A,
 }));
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),

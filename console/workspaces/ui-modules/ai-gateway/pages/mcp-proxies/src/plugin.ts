@@ -39,6 +39,12 @@ const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read
 /** A project's A2A proxies are shown to users who can read them. */
 const useA2AProxiesRead = () => useFeatureManagement().hasAccess("a2a_proxy_read");
 
+/** Where MCP proxies can't be read, a project's Proxies menu item opens its A2A proxies. */
+const useA2AProxiesReadOnly = () => {
+  const { hasAccess } = useFeatureManagement();
+  return hasAccess("a2a_proxy_read") && !hasAccess("mcp_proxy_read");
+};
+
 /** Offering to create a proxy needs write access, and read to see it afterwards. */
 const useMCPProxiesReadWrite = () => {
   const { hasAccess } = useFeatureManagement();
@@ -128,6 +134,17 @@ export const mcpProxiesPlugin: PluginManifest = {
       route: orgNav.projects.children.mcpProxies,
       activePaths: [orgNav.projects.children.a2aProxies.wildPath],
       useActivation: useMCPProxiesRead,
+    },
+    {
+      type: "nav-item",
+      id: "project-a2a-nav",
+      level: "project",
+      section: "resources",
+      order: 50,
+      label: "Proxies",
+      icon: Waypoints,
+      route: orgNav.projects.children.a2aProxies,
+      useActivation: useA2AProxiesReadOnly,
     },
   ],
 };

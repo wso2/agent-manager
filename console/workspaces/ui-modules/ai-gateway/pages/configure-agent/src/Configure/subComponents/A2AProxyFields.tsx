@@ -85,7 +85,7 @@ export function A2AProxyFields({
         </Typography>
       </Box>
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, sm: 6 }}>
+        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
           <TextInput
             size="small"
             fullWidth
@@ -99,7 +99,7 @@ export function A2AProxyFields({
           />
         </Grid>
         {draft.secret === "replace" && (
-          <Grid size={{ xs: 12, sm: 6 }}>
+          <Grid size={{ xs: 12, md: 6, xl: 8 }}>
             <TextInput
               size="small"
               fullWidth
