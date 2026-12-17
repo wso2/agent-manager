@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -755,31 +756,24 @@ func (c *coreReadAPI) modelEndpoints(ctx context.Context, orgID string, keep fun
 	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	// The built-in endpoint comes first: its stand-in until a gateway pushes it, then the pushed row, so a lookup by
+	// handle finds the stored endpoint and its id. Which of the two is decided from the rows read above.
 	out := []modkit.ModelEndpoint{}
-	// The built-in endpoint stands in until a gateway pushes it; the pushed row then replaces it, so a lookup by
-	// handle finds the stored endpoint and its id.
-	stored, err := builtInStored(c.db.WithContext(ctx), org)
-	if err != nil {
-		return nil, err
-	}
-	if !stored {
-		builtIn := models.BuiltInModelEndpoint(orgID)
-		if b := ModelEndpointForModules(&builtIn); keep(&b) {
-			out = append(out, b)
-		}
+	builtIn := models.BuiltInModelEndpoint(orgID)
+	if b := ModelEndpointForModules(&builtIn); keep(&b) && !slices.ContainsFunc(rows, func(e models.ModelEndpoint) bool {
+		return e.Handle == models.BuiltInModelEndpointHandle
+	}) {
+		out = append(out, b)
 	}
 	for i := range rows {
-		out = append(out, ModelEndpointForModules(modelEndpointResponse(&rows[i])))
+		e := ModelEndpointForModules(modelEndpointResponse(&rows[i]))
+		if e.BuiltIn {
+			out = append([]modkit.ModelEndpoint{e}, out...)
+			continue
+		}
+		out = append(out, e)
 	}
 	return out, nil
-}
-
-// builtInStored reports whether a gateway has pushed the organization's built-in endpoint, so a row holds it.
-func builtInStored(db *gorm.DB, org any) (bool, error) {
-	var n int64
-	err := db.Model(&models.ModelEndpoint{}).
-		Where("org_id = ? AND handle = ?", org, models.BuiltInModelEndpointHandle).Count(&n).Error
-	return n > 0, err
 }
 
 func oneModelEndpoint(rows []modkit.ModelEndpoint, err error) (modkit.ModelEndpoint, error) {

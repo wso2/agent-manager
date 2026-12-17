@@ -504,11 +504,13 @@ func TestCoreReadAPIListModelsTargeting(t *testing.T) {
 }
 
 // The built-in endpoint stands in until a gateway pushes it; once stored, the pushed row is the one modules find, by
-// handle and in the list, with its id.
+// handle and first in the list, with its id, even when it was stored after the organization's own endpoints.
 func TestCoreReadAPIBuiltInEndpointOnceStored(t *testing.T) {
 	ctx := context.Background()
 	api := NewCoreReadAPI(db.GetDB(), testSecrets(t), nil)
 	ou := newOrg(t)
+	_, err := NewModelEndpointRepo(db.GetDB()).Create(ctx, ou, endpointInput("partners"))
+	require.NoError(t, err)
 
 	before, err := api.GetModelEndpoint(ctx, ou, models.BuiltInModelEndpointHandle)
 	require.NoError(t, err)
@@ -532,6 +534,12 @@ func TestCoreReadAPIBuiltInEndpointOnceStored(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, builtIns, "listed once")
+	require.Len(t, all, 2)
+	assert.Equal(t, stored.ID.String(), all[0].ID, "the stored built-in endpoint comes first")
+	assert.Equal(t, "partners", all[1].Handle)
+	byID, err := api.GetModelEndpointByID(ctx, ou, stored.ID.String())
+	require.NoError(t, err)
+	assert.Equal(t, models.BuiltInModelEndpointHandle, byID.Handle)
 }
 
 func TestCoreReadAPIListTrustedIssuers(t *testing.T) {

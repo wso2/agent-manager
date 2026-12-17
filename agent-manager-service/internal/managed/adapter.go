@@ -429,4 +429,13 @@ func modelNameRefusal(err error, modelName string) error {
 // a refusal, not a race.
 func (modelAdapter) exists(err error) bool { return errors.Is(err, utils.ErrModelExists) }
 
-func (modelAdapter) lockParent(context.Context, *gorm.DB, uuid.UUID, any) error { return nil }
+// lockParent locks the providers and endpoints the Model names before the Model, in the order a REST write of the
+// Model locks them, so the two cannot each hold what the other waits for. The create or update reports one that
+// is unknown, or a spec it cannot read.
+func (modelAdapter) lockParent(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any) error {
+	in, err := modelInput(spec, "", "")
+	if err != nil {
+		return nil
+	}
+	return repositories.LockModelParents(ctx, tx, orgID, in)
+}
