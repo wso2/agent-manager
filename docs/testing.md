@@ -9,7 +9,7 @@ Which tests a change needs, where their files go, how to run them and which of t
 | API unit tests | Service logic with mocked repositories and clients, middleware, config, module logic | `*_test.go` next to the code in `agent-manager-service`, **no build tag** | `make test-unit` in `agent-manager-service`; one test with `make test-run RUN=<pattern> PKG=./services/` | PRs that touch `agent-manager-service/**` |
 | Route and permission invariants | Every route is authorized and audited, every permission has an owner and reaches roles and ThunderID, each module's `x-amp-module` operations in the spec match its routes and no core route is tagged | `agent-manager-service/api/*_invariant_test.go`, `api/audit_coverage_test.go`, `rbac/*_test.go` | `make security-test-static` (repository root), or as part of `make test-unit` | Same as unit tests |
 | API integration tests | Repositories, SQL, transactions, migrations, the module host, and requests through the real router | `*_test.go` with `//go:build integration` on line 1; API-level ones in `agent-manager-service/tests/` | `make test-integration` (SQLite); `DB_DRIVER=postgres make test-integration` or `DB_DRIVER=sqlserver make test-integration` (the server in `.env.test`) | PRs that touch `agent-manager-service/**`, on SQLite, PostgreSQL, SQL Server 2022 and SQL Server 2025 |
-| End-to-end API tests | User flows over the public API of a running stack, with every module on (a suite whose module is off skips itself) | `test/e2e/tests/<domain>/` | `COMPOSE_PROFILES=observability,ai-hub make up` in ThunderID sign-in mode ([below](#running-the-suites-that-need-a-stack)), then `make e2e-test` (`SUITE=<domain>`, `FOCUS=<regex>`) | Every PR to `amp-2.x` except documentation-only ones; release, promotion and nightly. Not on PRs to `main` |
+| End-to-end API tests | User flows over the public API of a running stack, with every module on (a suite whose module is off skips itself) | `test/e2e/tests/<domain>/` | `COMPOSE_PROFILES=observability,ai-hub make up THUNDER=1` in ThunderID sign-in mode ([below](#running-the-suites-that-need-a-stack)), then `make e2e-test` (`SUITE=<domain>`, `FOCUS=<regex>`) | Every PR to `amp-2.x` except documentation-only ones; release, promotion and nightly. Not on PRs to `main` |
 | End-to-end CLI tests | `amctl` as a user runs it: exit codes and `--json` envelopes | `test/e2e/tests/cli/<group>/` | `make e2e-test SUITE=cli` | Same as end-to-end API tests |
 | Live security tests | The scope matrix, roles, tokens and agent identity against a running stack | `test/e2e/security/<area>/` | `make security-test-live` (`SUITE=`, `FOCUS=`) | Same as end-to-end API tests |
 | Compose smoke test | Sign-in, the core API, which operations each distribution serves and which answer `501 module_disabled`, the console files; with the observability profile, a span through the collector to the query service | `deployments/compose/scripts/smoke.sh`, `scripts/smoke-observability.sh` | `make up` then `make smoke`; `make down`, `make up-core`, then `make smoke-core` (file sign-in); `COMPOSE_PROFILES=observability make up` then `make smoke-observability` | PRs to `amp-2.x` that touch `agent-manager-service/**` or `deployments/compose/**` (`amp`, `amp-core`, `amp` with every module off (`amp-off`), and the observability profile); the release, on its published images (`amp` and the observability profile), before it drafts the GitHub release |
@@ -106,7 +106,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 
 ### Python
 
-- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`AUTH_MODE=idp`).
+- Each library has its own `AGENTS.md` with lint, type-check and test commands. Sample platform smokes need the stack in ThunderID sign-in mode (`make up THUNDER=1` with `auth.mode: idp` in `amp.yaml`).
 
 ## Running the suites that need a stack
 
@@ -115,18 +115,20 @@ The suites need different sign-in modes, so they can't all run against one stack
 | Suites | Sign-in mode | Stack |
 |---|---|---|
 | `make smoke`, `make smoke-core`, `smoke.sh amp-off`, the console browser journeys | file (the default) | `make up` or `make up-core` as shipped |
-| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up` with these two lines in `deployments/compose/.env` |
+| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up THUNDER=1`, which adds ThunderID (`.github/compose/thunder.yml`), with idp sign-in set in `deployments/compose/amp.yaml` |
 
-```bash
-AUTH_MODE=idp
-KEY_MANAGER_JWKS_URL=http://thunder:${THUNDER_PORT}/oauth2/jwks
+```yaml
+auth:
+  mode: idp
+default:
+  org_ou_id: 01900000-0000-7000-8000-000000000001   # ThunderID's organization, so the bundled gateway registers there
 ```
 
-`AUTH_MODE` alone isn't enough: without `KEY_MANAGER_JWKS_URL` the API still validates against its own keys and refuses ThunderID's tokens. Run `make up` again after changing `.env`. Remove both lines and run `make up` again to go back to file sign-in for the smoke test.
+Set them in `amp.yaml`, the file mounted into `amp-api`: `.env` only fills in the Compose files, which pass neither setting to `amp-api`. Don't set `KEY_MANAGER_JWKS_URL`: with no `idp.issuer`, the overlay's ThunderID is the provider and the API uses its key set. Set `org_ou_id` before the stack's first start, as [the Compose README explains](../deployments/compose/README.md#starting-with-an-identity-provider). Run `make down` and `make up THUNDER=1` after changing `amp.yaml`. To go back to file sign-in for the smoke test, set `auth.mode: file` and run `make down` and `make up`.
 
 For the e2e and live security suites:
 
-1. Start the stack in ThunderID mode as above (or `make dev-up` to run the API from source).
+1. Start the stack in ThunderID mode as above (or `make dev-up THUNDER=1` to run the API from source).
 2. Copy `test/e2e/.env.example` to `test/e2e/.env`. Set `OPENAI_API_KEY` to run the specs that call a model; without it they skip. `make e2e-test` reads the stack's generated client secrets from the `amp-api` container.
 3. Run `make e2e-test` and `make security-test-live`.
 

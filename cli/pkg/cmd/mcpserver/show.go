@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/wso2/agent-manager/cli/pkg/apply"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -41,22 +42,32 @@ type Options struct {
 	Client func(context.Context) (*amsvc.ClientWithResponses, error)
 	Scope  render.Scope
 	Name   string
+	// Project and AllProjects choose the list: the org's servers alone, with
+	// one project's, or with every project's.
+	Project     string
+	AllProjects bool
 }
 
 // NewListCmd builds "mcp-server list".
 func NewListCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &Options{IO: f.IOStreams, Client: f.AIGateway}
-	return &cobra.Command{
-		Use:     "list",
-		Short:   "List the MCP servers in your organization",
-		Example: "  amctl mcp-server list",
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the MCP servers in your organization",
+		Long: "List the organization's MCP servers. With --project, that project's servers are listed too; " +
+			"with --all-projects, every project's.",
+		Example: "  amctl mcp-server list\n  amctl mcp-server list --project shop\n  amctl mcp-server list --all-projects",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// The org comes from the token, so --org is ignored.
-			opts.Scope = f.Scope("", "")
+			opts.Scope = f.Scope("", opts.Project)
 			return runList(cmd.Context(), opts)
 		},
 	}
+	cmd.Flags().StringVar(&opts.Project, "project", "", "Also list this project's servers")
+	cmd.Flags().BoolVar(&opts.AllProjects, "all-projects", false, "Also list every project's servers")
+	cmd.MarkFlagsMutuallyExclusive("project", "all-projects")
+	return cmd
 }
 
 func runList(ctx context.Context, o *Options) error {
@@ -64,7 +75,7 @@ func runList(ctx context.Context, o *Options) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	all, err := listAll(ctx, client)
+	all, err := listAll(ctx, client, o.Project, o.AllProjects)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -78,10 +89,11 @@ func runList(ctx context.Context, o *Options) error {
 		return render.EmptyList(o.IO, "No MCP servers found.")
 	}
 	cs := o.IO.ColorScheme()
-	tp := tableprinter.New(o.IO, "NAME", "DISPLAY NAME", "URL", "CREATED")
+	tp := tableprinter.New(o.IO, "NAME", "DISPLAY NAME", "PROJECT", "URL", "CREATED")
 	for _, s := range all {
 		tp.AddField(s.Metadata.Name, tableprinter.WithColor(cs.Bold))
 		tp.AddField(s.Spec.DisplayName)
+		tp.AddField(orDash(projectOf(s.Metadata.Annotations)))
 		tp.AddField(s.Spec.Upstream.Url)
 		tp.AddField(cmdutil.DateOf(s.Metadata.CreationTimestamp), tableprinter.WithColor(cs.Gray))
 		tp.EndRow()
@@ -89,13 +101,21 @@ func runList(ctx context.Context, o *Options) error {
 	return tp.Render()
 }
 
-// listAll reads every page of the org's MCP servers.
-func listAll(ctx context.Context, c *amsvc.ClientWithResponses) ([]amsvc.McpServerDocument, error) {
+// listAll reads every page of the org's MCP servers, with project's or, with
+// allProjects, every project's.
+func listAll(ctx context.Context, c *amsvc.ClientWithResponses, project string, allProjects bool) ([]amsvc.McpServerDocument, error) {
 	all := []amsvc.McpServerDocument{}
 	limit := int32(pageSize)
 	for offset := int32(0); ; offset += limit {
 		off := offset
-		resp, err := c.ListMCPServersWithResponse(ctx, &amsvc.ListMCPServersParams{Limit: &limit, Offset: &off})
+		params := &amsvc.ListMCPServersParams{Limit: &limit, Offset: &off}
+		if project != "" {
+			params.Project = &project
+		}
+		if allProjects {
+			params.AllProjects = &allProjects
+		}
+		resp, err := c.ListMCPServersWithResponse(ctx, params)
 		if err != nil {
 			return nil, clierr.Newf(clierr.Transport, "%v", err)
 		}
@@ -112,7 +132,8 @@ func listAll(ctx context.Context, c *amsvc.ClientWithResponses) ([]amsvc.McpServ
 // ShowResult is the --json payload of show.
 type ShowResult struct {
 	Server *amsvc.McpServerDocument `json:"server"`
-	// UsedBy names the org-level MCP proxies that front the server.
+	// UsedBy names the MCP proxy that fronts the server: at most one, named
+	// after the server.
 	UsedBy []string `json:"usedBy"`
 	// Warning says why UsedBy is missing (the AI Gateway is off).
 	Warning string `json:"warning,omitempty"`
@@ -171,26 +192,27 @@ func runShow(ctx context.Context, o *Options) error {
 	return nil
 }
 
-// proxiesUsing lists, across all pages, the org-level proxies whose
-// mcpServer is name, sorted.
+// proxiesUsing names every proxy that fronts the server, sorted. A server's proxy is named after it, but one made
+// before that rule has a name of its own and may sit beside it, so every proxy is listed, across projects, and
+// those fronting the server are kept.
 func proxiesUsing(ctx context.Context, c *amsvc.ClientWithResponses, name string) ([]string, error) {
 	out := []string{}
-	limit := int32(pageSize)
+	limit, all := int32(pageSize), true
 	for offset := int32(0); ; offset += limit {
 		off := offset
-		resp, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{Limit: &limit, Offset: &off})
+		list, err := c.ListMCPProxiesWithResponse(ctx, &amsvc.ListMCPProxiesParams{AllProjects: &all, Limit: &limit, Offset: &off})
 		if err != nil {
 			return nil, clierr.Newf(clierr.Transport, "%v", err)
 		}
-		if resp.JSON200 == nil {
-			return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON404, resp.JSON500))
+		if list.JSON200 == nil {
+			return nil, cmdutil.ErrorFromServer(list.HTTPResponse, cmdutil.FirstNonNil(list.JSON400, list.JSON401, list.JSON404, list.JSON500))
 		}
-		for _, p := range resp.JSON200.List {
+		for _, p := range list.JSON200.List {
 			if p.Spec.McpServer != nil && *p.Spec.McpServer == name {
 				out = append(out, p.Metadata.Name)
 			}
 		}
-		if int32(len(resp.JSON200.List)) < limit {
+		if int32(len(list.JSON200.List)) < limit {
 			break
 		}
 	}
@@ -206,6 +228,7 @@ func printShow(ios *iostreams.IOStreams, r ShowResult) {
 	if s.Spec.Description != nil && *s.Spec.Description != "" {
 		fmt.Fprintf(w, "description:    %s\n", *s.Spec.Description)
 	}
+	fmt.Fprintf(w, "project:        %s\n", orDash(projectOf(s.Metadata.Annotations)))
 	fmt.Fprintf(w, "url:            %s\n", s.Spec.Upstream.Url)
 	fmt.Fprintf(w, "auth:           %s\n", cmdutil.AuthSummary(s.Spec.Upstream.Auth))
 	versions := "-"
@@ -223,7 +246,23 @@ func printShow(ios *iostreams.IOStreams, r ShowResult) {
 	if len(r.UsedBy) > 0 {
 		used = strings.Join(r.UsedBy, ", ")
 	}
-	fmt.Fprintf(w, "used by:        %s\n", used)
+	fmt.Fprintf(w, "proxy:          %s\n", used)
+}
+
+// projectOf is the project a server's project-id annotation names, or "" for
+// an org server.
+func projectOf(ann *map[string]string) string {
+	if ann == nil {
+		return ""
+	}
+	return (*ann)[apply.AnnotationProject]
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
 }
 
 // toolNames lists the tools' names, or "none".

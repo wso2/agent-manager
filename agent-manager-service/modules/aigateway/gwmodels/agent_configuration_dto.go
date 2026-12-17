@@ -33,6 +33,31 @@ type CreateAgentModelConfigRequest struct {
 type EnvModelConfigRequest struct {
 	ProviderName  string                   `json:"providerName" binding:"required"`
 	Configuration EnvProviderConfiguration `json:"configuration,omitempty"`
+	// Routing spreads requests across models of several providers. Nil sends every
+	// request to ProviderName, the primary provider.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
+}
+
+// Routing strategies of an agent's LLM proxy: the gateway policy each renders as.
+const (
+	LLMRoutingStrategyRoundRobin = "roundRobin"
+	LLMRoutingStrategyWeighted   = "weighted"
+)
+
+// LLMRoutingConfig spreads an agent's chat completion requests across models of
+// several providers. A target that fails with 429 or 5xx is skipped for
+// SuspendDuration seconds.
+type LLMRoutingConfig struct {
+	Strategy        string             `json:"strategy"`
+	SuspendDuration *int               `json:"suspendDuration,omitempty"`
+	Targets         []LLMRoutingTarget `json:"targets"`
+}
+
+// LLMRoutingTarget is one model of one provider that requests are routed to.
+type LLMRoutingTarget struct {
+	ProviderName string `json:"providerName"`
+	Model        string `json:"model"`
+	Weight       *int   `json:"weight,omitempty"`
 }
 
 // EnvProviderConfiguration contains provider-specific policies
@@ -91,6 +116,8 @@ type LLMProxyInfo struct {
 	// Resilience is the explicitly stored override, if any. Nil means the
 	// gateway's own default timeout applies.
 	Resilience *Resilience `json:"resilience,omitempty"`
+	// Routing is how the proxy spreads requests across providers, if it does.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
 }
 
 // EnvironmentVariableConfig represents the variable name exposed to agent

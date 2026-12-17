@@ -225,8 +225,7 @@ func TestAGRoutesMCPProxyDeleteRemovesIssuers(t *testing.T) {
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))
 
-	rec := a.do(http.MethodDelete, "/mcp-proxies/ledger", nil)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	agDeleteServerAndProxy(t, a, "ledger")
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))

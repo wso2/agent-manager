@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -71,7 +72,7 @@ func (fakeProviders) Get(context.Context, string, string) (*models.LLMProviderRe
 
 type fakeServers struct{ services.MCPServerService }
 
-func (fakeServers) List(context.Context, string, int32, int32) ([]*models.MCPServerResponse, int32, error) {
+func (fakeServers) List(context.Context, string, repositories.MCPServerListFilter, int32, int32) ([]*models.MCPServerResponse, int32, error) {
 	return []*models.MCPServerResponse{{UUID: "id-1", Handle: "s"}}, 1, nil
 }
 

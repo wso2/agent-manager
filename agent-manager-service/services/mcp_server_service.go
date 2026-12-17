@@ -34,7 +34,7 @@ import (
 // MCPServerService serves an organization's MCP servers.
 type MCPServerService interface {
 	// List is one page of the organization's MCP servers, oldest first, and how many there are in all.
-	List(ctx context.Context, ouID string, limit, offset int32) ([]*models.MCPServerResponse, int32, error)
+	List(ctx context.Context, ouID string, f repositories.MCPServerListFilter, limit, offset int32) ([]*models.MCPServerResponse, int32, error)
 	Get(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error)
 	Create(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
 	Update(ctx context.Context, ouID string, in repositories.MCPServerInput) (*models.MCPServerResponse, error)
@@ -110,8 +110,8 @@ func validateMCPServer(in *repositories.MCPServerInput) error {
 	return nil
 }
 
-func (s *mcpServerService) List(ctx context.Context, ouID string, limit, offset int32) ([]*models.MCPServerResponse, int32, error) {
-	all, err := s.repo.List(ctx, ouID)
+func (s *mcpServerService) List(ctx context.Context, ouID string, f repositories.MCPServerListFilter, limit, offset int32) ([]*models.MCPServerResponse, int32, error) {
+	all, err := s.repo.List(ctx, ouID, f)
 	if err != nil {
 		return nil, 0, err
 	}

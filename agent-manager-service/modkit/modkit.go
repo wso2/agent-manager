@@ -378,9 +378,10 @@ const (
 	EventLLMProviderTemplateDeleted = "llm_provider_template.deleted"
 	// The subscription plan events carry the plan as CoreAPI returns it.
 	// They are raised in the transaction of the change; a deprecation is
-	// an update (a plan is never deleted).
+	// an update. A plan is deleted only while nothing uses it.
 	EventSubscriptionPlanCreated = "subscription_plan.created"
 	EventSubscriptionPlanUpdated = "subscription_plan.updated"
+	EventSubscriptionPlanDeleted = "subscription_plan.deleted"
 )
 
 // Event is an asynchronous notification.
@@ -532,6 +533,8 @@ type MCPServer struct {
 	DisplayName string   `json:"displayName"`
 	Description string   `json:"description,omitempty"`
 	Upstream    Upstream `json:"upstream"`
+	// ProjectID is the project the server lives in; empty for an organization-level server.
+	ProjectID string `json:"projectId,omitempty"`
 	// SpecVersions are the MCP specification versions the server supports.
 	SpecVersions []string `json:"specVersions,omitempty"`
 	// Tools, Prompts and Resources are the server's lists, as its tools/list,
@@ -657,6 +660,15 @@ type CoreAPI interface {
 	// own transaction, until tx ends, so that changes to the agent made
 	// meanwhile wait; it returns the agent, or ErrNotFound.
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (Agent, error)
+	// LockSubscriptionPlan locks a subscription plan's row, by its handle,
+	// inside tx until tx ends, and returns the plan, or ErrNotFound;
+	// LockSubscriptionPlanByID locks the plan with the id, never another
+	// with its handle. A write that starts using a plan (a subscription on
+	// it, an MCP proxy offering it) takes this lock, so it either lands
+	// before a deletion of the plan counts what uses it, or finds the plan
+	// gone.
+	LockSubscriptionPlan(ctx context.Context, tx *gorm.DB, orgID, handle string) (SubscriptionPlan, error)
+	LockSubscriptionPlanByID(ctx context.Context, tx *gorm.DB, orgID, planID string) (SubscriptionPlan, error)
 	// GetLLMProviderTemplate is the built-in or organization template with
 	// the handle; ListLLMProviderTemplates lists them, the built-in ones first.
 	GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (LLMProviderTemplate, error)
@@ -687,10 +699,18 @@ type CoreAPI interface {
 	// Invalid conditions are refused with an error that says why
 	// (subscriptionplan.ValidationError).
 	ApplySubscriptionPlanSourceChange(ctx context.Context, change SubscriptionPlanSourceChange) error
-	// DeprecateSubscriptionPlanFromSource follows a plan deleted at its
-	// source, at occurredAt there, by deprecating it. A plan that is gone or
-	// deprecated, or created after occurredAt, is left as it is.
-	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
+	// DeprecateSubscriptionPlanFromSource follows a plan deprecated at its
+	// source (origin), at occurredAt there, by deprecating it. A plan that is
+	// gone or deprecated, created after occurredAt, or made elsewhere (another
+	// origin), is left as it is.
+	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
+	// DeleteSubscriptionPlanFromSource follows a plan deleted at its source
+	// (origin), at occurredAt there, by deleting it here too. A plan that is
+	// gone, created after occurredAt, or made elsewhere (another origin), is
+	// left as it is; a plan that has subscriptions here, or that a listing
+	// (draft or published) or an MCP proxy here offers, is deprecated instead,
+	// so nothing is left offering a plan that is gone.
+	DeleteSubscriptionPlanFromSource(ctx context.Context, orgID, origin, handle string, occurredAt time.Time) error
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

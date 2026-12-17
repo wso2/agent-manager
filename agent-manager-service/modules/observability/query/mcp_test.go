@@ -349,6 +349,37 @@ func TestMCPToolCallsAreLogged(t *testing.T) {
 	}
 }
 
+// TestGetTraceDetailsSaysWhichWindowItReads: its description tells a client
+// to pass the window the trace was listed in.
+func TestGetTraceDetailsSaysWhichWindowItReads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	tools{}.register(server)
+	clientEnd, serverEnd := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, serverEnd, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, clientEnd, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+	list, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "get_trace_details" {
+			if !strings.Contains(tool.Description, "pass the window the trace was listed in") {
+				t.Errorf("get_trace_details says nothing of its window: %q", tool.Description)
+			}
+			return
+		}
+	}
+	t.Error("no get_trace_details tool")
+}
+
 // TestMCPWindowDefaults: end_time defaults to now and start_time to 24
 // hours before end_time.
 func TestMCPWindowDefaults(t *testing.T) {

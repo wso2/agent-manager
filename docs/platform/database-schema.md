@@ -188,7 +188,7 @@ Unique: (org_id, handle).
 
 ### subscription_plans
 
-One row per plan of an organization: the conditions MCP proxies offer and subscriptions are on. A plan is never deleted, only deprecated (`deprecated_at`), so the AI Hub's subscriptions always find the plan they name. A developer portal's plans are copied in by the `ai-hub` module through `rt.Core()`.
+One row per plan of an organization: the conditions MCP proxies offer and subscriptions are on. A plan is deprecated (`deprecated_at`) while anything uses it, and deleted only once nothing does, so the AI Hub's subscriptions always find the plan they name. A developer portal's plans are copied in by the `ai-hub` module through `rt.Core()`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -708,7 +708,7 @@ The `ai-hub` module (`modules/aihub`) creates its seven tables with its own migr
 | source_id | short text (64) | no | The subscription's id at the portal. Unique per organization |
 | artifact_kind | short text (32) | no | `Mcp` |
 | artifact_handle | short text (255) | no | The MCP proxy's handle (the portal's `referenceId`) |
-| plan_id | ID | no | The plan's id (`subscription_plans.id`, no foreign key: a plan is never deleted) |
+| plan_id | ID | no | The plan's id (`subscription_plans.id`, no foreign key: a plan with subscriptions is never deleted) |
 | subscriber_id | short text (255) | no | The subscriber at the portal. Unique per organization, artifact kind and handle |
 | status | short text (20) | no | `ACTIVE` or `INACTIVE` |
 | created_at, updated_at | time | no | |

@@ -86,10 +86,15 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// No runtime schema validation, so the converter checks apiVersion, kind and metadata.
-	_, req, err := gwconv.MCPProxyFromDocument(body)
+	in, req, err := gwconv.MCPProxyFromDocument(body)
 	if err != nil {
 		writeDocumentError(w, ctx, "CreateMCPProxy", ouID, err)
 		return
+	}
+	// A project proxy's project is only in the body, so name it for the audit record and the event.
+	if project := modkit.ProjectOf(in.Metadata.Annotations); project != "" {
+		modkit.AuditProject(ctx, project)
+		modkit.EventProject(ctx, project)
 	}
 
 	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
@@ -102,9 +107,15 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
 			log.Error("CreateMCPProxy: invalid request", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
+		case errors.Is(err, gwerr.ErrProjectNotFound):
+			log.Warn("CreateMCPProxy: project not found", "ouID", ouID, "id", req.ID)
+			httpx.WriteErrorResponseWithReason(w, http.StatusNotFound, "Project not found", err.Error(), gwerr.ErrCodeProjectNotFound)
+		case errors.Is(err, gwerr.ErrMCPProbeBusy):
+			log.Warn("CreateMCPProxy: too many MCP server reads", "ouID", ouID, "id", req.ID)
+			httpx.WriteErrorResponse(w, http.StatusTooManyRequests, gwerr.ErrMCPProbeBusy.Error())
 		case errors.Is(err, gwerr.ErrMCPProxyExists):
-			log.Error("CreateMCPProxy: MCP proxy already exists", "ouID", ouID, "id", req.ID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, fmt.Sprintf("MCP proxy %q already exists", req.ID))
+			log.Error("CreateMCPProxy: MCP proxy already exists", "ouID", ouID, "id", req.ID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 		case errors.Is(err, gwerr.ErrArtifactExists):
 			log.Error("CreateMCPProxy: handle already in use by another artifact", "ouID", ouID, "id", req.ID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, fmt.Sprintf("Handle %q is already in use", req.ID))
@@ -145,9 +156,23 @@ func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Reque
 	}
 
 	// ?project=<name> adds that project's proxies to the org-level ones (the agent Tools
-	// picker). Without it the MCP proxy page keeps seeing org-level proxies only.
+	// picker); ?allProjects=true adds every project's. Without either the list is the
+	// org-level proxies only.
+	allProjects, err := strconv.ParseBool(r.URL.Query().Get("allProjects"))
+	if r.URL.Query().Get("allProjects") == "" {
+		allProjects, err = false, nil
+	}
+	if err != nil {
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", "allProjects must be true or false", httpx.ErrCodeBadRequest)
+		return
+	}
 	var projectUUID *string
 	if projName := r.URL.Query().Get("project"); projName != "" {
+		if allProjects {
+			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request",
+				"give project or allProjects, not both", httpx.ErrCodeBadRequest)
+			return
+		}
 		project, err := gwsvc.LookupProject(ctx, c.ocClient, ouID, projName)
 		if err != nil && !errors.Is(err, gwerr.ErrProjectNotFound) {
 			log.Error("ListMCPProxies: failed to resolve project", "ouID", ouID, "project", projName, "error", err)
@@ -163,7 +188,7 @@ func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Reque
 
 	log.Info("ListMCPProxies: starting", "ouID", ouID, "limit", limit, "offset", offset)
 
-	resp, err := c.mcpProxyService.List(ctx, ouID, projectUUID, limit, offset)
+	resp, err := c.mcpProxyService.List(ctx, ouID, projectUUID, allProjects, limit, offset)
 	if err != nil {
 		log.Error("ListMCPProxies: failed", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list MCP proxies")
@@ -277,6 +302,10 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the MCP proxy in the path")
 		return
 	}
+	if project := modkit.ProjectOf(doc.Metadata.Annotations); project != "" {
+		modkit.AuditProject(ctx, project)
+		modkit.EventProject(ctx, project)
+	}
 
 	resp, err := c.mcpProxyService.Update(ctx, ouID, proxyID, req)
 	if err != nil {
@@ -338,6 +367,10 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
 			log.Warn("DeleteMCPProxy: MCP proxy has mappings", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxyHasMappings.Error())
+		case errors.Is(err, gwerr.ErrMCPProxyServerOwned):
+			log.Warn("DeleteMCPProxy: MCP proxy belongs to an MCP server", "ouID", ouID, "proxyID", proxyID)
+			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrMCPProxyServerOwned.Error(), err.Error(),
+				gwerr.ErrCodeMCPServerOwned)
 		case errors.Is(err, gwerr.ErrMCPProxySourceAgentExists):
 			log.Warn("DeleteMCPProxy: MCP proxy exposes an existing agent", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxySourceAgentExists.Error())
@@ -382,6 +415,9 @@ func writeMCPProxyUpdateError(w http.ResponseWriter, log *slog.Logger, ouID, pro
 		log.Warn("UpdateMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
 			err.Error(), gwerr.ErrCodeProjectOwned)
+	case errors.Is(err, gwerr.ErrMCPProbeBusy):
+		log.Warn("UpdateMCPProxy: too many MCP server reads", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusTooManyRequests, gwerr.ErrMCPProbeBusy.Error())
 	case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
 		log.Error("UpdateMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)

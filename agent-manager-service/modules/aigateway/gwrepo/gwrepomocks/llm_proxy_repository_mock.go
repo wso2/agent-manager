@@ -45,6 +45,9 @@ import (
 //			ExistsFunc: func(proxyID string, ouID string) (bool, error) {
 //				panic("mock out the Exists method")
 //			},
+//			ForgetProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
+//				panic("mock out the ForgetProviders method")
+//			},
 //			GetByIDFunc: func(proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
 //				panic("mock out the GetByID method")
 //			},
@@ -68,6 +71,9 @@ import (
 //			},
 //			ListByProviderFunc: func(ouID string, providerUUID string, limit int, offset int) ([]*gwmodels.LLMProxy, error) {
 //				panic("mock out the ListByProvider method")
+//			},
+//			MarkDroppedProvidersFunc: func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
+//				panic("mock out the MarkDroppedProviders method")
 //			},
 //			UpdateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
@@ -112,6 +118,9 @@ type LLMProxyRepositoryMock struct {
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(proxyID string, ouID string) (bool, error)
 
+	// ForgetProvidersFunc mocks the ForgetProviders method.
+	ForgetProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error
+
 	// GetByIDFunc mocks the GetByID method.
 	GetByIDFunc func(proxyID string, ouID string) (*gwmodels.LLMProxy, error)
 
@@ -135,6 +144,9 @@ type LLMProxyRepositoryMock struct {
 
 	// ListByProviderFunc mocks the ListByProvider method.
 	ListByProviderFunc func(ouID string, providerUUID string, limit int, offset int) ([]*gwmodels.LLMProxy, error)
+
+	// MarkDroppedProvidersFunc mocks the MarkDroppedProviders method.
+	MarkDroppedProvidersFunc func(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error)
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, ouID string) error
@@ -236,6 +248,17 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// ForgetProviders holds details about calls to the ForgetProviders method.
+		ForgetProviders []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+			// ProviderUUIDs is the providerUUIDs argument value.
+			ProviderUUIDs []uuid.UUID
+		}
 		// GetByID holds details about calls to the GetByID method.
 		GetByID []struct {
 			// ProxyID is the proxyID argument value.
@@ -312,6 +335,15 @@ type LLMProxyRepositoryMock struct {
 			// Offset is the offset argument value.
 			Offset int
 		}
+		// MarkDroppedProviders holds details about calls to the MarkDroppedProviders method.
+		MarkDroppedProviders []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProxyUUID is the proxyUUID argument value.
+			ProxyUUID uuid.UUID
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -355,6 +387,7 @@ type LLMProxyRepositoryMock struct {
 	lockDeleteInProject       sync.RWMutex
 	lockDeleteInProjectTx     sync.RWMutex
 	lockExists                sync.RWMutex
+	lockForgetProviders       sync.RWMutex
 	lockGetByID               sync.RWMutex
 	lockGetByIDAndProject     sync.RWMutex
 	lockGetByIDCtx            sync.RWMutex
@@ -363,6 +396,7 @@ type LLMProxyRepositoryMock struct {
 	lockList                  sync.RWMutex
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
+	lockMarkDroppedProviders  sync.RWMutex
 	lockUpdate                sync.RWMutex
 	lockUpdateDescription     sync.RWMutex
 	lockUpdateInTx            sync.RWMutex
@@ -744,6 +778,50 @@ func (mock *LLMProxyRepositoryMock) ExistsCalls() []struct {
 	return calls
 }
 
+// ForgetProviders calls ForgetProvidersFunc.
+func (mock *LLMProxyRepositoryMock) ForgetProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID, providerUUIDs []uuid.UUID) error {
+	if mock.ForgetProvidersFunc == nil {
+		panic("LLMProxyRepositoryMock.ForgetProvidersFunc: method is nil but LLMProxyRepository.ForgetProviders was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		OuID          string
+		ProxyUUID     uuid.UUID
+		ProviderUUIDs []uuid.UUID
+	}{
+		Ctx:           ctx,
+		OuID:          ouID,
+		ProxyUUID:     proxyUUID,
+		ProviderUUIDs: providerUUIDs,
+	}
+	mock.lockForgetProviders.Lock()
+	mock.calls.ForgetProviders = append(mock.calls.ForgetProviders, callInfo)
+	mock.lockForgetProviders.Unlock()
+	return mock.ForgetProvidersFunc(ctx, ouID, proxyUUID, providerUUIDs)
+}
+
+// ForgetProvidersCalls gets all the calls that were made to ForgetProviders.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.ForgetProvidersCalls())
+func (mock *LLMProxyRepositoryMock) ForgetProvidersCalls() []struct {
+	Ctx           context.Context
+	OuID          string
+	ProxyUUID     uuid.UUID
+	ProviderUUIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx           context.Context
+		OuID          string
+		ProxyUUID     uuid.UUID
+		ProviderUUIDs []uuid.UUID
+	}
+	mock.lockForgetProviders.RLock()
+	calls = mock.calls.ForgetProviders
+	mock.lockForgetProviders.RUnlock()
+	return calls
+}
+
 // GetByID calls GetByIDFunc.
 func (mock *LLMProxyRepositoryMock) GetByID(proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
 	if mock.GetByIDFunc == nil {
@@ -1069,6 +1147,46 @@ func (mock *LLMProxyRepositoryMock) ListByProviderCalls() []struct {
 	mock.lockListByProvider.RLock()
 	calls = mock.calls.ListByProvider
 	mock.lockListByProvider.RUnlock()
+	return calls
+}
+
+// MarkDroppedProviders calls MarkDroppedProvidersFunc.
+func (mock *LLMProxyRepositoryMock) MarkDroppedProviders(ctx context.Context, ouID string, proxyUUID uuid.UUID) ([]gwmodels.LLMProxyProvider, error) {
+	if mock.MarkDroppedProvidersFunc == nil {
+		panic("LLMProxyRepositoryMock.MarkDroppedProvidersFunc: method is nil but LLMProxyRepository.MarkDroppedProviders was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OuID      string
+		ProxyUUID uuid.UUID
+	}{
+		Ctx:       ctx,
+		OuID:      ouID,
+		ProxyUUID: proxyUUID,
+	}
+	mock.lockMarkDroppedProviders.Lock()
+	mock.calls.MarkDroppedProviders = append(mock.calls.MarkDroppedProviders, callInfo)
+	mock.lockMarkDroppedProviders.Unlock()
+	return mock.MarkDroppedProvidersFunc(ctx, ouID, proxyUUID)
+}
+
+// MarkDroppedProvidersCalls gets all the calls that were made to MarkDroppedProviders.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.MarkDroppedProvidersCalls())
+func (mock *LLMProxyRepositoryMock) MarkDroppedProvidersCalls() []struct {
+	Ctx       context.Context
+	OuID      string
+	ProxyUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OuID      string
+		ProxyUUID uuid.UUID
+	}
+	mock.lockMarkDroppedProviders.RLock()
+	calls = mock.calls.MarkDroppedProviders
+	mock.lockMarkDroppedProviders.RUnlock()
 	return calls
 }
 

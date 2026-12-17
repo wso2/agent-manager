@@ -18,10 +18,11 @@ org the caller authenticated against.
 
 ## Quick start with Claude Code
 
-1. **Make sure Agent Manager is running** — `make dev-up` brings up the
-   service on `http://localhost:9000`. The steps below are for
-   `auth.mode: idp`, where MCP sign-in goes through ThunderID; for file
-   mode, see [File-based sign-in](#file-based-sign-in).
+1. **Make sure Agent Manager is running** — `make dev-up THUNDER=1` brings
+   up the service on `http://localhost:9000` with the development
+   ThunderID. The steps below are for `auth.mode: idp`, where MCP sign-in
+   goes through ThunderID; for file mode, the stack's default, see
+   [File-based sign-in](#file-based-sign-in).
 
 2. **Register the MCP server** in Claude Code:
 
@@ -117,7 +118,7 @@ The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `
 
 ### docker-compose (local dev)
 
-The relevant env vars on `amp-api` are already set in `deployments/compose/docker-compose.yml`:
+With the ThunderID overlay (`make up THUNDER=1`, `.github/compose/thunder.yml`) and `auth.mode: idp`, `amp-api` resolves these settings to:
 
 ```yaml
 - SERVER_PUBLIC_URL=http://localhost:9000

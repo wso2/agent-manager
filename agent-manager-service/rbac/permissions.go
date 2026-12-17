@@ -142,7 +142,7 @@ const (
 	CatalogItemRead Permission = "catalog_item:read"
 )
 
-// Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.
+// Subscription plan permissions. subscription_plan:delete deletes a plan nothing uses, and deprecates one.
 const (
 	SubscriptionPlanCreate Permission = "subscription_plan:create"
 	SubscriptionPlanRead   Permission = "subscription_plan:read"

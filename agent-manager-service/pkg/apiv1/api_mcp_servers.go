@@ -40,7 +40,7 @@ func (r ApiCreateMCPServerRequest) Execute() (*McpServerDocument, *http.Response
 /*
 CreateMCPServer Register an MCP server
 
-Register an MCP server; metadata.name is its handle. The credential (spec.upstream.auth.value) is stored as a secret and never returned. The tools, prompts and resources are what fetch-server-info discovered, as the caller chose to keep them.
+Register an MCP server; metadata.name is its handle, unique in the organization across projects. The project-id annotation makes it a project server; an unknown project is refused with 404 PROJECT_NOT_FOUND. The credential (spec.upstream.auth.value) is stored as a secret and never returned. The tools, prompts and resources are what fetch-server-info discovered, as the caller chose to keep them.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateMCPServerRequest
@@ -189,7 +189,7 @@ func (r ApiDeleteMCPServerRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPServer Delete an MCP server
 
-Delete an MCP server and its credential. A module that still uses the server refuses the delete with a 409 naming what uses it, whether the module is on or off.
+Delete an MCP server and its credential, and with it the MCP proxy that fronts it. A module that still uses the server refuses the delete with a 409 naming what uses it, whether the module is on or off; an agent that uses the server's proxy is such a use.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param mcpServerId MCP server handle
@@ -771,10 +771,24 @@ func (a *MCPServersAPIService) GetMCPServerExecute(r ApiGetMCPServerRequest) (*M
 }
 
 type ApiListMCPServersRequest struct {
-	ctx        context.Context
-	ApiService *MCPServersAPIService
-	limit      *int32
-	offset     *int32
+	ctx         context.Context
+	ApiService  *MCPServersAPIService
+	project     *string
+	allProjects *bool
+	limit       *int32
+	offset      *int32
+}
+
+// Also include this project&#39;s servers. Without it, and without allProjects, only org-level servers are returned. Unknown project returns 404 PROJECT_NOT_FOUND.
+func (r ApiListMCPServersRequest) Project(project string) ApiListMCPServersRequest {
+	r.project = &project
+	return r
+}
+
+// Return the org-level servers and those of every project. Sending it with project is refused with 400.
+func (r ApiListMCPServersRequest) AllProjects(allProjects bool) ApiListMCPServersRequest {
+	r.allProjects = &allProjects
+	return r
 }
 
 // Maximum number of results to return
@@ -796,7 +810,7 @@ func (r ApiListMCPServersRequest) Execute() (*MCPServerListResponse, *http.Respo
 /*
 ListMCPServers List all MCP servers
 
-Retrieve a paginated list of the organization's MCP servers, oldest first. Credentials are redacted.
+Retrieve a paginated list of MCP servers, oldest first. Credentials are redacted. Each project server carries its project-id annotation.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListMCPServersRequest
@@ -830,6 +844,12 @@ func (a *MCPServersAPIService) ListMCPServersExecute(r ApiListMCPServersRequest)
 	localVarQueryParams := url.Values{}
 	localVarFormParams := url.Values{}
 
+	if r.project != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	}
+	if r.allProjects != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "allProjects", r.allProjects, "")
+	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
 	}
@@ -897,6 +917,17 @@ func (a *MCPServersAPIService) ListMCPServersExecute(r ApiListMCPServersRequest)
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -941,7 +972,7 @@ func (r ApiUpdateMCPServerRequest) Execute() (*McpServerDocument, *http.Response
 /*
 UpdateMCPServer Update an MCP server
 
-Replace an MCP server's spec; its handle cannot change. The credential is kept when the document leaves auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the auth block. Modules that use the server are told of the change.
+Replace an MCP server's spec; its handle and its project annotation cannot change (400). The credential is kept when the document leaves auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the auth block. Modules that use the server are told of the change.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param mcpServerId MCP server handle

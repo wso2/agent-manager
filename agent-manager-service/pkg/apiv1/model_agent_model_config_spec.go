@@ -21,8 +21,9 @@ var _ MappedNullable = &AgentModelConfigSpec{}
 type AgentModelConfigSpec struct {
 	// Description of the configuration.
 	Description *string `json:"description,omitempty"`
-	// Handle of the LLM provider this configuration binds to.
+	// Handle of the LLM provider this configuration binds to. With routing, this is the primary provider: the agent calls it through its API, and it must be OpenAI-compatible.
 	ProviderName  string                    `json:"providerName"`
+	Routing       *LLMRoutingConfig         `json:"routing,omitempty"`
 	Configuration *EnvProviderConfiguration `json:"configuration,omitempty"`
 	// Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
@@ -100,6 +101,38 @@ func (o *AgentModelConfigSpec) GetProviderNameOk() (*string, bool) {
 // SetProviderName sets field value
 func (o *AgentModelConfigSpec) SetProviderName(v string) {
 	o.ProviderName = v
+}
+
+// GetRouting returns the Routing field value if set, zero value otherwise.
+func (o *AgentModelConfigSpec) GetRouting() LLMRoutingConfig {
+	if o == nil || IsNil(o.Routing) {
+		var ret LLMRoutingConfig
+		return ret
+	}
+	return *o.Routing
+}
+
+// GetRoutingOk returns a tuple with the Routing field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentModelConfigSpec) GetRoutingOk() (*LLMRoutingConfig, bool) {
+	if o == nil || IsNil(o.Routing) {
+		return nil, false
+	}
+	return o.Routing, true
+}
+
+// HasRouting returns a boolean if a field has been set.
+func (o *AgentModelConfigSpec) HasRouting() bool {
+	if o != nil && !IsNil(o.Routing) {
+		return true
+	}
+
+	return false
+}
+
+// SetRouting gets a reference to the given LLMRoutingConfig and assigns it to the Routing field.
+func (o *AgentModelConfigSpec) SetRouting(v LLMRoutingConfig) {
+	o.Routing = &v
 }
 
 // GetConfiguration returns the Configuration field value if set, zero value otherwise.
@@ -180,6 +213,9 @@ func (o AgentModelConfigSpec) ToMap() (map[string]interface{}, error) {
 		toSerialize["description"] = o.Description
 	}
 	toSerialize["providerName"] = o.ProviderName
+	if !IsNil(o.Routing) {
+		toSerialize["routing"] = o.Routing
+	}
 	if !IsNil(o.Configuration) {
 		toSerialize["configuration"] = o.Configuration
 	}

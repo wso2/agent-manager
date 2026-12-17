@@ -142,6 +142,7 @@ CREATE TABLE mcp_servers (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     handle VARCHAR(255) NOT NULL,
+    project_id UUID,
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1024),
     url VARCHAR(2048) NOT NULL,
@@ -157,8 +158,10 @@ CREATE TABLE mcp_servers (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
-    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT fk_mcp_servers_org_id_project_id FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id)
 );
+CREATE INDEX idx_mcp_servers_org_id_project_id ON mcp_servers (org_id, project_id);
 
 CREATE TABLE subscription_plans (
     id UUID NOT NULL,

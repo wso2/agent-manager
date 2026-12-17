@@ -44,14 +44,32 @@ func TestReadMissingPath(t *testing.T) {
 func TestReadScopeWithoutProxy(t *testing.T) {
 	dir := t.TempDir()
 	writeDoc(t, filepath.Join(dir, "scope.yaml"), docYAML(KindMcpProxyScope, "read"))
-	wantErr(t, dir, "McpProxyScope", "read", "no McpProxy")
+	wantErr(t, dir, "McpProxyScope", "read", "no MCP proxy")
+}
+
+// An McpServer's spec.mcpProxy is the proxy of its directory, so the scopes
+// beside it belong to the proxy named after the server.
+func TestReadScopeBesideServerProxy(t *testing.T) {
+	dir := t.TempDir()
+	writeDoc(t, filepath.Join(dir, "server.yaml"), docYAML(KindMcpServer, "github")+"spec:\n  mcpProxy: {}\n")
+	writeDoc(t, filepath.Join(dir, "scope.yaml"), docYAML(KindMcpProxyScope, "read"))
+	for _, d := range mustRead(t, dir) {
+		if d.Kind == KindMcpProxyScope && d.Owner != "github" {
+			t.Errorf("owner = %q", d.Owner)
+		}
+	}
+	// A server without spec.mcpProxy writes no proxy for the scope.
+	plain := t.TempDir()
+	writeDoc(t, filepath.Join(plain, "server.yaml"), docYAML(KindMcpServer, "github"))
+	writeDoc(t, filepath.Join(plain, "scope.yaml"), docYAML(KindMcpProxyScope, "read"))
+	wantErr(t, plain, "no MCP proxy")
 }
 
 func TestReadTwoProxiesInOneDirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeDoc(t, filepath.Join(dir, "a.yaml"), docYAML(KindMcpProxy, "one"))
 	writeDoc(t, filepath.Join(dir, "b.yaml"), docYAML(KindMcpProxy, "two"))
-	wantErr(t, dir, "more than one McpProxy", "one", "two")
+	wantErr(t, dir, "more than one MCP proxy", "one", "two")
 }
 
 func TestReadSameProxyTwiceIsFine(t *testing.T) {

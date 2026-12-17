@@ -81,6 +81,48 @@ describe("agentConfigDocumentFromUpdateRequest", () => {
   });
 });
 
+const routing = {
+  strategy: "weighted" as const,
+  targets: [
+    { providerName: "openai", model: "gpt-4o", weight: 2 },
+    { providerName: "anthropic", model: "claude-sonnet-4-5", weight: 1 },
+  ],
+};
+
+describe("multi-provider routing", () => {
+  it("sends a model config's routing on create", () => {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", "bot", {
+      name: "chat", type: "llm", envMappings: { default: { providerName: "openai", configuration: {}, routing } },
+    });
+    expect(doc.spec.routing).toEqual(routing);
+  });
+
+  it("never sends routing for an MCP config", () => {
+    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", "bot", {
+      name: "tools", type: "mcp", envMappings: { default: { proxyName: "gh", configuration: {}, routing } },
+    });
+    expect(doc.spec).not.toHaveProperty("routing");
+  });
+
+  it("keeps the current routing when an update leaves it out, and removes it on null", () => {
+    const current = { ...modelDoc, spec: { ...modelDoc.spec, routing } };
+    const kept = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
+      envMappings: { default: { providerName: "openai", configuration: { policies } } },
+    }, current);
+    expect(kept.spec.routing).toEqual(routing);
+
+    const removed = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
+      envMappings: { default: { providerName: "openai", configuration: {}, routing: null } },
+    }, current);
+    expect(removed.spec).not.toHaveProperty("routing");
+  });
+
+  it("reads the routing back into the page shape", () => {
+    const config = agentConfigFromDocument({ ...modelDoc, spec: { ...modelDoc.spec, routing } }, "bot");
+    expect(config.envMappings.default.configuration?.routing).toEqual(routing);
+  });
+});
+
 describe("agentConfigFromDocument", () => {
   it("maps the document to the default environment", () => {
     const c = agentConfigFromDocument(modelDoc, "bot");

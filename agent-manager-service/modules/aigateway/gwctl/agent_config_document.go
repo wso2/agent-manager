@@ -71,6 +71,7 @@ type agentConfigDocumentBody struct {
 		ProviderName         string                             `json:"providerName"`
 		ProxyName            string                             `json:"proxyName"`
 		Configuration        *apiv1.EnvProviderConfiguration    `json:"configuration"`
+		Routing              *apiv1.LLMRoutingConfig            `json:"routing"`
 		EnvironmentVariables *[]apiv1.EnvironmentVariableConfig `json:"environmentVariables"`
 	} `json:"spec"`
 }
@@ -104,7 +105,52 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent st
 	if strings.TrimSpace(target) == "" {
 		return doc, "", fmt.Errorf("%w: spec.%s is required", gwconv.ErrDocument, k.targetKey)
 	}
+	if doc.Spec.Routing != nil && k.typ == gwmodels.AgentConfigTypeMCP {
+		return doc, "", fmt.Errorf("%w: spec.routing applies to model configurations only", gwconv.ErrDocument)
+	}
 	return doc, target, nil
+}
+
+// routingOf turns a spec routing into the request form; nil when the spec has none.
+func routingOf(r *apiv1.LLMRoutingConfig) *gwmodels.LLMRoutingConfig {
+	if r == nil {
+		return nil
+	}
+	out := &gwmodels.LLMRoutingConfig{Strategy: r.Strategy}
+	if r.SuspendDuration != nil {
+		d := int(*r.SuspendDuration)
+		out.SuspendDuration = &d
+	}
+	for _, t := range r.Targets {
+		target := gwmodels.LLMRoutingTarget{ProviderName: t.ProviderName, Model: t.Model}
+		if t.Weight != nil {
+			w := int(*t.Weight)
+			target.Weight = &w
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	return out
+}
+
+// routingSpec renders a stored routing in the spec form; nil when there is none.
+func routingSpec(r *gwmodels.LLMRoutingConfig) *apiv1.LLMRoutingConfig {
+	if r == nil {
+		return nil
+	}
+	out := &apiv1.LLMRoutingConfig{Strategy: r.Strategy, Targets: []apiv1.LLMRoutingTarget{}}
+	if r.SuspendDuration != nil {
+		d := int32(*r.SuspendDuration) //nolint:gosec // validated to fit when stored
+		out.SuspendDuration = &d
+	}
+	for _, t := range r.Targets {
+		target := apiv1.LLMRoutingTarget{ProviderName: t.ProviderName, Model: t.Model}
+		if t.Weight != nil {
+			w := int32(*t.Weight) //nolint:gosec // validated to fit when stored
+			target.Weight = &w
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	return out
 }
 
 // envConfigOf turns a spec configuration into the stored per-environment form.
@@ -137,7 +183,11 @@ func agentConfigCreateFromDocument(body []byte, k agentConfigKind, project, agen
 		Description: getString(doc.Spec.Description),
 		Type:        k.typ,
 		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			gwmodels.DefaultEnvironmentName: {ProviderName: target, Configuration: envConfigOf(doc.Spec.Configuration)},
+			gwmodels.DefaultEnvironmentName: {
+				ProviderName:  target,
+				Configuration: envConfigOf(doc.Spec.Configuration),
+				Routing:       routingOf(doc.Spec.Routing),
+			},
 		},
 	}
 	if doc.Spec.EnvironmentVariables != nil {
@@ -162,7 +212,8 @@ func agentConfigUpdateFromDocument(body []byte, k agentConfigKind, project, agen
 		Name:        doc.Metadata.Name,
 		Description: stored.Description,
 		EnvMappings: map[string]gwmodels.EnvModelConfigRequest{
-			gwmodels.DefaultEnvironmentName: {ProviderName: target, Configuration: cfg},
+			// A document replaces the routing: one without spec.routing sends every request to the primary.
+			gwmodels.DefaultEnvironmentName: {ProviderName: target, Configuration: cfg, Routing: routingOf(doc.Spec.Routing)},
 		},
 	}
 	if doc.Spec.Description != nil {
@@ -247,11 +298,20 @@ func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) apiv1.AgentM
 		Spec: apiv1.AgentModelConfigSpec{
 			Description:          getStringPtr(m.Description),
 			ProviderName:         target,
+			Routing:              routingSpecOf(m),
 			Configuration:        cfg,
 			EnvironmentVariables: envVarsSpec(m.EnvironmentVariables),
 		},
 		Status: status,
 	}
+}
+
+// routingSpecOf is the routing of a stored LLM binding's default-environment proxy, if it has one.
+func routingSpecOf(m *gwmodels.AgentModelConfigResponse) *apiv1.LLMRoutingConfig {
+	if proxy := defaultEnvProxy(m); proxy != nil {
+		return routingSpec(proxy.Routing)
+	}
+	return nil
 }
 
 // agentMcpConfigDocument renders a stored MCP binding as a document.

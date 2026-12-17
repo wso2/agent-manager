@@ -307,6 +307,29 @@ describe("useApiMutation success", () => {
     expect(onSuccess.mock.calls[0].slice(0, 2)).toEqual(["ok", { name: "n1" }]);
   });
 
+  it("settles only once a promise the caller's onSuccess returns has settled", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const hook = await mutation({ mutationFn: async () => "ok", onSuccess: () => pending });
+    let settled = false;
+    let done!: Promise<unknown>;
+    await act(async () => {
+      done = hook.result.current.mutateAsync({ name: "n1" }).then(() => {
+        settled = true;
+      });
+      // Let the mutation run and reach its onSuccess.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(settled).toBe(false);
+    await act(async () => {
+      release();
+      await done;
+    });
+    expect(settled).toBe(true);
+  });
+
   it("title-cases a multi-word target", async () => {
     const hook = await mutation({
       action: { verb: "rerun", target: "agent identity-provisioning" },

@@ -418,7 +418,8 @@ func TestSubscriptionPlansModule(t *testing.T) {
 
 	t.Run("core: served with the AI Hub off, and on", func(t *testing.T) {
 		w = deactivatePlans(t, w)
-		w = installPlans(t, w)
+		// With the gateway too: a plan is deleted only when its MCP proxy offers can be counted.
+		w = installPlans(t, w, planGatewayModuleName)
 	})
 
 	t.Run("needs the plan permissions", func(t *testing.T) {
@@ -486,7 +487,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		p := decodeAs[planBody](t, body)
 		require.NotNil(t, p.ExpiryTime)
 		assert.Equal(t, 2030, p.ExpiryTime.Year())
-		code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/yaml-plan", nil)
+		code, _ = w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{"id": "yaml-plan"})
 		require.Equal(t, http.StatusOK, code, "deprecated")
 	})
 
@@ -671,13 +672,16 @@ func TestSubscriptionPlansModule(t *testing.T) {
 			assert.Equal(t, want, found.List[0].ID, query)
 		}
 		for _, id := range []string{"partner-gold", "equipe"} {
-			code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
-			require.Equal(t, http.StatusOK, code)
+			code, body = w.call(t, w.full, http.MethodDelete, plansPath+"/"+id, nil)
+			require.Equal(t, http.StatusNoContent, code)
+			assert.Empty(t, body, "a deletion answers with no body")
 		}
 	})
 
 	t.Run("deprecate keeps the plan, read only, and closes its handle", func(t *testing.T) {
-		code, body := w.call(t, w.full, http.MethodDelete, plansPath+"/legacy", nil)
+		code, body := w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{})
+		require.Equal(t, http.StatusBadRequest, code, "the plan's id is required: "+string(body))
+		code, body = w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{"id": "legacy"})
 		require.Equal(t, http.StatusOK, code, string(body))
 		p := decodeAs[planBody](t, body)
 		assert.True(t, p.Deprecated)
@@ -696,7 +700,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 			assert.Equal(t, http.StatusConflict, code, name)
 			assert.Equal(t, "SUBSCRIPTION_PLAN_DEPRECATED", decodeAs[errBody](t, body).Code, name)
 		}
-		code, body = w.call(t, w.full, http.MethodDelete, plansPath+"/legacy", nil)
+		code, body = w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{"id": "legacy"})
 		assert.Equal(t, http.StatusOK, code, "deprecating it again changes nothing: "+string(body))
 		assert.Equal(t, p.DeprecatedAt.Unix(), decodeAs[planBody](t, body).DeprecatedAt.Unix())
 		code, body = w.call(t, w.full, http.MethodPost, plansPath, planDoc("legacy", map[string]any{"displayName": "Legacy"}))
@@ -766,7 +770,8 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	// A module's webhooks, like its other internal routes, answer module_inactive while it is not active.
 	require.Equal(t, http.StatusUnauthorized, code, "a module that isn't active answers no delivery: "+refused)
 	assert.Contains(t, refused, "module_inactive")
-	w = installPlans(t, w)
+	// With the gateway too: a plan is deleted only when its MCP proxy offers can be counted.
+	w = installPlans(t, w, planGatewayModuleName)
 	usePortalSecret(t, w)
 	mcpPlan := map[string]any{
 		"handle": "mcp-gold", "display_name": "MCP Gold", "description": "From the MCP hub",
@@ -891,9 +896,6 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 
 		code, body = send(t, w.internal, delivery(t, w.org, "subscription_plan.deprecated", dep, now, now))
 		assert.Equal(t, http.StatusOK, code, "a plan already deprecated stays so: "+body)
-		// subscription_plan.deleted, from a portal that predates deprecation, deprecates too.
-		code, body = send(t, w.internal, delivery(t, w.org, "subscription_plan.deleted", dep, now, now))
-		assert.Equal(t, http.StatusOK, code, "a deleted event for a deprecated plan changes nothing: "+body)
 	})
 
 	// A deprecation dated between a plan's creation and a later change at the portal is out of date: the
@@ -925,15 +927,19 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 			_, got = w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
 			assert.Equal(t, "Late v3", decodeAs[planBody](t, got).DisplayName)
 
-			// A current deprecation still deprecates it.
+			// A current deprecation still deprecates it, and a current deletion deletes it.
 			code, body = send(t, w.internal, delivery(t, w.org, eventType, map[string]any{"handle": handle}, now.Add(4*time.Hour), now))
 			require.Equal(t, http.StatusOK, code, body)
-			_, got = w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
-			assert.True(t, decodeAs[planBody](t, got).Deprecated)
+			code, got = w.call(t, w.full, http.MethodGet, plansPath+"/"+handle, nil)
+			if eventType == "subscription_plan.deleted" {
+				assert.Equal(t, http.StatusNotFound, code, "a deleted plan nothing uses is gone: "+string(got))
+			} else {
+				assert.True(t, decodeAs[planBody](t, got).Deprecated)
+			}
 		})
 	}
 
-	t.Run("deleted, from a portal that predates deprecation, deprecates a current plan", func(t *testing.T) {
+	t.Run("deleted deletes a current plan nothing uses", func(t *testing.T) {
 		old := map[string]any{"handle": "mcp-legacy-del", "display_name": "Legacy delete"}
 		code, body := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", old, now, now))
 		require.Equal(t, http.StatusOK, code, body)
@@ -941,8 +947,7 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 			map[string]any{"handle": "mcp-legacy-del"}, now.Add(time.Minute), now))
 		require.Equal(t, http.StatusOK, code, body)
 		code, got := w.call(t, w.full, http.MethodGet, plansPath+"/mcp-legacy-del", nil)
-		require.Equal(t, http.StatusOK, code, "a deleted plan is deprecated, not removed: "+string(got))
-		assert.True(t, decodeAs[planBody](t, got).Deprecated)
+		require.Equal(t, http.StatusNotFound, code, "the plan is deleted: "+string(got))
 	})
 
 	t.Run("a deprecated plan doesn't change, and a plan made again with its handle is refused", func(t *testing.T) {
@@ -1218,6 +1223,9 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 
 	t.Run("a deprecated plan keeps its subscriptions, and gateways still get it, but it takes no new ones", func(t *testing.T) {
 		code, resp := w.call(t, w.full, http.MethodDelete, plansPath+"/"+silver, nil)
+		require.Equal(t, http.StatusConflict, code, "a subscribed plan can't be deleted: "+string(resp))
+		assert.Equal(t, "SUBSCRIPTION_PLAN_IN_USE", decodeAs[errBody](t, resp).Code)
+		code, resp = w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{"id": silver})
 		require.Equal(t, http.StatusOK, code, "a subscribed plan can be deprecated: "+string(resp))
 
 		code, body := send(t, w.internal, subscriptionDelivery(t, w.org, "subscription.updated", map[string]any{"status": "ACTIVE"}, "", now.Add(5*time.Second)))
@@ -1385,6 +1393,8 @@ func TestPlanOfferedByMCPProxies(t *testing.T) {
 
 	t.Run("an offered plan can be deprecated, and is then read only", func(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodDelete, plansPath+"/"+handle, nil)
+		require.Equal(t, http.StatusConflict, code, "an offered plan can't be deleted: "+string(body))
+		code, body = w.call(t, w.full, http.MethodPost, plansPath+"/deprecate", map[string]any{"id": handle})
 		require.Equal(t, http.StatusOK, code, string(body))
 		p := usageOf(t)
 		assert.True(t, p.Deprecated)

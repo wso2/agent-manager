@@ -329,7 +329,7 @@ card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans
      "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
      [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
       ("condition_type", "request, tool-call or token count | custom")],
-     rel="Deprecated, never deleted.")
+     rel="Deprecated, or deleted if unused.")
 cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area
@@ -372,9 +372,10 @@ card("prov", "gateway", 975, TY, PW, "LLM provider gateway config", "llm_provide
      "How gateways serve a core LLM provider: its settings and placement. A deployment adds the provider's upstream when a gateway pulls it.",
      [("provider_id", "the core provider's id"), ("context, vhost", ""), ("policies, security", "JSON")],
      rel="A teardown holds a deleted provider until its gateways drop it.")
-card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies",
+card("lproxy", "gateway", 1255, TY, TW, "LLM proxy", "llm_proxies, llm_proxy_providers",
      "A project's governed route to a provider. What agents call.",
      [("project_id", "owning project"), ("provider_id", "core LLM provider"), ("configuration", "policies")],
+     rel="llm_proxy_providers lists the extra providers a multi-provider proxy routes to.",
      chips=["secret"])
 card("mproxy", "gateway", 1500, TY, TW, "MCP proxy", "mcp_proxies",
      "Gateway front for a core MCP server, which gives it its upstream and tools.",
@@ -513,8 +514,8 @@ for key, t, tb, p in deferred:
     card(key, "deferred", dx, 0, DW, t, tb, p, deferred=True)
     dx += DW + 24
 outside = [
-    ("o_thunder", "Thunder", "own database",
-     "Issues agent identities. Ours stores only the IDs it returns. One Thunder per install, set in config."),
+    ("o_thunder", "Identity provider", "its own database",
+     "Agent identities come from an identity provider an organization registers; ours stores only their IDs and claims. The stack runs none."),
     ("o_obs", "Traces", "observability module's trace store",
      "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",

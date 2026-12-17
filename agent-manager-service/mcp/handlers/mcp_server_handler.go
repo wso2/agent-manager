@@ -20,6 +20,7 @@ import (
 	"context"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 )
 
@@ -31,8 +32,10 @@ func NewMCPServerHandler(servers services.MCPServerService) *MCPServerHandler {
 	return &MCPServerHandler{servers: servers}
 }
 
+// ListMCPServers lists every MCP server of the organization, its own and every project's: the tool takes no
+// project, and a server it can't list it can't name.
 func (h *MCPServerHandler) ListMCPServers(ctx context.Context, ouID string, limit, offset int32) ([]*models.MCPServerResponse, int32, error) {
-	return h.servers.List(ctx, ouID, limit, offset)
+	return h.servers.List(ctx, ouID, repositories.MCPServerListFilter{AllProjects: true}, limit, offset)
 }
 
 func (h *MCPServerHandler) GetMCPServer(ctx context.Context, ouID, handle string) (*models.MCPServerResponse, error) {

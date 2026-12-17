@@ -1,0 +1,132 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied. See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# ThunderID overlay for deployments/compose: adds ThunderID to the stack, for
+# signing in through it (AUTH_MODE=idp) in CI and development. Test
+# infrastructure, not part of the product or its release bundle. From
+# deployments/compose:
+#
+#   docker compose -f docker-compose.yml -f ../../.github/compose/thunder.yml up -d --wait
+#
+# (`make up THUNDER=1` from the repository root). amp-core doesn't run with it.
+# Relative paths below resolve against deployments/compose, the project
+# directory.
+#
+# amp-init also writes Agent Manager's ThunderID bootstrap resources (its
+# clients, users, roles and resource servers), thunder-setup applies them with
+# ThunderID's own, and amp-api starts once ThunderID is up.
+#
+# ThunderID's settings, in deployments/compose/.env; thunder/entrypoint.sh
+# (beside this file) renders its
+# configuration from them:
+# - THUNDER_IMAGE (default ghcr.io/thunder-id/thunderid:1.0.2).
+# - THUNDER_PORT (8080), inside and outside Docker, and THUNDER_HOST
+#   (thunder.amp.localhost), the name browsers reach it by.
+# - THUNDER_PUBLIC_URL (http://THUNDER_HOST:THUNDER_PORT), the issuer of its
+#   tokens: amp-api, ThunderID and the bundled gateway (which trusts agent
+#   identities from it) all use this one value. Behind a proxy, the proxied
+#   URL.
+# - CONSOLE_ORIGINS, the origins browsers may call it from (as for traces).
+
+x-thunder: &thunder
+  image: ${THUNDER_IMAGE:-ghcr.io/thunder-id/thunderid:1.0.2}
+  environment: &thunder-env
+    THUNDER_PORT: ${THUNDER_PORT:-8080}
+    THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+  entrypoint: ["/bin/sh", "/amp/thunder/entrypoint.sh"]
+  networks: [amp]
+
+services:
+  amp-init:
+    command: ["init", "thunder", "/out/thunder", "ai-gateway", "/out/gateway", "fileauth", "/out/fileauth"]
+    environment:
+      # The admin password, for thunder-setup.
+      AMP_SHARED_SECRETS_DIR: /out/shared-secrets
+      # The console amp-api serves (server.public_url) may always sign in; the
+      # dev console (`make console`, Vite on CONSOLE_PORT) may too.
+      CONSOLE_REDIRECT_URIS: http://localhost:${CONSOLE_PORT:-3000}/login
+    volumes:
+      - amp-shared-secrets:/out/shared-secrets
+      - thunder-config:/out/thunder
+
+  thunder-setup:
+    <<: *thunder
+    # Reads amp-init's bootstrap resources, which only root may, then runs
+    # ThunderID's setup as ThunderID's user.
+    user: "0:0"
+    command: ["--setup"]
+    environment:
+      <<: *thunder-env
+      # The console amp-api serves (server.public_url) and the dev console.
+      THUNDER_CORS_ORIGINS: ${CONSOLE_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      THUNDER_ADMIN_USERNAME: admin
+      # Agent Manager's admin password, not one of ThunderID's own: the same
+      # account signs in whichever mode is configured.
+      ADMIN_PASSWORD_FILE: /amp/secrets/admin-password
+    volumes:
+      - ../../.github/compose/thunder:/amp/thunder:ro
+      - thunder-config:/amp/thunder-config:ro
+      - amp-shared-secrets:/amp/secrets:ro
+      - thunder-db:/opt/thunderid/database
+      - thunder-certs:/opt/thunderid/config/certs
+      - thunder-secrets:/opt/thunderid/config/secrets
+    depends_on:
+      amp-init:
+        condition: service_completed_successfully
+
+  thunder:
+    <<: *thunder
+    ports:
+      - "${THUNDER_PORT:-8080}:${THUNDER_PORT:-8080}"
+    volumes:
+      - ../../.github/compose/thunder:/amp/thunder:ro
+      - thunder-db:/opt/thunderid/database
+      - thunder-certs:/opt/thunderid/config/certs:ro
+      - thunder-secrets:/opt/thunderid/config/secrets:ro
+    depends_on:
+      thunder-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost ${THUNDER_PORT:-8080}"]
+      interval: 3s
+      retries: 40
+    networks:
+      amp:
+        aliases: ["${THUNDER_HOST:-thunder.amp.localhost}"]
+    restart: unless-stopped
+
+  amp-api:
+    environment:
+      # What amp.yaml's thunder block reads (${env:STACK_...}).
+      STACK_THUNDER_PUBLIC_URL: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      STACK_THUNDER_DIAL: thunder:${THUNDER_PORT:-8080}
+    depends_on:
+      thunder:
+        condition: service_healthy
+
+  gateway-config:
+    environment:
+      # ThunderID, trusted for agent identities as ThunderKeyManager: its
+      # public URL, the token issuer, as thunder has it.
+      GATEWAY_THUNDER_ISSUER: ${THUNDER_PUBLIC_URL:-http://${THUNDER_HOST:-thunder.amp.localhost}:${THUNDER_PORT:-8080}}
+      GATEWAY_THUNDER_JWKS_URL: http://thunder:${THUNDER_PORT:-8080}/oauth2/jwks
+
+volumes:
+  amp-shared-secrets:
+  thunder-config:
+  thunder-db:
+  thunder-certs:
+  thunder-secrets:

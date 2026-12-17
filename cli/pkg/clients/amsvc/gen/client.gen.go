@@ -1218,8 +1218,13 @@ type ClientInterface interface {
 
 	CreateSubscriptionPlan(ctx context.Context, body CreateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DeprecateSubscriptionPlan request
-	DeprecateSubscriptionPlan(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// DeprecateSubscriptionPlanWithBody request with any body
+	DeprecateSubscriptionPlanWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	DeprecateSubscriptionPlan(ctx context.Context, body DeprecateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteSubscriptionPlan request
+	DeleteSubscriptionPlan(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSubscriptionPlan request
 	GetSubscriptionPlan(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -6156,8 +6161,32 @@ func (c *Client) CreateSubscriptionPlan(ctx context.Context, body CreateSubscrip
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeprecateSubscriptionPlan(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeprecateSubscriptionPlanRequest(c.Server, subscriptionPlanId)
+func (c *Client) DeprecateSubscriptionPlanWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateSubscriptionPlanRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeprecateSubscriptionPlan(ctx context.Context, body DeprecateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateSubscriptionPlanRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteSubscriptionPlan(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteSubscriptionPlanRequest(c.Server, subscriptionPlanId)
 	if err != nil {
 		return nil, err
 	}
@@ -17429,6 +17458,22 @@ func NewListMCPProxiesRequest(server string, params *ListMCPProxiesParams) (*htt
 
 		}
 
+		if params.AllProjects != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "allProjects", *params.AllProjects, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
 		if params.Limit != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int32"}); err != nil {
@@ -18156,6 +18201,38 @@ func NewListMCPServersRequest(server string, params *ListMCPServersParams) (*htt
 
 	if params != nil {
 		queryValues := queryURL.Query()
+
+		if params.Project != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", *params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.AllProjects != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "allProjects", *params.AllProjects, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
 
 		if params.Limit != nil {
 
@@ -22263,8 +22340,48 @@ func NewCreateSubscriptionPlanRequestWithBody(server string, contentType string,
 	return req, nil
 }
 
-// NewDeprecateSubscriptionPlanRequest generates requests for DeprecateSubscriptionPlan
-func NewDeprecateSubscriptionPlanRequest(server string, subscriptionPlanId string) (*http.Request, error) {
+// NewDeprecateSubscriptionPlanRequest calls the generic DeprecateSubscriptionPlan builder with application/json body
+func NewDeprecateSubscriptionPlanRequest(server string, body DeprecateSubscriptionPlanJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDeprecateSubscriptionPlanRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewDeprecateSubscriptionPlanRequestWithBody generates requests for DeprecateSubscriptionPlan with any type of body
+func NewDeprecateSubscriptionPlanRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/subscription-plans/deprecate")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteSubscriptionPlanRequest generates requests for DeleteSubscriptionPlan
+func NewDeleteSubscriptionPlanRequest(server string, subscriptionPlanId string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -23859,8 +23976,13 @@ type ClientWithResponsesInterface interface {
 
 	CreateSubscriptionPlanWithResponse(ctx context.Context, body CreateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateSubscriptionPlanResp, error)
 
-	// DeprecateSubscriptionPlanWithResponse request
-	DeprecateSubscriptionPlanWithResponse(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error)
+	// DeprecateSubscriptionPlanWithBodyWithResponse request with any body
+	DeprecateSubscriptionPlanWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error)
+
+	DeprecateSubscriptionPlanWithResponse(ctx context.Context, body DeprecateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error)
+
+	// DeleteSubscriptionPlanWithResponse request
+	DeleteSubscriptionPlanWithResponse(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*DeleteSubscriptionPlanResp, error)
 
 	// GetSubscriptionPlanWithResponse request
 	GetSubscriptionPlanWithResponse(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*GetSubscriptionPlanResp, error)
@@ -29505,6 +29627,7 @@ type CreateMCPProxyIssuerResp struct {
 	HTTPResponse *http.Response
 	JSON201      *McpProxyIssuerDocument
 	JSON400      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -29530,6 +29653,7 @@ func (r CreateMCPProxyIssuerResp) StatusCode() int {
 type DeleteMCPProxyIssuerResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -29581,6 +29705,7 @@ type UpdateMCPProxyIssuerResp struct {
 	HTTPResponse *http.Response
 	JSON200      *McpProxyIssuerDocument
 	JSON400      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -29736,6 +29861,7 @@ type ListMCPServersResp struct {
 	JSON200      *MCPServerListResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON404      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -30881,6 +31007,7 @@ type DeleteProjectResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
 }
 
@@ -31946,6 +32073,28 @@ func (r DeprecateSubscriptionPlanResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r DeprecateSubscriptionPlanResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteSubscriptionPlanResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSONDefault  *SubscriptionPlanError
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteSubscriptionPlanResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteSubscriptionPlanResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -35766,13 +35915,30 @@ func (c *ClientWithResponses) CreateSubscriptionPlanWithResponse(ctx context.Con
 	return ParseCreateSubscriptionPlanResp(rsp)
 }
 
-// DeprecateSubscriptionPlanWithResponse request returning *DeprecateSubscriptionPlanResp
-func (c *ClientWithResponses) DeprecateSubscriptionPlanWithResponse(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error) {
-	rsp, err := c.DeprecateSubscriptionPlan(ctx, subscriptionPlanId, reqEditors...)
+// DeprecateSubscriptionPlanWithBodyWithResponse request with arbitrary body returning *DeprecateSubscriptionPlanResp
+func (c *ClientWithResponses) DeprecateSubscriptionPlanWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error) {
+	rsp, err := c.DeprecateSubscriptionPlanWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseDeprecateSubscriptionPlanResp(rsp)
+}
+
+func (c *ClientWithResponses) DeprecateSubscriptionPlanWithResponse(ctx context.Context, body DeprecateSubscriptionPlanJSONRequestBody, reqEditors ...RequestEditorFn) (*DeprecateSubscriptionPlanResp, error) {
+	rsp, err := c.DeprecateSubscriptionPlan(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeprecateSubscriptionPlanResp(rsp)
+}
+
+// DeleteSubscriptionPlanWithResponse request returning *DeleteSubscriptionPlanResp
+func (c *ClientWithResponses) DeleteSubscriptionPlanWithResponse(ctx context.Context, subscriptionPlanId string, reqEditors ...RequestEditorFn) (*DeleteSubscriptionPlanResp, error) {
+	rsp, err := c.DeleteSubscriptionPlan(ctx, subscriptionPlanId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteSubscriptionPlanResp(rsp)
 }
 
 // GetSubscriptionPlanWithResponse request returning *GetSubscriptionPlanResp
@@ -47574,6 +47740,13 @@ func ParseCreateMCPProxyIssuerResp(rsp *http.Response) (*CreateMCPProxyIssuerRes
 		}
 		response.JSON400 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -47621,6 +47794,13 @@ func ParseDeleteMCPProxyIssuerResp(rsp *http.Response) (*DeleteMCPProxyIssuerRes
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -47721,6 +47901,13 @@ func ParseUpdateMCPProxyIssuerResp(rsp *http.Response) (*UpdateMCPProxyIssuerRes
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -48038,6 +48225,13 @@ func ParseListMCPServersResp(rsp *http.Response) (*ListMCPServersResp, error) {
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
@@ -50550,6 +50744,13 @@ func ParseDeleteProjectResp(rsp *http.Response) (*DeleteProjectResp, error) {
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -52419,6 +52620,32 @@ func ParseDeprecateSubscriptionPlanResp(rsp *http.Response) (*DeprecateSubscript
 			return nil, err
 		}
 		response.YAML200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteSubscriptionPlanResp parses an HTTP response from a DeleteSubscriptionPlanWithResponse call
+func ParseDeleteSubscriptionPlanResp(rsp *http.Response) (*DeleteSubscriptionPlanResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteSubscriptionPlanResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest SubscriptionPlanError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
 
 	}
 
