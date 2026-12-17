@@ -198,11 +198,11 @@ func (s *planService) DeleteFromSource(ctx context.Context, orgID, handle string
 			"orgId", orgID, "plan", handle)
 		return nil
 	}
-	usage, err := s.Usage(ctx, existing)
+	usage, err := s.usageForDelete(ctx, existing)
 	if err != nil {
 		return err
 	}
-	if !usage.InUse() {
+	if !usage.InUse() && usage.MCPProxies == 0 {
 		_, err = s.deleteUnused(ctx, orgID, handle, "", &at)
 		var inUse *subscriptionplan.InUseError
 		if err == nil || errors.Is(err, subscriptionplan.ErrNotFound) {

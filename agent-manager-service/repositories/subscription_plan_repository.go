@@ -553,11 +553,11 @@ func (s *planService) Delete(ctx context.Context, orgID, handle, actor string) (
 	if err != nil {
 		return nil, err
 	}
-	usage, err := s.Usage(ctx, existing)
+	usage, err := s.usageForDelete(ctx, existing)
 	if err != nil {
 		return nil, err
 	}
-	if usage.InUse() {
+	if usage.InUse() || usage.MCPProxies > 0 {
 		return nil, subscriptionplan.DeleteInUse(existing.Name)
 	}
 	deleted, err := s.deleteUnused(ctx, orgID, handle, actor, nil)
@@ -745,6 +745,27 @@ func (s *planService) Usage(ctx context.Context, p *models.SubscriptionPlan) (mo
 		s.log.Warn("could not count the MCP proxies offering a subscription plan", "orgId", orgID, "plan", handle,
 			"error", err)
 		return models.SubscriptionPlanUsage{Subscriptions: subs}, nil
+	}
+	return models.SubscriptionPlanUsage{MCPProxies: n, Subscriptions: subs}, nil
+}
+
+// usageForDelete counts what uses a plan, like Usage, but a count of the MCP proxies offering it that fails is an
+// error rather than none: a plan is deleted only when it is known that nothing offers it.
+func (s *planService) usageForDelete(ctx context.Context, p *models.SubscriptionPlan) (models.SubscriptionPlanUsage, error) {
+	subs, err := s.countSubscriptions(ctx, nil, p.OrgID, p.UUID)
+	if err != nil {
+		return models.SubscriptionPlanUsage{}, err
+	}
+	var count subplanv1.OfferCounter
+	if s.offers != nil {
+		count, _ = s.offers()
+	}
+	if count == nil {
+		return models.SubscriptionPlanUsage{Subscriptions: subs}, nil
+	}
+	n, err := count(ctx, p.OrgID, p.Handle)
+	if err != nil {
+		return models.SubscriptionPlanUsage{}, fmt.Errorf("count the MCP proxies offering plan %s: %w", p.Handle, err)
 	}
 	return models.SubscriptionPlanUsage{MCPProxies: n, Subscriptions: subs}, nil
 }
