@@ -310,7 +310,8 @@ func (r *modelRepo) one(ctx context.Context, db *gorm.DB, orgID uuid.UUID, handl
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
+	// SQL Server pads the strings it compares: only the exact handle names the Model.
+	if len(out) == 0 || out[0].Handle != handle {
 		return nil, utils.ErrModelNotFound
 	}
 	return out[0], nil
@@ -586,6 +587,9 @@ func lockModel(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string)
 	if err := tx.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&m).Error; err != nil {
 		return nil, err
 	}
+	if m.Handle != handle {
+		return nil, utils.ErrModelNotFound // a padded match (SQL Server) is not this Model
+	}
 	return &m, nil
 }
 
@@ -641,12 +645,10 @@ func (r *modelRepo) UpdateTx(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, 
 	}
 	m.DisplayName, m.Description, m.Version, m.ModelName = in.DisplayName, optional(in.Description), in.Version, in.ModelName
 	m.Routing, m.UpdatedAt = routing, dbx.Now()
-	err = tx.Model(&models.Model{}).Where("id = ?", m.ID).
-		Select("display_name", "description", "version", "model_name", "routing", "updated_at").
-		Updates(map[string]any{
-			"display_name": m.DisplayName, "description": m.Description, "version": m.Version, "model_name": m.ModelName,
-			"routing": m.Routing, "updated_at": m.UpdatedAt,
-		}).Error
+	// A struct update, so routing goes through its JSON serializer and is stored as text (SQL Server binds raw bytes
+	// as binary); selected, so a nil routing clears it.
+	err = tx.Model(m).Select("display_name", "description", "version", "model_name", "routing", "updated_at").
+		Updates(m).Error
 	if dberr.IsDuplicateKey(err) {
 		return nil, utils.ErrModelNameInUse
 	}
@@ -843,8 +845,8 @@ func (r *modelEndpointRepo) List(ctx context.Context, ouID string) ([]*models.Mo
 func (r *modelEndpointRepo) row(ctx context.Context, db *gorm.DB, orgID uuid.UUID, handle string) (*models.ModelEndpoint, error) {
 	var e models.ModelEndpoint
 	err := db.WithContext(ctx).Where("org_id = ? AND handle = ?", orgID, handle).First(&e).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, utils.ErrModelEndpointNotFound
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && e.Handle != handle) {
+		return nil, utils.ErrModelEndpointNotFound // SQL Server pads the strings it compares: only the exact handle
 	}
 	if err != nil {
 		return nil, err

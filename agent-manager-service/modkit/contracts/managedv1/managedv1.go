@@ -59,6 +59,8 @@ type Endpoint struct {
 	AuthType   string
 	AuthHeader string
 	Credential *string
+	// APIVersion is the provider API version a request sends, such as Azure OpenAI's api-version.
+	APIVersion string
 }
 
 // Template is an LLM provider template.
