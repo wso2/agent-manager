@@ -356,7 +356,6 @@ components:
       explode: false
       schema:
         type: array
-        maxItems: 1
         items:
           type: string
           enum: [conversationId]

@@ -71,21 +71,46 @@ jobs:
         with:
           ref: ${{ inputs.branch }}
 
-      - name: Set release tag and version
-        env:
-          TARGET_VERSION: ${{ inputs.target_version }}
-        run: |
-          if ! [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-]?[A-Za-z0-9.]+)?$ ]]; then
-            echo "Error: target_version '$TARGET_VERSION' is not a version such as 1.2.3 or 1.2.3rc1." >&2
-            exit 1
-          fi
-          echo "RELEASE_TAG=amp-instrumentation/v$TARGET_VERSION" >> "$GITHUB_ENV"
-          echo "VERSION=$TARGET_VERSION" >> "$GITHUB_ENV"
-
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
           python-version: "3.10"
+
+      # Before anything changes or is published: the version must be a
+      # canonical PEP 440 public version, and its tag must not exist yet.
+      - name: Check release version and tag
+        env:
+          TARGET_VERSION: ${{ inputs.target_version }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install packaging
+          python - <<'PY'
+          import os, sys
+          from packaging.version import InvalidVersion, Version
+
+          raw = os.environ["TARGET_VERSION"]
+          try:
+              version = Version(raw)
+          except InvalidVersion:
+              sys.exit(f"Error: target_version {raw!r} is not a PEP 440 version, such as 1.2.3 or 1.2.3rc1.")
+          if version.local is not None or version.epoch != 0:
+              sys.exit(f"Error: target_version {raw!r} must have no local part (+...) or epoch (N!).")
+          if str(version) != raw:
+              sys.exit(f"Error: target_version {raw!r} is not in canonical form; use {version}.")
+          PY
+          RELEASE_TAG="amp-instrumentation/v$TARGET_VERSION"
+          # --exit-code: 0 when the tag exists, 2 when it doesn't, anything else is a failed lookup.
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG" >/dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "Error: Tag $RELEASE_TAG already exists. Please use a different version." >&2
+            exit 1
+          elif [ "$status" -ne 2 ]; then
+            echo "Error: could not check whether $RELEASE_TAG exists (git ls-remote exit $status)." >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$TARGET_VERSION" >> "$GITHUB_ENV"
 
       - name: Commit package version update
         run: |
