@@ -306,6 +306,37 @@ func planDeleted(planGateways gwsvc.PlanGateways) func(context.Context, modkit.E
 	}
 }
 
+// subscribeLLMProviderTemplates has the llm_provider_template handlers tell the organization's gateways that one of
+// its templates was created, changed or deleted: a gateway fetches a created or changed one (and re-applies the
+// providers built from it), and drops a deleted one that nothing it serves uses. A failed send is retried with the
+// event, and a gateway that gets an event twice changes nothing the second time.
+func subscribeLLMProviderTemplates(rt modkit.Runtime, notifier templateNotifier) {
+	gatewayEvents := map[string]string{
+		modkit.EventLLMProviderTemplateCreated: gwsvc.LLMProviderTemplateCreatedEvent,
+		modkit.EventLLMProviderTemplateUpdated: gwsvc.LLMProviderTemplateUpdatedEvent,
+		modkit.EventLLMProviderTemplateDeleted: gwsvc.LLMProviderTemplateDeletedEvent,
+	}
+	for coreEvent, gatewayEvent := range gatewayEvents {
+		rt.Subscribe(coreEvent, func(ctx context.Context, e modkit.Event) error {
+			var d struct {
+				Handle string `json:"handle"`
+			}
+			if err := json.Unmarshal(e.Data, &d); err != nil {
+				return err
+			}
+			if d.Handle == "" {
+				return fmt.Errorf("%s event %s names no template", e.Type, e.ID)
+			}
+			return notifier.Notify(ctx, e.OrgID, gatewayEvent, d.Handle)
+		})
+	}
+}
+
+// templateNotifier is what the template handlers send through (gwsvc.LLMProviderTemplateNotifier).
+type templateNotifier interface {
+	Notify(ctx context.Context, ouID, eventType, handle string) error
+}
+
 // subscribeAgentTeardown has the agent.deleted handler revoke and undeploy
 // what a deleted agent held (see gwsvc/agent_bindings.go).
 func subscribeAgentTeardown(rt modkit.Runtime, agents *gwsvc.AgentGatewayService) {

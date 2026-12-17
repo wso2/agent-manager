@@ -44,7 +44,7 @@ type Core struct {
 	TrustedIssuers []modkit.TrustedIssuer
 	// ManagedResources answers Managed; UnimplementedManaged when nil.
 	ManagedResources modkit.ManagedResources
-	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
+	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate; without it every template is not found.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
 	mu                 sync.Mutex
@@ -221,6 +221,9 @@ func (c *Core) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agen
 }
 
 func (c *Core) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
+	if c.GetLLMProviderTemplateFunc == nil {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
 	return c.GetLLMProviderTemplateFunc(ctx, orgID, handle)
 }
 

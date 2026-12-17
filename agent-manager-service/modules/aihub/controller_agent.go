@@ -227,7 +227,7 @@ func (c *agentController) PublishAgent(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
-		w.Header().Set("Location", "/api/v1/api-portals/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
+		w.Header().Set("Location", "/api/v1/ai-hubs/"+url.PathEscape(portal)+"/agents/"+url.PathEscape(agent.Name)+
 			"/publication?"+url.Values{QueryParamProject: {agent.Project}}.Encode())
 	}
 	httpx.WriteSuccessResponse(w, status, toAgentPublicationResponse(pub))
@@ -300,19 +300,19 @@ func (c *agentController) ListAgentPublications(w http.ResponseWriter, r *http.R
 }
 
 func (c *agentController) GetAgentDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, true)
+	c.writeContent(w, r, ContentImage, true)
 }
 
 func (c *agentController) GetAgentDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, true)
+	c.writeContent(w, r, ContentMarketing, true)
 }
 
 func (c *agentController) GetAgentPublicationThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentThumbnail, false)
+	c.writeContent(w, r, ContentImage, false)
 }
 
 func (c *agentController) GetAgentPublicationLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.writeContent(w, r, ContentLandingPage, false)
+	c.writeContent(w, r, ContentMarketing, false)
 }
 
 // writeContent answers with a listing's thumbnail or landing page as stored, under its stored type.
@@ -378,11 +378,11 @@ func (c *agentController) SaveAgentDraftLandingPage(w http.ResponseWriter, r *ht
 }
 
 func (c *agentController) DeleteAgentDraftThumbnail(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentThumbnail)
+	c.deleteContent(w, r, ContentImage)
 }
 
 func (c *agentController) DeleteAgentDraftLandingPage(w http.ResponseWriter, r *http.Request) {
-	c.deleteContent(w, r, ContentLandingPage)
+	c.deleteContent(w, r, ContentMarketing)
 }
 
 func (c *agentController) deleteContent(w http.ResponseWriter, r *http.Request, kind string) {
@@ -450,8 +450,8 @@ func readThumbnail(w http.ResponseWriter, r *http.Request) (string, []byte, bool
 // writeStoredContent answers with a listing's thumbnail or landing page as stored, under its
 // stored type (PNG, JPEG or Markdown, never what an upload claimed).
 func writeStoredContent(w http.ResponseWriter, kind string, content *Content) {
-	mediaType := content.MediaType
-	if kind == ContentLandingPage {
+	mediaType := content.ContentType
+	if kind == ContentMarketing {
 		mediaType = "text/markdown; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", mediaType)
@@ -490,7 +490,6 @@ func toAgentDraftResponse(pub *AgentListing) apiv1.AgentPublicationDraftResponse
 		Tags:            nonNilList(p.Tags),
 		Labels:          nonNilList(p.Labels),
 		Owners:          toOwners(p),
-		EndpointUrl:     p.EndpointURL,
 		ProductionUrl:   productionURL(p),
 		SandboxUrl:      valueOrEmpty(p.SandboxURL),
 		CardUrl:         valueOrEmpty(p.CardURL),
@@ -516,7 +515,6 @@ func toAgentPublicationResponse(pub *AgentListing) apiv1.AgentPublicationRespons
 		Tags:            nonNilList(p.Tags),
 		Labels:          nonNilList(p.Labels),
 		Owners:          toOwners(p),
-		EndpointUrl:     p.EndpointURL,
 		ProductionUrl:   productionURL(p),
 		SandboxUrl:      valueOrEmpty(p.SandboxURL),
 		CardUrl:         valueOrEmpty(p.CardURL),

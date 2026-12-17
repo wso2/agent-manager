@@ -49,6 +49,7 @@ import (
 var coreEvents = []string{
 	modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
 	modkit.EventLLMProviderCreated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+	modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated, modkit.EventLLMProviderTemplateDeleted,
 	modkit.EventMCPServerCreated, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
 	modkit.EventSubscriptionPlanCreated, modkit.EventSubscriptionPlanUpdated, modkit.EventSubscriptionPlanDeleted,
 }

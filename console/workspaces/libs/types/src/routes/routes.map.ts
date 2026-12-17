@@ -285,6 +285,22 @@ export const rootRouteMap: AppRoute = {
                                 },
                             },
                         },
+                        llmProviderTemplates: {
+                            path: 'llm-provider-templates',
+                            index: true,
+                            children: {
+                                create: {
+                                    path: 'create',
+                                    index: true,
+                                    children: {},
+                                },
+                                detail: {
+                                    path: ':templateId',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
                     },
                 },
                 mcpServers: {
@@ -310,7 +326,7 @@ export const rootRouteMap: AppRoute = {
                     },
                 },
                 apiPortals: {
-                    path: 'api-portals',
+                    path: 'ai-hubs',
                     index: true,
                     children: {
                         create: {
@@ -616,6 +632,20 @@ export const rootRouteMap: AppRoute = {
                                             path: "security",
                                             index: true,
                                             children: {},
+                                        },
+                                        // Publishing to AI Hubs (AI Hub module): the Publish tab.
+                                        publish: {
+                                            path: "publish",
+                                            index: true,
+                                            children: {
+                                                // The agent's listing on one portal: its draft,
+                                                // publish and unpublish.
+                                                portal: {
+                                                    path: ":portalHandle",
+                                                    index: true,
+                                                    children: {},
+                                                },
+                                            },
                                         },
                                         observability: {
                                             path: 'observability',

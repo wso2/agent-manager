@@ -183,3 +183,30 @@ func TestCoreTemplatesRefusals(t *testing.T) {
 	assert.Equal(t, "dup", page.List[1].Metadata.Name)
 	assert.EqualValues(t, len(builtInTemplates)+1, *page.Pagination.Total)
 }
+
+// An uploaded specification is stored with the template and returned when the template is read, but a list leaves
+// it out, and a PUT without it clears it.
+func TestTemplateKeepsAnUploadedSpecification(t *testing.T) {
+	app := templatesApp(t, nil)
+	const spec = "openapi: 3.0.0\ninfo:\n  title: Acme\n  version: '1'\npaths: {}\n"
+
+	created := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusCreated, http.MethodPost, templatesPath(""),
+		templateDocument("acme", "Acme", map[string]any{"endpointUrl": "https://api.acme.example/v1", "openapi": spec})))
+	assert.Equal(t, spec, created.Spec.Metadata.GetOpenapi())
+
+	got := decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
+	assert.Equal(t, spec, got.Spec.Metadata.GetOpenapi())
+
+	list := decodeAs[apiv1.LLMProviderTemplateListResponse](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath(""), nil))
+	for _, d := range list.List {
+		if d.Metadata.Name == "acme" {
+			assert.Equal(t, "https://api.acme.example/v1", d.Spec.Metadata.GetEndpointUrl())
+			assert.False(t, d.Spec.Metadata.HasOpenapi(), "a list leaves the specification out")
+		}
+	}
+
+	mustCall(t, app, http.StatusOK, http.MethodPut, templatesPath("/acme"),
+		templateDocument("acme", "Acme", map[string]any{"endpointUrl": "https://api.acme.example/v1"}))
+	got = decodeAs[apiv1.LlmProviderTemplateDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, templatesPath("/acme"), nil))
+	assert.False(t, got.Spec.Metadata.HasOpenapi(), "a PUT replaces the spec")
+}
