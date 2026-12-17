@@ -206,8 +206,10 @@ func TestPlaceModelRefusals(t *testing.T) {
 	t.Run("a Model with no gateway config", func(t *testing.T) {
 		p := f.routedProvider(t, gw)
 		id := uuid.New()
-		f.core.AddModel(f.sync.ouID, modkit.Model{ID: id.String(), Handle: "bare-" + id.String()[:8],
-			Targets: []modkit.ModelTarget{{ProviderID: p.UUID.String(), Provider: p.Configuration.Handle, Name: "x"}}})
+		f.core.AddModel(f.sync.ouID, modkit.Model{
+			ID: id.String(), Handle: "bare-" + id.String()[:8],
+			Targets: []modkit.ModelTarget{{ProviderID: p.UUID.String(), Provider: p.Configuration.Handle, Name: "x"}},
+		})
 		_, err := f.models.PlaceModel(ctx, f.sync.ouID, id, []string{gw.String()})
 		assert.ErrorContains(t, err, "save the Model's gateway config")
 	})

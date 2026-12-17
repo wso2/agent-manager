@@ -534,10 +534,11 @@ func (s *ModelGatewayService) CheckModelUpdate(ctx context.Context, ouID string,
 	if err := s.modelServedBy(ctx, ouID, after); err != nil {
 		return err
 	}
-	id, err := uuid.Parse(after.ID)
-	if err != nil {
+	// A Model whose id isn't a UUID has no gateway deployments to check.
+	if uuid.Validate(after.ID) != nil {
 		return nil
 	}
+	id := uuid.MustParse(after.ID)
 	view := &gwmodels.Model{Core: after}
 	return s.deployments.CheckModelOnGateways(ctx, ouID, id, view.Endpoints(), view.ProviderIDs())
 }
