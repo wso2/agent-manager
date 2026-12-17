@@ -92,6 +92,23 @@ func TestProviderFromPushMapsCoreAndGatewayFields(t *testing.T) {
 	assert.Equal(t, "header", gw.Security.APIKey.In)
 }
 
+// A pushed exposure and API version are kept: a Models-only provider stays Models only, and Models send the version.
+func TestProviderFromPushKeepsExposureAndAPIVersion(t *testing.T) {
+	spec := pushedProviderSpec()
+	spec["exposure"] = "none"
+	spec["upstream"].(map[string]any)["apiVersion"] = "2024-10-21"
+
+	provider, gw, err := providerFromPush(pushedProviderConfig(t, spec))
+
+	require.NoError(t, err)
+	assert.Equal(t, "none", gw.Exposure)
+	assert.Equal(t, "2024-10-21", provider.Main.APIVersion)
+
+	_, gw, err = providerFromPush(pushedProviderConfig(t, pushedProviderSpec()))
+	require.NoError(t, err)
+	assert.Empty(t, gw.Exposure, "no exposure is the route default")
+}
+
 func TestProviderFromPushResolvesUpstreamRef(t *testing.T) {
 	spec := pushedProviderSpec()
 	spec["upstream"] = map[string]any{"ref": "openai-def"}
@@ -120,6 +137,7 @@ func TestProviderFromPushFailures(t *testing.T) {
 		"undefined ref": {func(s map[string]any) {
 			s["upstream"] = map[string]any{"ref": "nope"}
 		}, `upstream "nope" is not defined in upstreamDefinitions`},
+		"unknown exposure": {func(s map[string]any) { s["exposure"] = "hidden" }, "spec.exposure must be route or none"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec := pushedProviderSpec()

@@ -52,10 +52,12 @@ func TestWithoutTargetAuthDropsEveryTargetCredential(t *testing.T) {
 // A push the module can't strip fails the item, rather than being kept with a credential in it.
 func TestWithoutTargetAuthFailsTheItemOnABadShape(t *testing.T) {
 	for name, cfg := range map[string]string{
-		"not an object":        `[]`,
-		"spec not an object":   `{"spec":[]}`,
-		"targets not a list":   `{"spec":{"targets":{"auth":"sk"}}}`,
-		"spec in another case": `{"Spec":{"targets":[{"auth":"sk"}]}}`,
+		"not an object":           `[]`,
+		"spec not an object":      `{"spec":[]}`,
+		"targets not a list":      `{"spec":{"targets":{"auth":"sk"}}}`,
+		"spec in another case":    `{"Spec":{"targets":[{"auth":"sk"}]}}`,
+		"targets in another case": `{"spec":{"Targets":[{"auth":"sk"}]}}`,
+		"both spellings":          `{"spec":{"targets":[],"TARGETS":[{"auth":"sk"}]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := withoutTargetAuth(json.RawMessage(cfg))

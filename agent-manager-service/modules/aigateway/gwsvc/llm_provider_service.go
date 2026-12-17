@@ -405,6 +405,39 @@ func (s *LLMProviderService) SaveGatewayConfig(ctx context.Context, providerID, 
 	return updated, nil
 }
 
+// refuseModelGatewayRemovals refuses a placement that drops a gateway where a Model targeting the provider is
+// deployed. It reads the placement itself, so it runs before the update saves anything.
+func (s *LLMProviderService) refuseModelGatewayRemovals(
+	ctx context.Context, providerID, ouID string, gatewayIDs []string, deploymentService *LLMProviderDeploymentService,
+) error {
+	existing, err := s.resolveProvider(ctx, providerID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return gwerr.ErrLLMProviderNotFound
+		}
+		return fmt.Errorf("failed to read provider before update: %w", err)
+	}
+	current, err := deploymentService.deploymentRepo.PlacedGateways(ctx, ouID, existing.UUID)
+	if err != nil {
+		return err
+	}
+	kept := make(map[string]bool, len(gatewayIDs))
+	for _, id := range gatewayIDs {
+		if u, err := uuid.Parse(id); err == nil {
+			kept[u.String()] = true
+		}
+	}
+	for _, gatewayID := range current {
+		if kept[gatewayID] {
+			continue
+		}
+		if err := deploymentService.modelsOnGateway(ctx, ouID, existing.UUID, gatewayID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ErrAllGatewayDeploymentsFailed is returned by UpdateAndSync when every gateway deployment it attempted failed. The
 // provider update is already saved by then: gateways it was deployed to keep serving the previous configuration.
 var ErrAllGatewayDeploymentsFailed = errors.New("all gateway deployments failed")
@@ -416,6 +449,14 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 		return nil, err
 	}
 	gatewayIDs = uniqueGatewayIDs(gatewayIDs)
+
+	// A gateway being dropped must not still run a Model that targets this provider, whatever the provider's
+	// exposure: a Models-only provider stays where its Models are. Refused before anything is saved or revoked.
+	if updates != nil && deploymentService != nil {
+		if err := s.refuseModelGatewayRemovals(ctx, providerID, ouID, gatewayIDs, deploymentService); err != nil {
+			return nil, err
+		}
+	}
 
 	// First, save the gateway config
 	updated, err := s.SaveGatewayConfig(ctx, providerID, ouID, updates)
@@ -509,18 +550,6 @@ func (s *LLMProviderService) UpdateAndSync(ctx context.Context, providerID, ouID
 	newGatewayMap := make(map[string]bool)
 	for _, gw := range gatewayUUIDs {
 		newGatewayMap[gw.String()] = true
-	}
-
-	// A gateway being dropped must not still run a Model that targets this provider. A Models-only provider is
-	// placed with its Models, so its placement is settled rather than refused.
-	if updated.Configuration.ExposureOrDefault() != gwmodels.LLMProviderExposureNone {
-		for _, gatewayID := range currentGateways {
-			if !newGatewayMap[gatewayID] {
-				if err := deploymentService.modelsOnGateway(ctx, ouID, providerUUID, gatewayID); err != nil {
-					return nil, err
-				}
-			}
-		}
 	}
 
 	// Deploy to newly added gateways and track results

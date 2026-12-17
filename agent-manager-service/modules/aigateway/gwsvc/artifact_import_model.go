@@ -110,6 +110,12 @@ func withoutTargetAuth(cfg json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		return nil, newItemError("configuration's spec is not a JSON object")
 	}
+	// Only spec.targets is cleaned of credentials, so another spelling the decoder would also read is refused.
+	for k := range spec {
+		if k != "targets" && strings.EqualFold(k, "targets") {
+			return nil, newItemError("configuration has spec.%s where spec.targets is expected", k)
+		}
+	}
 	t, ok := spec["targets"]
 	if !ok {
 		return cfg, nil

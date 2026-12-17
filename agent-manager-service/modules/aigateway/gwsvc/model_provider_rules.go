@@ -27,9 +27,15 @@ import (
 )
 
 // IsReservedModelContext reports whether c is the context of the built-in model endpoint every gateway that serves
-// Models provisions, which no route may take.
+// Models provisions, or a path under it, which no route may take. The context is compared as the gateway routes it:
+// trimmed, with a leading slash and without a trailing one, so "openai/v1" and "/openai/v1/x" are reserved too.
+// A parent such as "/openai" is not: the gateway routes on the longest prefix, as the core's endpoint rule assumes.
 func IsReservedModelContext(c string) bool {
-	return strings.TrimRight(strings.TrimSpace(c), "/") == gwmodels.DefaultModelEndpointContext
+	c = strings.TrimRight(strings.TrimSpace(c), "/")
+	if c != "" && !strings.HasPrefix(c, "/") {
+		c = "/" + c
+	}
+	return c == gwmodels.DefaultModelEndpointContext || strings.HasPrefix(c, gwmodels.DefaultModelEndpointContext+"/")
 }
 
 // validateProviderExposure checks a provider's exposure and, for a provider with its own route, that its context

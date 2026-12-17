@@ -45,7 +45,9 @@ func TestLLMProxyRefusesTheReservedModelContext(t *testing.T) {
 		},
 	}
 	svc := NewLLMProxyService(proxies, providers)
-	for _, reserved := range []string{gwmodels.DefaultModelEndpointContext, gwmodels.DefaultModelEndpointContext + "/"} {
+	for _, reserved := range []string{
+		gwmodels.DefaultModelEndpointContext, gwmodels.DefaultModelEndpointContext + "/", "openai/v1", "/openai/v1/chat",
+	} {
 		proxy := goldenProxy()
 		proxy.Configuration.Provider = provider.UUID.String()
 		proxy.Configuration.Context = &reserved
@@ -64,4 +66,42 @@ func TestLLMProxyRefusesTheReservedModelContext(t *testing.T) {
 	}
 	assert.Empty(t, proxies.CreateCalls(), "nothing is created")
 	assert.Empty(t, proxies.UpdateCalls(), "nothing is saved")
+}
+
+// The reserved context is the built-in endpoint's and every path under it, compared as the gateway routes it. Its
+// parent is not reserved: the gateway routes on the longest prefix.
+func TestIsReservedModelContext(t *testing.T) {
+	for _, c := range []string{"/openai/v1", "/openai/v1/", "openai/v1", " /openai/v1 ", "/openai/v1/chat/completions"} {
+		assert.True(t, IsReservedModelContext(c), c)
+	}
+	for _, c := range []string{"/openai", "/openai/v10", "/openai/v", "/", "", "/other/openai/v1"} {
+		assert.False(t, IsReservedModelContext(c), c)
+	}
+}
+
+// A proxy already at the reserved context keeps it: an update that leaves the context alone (such as the provider's
+// auth-header sync) is not refused.
+func TestLLMProxyAtTheReservedContextCanStillBeUpdated(t *testing.T) {
+	provider := goldenProvider()
+	providers := &gwrepomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return provider, nil },
+	}
+	reserved := gwmodels.DefaultModelEndpointContext
+	stored := goldenProxy()
+	stored.Configuration.Context = &reserved
+	proxies := &gwrepomocks.LLMProxyRepositoryMock{
+		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) {
+			current := *stored
+			return &current, nil
+		},
+		UpdateFunc: func(context.Context, *gwmodels.LLMProxy, string, string) error { return nil },
+	}
+	svc := NewLLMProxyService(proxies, providers)
+	update := *stored
+	update.Configuration.Context = &reserved
+
+	_, err := svc.Update(context.Background(), stored.Handle, "org", &update)
+
+	assert.NotErrorIs(t, err, gwerr.ErrModelEndpointReserved)
+	assert.Len(t, proxies.UpdateCalls(), 1, "the update is saved")
 }

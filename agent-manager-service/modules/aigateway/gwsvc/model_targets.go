@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -127,7 +126,12 @@ func (k *ModelTargetKeys) Ensure(ctx context.Context, ouID string, m *gwmodels.M
 		name := modelTargetKeyName(m)
 		// No credential is kept, but a key of this name may be left on the provider (a credential that was never
 		// stored, or was removed). Revoke it first, so the create below isn't a same-name replace the gateways refuse.
-		if _, err := gwrepo.NewAPIKeyRepo(k.db).GetByArtifactAndName(id.String(), name); err == nil {
+		if existing, err := gwrepo.NewAPIKeyRepo(k.db).GetByArtifactAndName(id.String(), name); err == nil {
+			// Only a key AMP issued for a Model is cleared; a user's key that took the name is left alone.
+			if existing.Purpose != gwmodels.APIKeyPurposeConsoleManaged {
+				return fmt.Errorf("%w: provider %s has an API key named %s that the Model's key needs; rename or revoke it",
+					gwerr.ErrModelNotOnGateway, p.Configuration.Handle, name)
+			}
 			if err := k.providerKeys.RevokeAPIKey(ctx, ouID, id.String(), name); err != nil {
 				return fmt.Errorf("failed to clear a stale key on provider %s for the model: %w", p.Configuration.Handle, err)
 			}
@@ -147,23 +151,48 @@ func (k *ModelTargetKeys) Ensure(ctx context.Context, ouID string, m *gwmodels.M
 	return nil
 }
 
-// Revoke revokes the keys the Model was issued on providers not in keep, and drops their secrets.
-func (k *ModelTargetKeys) Revoke(ctx context.Context, ouID string, m *gwmodels.Model, keep map[uuid.UUID]bool) {
-	for _, id := range m.ProviderIDs() {
+// Revoke revokes the keys the Model was issued on providers not in keep, and drops their secrets. The providers are
+// the Model's targets and every provider that holds a key AMP issued the Model, so a target the Model dropped is
+// revoked too. A secret is dropped only once its key is revoked, and the first failure is returned, so a retry
+// finds what is left; a provider or key that is already gone counts as revoked.
+func (k *ModelTargetKeys) Revoke(ctx context.Context, ouID string, m *gwmodels.Model, keep map[uuid.UUID]bool) error {
+	name := modelTargetKeyName(m)
+	ids := slices.Clone(m.ProviderIDs())
+	var issued []gwmodels.StoredAPIKey
+	if err := k.db.WithContext(ctx).Where("org_id = ? AND name = ? AND purpose = ?", ouID, name,
+		gwmodels.APIKeyPurposeConsoleManaged).Find(&issued).Error; err != nil {
+		return fmt.Errorf("failed to list the model's provider keys: %w", err)
+	}
+	for _, key := range issued {
+		ids = append(ids, key.ArtifactUUID)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	for _, id := range slices.Compact(ids) {
 		if keep[id] {
 			continue
 		}
 		path := modelTargetSecret(m.UUID, id)
-		if _, err := k.secrets.Get(ctx, ouID, path); err != nil {
-			continue
+		_, serr := k.secrets.Get(ctx, ouID, path)
+		if serr != nil && !errors.Is(serr, modkit.ErrNotFound) {
+			return fmt.Errorf("failed to read the model's credential for provider %s: %w", id, serr)
 		}
-		if err := k.providerKeys.RevokeAPIKey(ctx, ouID, id.String(), modelTargetKeyName(m)); err != nil {
-			slog.Warn("Failed to revoke a model's provider key", "model", m.Handle(), "provider", id, "error", err)
+		hasKey := slices.ContainsFunc(issued, func(key gwmodels.StoredAPIKey) bool { return key.ArtifactUUID == id })
+		if serr != nil && !hasKey {
+			continue // nothing issued on this provider
 		}
-		if err := k.secrets.Delete(ctx, ouID, path); err != nil {
-			slog.Warn("Failed to delete a model's provider credential", "model", m.Handle(), "provider", id, "error", err)
+		if hasKey {
+			err := k.providerKeys.RevokeAPIKey(ctx, ouID, id.String(), name)
+			if err != nil && !errors.Is(err, gwerr.ErrLLMProviderNotFound) && !errors.Is(err, gwerr.ErrGatewayNotFound) {
+				return fmt.Errorf("failed to revoke the model's key on provider %s: %w", id, err)
+			}
+		}
+		if serr == nil {
+			if err := k.secrets.Delete(ctx, ouID, path); err != nil && !errors.Is(err, modkit.ErrNotFound) {
+				return fmt.Errorf("failed to delete the model's credential for provider %s: %w", id, err)
+			}
 		}
 	}
+	return nil
 }
 
 // deployModelsOnlyProviders deploys, in tx, the Models-only providers the Model targets that are not yet on the
@@ -256,19 +285,21 @@ func (s *ModelDeploymentService) SettleAllModelsOnlyProviders(ctx context.Contex
 }
 
 func (s *ModelDeploymentService) settleModelsOnlyProvider(ctx context.Context, ouID string, id uuid.UUID, p gwmodels.ModelProviderRef) error {
-	using, err := s.repo.Core().ListModelsTargeting(ctx, ouID, id.String())
-	if err != nil {
-		return fmt.Errorf("failed to list the Models targeting provider %s: %w", p.Handle, err)
-	}
-	modelIDs := make([]uuid.UUID, 0, len(using))
-	for _, m := range using {
-		if mid, err := uuid.Parse(m.ID); err == nil {
-			modelIDs = append(modelIDs, mid)
-		}
-	}
-	err = s.tx(ctx, func(tx *gorm.DB) error {
+	err := s.tx(ctx, func(tx *gorm.DB) error {
 		if err := lockProviderArtifact(tx, ouID, id); err != nil {
 			return err
+		}
+		// Read under the lock a Model's deploy holds until it commits, so a Model that just went out with the
+		// provider counts.
+		using, err := s.repo.Core().ListModelsTargeting(ctx, ouID, id.String())
+		if err != nil {
+			return fmt.Errorf("failed to list the Models targeting provider %s: %w", p.Handle, err)
+		}
+		modelIDs := make([]uuid.UUID, 0, len(using))
+		for _, m := range using {
+			if mid, err := uuid.Parse(m.ID); err == nil {
+				modelIDs = append(modelIDs, mid)
+			}
 		}
 		wanted, err := gwrepo.GatewaysPlacingAny(ctx, tx, ouID, modelIDs)
 		if err != nil {

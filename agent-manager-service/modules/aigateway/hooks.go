@@ -416,8 +416,7 @@ func subscribeModels(rt modkit.Runtime, models *gwsvc.ModelGatewayService) {
 		if err := models.SettleModelsOnlyProvidersOf(ctx, e.OrgID, m); err != nil {
 			return err
 		}
-		models.RevokeModelKeys(ctx, e.OrgID, m)
-		return nil
+		return models.RevokeModelKeys(ctx, e.OrgID, m)
 	})
 	rt.Subscribe(modkit.EventModelEndpointUpdated, func(ctx context.Context, e modkit.Event) error {
 		// An endpoint a gateway pushed is that gateway's to serve: the module wrote it, and sends it nowhere.
