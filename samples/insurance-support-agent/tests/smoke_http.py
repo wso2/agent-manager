@@ -68,7 +68,7 @@ def run():
         port_socket.bind(("127.0.0.1", 0))
         port = port_socket.getsockname()[1]
     # Only explicit local configuration reaches the app; dotenv is disabled too.
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "SYSTEMROOT") if k in os.environ}
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
     env.update({"PYTHON_DOTENV_DISABLED": "1", "MODEL_PROVIDER": "bedrock-gateway", "USE_MCP": "false",
                 "LLM_GATEWAY_URL": f"http://127.0.0.1:{model.server_port}", "LLM_GATEWAY_API_KEY": "smoke-fixture",
                 "BEDROCK_MODEL_ID": "smoke-model", "PORT": str(port), "PYTHONUNBUFFERED": "1", "OTEL_SDK_DISABLED": "true"})

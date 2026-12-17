@@ -35,6 +35,11 @@ on:
       - 'agent-manager-service/config/products.yaml'
       - 'agent-manager-service/cmd/product-info/**'
 
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
