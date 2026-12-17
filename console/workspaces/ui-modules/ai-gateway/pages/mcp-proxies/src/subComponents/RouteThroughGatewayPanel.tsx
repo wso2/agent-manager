@@ -320,6 +320,7 @@ export function RouteThroughGatewayPanel({
                 onEditingIdChange={setEditingId}
                 emptyStateText="No endpoints added yet."
                 disabled={busy}
+                maxEndpoints={1}
               />
             </Stack>
           </Stack>

@@ -26,13 +26,14 @@ import {
   PLUGIN_API_VERSION,
   type UIModuleManifest,
 } from "@agent-management-platform/types";
-import { tracesPlugin } from "@agent-management-platform/traces/plugin";
+import { observabilityPlanePlugin, tracesPlugin } from "@agent-management-platform/traces/plugin";
+import { evalPlugin } from "@agent-management-platform/eval/plugin";
 
 export const aiObservabilityModule: UIModuleManifest = {
   id: "ai-observability",
   name: "AI Observability",
   serverModule: "observability",
-  description: "Traces of your agents.",
+  description: "Traces of your agents, monitors that score them, and the observability plane that keeps them.",
   apiVersion: PLUGIN_API_VERSION,
-  plugins: [tracesPlugin],
+  plugins: [tracesPlugin, evalPlugin, observabilityPlanePlugin],
 };

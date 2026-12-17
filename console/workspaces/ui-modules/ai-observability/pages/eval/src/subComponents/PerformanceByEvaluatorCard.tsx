@@ -35,9 +35,11 @@ import { generatePath, Link, useParams } from "react-router-dom";
 import {
   absoluteRouteMap,
   type EvaluationLevel,
+  type MonitorReadParams,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import { useMonitorScoresTimeSeriesForEvaluators } from "@agent-management-platform/api-client";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import MetricsTooltip from "./MetricsTooltip";
 import { LEVEL_CONFIG, levelChipSx } from "./levelConfig";
 
@@ -59,39 +61,30 @@ export interface EvaluatorInfo {
 }
 
 interface PerformanceByEvaluatorCardProps {
+  /** The monitor, by the IDs its scores are read with. */
+  monitor: MonitorReadParams;
   evaluators: EvaluatorInfo[];
   timeRange: TraceListTimeRange;
-  environmentId?: string;
   traceStart?: string;
   traceEnd?: string;
 }
 
 const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
+  monitor,
   evaluators,
   timeRange,
-  environmentId,
   traceStart,
   traceEnd,
 }) => {
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
-  const { orgId, projectId, agentId, envId, monitorId } = useParams<{
+  const canReadScores = useScoreAccess();
+  const { orgId, projectId, agentId, envId } = useParams<{
     orgId: string;
     projectId: string;
     agentId: string;
     envId: string;
-    monitorId: string;
   }>();
-
-  const commonParams = useMemo(
-    () => ({
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-      monitorName: monitorId ?? "",
-    }),
-    [orgId, projectId, agentId, monitorId],
-  );
 
   const evaluatorNames = useMemo(
     () => evaluators.map((e) => e.name),
@@ -111,7 +104,9 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
   );
 
   const { data: timeSeriesByEvaluator, isLoading: isFetching } =
-    useMonitorScoresTimeSeriesForEvaluators(commonParams, timeSeriesQuery);
+    useMonitorScoresTimeSeriesForEvaluators(monitor, timeSeriesQuery, {
+      enabled: canReadScores,
+    });
 
   const chartData = useMemo(() => {
     if (!timeSeriesByEvaluator) {
@@ -149,9 +144,12 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
     });
   }, [timeSeriesByEvaluator, evaluatorNames]);
 
+  // A day or week point has no time of day to show.
+  const granularity = timeSeriesByEvaluator?.granularity;
   const formatTick = React.useCallback(
-    (epoch: number) => format(new Date(epoch), "MM/dd HH:mm"),
-    [],
+    (epoch: number) =>
+      format(new Date(epoch), granularity === "day" || granularity === "week" ? "MM/dd" : "MM/dd HH:mm"),
+    [granularity],
   );
 
   const [hiddenSeries, setHiddenSeries] = React.useState<Set<string>>(
@@ -224,7 +222,7 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
                   orgId: orgId ?? "",
                   projectId: projectId ?? "",
                   agentId: agentId ?? "",
-                  envId: environmentId ?? envId ?? "",
+                  envId: envId ?? "",
                 },
               );
               const params = new URLSearchParams();

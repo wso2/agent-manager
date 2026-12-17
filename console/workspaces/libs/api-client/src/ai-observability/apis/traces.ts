@@ -24,6 +24,7 @@ import type {
   TraceFilters,
   TraceOverview,
   Span,
+  TraceScoresResponse,
   TraceSpanSummary,
   TraceSpanSummaryListResponse,
 } from "@agent-management-platform/types";
@@ -33,14 +34,29 @@ import type { TraceReader } from "./traceAccess";
 const QUERY_UNREACHABLE =
   "observability-query is not reachable, or doesn't allow this console's address";
 
+/** Gateway statuses: observability-query, or a proxy in front of it, could not serve. */
+const UNAVAILABLE = new Set([502, 503, 504]);
+
+/**
+ * Whether observability-query itself didn't answer: no response came back, or a 502, 503
+ * or 504. A failed Agent Manager lookup before the call is not this.
+ */
+export function isQueryUnreachable(error: unknown): boolean {
+  return (error as { unreachable?: unknown } | null | undefined)?.unreachable === true;
+}
+
 /** GETs path from observability-query with the user token and no cookies. */
-async function queryGET(
+export async function queryGET(
   path: string,
-  searchParams: Record<string, string>,
+  searchParams: Record<string, string | string[]>,
   reader: TraceReader,
 ): Promise<Response> {
   const { queryUrl, projectId, agentId, token } = await reader();
-  const query = new URLSearchParams({ projectId, agentId, ...searchParams });
+  const query = new URLSearchParams({ projectId, agentId });
+  // A list sends its key once per value.
+  for (const [key, value] of Object.entries(searchParams)) {
+    for (const item of Array.isArray(value) ? value : [value]) query.append(key, item);
+  }
   const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -48,7 +64,7 @@ async function queryGET(
   }).catch((cause: unknown) => {
     // A cancelled request stays an abort; any other rejection means no response came back.
     if ((cause as Error | undefined)?.name === "AbortError") throw cause;
-    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
+    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause, unreachable: true });
   });
   if (!res.ok) {
     // observability-query's error body says why, as {"message": "..."}.
@@ -57,7 +73,11 @@ async function queryGET(
       typeof body?.message === "string" && body.message
         ? body.message
         : `HTTP error! status: ${res.status}`;
-    throw Object.assign(new Error(message), { status: res.status, body });
+    throw Object.assign(new Error(message), {
+      status: res.status,
+      body,
+      unreachable: UNAVAILABLE.has(res.status),
+    });
   }
   return res;
 }
@@ -84,6 +104,7 @@ interface ModuleTraceExport {
 interface ModuleSpanList {
   spans?: TraceSpanSummary[];
   pagination?: { limit?: number; total?: number };
+  scores?: TraceScoresResponse;
 }
 
 /** The module's trace list as the trace page reads it. */
@@ -112,7 +133,12 @@ export function toTraceExport(body: ModuleTraceExport): TraceExportResponse {
 /** The module's span list as the trace drawer reads it. */
 export function toSpanList(body: ModuleSpanList): TraceSpanSummaryListResponse {
   const spans = body.spans ?? [];
-  return { spans, totalCount: body.pagination?.total ?? spans.length };
+  const list: TraceSpanSummaryListResponse = {
+    spans,
+    totalCount: body.pagination?.total ?? spans.length,
+  };
+  if (body.scores) list.scores = body.scores;
+  return list;
 }
 
 // Params for direct observer service calls.
@@ -124,10 +150,12 @@ export interface ObserverTraceListParams {
   filters?: TraceFilters;
   /** nextCursor from the previous page of the same window, sort order and filters. */
   cursor?: string;
+  /** Sends each trace's scores, which needs the permission to read scores. */
+  includeScores?: boolean;
 }
 
 /** Export takes the list's window and filters; it has no cursor. */
-export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor">;
+export type ExportTracesQueryParams = Omit<ObserverTraceListParams, "cursor" | "includeScores">;
 
 /** Returns only the set filter fields, in a fixed order. */
 export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
@@ -143,6 +171,10 @@ export function normalizeTraceFilters(filters?: TraceFilters): TraceFilters {
   if (filters.toolError === true) out.toolError = true;
   if (filters.mcpServer) out.mcpServer = filters.mcpServer;
   if (filters.missing?.length) out.missing = [...new Set(filters.missing)].sort();
+  if (filters.minScore !== undefined) out.minScore = filters.minScore;
+  if (filters.maxScore !== undefined) out.maxScore = filters.maxScore;
+  if (filters.evaluator) out.evaluator = filters.evaluator;
+  if (filters.scoreLevel) out.scoreLevel = filters.scoreLevel;
   return out;
 }
 
@@ -161,6 +193,8 @@ export interface ObserverTraceSpanListParams {
   endTime: string;
   limit?: number;
   sortOrder?: "asc" | "desc";
+  /** Sends the trace's scores with the spans. */
+  includeScores?: boolean;
 }
 
 export interface ObserverTraceSpanDetailParams {
@@ -184,6 +218,7 @@ export async function getTraceList(
     sortOrder,
     filters,
     cursor,
+    includeScores,
   } = params;
   assertRequired(startTime, "startTime");
   assertRequired(endTime, "endTime");
@@ -196,6 +231,7 @@ export async function getTraceList(
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
   if (cursor) searchParams.cursor = cursor;
+  if (includeScores) searchParams.includeScores = "true";
 
   const res = await queryGET("/traces", searchParams, reader);
   return toTraceList(await res.json());
@@ -238,6 +274,7 @@ export async function listTraceSpans(
     endTime,
     limit,
     sortOrder,
+    includeScores,
   } = params;
 
   assertRequired(traceId, "traceId");
@@ -250,6 +287,7 @@ export async function listTraceSpans(
   };
   if (limit !== undefined) searchParams.limit = limit.toString();
   if (sortOrder) searchParams.sortOrder = sortOrder;
+  if (includeScores) searchParams.includeScores = "true";
 
   const res = await queryGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, reader);
   return toSpanList(await res.json());

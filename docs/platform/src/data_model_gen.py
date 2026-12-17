@@ -343,8 +343,8 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
      "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
-     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
+     "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("sent", "gateway key sent over the connection"),
       ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
@@ -498,8 +498,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation scores", "scores, alerts",
-     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs and their totals live in observability-query's own database."),
+    ("d_eval", "Evaluation runs and scores", "runs, scores",
+     "Runs and their totals are kept in observability-query's own database and the scores in ClickHouse beside the spans, not here. Evaluators, monitors with their alert rules and the judge connection are the observability module's tables."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -544,12 +544,12 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, 
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
-     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign"), ("expires_at", "dropped unsent after")])
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign | key.cancel"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
-card("obskey", "obs", 2540, 0, 280, "Span key request", "key_requests",
-     "A call waiting for an agent's span key, which observability-query signs and seals to the call's one-time key.",
+card("obskey", "obs", 2540, 0, 280, "Key request", "key_requests",
+     "A call waiting for an agent's span key or a gateway's key, which observability-query signs and seals to the call's one-time key.",
      [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 # Evaluation's settings, in a second row.
 EW = 320
@@ -563,6 +563,10 @@ card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, las
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",
      "The address and model an organization's LLM judges call, one row per organization. Its key is in Secrets, never here.",
      [("base_url", ""), ("model", ""), ("has_api_key", "")], chips=["secret"])
+card("obsplane", "obs", 1760, 0, OW, "Connected plane", "planes, plane_orgs",
+     "An observability plane an organization's admin connected, and which organizations it serves. The shared plane has no row.",
+     [("subject", "its credential's; the credential by ID only"), ("owner_org_id", "one plane per owner"),
+      ("first_opened_at", "moves the owner onto it"), ("plane_orgs.org_id", "PK: one plane per organization")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -621,7 +625,8 @@ cards["hpub"].y = HY + cards["hportal"].h + 44
 OY = HY + max(cards[k].h for k in ("obsdel", "obsrep", "obskey")) + 44
 for k in ("obseval", "obsmon", "obsjudge"):
     cards[k].y = OY
-h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge"])
+cards["obsplane"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsjudge")) + 44
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge", "obsplane"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -871,7 +876,7 @@ def render_svg(viewbox=None, width=None):
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
     ob = area_boxes["obs"]
-    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Span content is in the trace store, outside this database.</text>')
+    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Spans and scores are in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]

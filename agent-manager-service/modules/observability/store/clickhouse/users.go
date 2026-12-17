@@ -49,7 +49,7 @@ var grantTarget = regexp.MustCompile(`(<query>GRANT [^<]* ON )` + DefaultDatabas
 const usersFileHeader = "<!-- Written by `amp-observability init` from users.xml: each login's password is its SHA-256 hash, and each grant is on the configured database. -->\n"
 
 // UsersFile is users.xml with each login's password as its SHA-256 hash,
-// from passwords by login name (migrator, writer, reader, cleaner), and each
+// from passwords by login name (migrator, writer, reader, scorer, cleaner), and each
 // grant on database ("" is DefaultDatabase) instead of DefaultDatabase.
 func UsersFile(database string, passwords map[string]string) ([]byte, error) {
 	return usersFile(usersXML, database, passwords)

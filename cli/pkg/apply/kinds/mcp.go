@@ -18,7 +18,7 @@ package kinds
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -41,8 +41,8 @@ func planSpec(want, have map[string]any, resend bool) apply.Change {
 	return apply.Change{Action: apply.Unchanged}
 }
 
-// mcpServerHandler applies McpServer documents. A server is an org-level
-// resource keyed by its handle, so no project is sent.
+// mcpServerHandler applies McpServer documents. A server is keyed by its handle across the organization; its
+// project, if any, is its project-id annotation and is fixed at create.
 type mcpServerHandler struct{ c *amsvc.ClientWithResponses }
 
 // NewMcpServer returns the handler for McpServer documents. The upstream
@@ -62,6 +62,9 @@ func (h *mcpServerHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (
 	}
 	if resp.JSON200 == nil {
 		return apply.Change{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
+	}
+	if err := sameProject(apply.KindMcpServer, d, resp.JSON200.Metadata.Annotations); err != nil {
+		return apply.Change{}, err
 	}
 	have, err := toMap(resp.JSON200.Spec)
 	if err != nil {
@@ -129,8 +132,10 @@ func (h *mcpServerHandler) Settle(context.Context, apply.Doc) (apply.Settled, er
 	return apply.Settled{Done: true}, nil
 }
 
-// mcpProxyHandler applies McpProxy documents. A proxy is org-level and keyed
-// by its handle; its endpoints are placed on gateways by their handles.
+// mcpProxyHandler applies McpProxy documents. A proxy is keyed by its handle,
+// which is unique in the org whether the proxy is the org's or a project's; it
+// is placed on gateways by their handles. Its source is a URL, or the McpServer
+// whose spec.mcpProxy wrote it (Expand names it after the server).
 type mcpProxyHandler struct{ c *amsvc.ClientWithResponses }
 
 // NewMcpProxy returns the handler for McpProxy documents.
@@ -138,68 +143,33 @@ func NewMcpProxy(c *amsvc.ClientWithResponses) apply.Handler { return &mcpProxyH
 
 func (h *mcpProxyHandler) Kind() string { return apply.KindMcpProxy }
 
-// endpointsByID returns spec with spec.endpoints turned into a map keyed by
-// endpoint id and each endpoint's gateways sorted. Diff compares lists whole,
-// so without this a reordered list, or a default the server adds to an
-// endpoint the file left alone, would look like drift. The second result
-// lists the ids so a removed endpoint can still be noticed.
-var errNoEndpointID = errors.New("endpoint without id")
+// fetchedKeys are what the server reads from a URL proxy's upstream: it
+// ignores them on a write, so they are never compared.
+var fetchedKeys = []string{"tools", "prompts", "resources", "mcpSpecVersions"}
 
-func endpointsByID(spec map[string]any) (map[string]any, []string, error) {
+// proxySpec returns spec without the fetched keys and with its gateways sorted.
+// Diff compares lists whole, so without this a reordered list would look like
+// drift.
+func proxySpec(spec map[string]any) map[string]any {
 	out := make(map[string]any, len(spec))
 	for k, v := range spec {
 		out[k] = v
 	}
-	list, ok := spec["endpoints"].([]any)
-	if !ok {
-		return out, nil, nil
+	for _, k := range fetchedKeys {
+		delete(out, k)
 	}
-	byID := make(map[string]any, len(list))
-	// Non-nil even when empty, so Plan can tell `endpoints: []` (which it
-	// refuses) apart from no key at all.
-	ids := []string{}
-	for _, e := range list {
-		em, ok := e.(map[string]any)
-		id, _ := em["id"].(string)
-		if !ok || id == "" {
-			return nil, nil, errNoEndpointID
+	if names := gatewayNames(out); names != nil {
+		sort.Strings(names)
+		l := make([]any, len(names))
+		for i, n := range names {
+			l[i] = n
 		}
-		cp := make(map[string]any, len(em))
-		for k, v := range em {
-			cp[k] = v
-		}
-		if names := gatewayNames(cp); names != nil {
-			sort.Strings(names)
-			l := make([]any, len(names))
-			for i, n := range names {
-				l[i] = n
-			}
-			cp["gateways"] = l
-		}
-		byID[id] = cp
-		ids = append(ids, id)
+		out["gateways"] = l
 	}
-	sort.Strings(ids)
-	out["endpoints"] = byID
-	return out, ids, nil
+	return out
 }
 
 func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (apply.Change, error) {
-	want := specOf(d)
-	if s, _ := want["mcpServer"].(string); s == "" {
-		return apply.Change{}, clierr.Newf(clierr.Validation,
-			"McpProxy %q must set spec.mcpServer to the handle of the McpServer it fronts", d.Name)
-	}
-	w, wantIDs, err := endpointsByID(want)
-	if err != nil {
-		return apply.Change{}, clierr.Newf(clierr.Validation, "McpProxy %q: every endpoint needs a non-empty id", d.Name)
-	}
-	if wantIDs != nil && len(wantIDs) == 0 {
-		// The server refuses a proxy with no endpoints on create and update;
-		// to take a proxy off every gateway, give its endpoints empty gateways.
-		return apply.Change{}, clierr.Newf(clierr.Validation,
-			"McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.Name)
-	}
 	resp, err := h.c.GetMCPProxyWithResponse(ctx, d.Name)
 	if err != nil {
 		return apply.Change{}, err
@@ -210,47 +180,41 @@ func (h *mcpProxyHandler) Plan(ctx context.Context, d apply.Doc, resend bool) (a
 	if resp.JSON200 == nil {
 		return apply.Change{}, serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 	}
+	if err := sameProject(apply.KindMcpProxy, d, resp.JSON200.Metadata.Annotations); err != nil {
+		return apply.Change{}, err
+	}
 	have, err := toMap(resp.JSON200.Spec)
 	if err != nil {
 		return apply.Change{}, err
 	}
-	hv, haveIDs, herr := endpointsByID(have)
-	if herr != nil {
-		// A stored endpoint without an id cannot be keyed; compare the
-		// server's list whole, which differs from the keyed file side.
-		hv, haveIDs = have, nil
-	}
-	ch := planSpec(w, hv, resend)
-	if !sameStrings(wantIDs, haveIDs) && wantIDs != nil {
-		// An endpoint the file dropped (or added) is a change to the list.
-		ch.Action = apply.Updated
-		if !contains(ch.Fields, "spec.endpoints") {
-			ch.Fields = append(ch.Fields, "spec.endpoints")
-			sort.Strings(ch.Fields)
-		}
-	}
-	return ch, nil
+	return planSpec(proxySpec(specOf(d)), proxySpec(have), resend), nil
 }
 
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
+// sameProject refuses a file that puts an existing resource in another project, or moves it between the
+// organization and a project. The project is fixed at create, and a file whose spec matches is otherwise not sent,
+// so the server would never see the change to refuse it.
+func sameProject(kind string, d apply.Doc, annotations *map[string]string) error {
+	if have := projectOf(annotations); have != d.Project {
+		return fmt.Errorf("%s %q is in %s, not %s; its project can't change, so delete it and apply again",
+			kind, d.Name, levelOf(have), levelOf(d.Project))
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return nil
 }
 
-func contains(l []string, s string) bool {
-	for _, v := range l {
-		if v == s || strings.HasPrefix(v, s+".") {
-			return true
-		}
+// projectOf is the project a document's annotations name; "" for one at the organization.
+func projectOf(annotations *map[string]string) string {
+	if annotations == nil {
+		return ""
 	}
-	return false
+	return (*annotations)[apply.AnnotationProject]
+}
+
+// levelOf names where a resource of project lives, for a message.
+func levelOf(project string) string {
+	if project == "" {
+		return "the organization"
+	}
+	return fmt.Sprintf("project %q", project)
 }
 
 func (h *mcpProxyHandler) Apply(ctx context.Context, d apply.Doc, c apply.Change) (apply.Result, error) {
@@ -307,24 +271,12 @@ func (h *mcpProxyHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) 
 	return apply.Deleted, nil
 }
 
-// fileGateways returns every gateway handle the file's endpoints name.
-func fileGateways(spec map[string]any) []string {
-	var out []string
-	list, _ := spec["endpoints"].([]any)
-	for _, e := range list {
-		if em, ok := e.(map[string]any); ok {
-			out = append(out, gatewayNames(em)...)
-		}
-	}
-	return out
-}
-
 // Settle waits until every gateway the file names has an entry in
 // status.gateways (matched on its gatewayName, the gateway handle) that is
 // DEPLOYED or FAILED, and fails if any of those FAILED. Placements for gateways
 // the file does not name are ignored.
 func (h *mcpProxyHandler) Settle(ctx context.Context, d apply.Doc) (apply.Settled, error) {
-	named := fileGateways(specOf(d))
+	named := gatewayNames(specOf(d))
 	if len(named) == 0 {
 		return apply.Settled{Done: true}, nil
 	}

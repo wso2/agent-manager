@@ -1,7 +1,8 @@
 <!--
-  ClickHouse users for the observability data plane's span table, otel.otel_traces.
+  ClickHouse users for the observability data plane's span table,
+  otel.otel_traces, and its score table, otel.amp_scores.
   The install mounts this file into /etc/clickhouse-server/users.d/ and sets
-  the four passwords in ClickHouse's environment. Users defined in a file
+  the five passwords in ClickHouse's environment. Users defined in a file
   can't be changed or granted more with SQL. An unset or empty password
   variable leaves that user with no password, so the install must refuse to
   start when any AMP_CLICKHOUSE_*_PASSWORD is empty. Each user logs in only
@@ -10,15 +11,18 @@
   clickhouse.database (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE).
 
   amp_migrator  DDL on the otel database, for `amp-observability migrate`, and the schema
-                history it keeps. No reads or writes of spans.
+                history it keeps. No reads or writes of spans or scores.
   amp_writer    INSERT on the span table, for the OTel collector.
-  amp_reader    SELECT on the span table and the schema history, for
-                observability-query. Its profile, amp_reader_profile, is
+  amp_reader    SELECT on the span and score tables and the schema history,
+                for observability-query. Its profile, amp_reader_profile, is
                 read-only, stops a read after 25 s (the query client gives
                 up at 30 s), refuses a max_execution_time outside 1-25 s and
                 cancels a read when the client disconnects.
-  amp_cleaner   DELETE on the span table, for observability-query to
-                remove a deleted agent's spans.
+  amp_scorer    INSERT on the score table, for observability-query to save
+                the scores of the monitor runs it scores. No reads, and no
+                writes of spans.
+  amp_cleaner   DELETE on the span and score tables, for observability-query
+                to remove a deleted agent's spans and scores.
 
   The grants name the otel database. Mounted as is with another
   clickhouse.database, edit them to name it. A table the logins need is
@@ -85,8 +89,25 @@
       <grants>
         <query>GRANT SELECT ON otel.otel_traces</query>
         <query>GRANT SELECT ON otel.amp_schema_migrations</query>
+        <query>GRANT SELECT ON otel.amp_scores</query>
       </grants>
     </amp_reader>
+    <amp_scorer>
+      <password from_env="AMP_CLICKHOUSE_SCORER_PASSWORD"/>
+      <networks>
+        <ip>127.0.0.1</ip>
+        <ip>::1</ip>
+        <ip>10.0.0.0/8</ip>
+        <ip>172.16.0.0/12</ip>
+        <ip>192.168.0.0/16</ip>
+        <ip>fc00::/7</ip>
+      </networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <grants>
+        <query>GRANT INSERT ON otel.amp_scores</query>
+      </grants>
+    </amp_scorer>
     <amp_cleaner>
       <password from_env="AMP_CLICKHOUSE_CLEANER_PASSWORD"/>
       <networks>
@@ -101,6 +122,7 @@
       <quota>default</quota>
       <grants>
         <query>GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON otel.otel_traces</query>
+        <query>GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON otel.amp_scores</query>
       </grants>
     </amp_cleaner>
   </users>

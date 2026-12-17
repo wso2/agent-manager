@@ -118,6 +118,10 @@ func readFile(path string) ([]Doc, error) {
 		ann, _ := meta["annotations"].(map[string]any)
 		project, _ := ann[AnnotationProject].(string)
 		owner, _ := ann[AnnotationAgent].(string)
+		// An McpProxy's Owner is the McpServer whose spec.mcpProxy expanded it, never something a file declares.
+		if kind == KindMcpProxy {
+			owner = ""
+		}
 		docs = append(docs, Doc{
 			Kind: kind, Name: name, Project: project, Owner: owner,
 			Body: body, File: path, Index: i,
@@ -174,17 +178,32 @@ func refuseAgentOwned(path string, docs []Doc) error {
 	return nil
 }
 
-// assignScopeOwners sets each McpProxyScope's Owner to the McpProxy in the
-// same directory, since scopes are written beside the proxy they belong to.
+// DeclaresMcpProxy reports whether d writes an MCP proxy: an McpProxy, or an
+// McpServer whose spec.mcpProxy declares the proxy fronting it, named after it.
+func DeclaresMcpProxy(d Doc) bool {
+	switch d.Kind {
+	case KindMcpProxy:
+		return true
+	case KindMcpServer:
+		spec, _ := d.Body["spec"].(map[string]any)
+		_, ok := spec["mcpProxy"]
+		return ok
+	}
+	return false
+}
+
+// assignScopeOwners sets each McpProxyScope's Owner to the MCP proxy written in
+// the same directory (an McpProxy, or an McpServer's spec.mcpProxy), since
+// scopes are written beside the proxy they belong to.
 func assignScopeOwners(docs []Doc) error {
 	proxies := map[string]string{}
 	for _, d := range docs {
-		if d.Kind != KindMcpProxy {
+		if !DeclaresMcpProxy(d) {
 			continue
 		}
 		dir := filepath.Dir(d.File)
 		if prev, ok := proxies[dir]; ok && prev != d.Name {
-			return fmt.Errorf("%s: more than one McpProxy (%q and %q) in directory %s", d.File, prev, d.Name, dir)
+			return fmt.Errorf("%s: more than one MCP proxy (%q and %q) in directory %s", d.File, prev, d.Name, dir)
 		}
 		proxies[dir] = d.Name
 	}
@@ -195,7 +214,7 @@ func assignScopeOwners(docs []Doc) error {
 		}
 		owner, ok := proxies[filepath.Dir(d.File)]
 		if !ok {
-			return fmt.Errorf("%s: McpProxyScope %q has no McpProxy in the same directory", d.File, d.Name)
+			return fmt.Errorf("%s: McpProxyScope %q has no MCP proxy in the same directory (an McpProxy, or an McpServer with spec.mcpProxy)", d.File, d.Name)
 		}
 		d.Owner = owner
 	}

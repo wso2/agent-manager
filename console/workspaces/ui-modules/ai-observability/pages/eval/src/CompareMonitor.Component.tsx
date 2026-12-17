@@ -17,7 +17,12 @@
  */
 
 import React, { useMemo, useState } from "react";
-import { formatTraceWindow, MONITOR_TIME_RANGE_OPTIONS, PageLayout } from "@agent-management-platform/views";
+import {
+  formatTraceWindow,
+  MONITOR_TIME_RANGE_OPTIONS,
+  PageLayout,
+  StateNotice,
+} from "@agent-management-platform/views";
 import {
   Alert,
   Card,
@@ -32,7 +37,7 @@ import {
   Typography,
   useTheme,
 } from "@wso2/oxygen-ui";
-import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
+import { ChevronDown, Lock } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   useNavigate,
@@ -43,14 +48,17 @@ import {
   absoluteRouteMap,
   type EvaluationLevel,
   type EvaluatorScoreSummary,
+  type MonitorReadParams,
   type MonitorResponse,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import {
+  isQueryUnreachable,
   useGetMonitor,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
+import { PlaneUnavailableNotice } from "./subComponents/PlaneUnavailableNotice";
 import AgentPerformanceCard, {
   type RadarDataPoint,
   type RadarDefinition,
@@ -63,6 +71,7 @@ import {
   computeLevelSummaries,
   getMean,
 } from "./utils/monitorScoreUtils";
+import { useScoreAccess } from "./hooks/useScoreAccess";
 
 /** Guard a raw query-param value before treating it as a TraceListTimeRange. */
 function isValidTimeRange(value: string | null): value is TraceListTimeRange {
@@ -174,7 +183,6 @@ export const CompareMonitorComponent: React.FC = () => {
   );
   const { data: candidateMonitors } = useListMonitors(
     { orgName: orgId ?? "", projName: projectId ?? "", agentName: agentId ?? "" },
-    { environmentName: envId },
   );
   const otherMonitors = useMemo(
     () =>
@@ -249,6 +257,27 @@ export const CompareMonitorComponent: React.FC = () => {
   const { data: targetMonitor, isLoading: isTargetMonitorLoading } =
     useGetMonitor(targetParams);
 
+  // Scores are read by the IDs each monitor carries.
+  const sourceRead = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: sourceMonitor?.agentId,
+      monitorId: sourceMonitor?.id,
+    }),
+    [orgId, projectId, sourceMonitor?.agentId, sourceMonitor?.id],
+  );
+  const targetRead = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: targetMonitor?.agentId,
+      monitorId: targetMonitor?.id,
+    }),
+    [orgId, projectId, targetMonitor?.agentId, targetMonitor?.id],
+  );
+
+  const canReadScores = useScoreAccess();
   const sourceScoreQuery = useMemo(
     () => buildScoreQueryParams(sourceMonitor, sourceTimeRange),
     [sourceMonitor, sourceTimeRange],
@@ -258,10 +287,20 @@ export const CompareMonitorComponent: React.FC = () => {
     [targetMonitor, targetTimeRange],
   );
 
-  const { data: sourceScores, isLoading: isSourceScoresLoading } =
-    useMonitorScores(sourceParams, sourceScoreQuery);
-  const { data: targetScores, isLoading: isTargetScoresLoading } =
-    useMonitorScores(targetParams, targetScoreQuery);
+  const {
+    data: sourceScores,
+    error: sourceScoresError,
+    isLoading: isSourceScoresLoading,
+    refetch: refetchSourceScores,
+  } = useMonitorScores(sourceRead, sourceScoreQuery, { enabled: canReadScores });
+  const {
+    data: targetScores,
+    error: targetScoresError,
+    isLoading: isTargetScoresLoading,
+    refetch: refetchTargetScores,
+  } = useMonitorScores(targetRead, targetScoreQuery, { enabled: canReadScores });
+  const planeAway =
+    isQueryUnreachable(sourceScoresError) || isQueryUnreachable(targetScoresError);
 
   const isLoading =
     isSourceMonitorLoading ||
@@ -383,6 +422,23 @@ export const CompareMonitorComponent: React.FC = () => {
     );
   }, [orgId, projectId, agentId, envId, monitorId]);
 
+  if (!canReadScores) {
+    return (
+      <PageLayout
+        title="Compare Monitors"
+        disableIcon
+        backLabel="Back to monitor"
+        backHref={backHref}
+      >
+        <StateNotice
+          icon={Lock}
+          title="Scores are hidden"
+          description="Comparing monitors needs the permissions to read scores and traces."
+        />
+      </PageLayout>
+    );
+  }
+
   if (!targetMonitorId) {
     return (
       <PageLayout
@@ -474,7 +530,14 @@ export const CompareMonitorComponent: React.FC = () => {
       }
     >
       <Stack spacing={3}>
-        {isLoading ? (
+        {planeAway ? (
+          <PlaneUnavailableNotice
+            onRetry={() => {
+              void refetchSourceScores();
+              void refetchTargetScores();
+            }}
+          />
+        ) : isLoading ? (
           <Grid container spacing={3}>
             <Grid size={{ xs: 12, md: 6 }}>
               <Skeleton variant="rounded" height={460} />

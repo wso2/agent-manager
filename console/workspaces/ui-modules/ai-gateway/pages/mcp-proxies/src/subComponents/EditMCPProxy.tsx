@@ -302,6 +302,7 @@ function EditMCPProxyForm({
               onEditingIdChange={setEditingId}
               emptyStateText="No endpoints configured yet."
               onEndpointFormDirtyChange={setIsEndpointFormDirty}
+              maxEndpoints={1}
               disabled={locked}
             />
           </Stack>

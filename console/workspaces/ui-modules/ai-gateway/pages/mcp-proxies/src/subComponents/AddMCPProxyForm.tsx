@@ -115,7 +115,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   // Derived from the handle actually submitted (toHandle(handle || name)), so a handle
   // auto-generated from a long name is caught too, not just a manually-typed one.
-  const effectiveHandle = toHandle(handle || proxyName);
+  const effectiveHandle = mcpServer || toHandle(handle || proxyName);
   const handleLengthError =
     effectiveHandle.length > MAX_HANDLE_LENGTH
       ? `Handle must be at most ${MAX_HANDLE_LENGTH} characters (currently ${effectiveHandle.length}).`
@@ -150,11 +150,11 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
       if (!proxyContext || proxyContext === previousContext) {
         setProxyContext(value ? `/default/${toHandle(value)}` : "");
       }
-      if (!handleEdited) {
+      if (!handleEdited && !mcpServer) {
         setHandle(toHandle(value));
       }
     },
-    [proxyContext, proxyName, handleEdited],
+    [proxyContext, proxyName, handleEdited, mcpServer],
   );
 
   const handleHandleChange = useCallback((value: string) => {
@@ -170,18 +170,18 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     (serverHandle: string) => {
       preselected.current = true;
       setMcpServer(serverHandle);
+      // A server's proxy is named after the server: the API refuses any other handle.
+      setHandle(serverHandle);
+      setIsHandleEditable(false);
       const server = servers.find((s) => s.id === serverHandle);
       if (!proxyName && server) {
         setProxyName(server.name);
         if (!proxyContext) {
           setProxyContext(`/default/${toHandle(server.name)}`);
         }
-        if (!handleEdited) {
-          setHandle(toHandle(server.name));
-        }
       }
     },
-    [proxyContext, proxyName, handleEdited, servers],
+    [proxyContext, proxyName, servers],
   );
 
   useEffect(() => {
@@ -195,17 +195,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     if (!proxyName) {
       fill.name = server.name;
       setProxyName(server.name);
-      if (!handle && !handleEdited) {
-        fill.handle = toHandle(server.name);
-        setHandle(fill.handle);
-      }
     }
+    fill.handle = server.id;
+    setHandle(server.id);
     if (!proxyContext) {
       fill.context = `/default/${toHandle(server.name)}`;
       setProxyContext(fill.context);
     }
     setBaseline(fill);
-  }, [baseline, handle, handleEdited, preselectedServer, proxyContext, proxyName, servers]);
+  }, [baseline, preselectedServer, proxyContext, proxyName, servers]);
 
   const handleCreate = useCallback(async () => {
     if (!orgId || !mcpServer || endpoints.length === 0) return;
@@ -217,7 +215,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     // gateway settings and is bound to one or more environments. The org-level proxy is a
     // grouping and deploys nothing itself.
     const body: MCPProxy = {
-      id: toHandle(handle || name),
+      id: mcpServer || toHandle(handle || name),
       name,
       version: proxyVersion.trim(),
       description: proxyDescription.trim() || undefined,
@@ -323,13 +321,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
               error={Boolean(handleLengthError)}
               helperText={
                 handleLengthError ??
-                "Generated from the name. Unique and immutable once registered."
+                (mcpServer
+                  ? "The MCP server's handle: a server's proxy is named after it."
+                  : "Generated from the name. Unique and immutable once registered.")
               }
               disabled={!isHandleEditable && !handle}
               slotProps={{
                 htmlInput: { readOnly: !isHandleEditable },
                 input: {
-                  endAdornment: !isHandleEditable && (
+                  endAdornment: !isHandleEditable && !mcpServer && (
                     <InputAdornment position="end">
                       <IconButton
                         size="small"
@@ -408,6 +408,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             editingId={editingId}
             onEditingIdChange={setEditingId}
             emptyStateText="No endpoints added yet."
+            maxEndpoints={1}
           />
         </Stack>
       </Form.Stack>

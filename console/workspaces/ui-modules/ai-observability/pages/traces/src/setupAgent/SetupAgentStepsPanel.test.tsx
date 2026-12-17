@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   setupEnabled: [] as boolean[],
   setupFails: false,
   setupLoading: false,
+  plane: "shared" as "own" | "shared" | "none",
+  otlpEndpoint: "http://localhost:14318",
   refetchSetup: vi.fn(),
 }));
 
@@ -42,13 +44,17 @@ vi.mock("@agent-management-platform/api-client", () => ({
     if (state.setupLoading) {
       return { data: undefined, error: null, isLoading: true, refetch: state.refetchSetup };
     }
-    return { data: { otlpEndpoint: "http://localhost:14318" }, error: null, refetch: state.refetchSetup };
+    return {
+      data: { plane: state.plane, otlpEndpoint: state.otlpEndpoint },
+      error: null,
+      refetch: state.refetchSetup,
+    };
   },
 }));
 
 import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { SetupAgentStepsPanel } from "./SetupAgentStepsPanel";
-import { tracesPlugin, useObservabilityModule } from "../plugin";
+import { tracesPlugin, useObservabilityModule, useObservabilityPlaneServes } from "../plugin";
 
 const panel = (apiKey: string | null = null) => (
   <SetupAgentStepsPanel orgName="org" projName="proj" agentName="agent" environment="dev" apiKey={apiKey} firstStep={2} />
@@ -69,6 +75,8 @@ afterEach(() => {
   state.setupEnabled = [];
   state.setupFails = false;
   state.setupLoading = false;
+  state.plane = "shared";
+  state.otlpEndpoint = "http://localhost:14318";
   state.refetchSetup.mockClear();
   localStorage.clear();
   sessionStorage.clear();
@@ -111,6 +119,17 @@ describe("SetupAgentStepsPanel", () => {
     }
   });
 
+  it("shows the organization's own collector once the organization has its own plane", () => {
+    state.plane = "own";
+    state.otlpEndpoint = "https://otel.acme.example.com";
+    render(panel());
+
+    expect(text()).toContain('export AMP_OTEL_ENDPOINT="https://otel.acme.example.com"');
+    chooseLanguage("Other");
+    expect(text()).toContain('export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.acme.example.com"');
+    expect(text()).not.toContain("localhost");
+  });
+
   it("shows a skeleton, with nothing to copy, while the trace endpoint loads", () => {
     state.setupLoading = true;
     render(panel("amp_key_123"));
@@ -142,7 +161,7 @@ describe("tracesPlugin's activation", () => {
     "turns %s off while the observability module is off, so nothing calls it",
     (id) => {
       const contribution = tracesPlugin.contributions.find((c) => c.id === id);
-      expect(contribution?.useActivation).toBe(useObservabilityModule);
+      expect(contribution?.useActivation).toBe(useObservabilityPlaneServes);
       state.modules = [{ name: "ai-gateway" }];
       const { result } = renderHook(() => contribution?.useActivation?.());
       expect(result.current).toBe(false);
@@ -154,7 +173,7 @@ describe("tracesPlugin's setup steps", () => {
   it("fill the Set up agent drawer's steps only while the observability module is active", () => {
     const contribution = tracesPlugin.contributions.find((c) => c.id === "setup-agent-steps");
     expect(contribution).toMatchObject({ type: "panel", mountPoint: PLUGIN_MOUNT_POINTS.setupAgentSteps });
-    expect(contribution?.useActivation).toBe(useObservabilityModule);
+    expect(contribution?.useActivation).toBe(useObservabilityPlaneServes);
 
     const { result, rerender } = renderHook(() => useObservabilityModule());
     expect(result.current).toBeUndefined();
@@ -164,5 +183,21 @@ describe("tracesPlugin's setup steps", () => {
     state.modules = [{ name: "ai-gateway" }, { name: "observability" }];
     rerender();
     expect(result.current).toBe(true);
+  });
+
+  it("hide the trace pages and steps while no plane serves the organization", () => {
+    state.modules = [{ name: "observability" }];
+    const { result, rerender } = renderHook(() => useObservabilityPlaneServes());
+    expect(result.current).toBe(true);
+    state.plane = "none";
+    rerender();
+    expect(result.current).toBe(false);
+    state.plane = "own";
+    rerender();
+    expect(result.current).toBe(true);
+    state.modules = [{ name: "ai-gateway" }];
+    rerender();
+    expect(result.current).toBe(false);
+    expect(state.setupEnabled[state.setupEnabled.length - 1]).toBe(false);
   });
 });

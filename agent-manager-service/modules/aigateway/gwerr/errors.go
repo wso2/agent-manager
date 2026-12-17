@@ -22,6 +22,8 @@ import "errors"
 const (
 	// ErrCodeProjectOwned: an org route tried to mutate a project-scoped MCP proxy.
 	ErrCodeProjectOwned = "PROJECT_OWNED"
+	// ErrCodeMCPServerOwned: a delete targeted an MCP server's proxy, which goes with its server.
+	ErrCodeMCPServerOwned = "MCP_SERVER_OWNED"
 	// ErrCodeContextInUse: an artifact's gateway context overlaps another artifact's on that gateway.
 	ErrCodeContextInUse            = "CONTEXT_IN_USE"
 	ErrCodeGatewayEnvironmentFixed = "GATEWAY_ENVIRONMENT_FIXED"
@@ -160,6 +162,11 @@ var (
 	// ErrMCPProxyProjectOwned means an update or scope change targeted a project's proxy
 	// (409 PROJECT_OWNED). A project's proxy can be read, listed and deleted, but not changed.
 	ErrMCPProxyProjectOwned = errors.New("a project's MCP proxy cannot be changed, only read or deleted")
+	// ErrMCPProxyServerOwned means a delete targeted the proxy of an MCP server (409 MCP_SERVER_OWNED): it is
+	// deleted with its server.
+	ErrMCPProxyServerOwned = errors.New("the MCP proxy belongs to an MCP server and is deleted with it")
+	// ErrMCPProbeBusy means the caller has too many MCP server reads in progress to fetch a URL proxy's tools (429).
+	ErrMCPProbeBusy = errors.New("too many MCP server reads in progress; try again shortly")
 	// ErrMCPProxySourceAgentExists means a delete targeted a project's proxy while the agent whose
 	// MCP endpoint it exposes still exists (409): deleting it would take the agent's endpoint off
 	// the gateways, and nothing would put it back.

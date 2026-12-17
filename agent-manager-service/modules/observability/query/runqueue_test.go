@@ -69,7 +69,7 @@ func TestTwoRunnersNeverGetTheSameRun(t *testing.T) {
 		for range 6 {
 			wg.Go(func() {
 				for range 3 * monitors {
-					run, err := q.claim(context.Background())
+					run, err := q.claim(context.Background(), true)
 					if err != nil {
 						t.Errorf("claim: %v", err)
 						return
@@ -108,19 +108,23 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 		m := addMonitor(t, db, orgOne, monitorFuture, nil, clock.now())
 		older, newer := addRun(t, db, m, clock.now().Add(-2*time.Second)), addRun(t, db, m, clock.now().Add(-time.Second))
 
-		first, err := q.claim(ctx)
+		first, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		require.NotNil(t, first)
 		assert.Equal(t, older, first.ID, "oldest first")
 		assert.Equal(t, []any{runRunning, 1}, []any{first.State, first.Attempts})
 		require.NotNil(t, first.StartedAt)
-		waits, err := q.claim(ctx)
+		waits, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		assert.Nil(t, waits, "the monitor's other run waits")
 		assert.Equal(t, runPending, runNow(t, db, newer).State)
 
 		mean := 750_000
-		totals := []runTotalRow{{OrgID: orgOne, RunID: older, DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean}}
+		hour := clock.now().UTC().Truncate(time.Hour)
+		totals := []runTotalRow{{
+			OrgID: orgOne, RunID: older, DisplayName: "Speed", SpanLabel: "planner", Hour: hour, Identifier: "latency_performance", Level: "agent",
+			Total: 4, Skipped: 1, MeanPPM: &mean,
+		}}
 		require.ErrorIs(t, q.finish(ctx, older, "not-its-lease", runSuccess, "", totals), errNotHeld)
 		require.NoError(t, q.finish(ctx, older, deref(first.ClaimedBy), runSuccess, "", totals))
 		require.ErrorIs(t, q.finish(ctx, older, deref(first.ClaimedBy), runFailed, "again", nil), errNotHeld, "a run ends once")
@@ -130,9 +134,12 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 		require.NotNil(t, done.CompletedAt)
 		var kept []runTotalRow
 		require.NoError(t, db.Where("run_id = ?", older).Find(&kept).Error)
+		require.Len(t, kept, 1)
+		assert.True(t, kept[0].Hour.Equal(hour), "the hour is kept: %s", kept[0].Hour)
+		kept[0].Hour = hour
 		assert.Equal(t, totals, kept)
 
-		second, err := q.claim(ctx)
+		second, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		require.NotNil(t, second, "the next run, once the first ended")
 		assert.Equal(t, newer, second.ID)
@@ -157,7 +164,7 @@ func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 
 		var leases []string
 		for attempt := 1; attempt <= maxRunAttempts; attempt++ {
-			run, err := q.claim(ctx)
+			run, err := q.claim(ctx, true)
 			require.NoError(t, err)
 			require.NotNil(t, run, "attempt %d", attempt)
 			lease := deref(run.ClaimedBy)
@@ -188,18 +195,18 @@ func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 			assert.Equal(t, errNoReport, deref(row.Error))
 			assert.Equal(t, maxRunAttempts, row.Attempts)
 		}
-		none, err := q.claim(ctx)
+		none, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		assert.Nil(t, none)
 
 		// The deadline: a running run and a pending one both fail at 30 minutes.
 		other := addMonitor(t, db, orgOne, monitorFuture, at(clock.now().Add(24*time.Hour)), clock.now())
 		taken, neverTaken := addRun(t, db, m, clock.now()), addRun(t, db, other, clock.now().Add(time.Second))
-		run, err := q.claim(ctx)
+		run, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		require.Equal(t, taken, run.ID)
-		clock.add(runDeadline + 2*time.Second)
-		late, err := q.claim(ctx)
+		clock.add(runTime + 2*time.Second)
+		late, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		assert.Nil(t, late, "a run past its deadline isn't taken")
 		require.NoError(t, q.expire(ctx, clock.now()))
@@ -209,6 +216,27 @@ func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 			assert.Equal(t, message, deref(row.Error))
 		}
 	})
+}
+
+// TestRunTotalsAddUpPerEvaluator: a run's totals for each span label and hour add up to one line per evaluator, whose
+// mean weighs each row by the scores it holds.
+func TestRunTotalsAddUpPerEvaluator(t *testing.T) {
+	ppm := func(v int) *int { return &v }
+	hour := testNow.Truncate(time.Hour)
+	got := byEvaluator([]runTotalRow{
+		{DisplayName: "Tone", SpanLabel: "planner", Hour: hour, Identifier: "tone", Level: "agent", Total: 3, Skipped: 1, MeanPPM: ppm(500_000)},
+		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour, Identifier: "tone", Level: "agent", Total: 6, Failed: 2, MeanPPM: ppm(1_000_000)},
+		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour.Add(time.Hour), Identifier: "tone", Level: "agent", Total: 2, Skipped: 2},
+		{DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+	})
+	require.Len(t, got, 2)
+	require.NotNil(t, got[0].Mean)
+	assert.InDelta(t, (0.5*2+1.0*4)/6, *got[0].Mean, 1e-9)
+	got[0].Mean = nil
+	assert.Equal(t, []evaluatorTotal{
+		{DisplayName: "Tone", Identifier: "tone", Level: "agent", Total: 11, Skipped: 3, Failed: 2},
+		{DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+	}, got)
 }
 
 // TestRunHasThirtyMinutesFromItsFirstStart: waiting is not running. A run that waited 20 minutes and then started is
@@ -230,7 +258,7 @@ func TestRunHasThirtyMinutesFromItsFirstStart(t *testing.T) {
 		}
 
 		clock.t = made.Add(20 * time.Minute)
-		run, err := q.claim(ctx)
+		run, err := q.claim(ctx, true)
 		require.NoError(t, err)
 		require.Equal(t, waited, run.ID)
 		expire(23 * time.Minute)
@@ -242,7 +270,7 @@ func TestRunHasThirtyMinutesFromItsFirstStart(t *testing.T) {
 		require.Equal(t, []any{runFailed, errNotStarted}, []any{runNow(t, db, never).State, deref(runNow(t, db, never).Error)})
 
 		clock.t = made.Add(35 * time.Minute)
-		run, err = q.claim(ctx)
+		run, err = q.claim(ctx, true)
 		require.NoError(t, err)
 		require.NotNil(t, run, "taken again 35 minutes after it was made, 15 after its start")
 		require.Equal(t, waited, run.ID)
@@ -283,7 +311,7 @@ func TestClaimLeavesARunAStopFailedMeanwhile(t *testing.T) {
 		}
 		done := make(chan claimed, 1)
 		go func() {
-			run, err := q.claim(ctx)
+			run, err := q.claim(ctx, true)
 			done <- claimed{run, err}
 		}()
 		require.Eventually(t, func() bool {
@@ -298,5 +326,66 @@ func TestClaimLeavesARunAStopFailedMeanwhile(t *testing.T) {
 		require.NoError(t, got.err)
 		assert.Nil(t, got.run, "no run is taken")
 		assert.Equal(t, []any{runFailed, errMonitorStopped}, []any{runNow(t, db, id).State, deref(runNow(t, db, id).Error)})
+	})
+}
+
+// TestAPastMonitorsRunHasSixHours: a future monitor's run fails 30 minutes after its first start, and a past
+// monitor's run 6 hours after. A past monitor's run started 2 hours ago is still running, and is taken again after a
+// lost lease.
+func TestAPastMonitorsRunHasSixHours(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		ctx := context.Background()
+		made := dbx.Now()
+		clock := &testClock{t: made}
+		q := runQueue{db: db, now: clock.now}
+		past := addRun(t, db, addMonitor(t, db, orgOne, monitorPast, nil, made), made)
+		future := addRun(t, db, addMonitor(t, db, orgTwo, monitorFuture, at(made.Add(24*time.Hour)), made), made)
+		leases := map[string]string{}
+		for range 2 {
+			run, err := q.claim(ctx, true)
+			require.NoError(t, err)
+			require.NotNil(t, run)
+			assert.Equal(t, run.ID == past, run.Past, "claim says whether the run is a past monitor's")
+			leases[run.ID] = deref(run.ClaimedBy)
+		}
+		require.Len(t, leases, 2)
+		// after moves the clock to d after the first start, keeps the running runs' leases, and ends what is due.
+		after := func(d time.Duration) {
+			t.Helper()
+			clock.t = made.Add(d)
+			for id, lease := range leases {
+				if runNow(t, db, id).State == runRunning {
+					_, err := q.extend(ctx, id, lease)
+					require.NoError(t, err)
+				}
+			}
+			require.NoError(t, q.expire(ctx, clock.now()))
+		}
+		state := func(id string) []any {
+			t.Helper()
+			row := runNow(t, db, id)
+			return []any{row.State, deref(row.Error)}
+		}
+
+		after(runTime)
+		assert.Equal(t, []any{runRunning, ""}, state(future), "30 minutes after its start, less a second")
+		after(runTime + time.Second)
+		assert.Equal(t, []any{runFailed, errTooLong}, state(future))
+		after(2 * time.Hour)
+		assert.Equal(t, []any{runRunning, ""}, state(past), "a past monitor's run started 2 hours ago is still running")
+
+		clock.t = made.Add(2*time.Hour + runLease + time.Second)
+		require.NoError(t, q.expire(ctx, clock.now()))
+		require.Equal(t, runPending, runNow(t, db, past).State, "its lease ended: it waits again")
+		run, err := q.claim(ctx, true)
+		require.NoError(t, err)
+		require.NotNil(t, run, "taken again 2 hours after its first start")
+		require.Equal(t, past, run.ID)
+		leases[past] = deref(run.ClaimedBy)
+
+		after(pastRunTime)
+		assert.Equal(t, []any{runRunning, ""}, state(past), "6 hours after its first start, less a second")
+		after(pastRunTime + time.Second)
+		assert.Equal(t, []any{runFailed, errPastTooLong}, state(past))
 	})
 }

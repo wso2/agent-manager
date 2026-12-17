@@ -109,3 +109,13 @@ func TestAnotherOrgReadsNothing(t *testing.T) {
 		t.Errorf("GetSpanDetails(%+v) error = %v, want ErrNotFound", sc, err)
 	}
 }
+
+func TestScoreSuite(t *testing.T) {
+	storetest.RunScores(t, func(_ *testing.T, seeds []storetest.Seed) storetest.ScoreBackend {
+		m := memory.New()
+		for _, s := range seeds {
+			m.Add(s.Scope, s.Trace, s.Spans...)
+		}
+		return storetest.ScoreBackend{Traces: m, Reads: m, Writes: m, Deletes: m}
+	})
+}

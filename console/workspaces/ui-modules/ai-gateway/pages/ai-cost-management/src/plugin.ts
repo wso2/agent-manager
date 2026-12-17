@@ -87,6 +87,21 @@ export const aiCostManagementPlugin: PluginManifest = {
       route: agentNav.costManagement,
       useActivation: useCostRead,
     },
+    // The agent overview's Cost card, in the side column beside the agent map: below
+    // Evaluations and Traces (2, 3), above Agent ID (8).
+    {
+      type: "panel",
+      id: "agent-overview-cost",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
+      order: 5,
+      width: "side",
+      row: "activity",
+      useActivation: useCostRead,
+      load: () =>
+        import("./panels/AgentOverviewCostPanel").then((m) => ({
+          default: m.AgentOverviewCostPanel as ComponentType,
+        })),
+    },
     // An LLM provider's cost, in the Overview tab of the provider's page.
     {
       type: "panel",

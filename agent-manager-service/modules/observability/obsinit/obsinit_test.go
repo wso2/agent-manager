@@ -21,7 +21,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -118,6 +117,62 @@ func TestWriteKeepsPasswords(t *testing.T) {
 	assert.Equal(t, first, readPasswords(t, dir), "a rerun replaced a password")
 	assert.Equal(t, users, readFile(t, dir, filepath.Join(StoreDir, "users")), "a rerun changed the users file")
 	assert.Equal(t, conf, readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile)), "a rerun changed the collector's config")
+}
+
+// TestRunnerTokenIsMadeOnceAndKeptInBothFolders: init makes the runner token once, mode 0600, the same in
+// observability-query's folder and in the runners', and in no other file; a rerun keeps it, a deleted copy in the
+// runners' folder comes back, and deleting both files makes a new one.
+func TestRunnerTokenIsMadeOnceAndKeptInBothFolders(t *testing.T) {
+	owners, gids := distinctOwners(t)
+	dir := t.TempDir()
+	cfg := testConfig(owners)
+	require.NoError(t, Write(cfg, dir))
+	files := []string{filepath.Join(QueryDir, RunnerTokenName), filepath.Join(RunnerDir, RunnerTokenName)}
+	token := readFile(t, dir, files[0])
+	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), token)
+	var holders []string
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && bytes.Contains(b, []byte(token)) {
+			rel, _ := filepath.Rel(dir, path)
+			holders = append(holders, rel)
+		}
+		return err
+	}))
+	assert.ElementsMatch(t, files, holders, "files holding the runner token")
+	for i, d := range []string{QueryDir, RunnerDir} {
+		info, err := os.Stat(filepath.Join(dir, files[i]))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), files[i])
+		if owners != nil {
+			assert.Equal(t, gids[d], gidOf(t, filepath.Join(dir, files[i])), "%s's group", files[i])
+		}
+	}
+
+	require.NoError(t, Write(cfg, dir))
+	assert.Equal(t, token, readFile(t, dir, files[0]), "a rerun replaced the runner token")
+	assert.Equal(t, token, readFile(t, dir, files[1]), "a rerun replaced the runners' copy")
+
+	require.NoError(t, os.Remove(filepath.Join(dir, files[1])))
+	require.NoError(t, Write(cfg, dir))
+	assert.Equal(t, token, readFile(t, dir, files[1]), "the runners' copy did not come back the same")
+
+	for _, f := range files {
+		require.NoError(t, os.Remove(filepath.Join(dir, f)))
+	}
+	require.NoError(t, Write(cfg, dir))
+	renewed := readFile(t, dir, files[0])
+	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), renewed)
+	assert.NotEqual(t, token, renewed, "deleting both files kept the old token")
+	assert.Equal(t, renewed, readFile(t, dir, files[1]))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, files[0]), []byte("\n"), 0o600))
+	err := Write(cfg, dir)
+	require.Error(t, err, "a blank runner token was kept")
+	assert.Contains(t, err.Error(), RunnerTokenName)
 }
 
 func TestWriteWritesEachFoldersSettings(t *testing.T) {
@@ -356,24 +411,28 @@ func TestCollectorConfig(t *testing.T) {
 		"processors": []any{"resource/drop-identity", "attributes/drop-identity", "resource/agent-key-identity", "filter/no-identity", "batch"},
 		"exporters":  []any{"store"},
 	}, dig(t, c, "service", "pipelines", "traces"))
-	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
+	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 }
 
+// TestCollectorGatewayIntake: port 4319 takes gateway keys alone, checked
+// against the same keys URL as agent keys with an exact issuer and audience,
+// so neither port takes the other's keys, and keeps only the gateway's top
+// span with its allowed attributes.
 func TestCollectorGatewayIntake(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
-	cfg.GatewayKeysFile = GatewayKeysFile
 	require.NoError(t, Write(cfg, dir))
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
 	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 
-	// Gateway keys come only from the gateways' keys file, with an exact
-	// issuer and audience, so an agent key is refused there.
 	assert.Equal(t, []any{map[string]any{
-		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "public_keys_file": GatewayKeysFile,
+		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
+	assert.Equal(t, []any{map[string]any{"issuer_url": obsproto.AgentKeyIssuer, "jwks_url": cfg.KeysURL, "ignore_audience": true}},
+		dig(t, c, "extensions", "oidc", "providers"))
 	assert.NotEqual(t, obsproto.AgentKeyIssuer, obsproto.GatewayKeyIssuer)
+	assert.Equal(t, map[string]any{"authenticator": "oidc"}, dig(t, c, "receivers", "otlp", "protocols", "http", "auth"))
 
 	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)
 	require.Len(t, protocols, 1, "only OTLP over gRPC")
@@ -410,24 +469,6 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	}, dig(t, c, "service", "pipelines", "traces/gateway"))
 	// Only the gateway pipeline sets the mark.
 	assert.NotContains(t, fmt.Sprint(dig(t, c, "service", "pipelines", "traces")), "gateway")
-}
-
-// TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile: without the
-// file there is no port 4319 and nothing reads gateway keys.
-func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, Write(testConfig(nil), dir))
-	conf := readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))
-	var c map[string]any
-	require.NoError(t, yaml.Unmarshal([]byte(conf), &c))
-	assert.NotContains(t, dig(t, c, "extensions"), "oidc/gateway")
-	assert.Equal(t, []string{"otlp"}, slices.Sorted(maps.Keys(dig(t, c, "receivers").(map[string]any))))
-	assert.Equal(t, []string{"traces"}, slices.Sorted(maps.Keys(dig(t, c, "service", "pipelines").(map[string]any))))
-	for _, p := range []string{"resource/gateway-identity", "filter/gateway-no-org", "filter/gateway-top-span", "transform/gateway-allow-list"} {
-		assert.NotContains(t, dig(t, c, "processors"), p)
-	}
-	assert.NotContains(t, conf, "4319")
-	assert.NotContains(t, conf, GatewayKeysFile)
 }
 
 // TestNoCollectorConfigWithoutAnExporter: with no exporter there is no

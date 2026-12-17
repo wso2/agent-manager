@@ -16,413 +16,181 @@
  * under the License.
  */
 
+import { useMemo } from "react";
+import { useParams } from "react-router-dom";
 import {
   Alert,
-  Box,
-  Button,
+  Autocomplete,
   Chip,
-  Checkbox,
-  FormControlLabel,
+  Form,
   Grid,
-  IconButton,
-  MenuItem,
+  InputAdornment,
   Stack,
-  Switch,
-  Tooltip,
+  TextField,
   Typography,
 } from "@wso2/oxygen-ui";
 import { TextInput } from "@agent-management-platform/views";
 import { useAvailableEventDestinations } from "@agent-management-platform/api-client";
-import { Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
-import type {
-  MonitorEvaluator,
-  MonitorScoreThreshold,
-  MonitorAlertRequest,
-  MonitorAlertResponse,
-  ScoreThresholdAggregation,
-  ScoreThresholdOperator,
-} from "@agent-management-platform/types";
-
-const MAX_THRESHOLDS = 20;
-
-/** A threshold row being edited; the value is kept as typed. */
-export interface ThresholdRow {
-  key: number;
-  evaluator: string;
-  aggregation: ScoreThresholdAggregation;
-  operator: ScoreThresholdOperator;
-  value: string;
-}
-
-/** Shared alert settings for a monitor. */
-export interface AlertSettingsValue {
-  destinationIds: string[];
-  notifyOnFailure: boolean;
-  notifyOnSuccess: boolean;
-  thresholds: ThresholdRow[];
-}
-
-let nextRowKey = 0;
-
-const toRow = (t: MonitorScoreThreshold): ThresholdRow => ({
-  key: nextRowKey++,
-  evaluator: t.evaluator,
-  aggregation: t.aggregation,
-  operator: t.operator,
-  value: String(t.value),
-});
-
-const comparisonKey = (t: { evaluator: string; aggregation: string; operator: string }) =>
-  `${t.evaluator}|${t.aggregation}|${t.operator}`;
-
-/** Identifies a saved threshold, to mark the ones the latest run breached. */
-export const thresholdKey = (t: MonitorScoreThreshold) => `${comparisonKey(t)}|${t.value}`;
-
-/** New monitor alerts start with failures only. */
-export function defaultAlertSettings(): AlertSettingsValue {
-  return { destinationIds: [], notifyOnFailure: true, notifyOnSuccess: false, thresholds: [] };
-}
-
-export function alertSettingsFromResponse(alert: MonitorAlertResponse): AlertSettingsValue {
-  return {
-    destinationIds: alert.destinationIds ?? [],
-    notifyOnFailure: alert.notifyOnFailure,
-    notifyOnSuccess: alert.notifyOnSuccess,
-    thresholds: alert.thresholds.map(toRow),
-  };
-}
-
-export function toAlertRequest(value: AlertSettingsValue): MonitorAlertRequest {
-  return {
-    destinationIds: value.destinationIds,
-    notifyOnFailure: value.notifyOnFailure,
-    notifyOnSuccess: value.notifyOnSuccess,
-    thresholds: value.thresholds.map((r) => ({
-      evaluator: r.evaluator,
-      aggregation: r.aggregation,
-      operator: r.operator,
-      value: Number(r.value),
-    })),
-  };
-}
-
-export interface AlertSettingsErrors {
-  rows: (string | undefined)[];
-  /** Nothing would ever notify. */
-  nothingSelected: boolean;
-  destinationRequired: boolean;
-}
-
-/** Checks the settings against the monitor's evaluators. */
-export function validateAlertSettings(
-  value: AlertSettingsValue,
-  evaluators: MonitorEvaluator[],
-): AlertSettingsErrors {
-  const names = new Set(evaluators.map((e) => e.displayName));
-  const counts = new Map<string, number>();
-  value.thresholds.forEach((r) =>
-    counts.set(comparisonKey(r), (counts.get(comparisonKey(r)) ?? 0) + 1),
-  );
-  const rows = value.thresholds.map((r) => {
-    if (!r.evaluator || !names.has(r.evaluator)) return "Choose one of the monitor's evaluators";
-    const v = Number(r.value);
-    if (r.value.trim() === "" || Number.isNaN(v) || v < 0 || v > 1) {
-      return "Enter a value between 0 and 1";
-    }
-    if ((counts.get(comparisonKey(r)) ?? 0) > 1) return "Another threshold already checks this";
-    return undefined;
-  });
-  return {
-    rows,
-    destinationRequired: value.destinationIds.length === 0,
-    nothingSelected:
-      !value.notifyOnFailure && !value.notifyOnSuccess && value.thresholds.length === 0,
-  };
-}
-
-export function hasAlertSettingsErrors(errors: AlertSettingsErrors): boolean {
-  return errors.destinationRequired || errors.nothingSelected || errors.rows.some(Boolean);
-}
+import type { MonitorEvaluator } from "@agent-management-platform/types";
+import { alertBelowError, MAX_ALERT_CHANNELS } from "../form/schema";
 
 interface MonitorAlertSettingsProps {
-  orgName?: string;
-  projName?: string;
-  agentName?: string;
-  value: AlertSettingsValue;
-  onChange: (value: AlertSettingsValue) => void;
-  /** The monitor's evaluators, which thresholds can be set on. */
+  /** The evaluators selected for the monitor. */
   evaluators: MonitorEvaluator[];
-  /** Keys (thresholdKey) of the thresholds the latest run breached. */
-  breached?: Set<string>;
-  /** Show validation errors, once the user has tried to save. */
-  showErrors: boolean;
-  /** Show the settings without letting them be changed. */
-  readOnly?: boolean;
+  /** Each evaluator's rule, as the percent typed, by display name. */
+  alertBelow: Record<string, string>;
+  alertChannels: string[];
+  onAlertBelowChange: (displayName: string, text: string) => void;
+  onAlertChannelsChange: (channels: string[]) => void;
+  channelsError?: string;
 }
 
-/**
- * Shared alert conditions and organization destinations for a monitor.
- */
+/** The monitor's notification channels and one optional alert rule per evaluator. */
 export function MonitorAlertSettings({
-  orgName,
-  projName,
-  agentName,
-  value,
-  onChange,
   evaluators,
-  breached,
-  showErrors,
-  readOnly = false,
+  alertBelow,
+  alertChannels,
+  onAlertBelowChange,
+  onAlertChannelsChange,
+  channelsError,
 }: MonitorAlertSettingsProps) {
-  const errors = validateAlertSettings(value, evaluators);
-  const destinations = useAvailableEventDestinations({ scope: "agent", orgName, projName, agentName });
-  const available = destinations.data?.destinations ?? [];
-  const unavailableIds = value.destinationIds.filter(
-    (id) => !available.some((destination) => destination.id === id),
+  const { orgId, projectId, agentId } = useParams<{
+    orgId: string;
+    projectId: string;
+    agentId: string;
+  }>();
+  const destinations = useAvailableEventDestinations({
+    scope: "agent",
+    orgName: orgId,
+    projName: projectId,
+    agentName: agentId,
+  });
+  // Channels are stored by handle and shown by name; one the list doesn't have shows its handle.
+  const names = useMemo(
+    () => new Map((destinations.data?.destinations ?? []).map((d) => [d.handle, d.name])),
+    [destinations.data],
   );
-  const selectedUnavailable = unavailableIds.length > 0;
-
-  const updateRow = (key: number, patch: Partial<ThresholdRow>) =>
-    onChange({
-      ...value,
-      thresholds: value.thresholds.map((r) => (r.key === key ? { ...r, ...patch } : r)),
-    });
-
-  const addRow = () =>
-    onChange({
-      ...value,
-      thresholds: [
-        ...value.thresholds,
-        {
-          key: nextRowKey++,
-          evaluator: evaluators[0]?.displayName ?? "",
-          aggregation: "mean",
-          operator: "below",
-          value: "0.7",
-        },
-      ],
-    });
+  const available = useMemo(() => [...names.keys()], [names]);
+  const labelOf = (handle: string) => names.get(handle) ?? handle;
+  // Chosen channels stay listed so one that is gone can still be removed.
+  const options = useMemo(
+    () => [...new Set([...available, ...alertChannels])],
+    [available, alertChannels],
+  );
+  const gone = destinations.data
+    ? alertChannels.filter((handle) => !names.has(handle))
+    : [];
+  const full = alertChannels.length >= MAX_ALERT_CHANNELS;
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={2}>
+      <Stack spacing={0.5}>
+        <Typography variant="subtitle1">Alerts</Typography>
+        <Typography variant="body2" color="text.secondary">
+          A run sends a notification when an evaluator&apos;s mean score is under its
+          alert rule. When the monitor has a rule, a failed run sends one too.
+        </Typography>
+      </Stack>
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, xl: 8 }}>
-          <TextInput
-            select
-            label="Destinations"
-            value={value.destinationIds}
-            disabled={readOnly || destinations.isLoading || !!destinations.error}
-            onChange={(event) => {
-              const picked = event.target.value as unknown as string | string[];
-              onChange({
-                ...value,
-                destinationIds: typeof picked === "string" ? picked.split(",") : picked,
-              });
-            }}
-            error={showErrors && errors.destinationRequired}
-            helperText={
-              showErrors && errors.destinationRequired
-                ? "Select at least one destination."
-                : "Alerts are sent to organization destinations available to this project."
-            }
-            slotProps={{
-              select: {
-                multiple: true,
-                displayEmpty: true,
-                renderValue: (selected) => {
-                  const ids = selected as string[];
-                  if (ids.length === 0) {
-                    return (
-                      <Typography color="text.secondary">
-                        {destinations.isLoading ? "Loading destinations…" : "Select destinations"}
-                      </Typography>
-                    );
-                  }
-                  return (
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
-                      {ids.map((id) => (
-                        <Chip
-                          key={id}
-                          size="small"
-                          label={
-                            available.find((d) => d.id === id)?.name ?? "Unavailable destination"
-                          }
-                        />
-                      ))}
-                    </Box>
-                  );
-                },
-              },
-            }}
+          <Form.ElementWrapper
+            label="Notification channels (optional)"
+            name="alertChannels"
           >
-            {available.map((destination) => (
-              <MenuItem key={destination.id} value={destination.id}>
-                <Checkbox size="small" checked={value.destinationIds.includes(destination.id)} />
-                {destination.name}
-              </MenuItem>
-            ))}
-            {/* Listed so they can be unticked: otherwise nothing removes them. */}
-            {!destinations.isLoading &&
-              unavailableIds.map((id) => (
-                <MenuItem key={id} value={id}>
-                  <Checkbox size="small" checked />
-                  Unavailable destination
-                </MenuItem>
-              ))}
-          </TextInput>
+            <Autocomplete
+              multiple
+              size="small"
+              options={options}
+              value={alertChannels}
+              onChange={(_, value) => onAlertChannelsChange(value)}
+              getOptionLabel={labelOf}
+              getOptionDisabled={(handle) => full && !alertChannels.includes(handle)}
+              loading={destinations.isLoading}
+              loadingText="Loading notification channels…"
+              noOptionsText={
+                available.length
+                  ? "Every channel is chosen"
+                  : "No notification channels yet"
+              }
+              renderTags={(handles, getTagProps) =>
+                handles.map((handle, i) => {
+                  const { key, ...props } = getTagProps({ index: i });
+                  return <Chip key={key} size="small" label={labelOf(handle)} {...props} />;
+                })
+              }
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  placeholder={alertChannels.length ? "" : "e.g. ops-alerts"}
+                  error={!!channelsError}
+                  helperText={
+                    channelsError ??
+                    "The organization's notification channels this project can use."
+                  }
+                  slotProps={{
+                    htmlInput: {
+                      ...params.inputProps,
+                      "aria-label": "Notification channels",
+                    },
+                  }}
+                />
+              )}
+            />
+          </Form.ElementWrapper>
         </Grid>
       </Grid>
       {destinations.error ? (
-        <Alert severity="error">Could not load destinations. Try again before saving alert settings.</Alert>
-      ) : !destinations.isLoading && available.length === 0 ? (
-        <Alert severity="info">An organization administrator must make a destination available to this project.</Alert>
-      ) : !destinations.isLoading && selectedUnavailable ? (
-        <Alert severity="warning">A selected destination is no longer available. Remove it from Destinations before saving.</Alert>
+        <Alert severity="error">
+          Could not load the notification channels. Reload the page to choose them.
+        </Alert>
+      ) : destinations.data && available.length === 0 ? (
+        <Alert severity="info">
+          No notification channel is available to this project. An organization admin
+          adds them under Events &gt; Destinations.
+        </Alert>
+      ) : gone.length > 0 ? (
+        <Alert severity="warning">
+          Not in this project&apos;s channel list: {gone.join(", ")}. Remove{" "}
+          {gone.length === 1 ? "it" : "them"} before the channels can be saved.
+        </Alert>
       ) : null}
-      <Stack spacing={1}>
-        <Typography variant="subtitle2">Runs</Typography>
-        <FormControlLabel
-          control={
-            <Switch
-              disabled={readOnly}
-              checked={value.notifyOnFailure}
-              onChange={(e) => onChange({ ...value, notifyOnFailure: e.target.checked })}
-            />
-          }
-          label="When a run fails or cannot start"
-        />
-        <FormControlLabel
-          control={
-            <Switch
-              disabled={readOnly}
-              checked={value.notifyOnSuccess}
-              onChange={(e) => onChange({ ...value, notifyOnSuccess: e.target.checked })}
-            />
-          }
-          label="Every time a run completes"
-        />
+      <Stack spacing={0.5}>
+        <Typography variant="subtitle2">Alert rules</Typography>
+        <Typography variant="caption" color="text.secondary">
+          {evaluators.length
+            ? "Alert when a run's mean score is under the value. Removing an evaluator removes its rule."
+            : "Choose evaluators to set their rules."}
+        </Typography>
       </Stack>
-
-      <Stack spacing={1.5}>
-        <Box>
-          <Typography variant="subtitle2">Score thresholds</Typography>
-          <Typography variant="body2" color="text.secondary">
-            An alert is sent when a run&apos;s score crosses a threshold, and again when it is
-            back within it, not on every run. Scores range from 0 to 1.
-          </Typography>
-        </Box>
-        {evaluators.length === 0 && (
-          <Alert severity="info">Select evaluators to set score thresholds on them.</Alert>
-        )}
-        {value.thresholds.map((row, i) => {
-          const error = showErrors ? errors.rows[i] : undefined;
-          const isBreached = breached?.has(
-            thresholdKey({
-              evaluator: row.evaluator,
-              aggregation: row.aggregation,
-              operator: row.operator,
-              value: Number(row.value),
-            }),
-          );
+      <Grid container spacing={2}>
+        {evaluators.map((evaluator, index) => {
+          const text = alertBelow[evaluator.displayName] ?? "";
+          const error = alertBelowError(text);
           return (
-            <Stack key={row.key} spacing={0.5}>
-              <Grid container spacing={1} sx={{ alignItems: "flex-start" }}>
-                <Grid size={{ xs: 12, md: 5 }}>
-                  <TextInput
-                    select
-                    label="Evaluator"
-                    disabled={readOnly}
-                    value={row.evaluator}
-                    onChange={(e) => updateRow(row.key, { evaluator: e.target.value })}
-                    error={!!error && error.includes("evaluators")}
-                  >
-                    {evaluators.map((ev) => (
-                      <MenuItem key={ev.displayName} value={ev.displayName}>
-                        {ev.displayName}
-                      </MenuItem>
-                    ))}
-                  </TextInput>
-                </Grid>
-                <Grid size={{ xs: 6, md: 3 }}>
-                  <TextInput
-                    select
-                    label="Alert when"
-                    disabled={readOnly}
-                    value={row.operator}
-                    onChange={(e) =>
-                      updateRow(row.key, { operator: e.target.value as ScoreThresholdOperator })
-                    }
-                  >
-                    <MenuItem value="below">Below</MenuItem>
-                    <MenuItem value="above">Above</MenuItem>
-                  </TextInput>
-                </Grid>
-                <Grid size={{ xs: 5, md: 3 }}>
-                  <TextInput
-                    label="Value"
-                    disabled={readOnly}
-                    type="number"
-                    placeholder="e.g. 0.7"
-                    value={row.value}
-                    onChange={(e) => updateRow(row.key, { value: e.target.value })}
-                    error={!!error && error.includes("between")}
-                    slotProps={{ htmlInput: { min: 0, max: 1, step: 0.05 } }}
-                  />
-                </Grid>
-                {/* Below the field labels, level with the inputs. */}
-                <Grid size={{ xs: 1 }} sx={{ pt: 3.5 }}>
-                  <Tooltip title="Remove threshold">
-                    <span>
-                      <IconButton
-                        aria-label="Remove threshold"
-                        disabled={readOnly}
-                        onClick={() =>
-                          onChange({
-                            ...value,
-                            thresholds: value.thresholds.filter((r) => r.key !== row.key),
-                          })
-                        }
-                      >
-                        <Trash2 size={16} />
-                      </IconButton>
-                    </span>
-                  </Tooltip>
-                </Grid>
-              </Grid>
-              {(error || isBreached) && (
-                <Stack direction="row" spacing={1} alignItems="center">
-                  {isBreached && (
-                    <Chip size="small" color="warning" label="Breached by the latest run" />
-                  )}
-                  {error && (
-                    <Typography variant="caption" color="error">
-                      {error}
-                    </Typography>
-                  )}
-                </Stack>
-              )}
-            </Stack>
+            <Grid key={evaluator.displayName} size={{ xs: 12, md: 6 }}>
+              <TextInput
+                id={`alert-below-${index}`}
+                label={`Alert below for ${evaluator.displayName} (optional)`}
+                placeholder="e.g. 70"
+                value={text}
+                onChange={(event) =>
+                  onAlertBelowChange(evaluator.displayName, event.target.value)
+                }
+                error={!!error}
+                helperText={error}
+                slotProps={{
+                  input: {
+                    endAdornment: <InputAdornment position="end">%</InputAdornment>,
+                  },
+                  htmlInput: { inputMode: "decimal" },
+                }}
+              />
+            </Grid>
           );
         })}
-        <Box>
-          <Button
-            size="small"
-            startIcon={<Plus size={16} />}
-            onClick={addRow}
-            disabled={
-              readOnly || evaluators.length === 0 || value.thresholds.length >= MAX_THRESHOLDS
-            }
-          >
-            Add threshold
-          </Button>
-        </Box>
-      </Stack>
-
-      {showErrors && errors.nothingSelected && (
-        <Alert severity="warning">
-          Choose at least one alert condition, or disable alerting.
-        </Alert>
-      )}
+      </Grid>
     </Stack>
   );
 }
+
+export default MonitorAlertSettings;

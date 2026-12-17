@@ -54,11 +54,14 @@ type TraceStore interface {
 	GetSpanDetails(ctx context.Context, s Scope, traceID, spanID string) (*SpanDetails, error)
 }
 
-// Cleaner deletes a deleted agent's spans; optional.
+// Cleaner deletes a deleted agent's spans and scores; optional.
 type Cleaner interface {
 	// DeleteAgent deletes an agent's spans in an organization. Deleting spans
 	// already gone succeeds, so a retry is safe.
 	DeleteAgent(ctx context.Context, orgID, agentID string) error
+	// DeleteAgentScores deletes an agent's scores in an organization, as
+	// ScoreStore does.
+	DeleteAgentScores(ctx context.Context, orgID, agentID string) error
 }
 
 // NewestSpanReader is a TraceStore that can report its newest span; optional.
@@ -132,6 +135,8 @@ type TraceFilters struct {
 	ToolError bool
 	// MissingConversationID keeps traces with no conversation ID.
 	MissingConversationID bool
+	// Score keeps the traces with a score that meets it; nil keeps every trace.
+	Score *ScoreFilter
 }
 
 // SpanQuery is the time window and paging of a span list. The window is the

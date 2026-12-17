@@ -438,6 +438,27 @@ func (e AgentPublicationSummaryState) Valid() bool {
 	}
 }
 
+// Defines values for AgentSetupPlane.
+const (
+	AgentSetupPlaneNone   AgentSetupPlane = "none"
+	AgentSetupPlaneOwn    AgentSetupPlane = "own"
+	AgentSetupPlaneShared AgentSetupPlane = "shared"
+)
+
+// Valid indicates whether the value is a known member of the AgentSetupPlane enum.
+func (e AgentSetupPlane) Valid() bool {
+	switch e {
+	case AgentSetupPlaneNone:
+		return true
+	case AgentSetupPlaneOwn:
+		return true
+	case AgentSetupPlaneShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentThunderStatus.
 const (
 	AgentThunderStatusCompleted  AgentThunderStatus = "completed"
@@ -2067,6 +2088,24 @@ func (e OAuth2KeyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for ObservabilityPlaneReportError.
+const (
+	Timeout     ObservabilityPlaneReportError = "timeout"
+	Unreachable ObservabilityPlaneReportError = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the ObservabilityPlaneReportError enum.
+func (e ObservabilityPlaneReportError) Valid() bool {
+	switch e {
+	case Timeout:
+		return true
+	case Unreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PolicyCatalogItemSource.
 const (
 	PolicyCatalogItemSourceCustom PolicyCatalogItemSource = "custom"
@@ -3487,13 +3526,30 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
-	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
-	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
-	OtlpEndpoint string `json:"otlpEndpoint"`
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent with no
+	// plane, and for the shared plane when the module's `gateway-otlp-endpoint` setting is
+	// unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
 
-	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
-	QueryUrl string `json:"queryUrl"`
+	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
+	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol. Absent with no plane.
+	OtlpEndpoint *string `json:"otlpEndpoint,omitempty"`
+
+	// Plane The plane that serves the organization: `own` for one it connected or joined,
+	// `shared` for the install's, `none` for neither. With `none` the addresses are
+	// absent and traces can't be sent or read.
+	Plane AgentSetupPlane `json:"plane"`
+
+	// QueryUrl observability-query's URL, where traces are read with the sign-in token. Absent with no plane.
+	QueryUrl *string `json:"queryUrl,omitempty"`
 }
+
+// AgentSetupPlane The plane that serves the organization: `own` for one it connected or joined,
+// `shared` for the install's, `none` for neither. With `none` the addresses are
+// absent and traces can't be sent or read.
+type AgentSetupPlane string
 
 // AgentSpec defines model for AgentSpec.
 type AgentSpec struct {
@@ -4062,6 +4118,19 @@ type ConfigResponse struct {
 	Modules []string `json:"modules"`
 }
 
+// ConnectObservabilityPlaneRequest defines model for ConnectObservabilityPlaneRequest.
+type ConnectObservabilityPlaneRequest struct {
+	// GatewayOtlpEndpoint The plane's OTel collector OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+	Name                string `json:"name"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL as agents reach it, without `/v1/traces`; no login, query or fragment.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL as browsers reach it; https unless its host is this machine.
+	QueryUrl string `json:"queryUrl"`
+}
+
 // ConsoleAction One thing a user did in the console UI.
 type ConsoleAction struct {
 	// Action Action name from the console taxonomy, e.g.
@@ -4257,9 +4326,13 @@ type CreateLLMProxyRequest struct {
 
 // CreateMonitorRequest defines model for CreateMonitorRequest.
 type CreateMonitorRequest struct {
-	Description *string            `json:"description,omitempty"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	// AlertChannels The organization's notification channels, by handle, that the monitor's alerts go to.
+	// Each must be available to the monitor's project. Needed when an evaluator has
+	// alertBelow; none when left out.
+	AlertChannels *[]string          `json:"alertChannels,omitempty"`
+	Description   *string            `json:"description,omitempty"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
 
 	// IntervalMinutes A future monitor's interval; 60 when left out.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -5054,6 +5127,9 @@ type GatewaySpanKeyInfo struct {
 
 	// Id Gateway key ID
 	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
@@ -5595,6 +5671,11 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// JoinObservabilityPlaneRequest defines model for JoinObservabilityPlaneRequest.
+type JoinObservabilityPlaneRequest struct {
+	Code string `json:"code"`
+}
+
 // JudgeConnectionRequest defines model for JudgeConnectionRequest.
 type JudgeConnectionRequest struct {
 	// ApiKey The key the judge sends. Left out, the stored key is kept; it must be sent again when
@@ -6085,25 +6166,6 @@ type MCPProxyDefinition struct {
 	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
 }
 
-// MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
-type MCPProxyEndpoint struct {
-	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
-	Gateways *[]string `json:"gateways,omitempty"`
-
-	// Id Endpoint handle, unique within the parent proxy
-	Id string `json:"id"`
-
-	// Name Human-readable endpoint name
-	Name     *string      `json:"name,omitempty"`
-	Policies *[]MCPPolicy `json:"policies,omitempty"`
-
-	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
-	Resilience *Resilience `json:"resilience,omitempty"`
-
-	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
-	Security *SecurityConfig `json:"security,omitempty"`
-}
-
 // MCPProxyIssuerListResponse defines model for MCPProxyIssuerListResponse.
 type MCPProxyIssuerListResponse struct {
 	// Count Number of items in this page.
@@ -6331,7 +6393,7 @@ type ManagedStatus struct {
 	SourceLabel string `json:"sourceLabel"`
 }
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. The proxy is placed on the gateways in spec.gateways, and status.gateways reports each placement.
 type McpProxyDocument struct {
 	ApiVersion McpProxyDocumentApiVersion `json:"apiVersion"`
 
@@ -6339,7 +6401,7 @@ type McpProxyDocument struct {
 	Kind     McpProxyDocumentKind    `json:"kind"`
 	Metadata GatewayDocumentMetadata `json:"metadata"`
 
-	// Spec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
+	// Spec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 	Spec McpProxySpec `json:"spec"`
 
 	// Status Observed state. Server-populated and ignored on input.
@@ -6496,9 +6558,9 @@ type McpProxyScopeSpec struct {
 	Tools *[]string `json:"tools,omitempty"`
 }
 
-// McpProxySpec Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions. displayName, version, context and vhost are shared metadata; the gateway settings live on each endpoint, and the proxy itself deploys nothing to any gateway.
+// McpProxySpec Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its upstream, the upstream's credential, its tools, prompts and resources and its MCP specification versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set; both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply on every gateway the proxy is placed on. A proxy with the `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it in the organization; the project can't change after create.
 type McpProxySpec struct {
-	// Context MCP proxy context path
+	// Context MCP proxy context path. A project proxy's context is relative to its project: the gateway serves it at /<project handle><context>. Two proxies served at the same path on one gateway are refused with 409 CONTEXT_IN_USE.
 	Context *string `json:"context,omitempty"`
 
 	// Description Description of the MCP proxy
@@ -6507,27 +6569,44 @@ type McpProxySpec struct {
 	// DisplayName Human-readable name of the MCP proxy
 	DisplayName string `json:"displayName"`
 
-	// Endpoints Deployable endpoint definitions of the MCP proxy. Each endpoint lists the gateways it is deployed to; a gateway carries at most one endpoint of a proxy. Where each endpoint is deployed, and its state there, is reported in status.gateways. Omitted from list rows, and absent for a project-owned proxy.
-	Endpoints *[]MCPProxyEndpoint `json:"endpoints,omitempty"`
+	// Gateways Handles (metadata.name) of the egress gateways the proxy is placed on; a read returns handles too, and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it everywhere. An unknown gateway, one listed twice, an ingress-only gateway, or two gateways of one environment, is refused with 400 before anything is written. Placement in an environment is fixed once deployed: to move the proxy to another gateway of the same environment, PUT it without that environment's gateway, then with the new one. Where the proxy is placed, and its state there, is reported in status.gateways. Omitted from list rows.
+	Gateways *[]string `json:"gateways,omitempty"`
 
 	// InCatalog Whether the MCP proxy is available in the catalog
 	InCatalog *bool `json:"inCatalog,omitempty"`
 
-	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and update; an unknown server is refused with 400. A change to the server redeploys the proxy wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for a project-owned proxy, whose upstream is its source component's.
+	// McpServer Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown server is refused with 400. A server has at most one proxy, named after it: on create, metadata.name must equal this handle, and a second proxy of the server is refused with 409. A proxy created before that rule keeps its own name. The proxy lives where its server does: a project proxy needs a server of the same project, and an org proxy an org server. It can't change after create. A change to the server redeploys the proxy wherever it is placed; deleting the server deletes the proxy. The proxy can't be deleted on its own while it is named after its server and has one endpoint; a proxy named differently from its server or with more than one endpoint (created before these rules), one whose server is gone and one a gateway created can.
 	McpServer *string `json:"mcpServer,omitempty"`
 
-	// ProjectName Set for a project-owned proxy, which these routes serve read only; absent for an org-level one.
-	ProjectName *string `json:"projectName,omitempty"`
+	// McpSpecVersions MCP specification versions the upstream of a URL proxy reported, when the proxy last fetched them. Absent for a proxy that fronts an MCP server, whose versions are the server's.
+	McpSpecVersions *[]string    `json:"mcpSpecVersions,omitempty"`
+	Policies        *[]MCPPolicy `json:"policies,omitempty"`
 
-	// SubscriptionPlans Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an
+	// Prompts The prompts of a URL proxy's upstream, as its prompts/list returned them.
+	Prompts *[]map[string]interface{} `json:"prompts,omitempty"`
+
+	// Resilience Route-level request/idle timeouts applied at the API level (no per-operation override for LLM providers, LLM proxies, or MCP proxies).
+	Resilience *Resilience `json:"resilience,omitempty"`
+
+	// Resources The resources of a URL proxy's upstream, as its resources/list returned them.
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+
+	// Security Security configuration. Exactly one variant is active: apiKey or identity (both omitted / enabled=false means no security).
+	Security *SecurityConfig `json:"security,omitempty"`
+
+	// SubscriptionPlans Handles of the subscription plans the MCP proxy offers. Each added plan must be an
 	// active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is
 	// deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before
 	// the list can change otherwise. On
 	// update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module.
 	// A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call
-	// limits) are attached to the endpoint; once they are, calls without an active subscription get 403.
+	// limits) are attached to the proxy; once they are, calls without an active subscription get 403.
 	// Omitted from list rows.
 	SubscriptionPlans *[]string `json:"subscriptionPlans,omitempty"`
+
+	// Tools The tools of a URL proxy's upstream, as its tools/list returned them. Absent for a proxy that fronts an MCP server, whose tools are the server's.
+	Tools    *[]map[string]interface{} `json:"tools,omitempty"`
+	Upstream *McpServerUpstream        `json:"upstream,omitempty"`
 
 	// Version Version of the MCP proxy
 	Version string `json:"version"`
@@ -6629,6 +6708,10 @@ type ModuleDisabledResponseCode string
 
 // MonitorEvaluator defines model for MonitorEvaluator.
 type MonitorEvaluator struct {
+	// AlertBelow The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+	// an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
+
 	// Config The evaluator's settings.
 	Config *map[string]interface{} `json:"config,omitempty"`
 
@@ -6646,7 +6729,7 @@ type MonitorLatestRun struct {
 	ErrorMessage *string   `json:"errorMessage,omitempty"`
 	Id           string    `json:"id"`
 
-	// Scores The run's totals for each evaluator.
+	// Scores Each evaluator's totals; empty for a user who may not read scores and traces.
 	Scores     []EvaluatorScoreSummary `json:"scores"`
 	StartedAt  *time.Time              `json:"startedAt,omitempty"`
 	Status     MonitorLatestRunStatus  `json:"status"`
@@ -6665,13 +6748,16 @@ type MonitorListResponse struct {
 
 // MonitorResponse defines model for MonitorResponse.
 type MonitorResponse struct {
-	AgentId     string             `json:"agentId"`
-	AgentName   string             `json:"agentName"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Description string             `json:"description"`
-	DisplayName string             `json:"displayName"`
-	Evaluators  []MonitorEvaluator `json:"evaluators"`
-	Id          string             `json:"id"`
+	AgentId   string `json:"agentId"`
+	AgentName string `json:"agentName"`
+
+	// AlertChannels The notification channels, by handle, that the monitor's alerts go to.
+	AlertChannels []string           `json:"alertChannels"`
+	CreatedAt     time.Time          `json:"createdAt"`
+	Description   string             `json:"description"`
+	DisplayName   string             `json:"displayName"`
+	Evaluators    []MonitorEvaluator `json:"evaluators"`
+	Id            string             `json:"id"`
 
 	// IntervalMinutes A future monitor's interval.
 	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
@@ -6827,6 +6913,91 @@ type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
 }
+
+// ObservabilityPlane An observability plane as its page shows it. Never its credential or a join code.
+type ObservabilityPlane struct {
+	// Connected Whether the plane's channel is open now.
+	Connected   bool      `json:"connected"`
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ConnectedBy The user who connected the plane.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential. Only the organization that connected the plane sees it.
+	CredentialId *openapi_types.UUID `json:"credentialId,omitempty"`
+
+	// FirstOpenedAt When the plane first opened its channel. Absent until then.
+	FirstOpenedAt *time.Time `json:"firstOpenedAt,omitempty"`
+
+	// GatewayOtlpEndpoint The plane's OTLP/gRPC address, as AI gateways reach it.
+	GatewayOtlpEndpoint string             `json:"gatewayOtlpEndpoint"`
+	Id                  openapi_types.UUID `json:"id"`
+
+	// LastSeenAt When the plane was last seen connected.
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	Name       string     `json:"name"`
+
+	// Organizations The organizations on the plane. Only the organization that connected the plane sees them.
+	Organizations *[]ObservabilityPlaneOrganization `json:"organizations,omitempty"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL, as agents reach it.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// Owner Whether the caller's organization connected the plane, rather than joined it.
+	Owner bool `json:"owner"`
+
+	// QueryUrl The plane's observability-query URL, as browsers reach it.
+	QueryUrl string `json:"queryUrl"`
+
+	// Report The plane's newest report of its trace store's health.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+
+	// Serving Whether the plane serves the caller's organization now. A plane the organization
+	// connected serves it from when the plane first opens its channel.
+	Serving bool `json:"serving"`
+}
+
+// ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
+type ObservabilityPlaneCredential struct {
+	// Credential The credential the plane's observability-query opens its channel with. Shown only
+	// now; amp-api keeps only its hash.
+	Credential string `json:"credential"`
+
+	// Plane An observability plane as its page shows it. Never its credential or a join code.
+	Plane ObservabilityPlane `json:"plane"`
+}
+
+// ObservabilityPlaneJoinCode defines model for ObservabilityPlaneJoinCode.
+type ObservabilityPlaneJoinCode struct {
+	// Code The join code. Shown only now; amp-api keeps only its hash.
+	Code      string    `json:"code"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ObservabilityPlaneOrganization defines model for ObservabilityPlaneOrganization.
+type ObservabilityPlaneOrganization struct {
+	Handle   *string            `json:"handle,omitempty"`
+	Id       openapi_types.UUID `json:"id"`
+	JoinedAt time.Time          `json:"joinedAt"`
+
+	// Owner Whether this organization connected the plane.
+	Owner bool `json:"owner"`
+}
+
+// ObservabilityPlaneReport The plane's newest report of its trace store's health.
+type ObservabilityPlaneReport struct {
+	// Error Why the store didn't answer.
+	Error *ObservabilityPlaneReportError `json:"error,omitempty"`
+
+	// NewestSpan When the newest span of the last day arrived.
+	NewestSpan     *time.Time `json:"newestSpan,omitempty"`
+	ReportedAt     time.Time  `json:"reportedAt"`
+	Store          string     `json:"store"`
+	StoreReachable *bool      `json:"storeReachable,omitempty"`
+}
+
+// ObservabilityPlaneReportError Why the store didn't answer.
+type ObservabilityPlaneReportError string
 
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
@@ -7565,6 +7736,8 @@ type UpdateLLMProxyRequest struct {
 
 // UpdateMonitorRequest defines model for UpdateMonitorRequest.
 type UpdateMonitorRequest struct {
+	// AlertChannels Replaces the monitor's notification channels; an empty list removes them.
+	AlertChannels   *[]string           `json:"alertChannels,omitempty"`
 	Description     *string             `json:"description,omitempty"`
 	DisplayName     *string             `json:"displayName,omitempty"`
 	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
@@ -8659,8 +8832,11 @@ type RestoreLLMProxyDeploymentParams struct {
 
 // ListMCPProxiesParams defines parameters for ListMCPProxies.
 type ListMCPProxiesParams struct {
-	// Project Also include this project's proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
+	// Project Also include this project's proxies. Without it, and without allProjects, only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent's project.
 	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// AllProjects Return the org-level proxies and those of every project. Sending it with project is refused with 400.
+	AllProjects *bool `form:"allProjects,omitempty" json:"allProjects,omitempty"`
 
 	// Limit Maximum number of results to return
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
@@ -8683,6 +8859,12 @@ type ListAvailableMCPPoliciesParams struct {
 
 // ListMCPServersParams defines parameters for ListMCPServers.
 type ListMCPServersParams struct {
+	// Project Also include this project's servers. Without it, and without allProjects, only org-level servers are returned. Unknown project returns 404 PROJECT_NOT_FOUND.
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// AllProjects Return the org-level servers and those of every project. Sending it with project is refused with 400.
+	AllProjects *bool `form:"allProjects,omitempty" json:"allProjects,omitempty"`
+
 	// Limit Maximum number of results to return
 	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -9133,6 +9315,12 @@ type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
 
 // SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
 type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
+
+// ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
+type ConnectObservabilityPlaneJSONRequestBody = ConnectObservabilityPlaneRequest
+
+// JoinObservabilityPlaneJSONRequestBody defines body for JoinObservabilityPlane for application/json ContentType.
+type JoinObservabilityPlaneJSONRequestBody = JoinObservabilityPlaneRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

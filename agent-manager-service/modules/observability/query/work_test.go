@@ -106,6 +106,39 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 }
 
+// TestDeletedAgentsScoresAreGone: an agent.deleted message deletes the agent's scores and keeps other agents' and
+// other organizations'; deleting it again succeeds.
+func TestDeletedAgentsScoresAreGone(t *testing.T) {
+	ctx, cleaner, monitor := context.Background(), memory.New(), uuid.NewString()
+	gone := store.Scope{OrgID: uuid.NewString(), ProjectID: uuid.NewString(), AgentID: uuid.NewString()}
+	sameOrg, otherOrg := gone, gone
+	sameOrg.AgentID, otherOrg.OrgID = uuid.NewString(), uuid.NewString()
+	scopes := []store.Scope{gone, gone, sameOrg, otherOrg}
+	half := 0.5
+	for n, sc := range scopes {
+		require.NoError(t, cleaner.WriteScores(ctx, sc, []store.Score{{
+			MonitorID: monitor, RunID: uuid.NewString(), RunCreatedAt: testNow, Evaluator: "Speed", Level: levelTrace,
+			TraceID: traceID(n), TraceStart: testNow, ScoredAt: testNow, Value: &half,
+		}}))
+	}
+	left := func() []string {
+		var ids []string
+		for n, sc := range scopes {
+			rows, err := cleaner.TraceScores(ctx, sc, []string{monitor}, []string{traceID(n)}, time.Time{}, time.Time{})
+			require.NoError(t, err)
+			for _, r := range rows {
+				ids = append(ids, r.TraceID)
+			}
+		}
+		return ids
+	}
+	d := NewDeleter(cleaner, slog.New(slog.DiscardHandler))
+	for range 2 {
+		require.NoError(t, d.AgentDeleted(ctx, agentDeleted(uuid.NewString(), gone.OrgID, gone.AgentID)))
+		assert.Equal(t, []string{traceID(2), traceID(3)}, left())
+	}
+}
+
 // TestMessageWithNoHandlerWaitsInAmpAPI: a kind of message no handler is set for is left unconfirmed, and logged.
 func TestMessageWithNoHandlerWaitsInAmpAPI(t *testing.T) {
 	f, c, logs := newFakeAmp(t)
@@ -295,6 +328,38 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 	r.now = func() time.Time { return keys.checkedAt().Add(-5 * time.Second) }
 	if rep := r.report(context.Background()); rep.KeysFileAgeSeconds != 0 {
 		t.Errorf("keys fetched after now: age = %d, want 0", rep.KeysFileAgeSeconds)
+	}
+}
+
+// TestReporterReportsTheRunnerAndTheWaitingRuns: a report says how long ago a runner last asked for work, or nothing
+// when none has, and how many runs wait for a runner.
+func TestReporterReportsTheRunnerAndTheWaitingRuns(t *testing.T) {
+	_, c, _ := newFakeAmp(t)
+	db := planeDB(t)
+	runners, err := NewRunners(randomToken(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	r := NewReporter(c, "memory", emptyStore{}, NewKeys(), slog.New(slog.DiscardHandler)).ReportRuns(runners, db)
+	r.now = func() time.Time { return now }
+	if rep := r.report(context.Background()); rep.RunnerAskedAgeSeconds != nil || rep.RunsWaiting == nil || *rep.RunsWaiting != 0 {
+		t.Errorf("no runner and no run: report = %+v", rep)
+	}
+	m := addMonitor(t, db, uuid.NewString(), monitorFuture, at(now), now)
+	addRun(t, db, m, now)
+	addRun(t, db, m, now.Add(time.Second))
+	scored := addRun(t, db, m, now.Add(2*time.Second))
+	if err := db.Model(&runRow{}).Where("id = ?", scored).Update("state", runSuccess).Error; err != nil {
+		t.Fatal(err)
+	}
+	runners.now = func() time.Time { return now.Add(-40 * time.Second) }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	runners.take(ctx, "runner-1", true)
+	rep := r.report(context.Background())
+	if rep.RunnerAskedAgeSeconds == nil || *rep.RunnerAskedAgeSeconds != 40 || rep.RunsWaiting == nil || *rep.RunsWaiting != 2 {
+		t.Errorf("a runner asked 40 s ago and 2 runs wait: report = %+v", rep)
 	}
 }
 

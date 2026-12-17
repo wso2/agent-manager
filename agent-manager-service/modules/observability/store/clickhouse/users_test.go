@@ -71,7 +71,7 @@ func trim(n *xmlNode) {
 
 // testPasswords are a password per login, by name.
 func testPasswords() map[string]string {
-	return map[string]string{"migrator": "pw-migrator", "writer": "pw-writer", "reader": "pw-reader", "cleaner": "pw-cleaner"}
+	return map[string]string{"migrator": "pw-migrator", "writer": "pw-writer", "reader": "pw-reader", "scorer": "pw-scorer", "cleaner": "pw-cleaner"}
 }
 
 // TestUsersFileChangesOnlyPasswords: profiles, networks, grants, quotas and
@@ -83,7 +83,7 @@ func TestUsersFileChangesOnlyPasswords(t *testing.T) {
 	got, gotPasswords := parseUsers(t, out)
 	assert.Equal(t, want, got)
 
-	require.Len(t, wantPasswords, 4)
+	require.Len(t, wantPasswords, 5)
 	for user := range wantPasswords {
 		el := gotPasswords[user]
 		sum := sha256.Sum256([]byte(testPasswords()[strings.TrimPrefix(user, "amp_")]))
@@ -158,6 +158,10 @@ func TestUsersFileGrantsOnTheConfiguredDatabase(t *testing.T) {
 		}
 	}
 	assert.Positive(t, n)
+	// The score table: the reader reads it, the scorer only inserts into it, and the cleaner deletes from it.
+	assert.Contains(t, gotGrants["amp_reader"], "GRANT SELECT ON traces.amp_scores")
+	assert.Equal(t, []string{"GRANT INSERT ON traces.amp_scores"}, gotGrants["amp_scorer"])
+	assert.Contains(t, gotGrants["amp_cleaner"], "GRANT ALTER DELETE, ALTER UPDATE(_row_exists) ON traces.amp_scores")
 
 	// With the grant targets moved, the rest is users.xml's.
 	moved, _ := parseUsers(t, []byte(strings.ReplaceAll(string(UsersXML()), " ON "+DefaultDatabase+".", " ON traces.")))

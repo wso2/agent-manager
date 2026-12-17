@@ -53,8 +53,15 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useAvailableEventDestinations: () => ({
     data: {
       destinations: [
-        { id: "d1", name: "Platform alerts", kind: "notify", service: "slack", health: "healthy" },
-        { id: "d2", name: "On call", kind: "notify", service: "pagerduty", health: "idle" },
+        {
+          id: "d1",
+          handle: "platform-alerts",
+          name: "Platform alerts",
+          kind: "notify",
+          service: "slack",
+          health: "healthy",
+        },
+        { id: "d2", handle: "on-call", name: "On call", kind: "notify", service: "pagerduty", health: "idle" },
       ],
     },
     isLoading: false,

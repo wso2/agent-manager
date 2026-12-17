@@ -29,10 +29,10 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Migrations returns the versioned schema files, NNN_description.sql, one
-// statement each. Add a new file; never edit one that has been released. A
-// file may be applied again if recording it failed, so it must be safe to
-// repeat (CREATE ... IF NOT EXISTS).
+// Migrations returns the versioned schema files, NNN_description.sql, each
+// statement ending in a semicolon at the end of a line. Add a new file; never
+// edit one that has been released. A file may be applied again if recording
+// it failed, so it must be safe to repeat (CREATE ... IF NOT EXISTS).
 func Migrations() fs.FS {
 	sub, err := fs.Sub(migrations, "migrations")
 	if err != nil {
@@ -133,10 +133,11 @@ func (s *Schema) checkTable(ctx context.Context) error {
 }
 
 // Applied returns the version and checksum of every recorded file, or none
-// when the span table is missing, so it is not ready and migrate recreates it.
+// when the span or score table is missing, so it is not ready and migrate
+// recreates it.
 func (s *Schema) Applied(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
-	for _, t := range []string{HistoryTable, Table} {
+	for _, t := range []string{HistoryTable, Table, ScoresTable} {
 		ok, err := s.exists(ctx, t)
 		if err != nil || !ok {
 			return out, err
@@ -157,7 +158,7 @@ func (s *Schema) Applied(ctx context.Context) (map[string]string, error) {
 	return out, err
 }
 
-// Apply runs one schema file and records it.
+// Apply runs one schema file's statements in order and records it.
 func (s *Schema) Apply(ctx context.Context, version, checksum string, body []byte) error {
 	if err := s.server.exec(ctx, "CREATE DATABASE IF NOT EXISTS "+s.cfg.Database, nil); err != nil {
 		return err
@@ -165,8 +166,10 @@ func (s *Schema) Apply(ctx context.Context, version, checksum string, body []byt
 	if err := s.c.exec(ctx, createHistory, nil); err != nil {
 		return err
 	}
-	if err := s.c.exec(ctx, string(body), nil); err != nil {
-		return err
+	for _, statement := range statements(string(body)) {
+		if err := s.c.exec(ctx, statement, nil); err != nil {
+			return err
+		}
 	}
 	if err := s.checkTable(ctx); err != nil {
 		return err
@@ -175,17 +178,38 @@ func (s *Schema) Apply(ctx context.Context, version, checksum string, body []byt
 		map[string]string{"version": version, "checksum": checksum})
 }
 
-// Settle sets the span table's TTL from config when it differs. Existing
-// parts are not rewritten: a changed TTL applies to parts written or merged
-// after it.
+// statements are a schema file's statements: the text between semicolons
+// that end a line, with blank ones left out.
+func statements(body string) []string {
+	var out []string
+	for part := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), ";\n") {
+		if part = strings.TrimSuffix(strings.TrimSpace(part), ";"); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// Settle sets the span and score tables' TTL from config when it differs: the
+// scores are kept as long as the spans, counted from their trace's start.
+// Existing parts are not rewritten: a changed TTL applies to parts written or
+// merged after it.
 func (s *Schema) Settle(ctx context.Context) error {
 	if s.cfg.TTLDays == 0 {
 		return nil
 	}
-	ttl := "toDateTime(Timestamp) + toIntervalDay(" + strconv.Itoa(s.cfg.TTLDays) + ")"
+	days := strconv.Itoa(s.cfg.TTLDays)
+	if err := s.settleTTL(ctx, Table, "toDateTime(Timestamp) + toIntervalDay("+days+")"); err != nil {
+		return err
+	}
+	return s.settleTTL(ctx, ScoresTable, "toDateTime(trace_start) + toIntervalDay("+days+")")
+}
+
+// settleTTL sets table's TTL to ttl when it differs.
+func (s *Schema) settleTTL(ctx context.Context, table, ttl string) error {
 	var engine string
 	err := s.server.query(ctx, "SELECT engine_full FROM system.tables WHERE database = {db:String} AND name = {t:String}",
-		map[string]string{"db": s.cfg.Database, "t": Table}, func(line []byte) error {
+		map[string]string{"db": s.cfg.Database, "t": table}, func(line []byte) error {
 			var r struct {
 				Engine string `json:"engine_full"`
 			}
@@ -197,10 +221,10 @@ func (s *Schema) Settle(ctx context.Context) error {
 		return err
 	}
 	if engine == "" {
-		return fmt.Errorf("clickhouse: table %s.%s is missing", s.cfg.Database, Table)
+		return fmt.Errorf("clickhouse: table %s.%s is missing", s.cfg.Database, table)
 	}
 	if strings.Contains(engine, "TTL "+ttl+" ") || strings.HasSuffix(engine, "TTL "+ttl) {
 		return nil
 	}
-	return s.c.exec(ctx, "ALTER TABLE "+Table+" MODIFY TTL "+ttl+" SETTINGS materialize_ttl_after_modify = 0", nil)
+	return s.c.exec(ctx, "ALTER TABLE "+table+" MODIFY TTL "+ttl+" SETTINGS materialize_ttl_after_modify = 0", nil)
 }

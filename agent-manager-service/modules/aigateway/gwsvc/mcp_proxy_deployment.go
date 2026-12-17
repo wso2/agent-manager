@@ -175,6 +175,8 @@ func buildMCPProxyEnvArtifact(source *gwmodels.MCPProxy, endpoint *gwmodels.MCPP
 			Resilience: cfg.Resilience,
 			Policies:   cfg.Policies,
 			Security:   cfg.Security,
+			// A URL proxy's versions, as fetched from its upstream; a server-backed proxy gets its server's at pull.
+			SpecVersions: source.Configuration.SpecVersions,
 		},
 		OrganizationName: source.OrganizationName,
 		ID:               handle,
@@ -482,6 +484,9 @@ func buildMCPProxyDeploymentWithIssuers(proxy *gwmodels.MCPProxy, proxyHandle st
 	// The gateway always gets the MCP versions as the specVersions list: the default one here, which the pull
 	// replaces with the versions of the MCP server the proxy fronts.
 	specVersions := []string{mcpSpecVersionJune2025}
+	if len(proxy.Configuration.SpecVersions) > 0 {
+		specVersions = slices.Clone(proxy.Configuration.SpecVersions)
+	}
 
 	upstream := MCPProxyUpstream{}
 	var upstreamAuth *gwmodels.UpstreamAuth

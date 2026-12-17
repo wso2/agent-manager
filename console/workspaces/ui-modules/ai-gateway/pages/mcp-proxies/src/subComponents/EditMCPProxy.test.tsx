@@ -342,7 +342,8 @@ describe("EditMCPProxy of a managed proxy", () => {
     expect(screen.getByLabelText("Context (optional)")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove endpoint" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+    // The proxy has its one endpoint, so no other can be added.
+    expect(screen.queryByRole("button", { name: "Add endpoint" })).not.toBeInTheDocument();
   });
 
   it("says why", () => {

@@ -68,7 +68,7 @@ afterEach(() => {
 async function failingQuery(
   error: unknown,
   queryKey: QueryKey = ["agents"],
-  extra: { silent?: boolean } = {},
+  extra: { silent?: boolean | ((error: unknown) => boolean) } = {},
 ) {
   const hook = await renderHook(() =>
     useApiQuery({
@@ -226,6 +226,16 @@ describe("useApiQuery", () => {
   it("keeps a silent query quiet", async () => {
     await failingQuery(httpError(500), ["agents"], { silent: true });
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("keeps quiet only the failures a silent function accepts", async () => {
+    const only503 = (error: unknown) => (error as { status?: number }).status === 503;
+    await failingQuery(httpError(503), ["monitor-runs"], { silent: only503 });
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+    rendered?.unmount();
+    rendered = undefined;
+    await failingQuery(httpError(500), ["monitor-runs"], { silent: only503 });
+    expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
   });
 
   it("parks a 401 as a session expiry instead of showing an error", async () => {
