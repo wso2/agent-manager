@@ -338,9 +338,9 @@ export const generatedRouteMap =  {
             }
           }
         },
-        "llmProxies": {
-          "path": "/org/:orgId/llm-proxies",
-          "wildPath": "/org/:orgId/llm-proxies/*",
+        "a2aProxies": {
+          "path": "/org/:orgId/a2a-proxies",
+          "wildPath": "/org/:orgId/a2a-proxies/*",
           "children": {}
         },
         "evaluators": {

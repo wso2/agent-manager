@@ -359,8 +359,8 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
-                llmProxies: {
-                    path: 'llm-proxies',
+                a2aProxies: {
+                    path: 'a2a-proxies',
                     index: true,
                     children: {},
                 },

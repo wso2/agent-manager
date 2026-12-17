@@ -19,8 +19,9 @@
 import { AddMCPProxyOrganization } from "./AddMCPProxy.Organization";
 import { MCPLogo } from "@agent-management-platform/shared-component";
 import { MCPProxiesOrganization } from "./MCPProxies.Organization";
-import { LLMProxiesOrganization } from "./LLMProxies.Organization";
+import { A2AProxiesOrganization } from "./A2AProxies.Organization";
 import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
+import { RouteThroughGatewayPanel } from "./subComponents/RouteThroughGatewayPanel";
 import {
   getCapabilityId,
   isToolBlockedByAcl,
@@ -43,9 +44,10 @@ export const metaData: PageMetadata = {
 
 export {
   AddMCPProxyOrganization,
-  LLMProxiesOrganization,
+  A2AProxiesOrganization,
   MCPLogo,
   MCPProxiesOrganization,
+  RouteThroughGatewayPanel,
   ViewMCPProxy,
   getCapabilityId,
   isToolBlockedByAcl,
