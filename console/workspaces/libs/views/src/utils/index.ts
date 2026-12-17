@@ -21,3 +21,4 @@ export * from './entityAvatar';
 export * from './formatTraceWindow';
 export * from './provisionTypes';
 export * from './scoreColor';
+export * from './truncateName';

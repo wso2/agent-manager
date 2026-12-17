@@ -58,6 +58,35 @@ beforeEach(() => {
 });
 
 describe("PolicyListSection", () => {
+  it("starts a collapsible section folded when it is empty, and opens it on click", () => {
+    renderSection({ policies: [], title: "Fault policies", collapsible: true });
+    const toggle = screen.getByRole("button", { name: "Expand Fault policies" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Add policy" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No fault policies added yet")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Fault policies"));
+    expect(screen.getByRole("button", { name: "Collapse Fault policies" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Add policy" })).toBeInTheDocument();
+    expect(screen.getByText("No fault policies added yet")).toBeInTheDocument();
+  });
+
+  it("starts a collapsible section open when it holds policies", () => {
+    renderSection({ title: "Fault policies", collapsible: true });
+    expect(screen.getByRole("button", { name: "Collapse Fault policies" })).toBeInTheDocument();
+    expect(screen.getByText("PII Masking")).toBeInTheDocument();
+  });
+
+  it("leaves out an empty description", () => {
+    renderSection({ description: "" });
+    expect(
+      screen.queryByText("Add policies to enforce consistent protections."),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows an empty state named after the section", () => {
     renderSection({ policies: [], title: "Guardrails" });
     expect(screen.getByText("No guardrails added yet")).toBeInTheDocument();
@@ -163,5 +192,13 @@ describe("PolicyListSection", () => {
     fireEvent.dragStart(card("PII Masking"), { dataTransfer });
     fireEvent.drop(card("Regex"), { dataTransfer });
     expect(onReorder).not.toHaveBeenCalled();
+  });
+
+  it("shows a summary line under a row when one is given", () => {
+    renderSection({
+      getPolicySummary: (p) => (p.name === "pii" ? "100,000 total tokens per hour" : undefined),
+    });
+    expect(screen.getByText("100,000 total tokens per hour")).toBeInTheDocument();
+    expect(card("Regex")).not.toHaveTextContent("tokens");
   });
 });

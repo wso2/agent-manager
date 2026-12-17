@@ -25,11 +25,16 @@ vi.mock("@agent-management-platform/views", () => ({
 }));
 vi.mock("@agent-management-platform/auth", () => ({
   useAuthHooks: () => ({
-    getToken: async () => "t", isAuthenticated: true, logout: vi.fn(), userInfo: { orgId: "org-1" },
+    getToken: async () => "t",
+    isAuthenticated: true,
+    logout: vi.fn(),
+    userInfo: { orgId: "org-1" },
   }),
 }));
 vi.mock("../../acp-core/hooks/telemetry", () => ({
-  ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
+  ConsoleAction: {},
+  markSessionExpired: vi.fn(),
+  useTrack: () => ({ track: vi.fn() }),
 }));
 vi.mock("../apis/llm-provider-gateway", () => ({
   createLLMProviderAPIKey: vi.fn(),
@@ -37,6 +42,7 @@ vi.mock("../apis/llm-provider-gateway", () => ({
   listLLMDeployments: vi.fn(),
   listLLMProviderAPIKeys: vi.fn(),
   listLLMProviderConsumers: vi.fn(),
+  listModelsOnlyLLMProviders: vi.fn(),
   restoreLLMDeployment: vi.fn(),
   revokeLLMProviderAPIKey: vi.fn(),
   rotateLLMProviderAPIKey: vi.fn(),
@@ -55,6 +61,7 @@ import {
   useListLLMProviderConsumers,
   useLLMProvidersAPIKeys,
   useLLMProvidersGatewayConfigs,
+  useLLMProvidersModelsOnly,
   useRestoreLLMDeployment,
   useRevokeLLMProviderAPIKey,
   useRotateLLMProviderAPIKey,
@@ -69,33 +76,45 @@ const setModulePresent = (present: boolean) => {
 const m = vi.mocked(api);
 const prov = { orgName: "o", providerId: "openai" };
 
-describeQueryHooks("LLM provider gateway queries", [
-  {
-    name: "useGetLLMProviderGatewayConfig",
-    use: () => useGetLLMProviderGatewayConfig(prov),
-    api: m.getLLMProviderGatewayConfig, args: [prov], key: ["llm-provider-gateway-config", prov],
-    idle: [() => useGetLLMProviderGatewayConfig({ ...prov, providerId: "" })],
-  },
-  {
-    name: "useListLLMDeployments",
-    use: () => useListLLMDeployments(prov, { status: "DEPLOYED" }),
-    api: m.listLLMDeployments, args: [prov, { status: "DEPLOYED" }], key: ["llm-deployments", prov, { status: "DEPLOYED" }],
-    data: [{ status: "DEPLOYED" }],
-    idle: [() => useListLLMDeployments({ ...prov, providerId: "" })],
-  },
-  {
-    name: "useListLLMProviderConsumers",
-    use: () => useListLLMProviderConsumers(prov),
-    api: m.listLLMProviderConsumers, args: [prov], key: ["llm-provider-consumers", prov],
-    idle: [() => useListLLMProviderConsumers({ ...prov, orgName: "" })],
-  },
-  {
-    name: "useListLLMProviderAPIKeys",
-    use: () => useListLLMProviderAPIKeys(prov),
-    api: m.listLLMProviderAPIKeys, args: [prov], key: ["llm-provider-api-keys", "o", "openai"],
-    idle: [() => useListLLMProviderAPIKeys({ ...prov, providerId: "" })],
-  },
-], { setModulePresent });
+describeQueryHooks(
+  "LLM provider gateway queries",
+  [
+    {
+      name: "useGetLLMProviderGatewayConfig",
+      use: () => useGetLLMProviderGatewayConfig(prov),
+      api: m.getLLMProviderGatewayConfig,
+      args: [prov],
+      key: ["llm-provider-gateway-config", prov],
+      idle: [() => useGetLLMProviderGatewayConfig({ ...prov, providerId: "" })],
+    },
+    {
+      name: "useListLLMDeployments",
+      use: () => useListLLMDeployments(prov, { status: "DEPLOYED" }),
+      api: m.listLLMDeployments,
+      args: [prov, { status: "DEPLOYED" }],
+      key: ["llm-deployments", prov, { status: "DEPLOYED" }],
+      data: [{ status: "DEPLOYED" }],
+      idle: [() => useListLLMDeployments({ ...prov, providerId: "" })],
+    },
+    {
+      name: "useListLLMProviderConsumers",
+      use: () => useListLLMProviderConsumers(prov),
+      api: m.listLLMProviderConsumers,
+      args: [prov],
+      key: ["llm-provider-consumers", prov],
+      idle: [() => useListLLMProviderConsumers({ ...prov, orgName: "" })],
+    },
+    {
+      name: "useListLLMProviderAPIKeys",
+      use: () => useListLLMProviderAPIKeys(prov),
+      api: m.listLLMProviderAPIKeys,
+      args: [prov],
+      key: ["llm-provider-api-keys", "o", "openai"],
+      idle: [() => useListLLMProviderAPIKeys({ ...prov, providerId: "" })],
+    },
+  ],
+  { setModulePresent },
+);
 
 const SEEDED = {
   config: ["llm-provider-gateway-config", prov],
@@ -110,26 +129,44 @@ const config = { context: "/openai", gateways: ["gw"] };
 
 describeMutationHooks("LLM provider gateway mutations", SEEDED, [
   {
-    name: "useUpdateLLMProviderGatewayConfig", use: useUpdateLLMProviderGatewayConfig,
+    name: "useUpdateLLMProviderGatewayConfig",
+    use: useUpdateLLMProviderGatewayConfig,
     api: m.updateLLMProviderGatewayConfig,
-    variables: { params: prov, body: config }, args: [prov, config],
+    variables: { params: prov, body: config },
+    args: [prov, config],
     invalidates: ["config", "deployments", "catalog"],
   },
   {
-    name: "useRestoreLLMDeployment", use: useRestoreLLMDeployment, api: m.restoreLLMDeployment,
-    variables: { params: prov, query: depQuery }, args: [prov, depQuery], invalidates: ["deployments", "config"],
+    name: "useRestoreLLMDeployment",
+    use: useRestoreLLMDeployment,
+    api: m.restoreLLMDeployment,
+    variables: { params: prov, query: depQuery },
+    args: [prov, depQuery],
+    invalidates: ["deployments", "config"],
   },
   {
-    name: "useCreateLLMProviderAPIKey", use: useCreateLLMProviderAPIKey, api: m.createLLMProviderAPIKey,
-    variables: { params: prov, body: keyBody }, args: [prov, keyBody], invalidates: ["providerKeys"],
+    name: "useCreateLLMProviderAPIKey",
+    use: useCreateLLMProviderAPIKey,
+    api: m.createLLMProviderAPIKey,
+    variables: { params: prov, body: keyBody },
+    args: [prov, keyBody],
+    invalidates: ["providerKeys"],
   },
   {
-    name: "useRotateLLMProviderAPIKey", use: useRotateLLMProviderAPIKey, api: m.rotateLLMProviderAPIKey,
-    variables: { params: { ...prov, keyName: "k" }, body: {} }, args: [{ ...prov, keyName: "k" }, {}], invalidates: ["providerKeys"],
+    name: "useRotateLLMProviderAPIKey",
+    use: useRotateLLMProviderAPIKey,
+    api: m.rotateLLMProviderAPIKey,
+    variables: { params: { ...prov, keyName: "k" }, body: {} },
+    args: [{ ...prov, keyName: "k" }, {}],
+    invalidates: ["providerKeys"],
   },
   {
-    name: "useRevokeLLMProviderAPIKey", use: useRevokeLLMProviderAPIKey, api: m.revokeLLMProviderAPIKey,
-    variables: { ...prov, keyName: "k" }, args: [{ ...prov, keyName: "k" }], invalidates: ["providerKeys"],
+    name: "useRevokeLLMProviderAPIKey",
+    use: useRevokeLLMProviderAPIKey,
+    api: m.revokeLLMProviderAPIKey,
+    variables: { ...prov, keyName: "k" },
+    args: [{ ...prov, keyName: "k" }],
+    invalidates: ["providerKeys"],
   },
 ]);
 
@@ -174,13 +211,45 @@ describe("the Credentials page's multi-provider reads", () => {
     m.getLLMProviderGatewayConfig.mockImplementation(
       async ({ providerId }) => ({ context: `/${providerId}` }) as never,
     );
-    const hook = await renderHook(() => useLLMProvidersGatewayConfigs("o", ["openai", "anthropic"]));
+    const hook = await renderHook(() =>
+      useLLMProvidersGatewayConfigs("o", ["openai", "anthropic"]),
+    );
     unmount = hook.unmount;
     await waitFor(() => !hook.result.current.isLoading);
     expect(hook.result.current.configs.get("anthropic")).toEqual({ context: "/anthropic" });
     expect(
-      hook.client.getQueryData(["llm-provider-gateway-config", { orgName: "o", providerId: "openai" }]),
+      hook.client.getQueryData([
+        "llm-provider-gateway-config",
+        { orgName: "o", providerId: "openai" },
+      ]),
     ).toEqual({ context: "/openai" });
+  });
+
+  it("reads the Models-only providers in one request, under the gateway config's key", async () => {
+    m.listModelsOnlyLLMProviders.mockResolvedValue({ handles: ["direct", "azure-int"] });
+    const hook = await renderHook(() => useLLMProvidersModelsOnly({ orgName: "o" }));
+    unmount = hook.unmount;
+    await waitFor(() => hook.result.current.modelsOnly.size > 0);
+    expect(hook.result.current.modelsOnly).toEqual(new Set(["direct", "azure-int"]));
+    expect(m.listModelsOnlyLLMProviders).toHaveBeenCalledTimes(1);
+    // A saved gateway config invalidates ["llm-provider-gateway-config"], which covers this key.
+    expect(
+      hook.client.getQueryData(["llm-provider-gateway-config", "models-only", { orgName: "o" }]),
+    ).toEqual({ handles: ["direct", "azure-int"] });
+  });
+
+  it("asks nothing for Models-only providers when disabled or while the AI Gateway is off", async () => {
+    m.listModelsOnlyLLMProviders.mockClear();
+    const disabled = await renderHook(() =>
+      useLLMProvidersModelsOnly({ orgName: "o" }, { enabled: false }),
+    );
+    expect(disabled.result.current.modelsOnly.size).toBe(0);
+    disabled.unmount();
+    setModulePresent(false);
+    const off = await renderHook(() => useLLMProvidersModelsOnly({ orgName: "o" }));
+    unmount = off.unmount;
+    expect(off.result.current.modelsOnly.size).toBe(0);
+    expect(m.listModelsOnlyLLMProviders).not.toHaveBeenCalled();
   });
 
   it("asks for nothing without an organization, or while the AI Gateway is off", async () => {

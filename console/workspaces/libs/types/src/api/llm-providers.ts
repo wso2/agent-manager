@@ -157,6 +157,11 @@ export interface UpstreamEndpoint {
   ref?: string;
   auth?: UpstreamAuth;
   /**
+   * The provider API version the gateway sends when it calls the provider for a Model, e.g.
+   * Azure OpenAI's api-version (required for an Azure OpenAI provider).
+   */
+  apiVersion?: string;
+  /**
    * Environment UUIDs this endpoint serves. UUIDs (not names) are stored so the
    * mapping survives environment renames. Used by MCP proxies that configure a
    * separate upstream per environment; empty for the classic main/sandbox shape.
@@ -368,6 +373,8 @@ export interface GatewayPlacement {
   status: string;
   deployedAt?: string;
   vhost?: string;
+  /** Why the status is what it is: "CODE" or "CODE: detail". */
+  reason?: string;
 }
 
 export interface LLMProviderDocument {
@@ -389,6 +396,13 @@ export interface LLMProviderDocumentList {
 // -----------------------------------------------------------------------------
 
 /**
+ * How gateways serve a provider. "route" (the default) gives it its own API route, which agents
+ * and LLM proxies call. "none" makes it Models only: no route, policies, rate limits, guardrails
+ * or API keys; it goes to a gateway with each Model that targets it.
+ */
+export type LLMProviderExposure = "route" | "none";
+
+/**
  * The AI Gateway's settings of a provider (GET|PUT /llm-providers/{providerId}/gateway-config).
  * A PUT replaces them: a setting left out or null returns to its default (context /, inCatalog
  * true, the others unset). `gateways` is the exception: left out it keeps the placement, and an
@@ -403,6 +417,7 @@ export interface LLMProviderGatewayConfig {
   policies?: LLMPolicy[];
   security?: SecurityConfig;
   inCatalog?: boolean;
+  exposure?: LLMProviderExposure;
   /** Handles (metadata.name) of the gateways the provider is placed on; a UUID is refused. */
   gateways?: string[];
   /** Read only: the gateways a PUT failed to deploy the provider to or remove it from. */
@@ -426,6 +441,16 @@ export type GetLLMProviderPathParams = LLMProviderPathParams;
 export type UpdateLLMProviderPathParams = LLMProviderPathParams;
 export type DeleteLLMProviderPathParams = LLMProviderPathParams;
 export type LLMProviderGatewayConfigPathParams = LLMProviderPathParams;
+
+export type ListModelsOnlyLLMProvidersPathParams = OrgPathParams;
+
+/**
+ * The handles of the organization's Models-only providers (gateway config exposure "none"), in
+ * handle order. Every other provider has its own route.
+ */
+export interface LLMProviderModelsOnlyResponse {
+  handles: string[];
+}
 
 // -----------------------------------------------------------------------------
 // LLM proxies

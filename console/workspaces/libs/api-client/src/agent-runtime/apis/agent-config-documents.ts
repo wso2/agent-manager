@@ -52,7 +52,7 @@ function isMcp(kind: AgentConfigKind): boolean {
 
 // withTarget puts the bound resource under the key the kind uses.
 function withTarget(kind: AgentConfigKind, target: string | undefined) {
-  return isMcp(kind) ? { proxyName: target } : { providerName: target };
+  return isMcp(kind) ? { proxyName: target } : { provider: target };
 }
 
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
@@ -90,7 +90,7 @@ export function agentConfigDocumentFromUpdateRequest(
   const spec = { ...current.spec };
   if (body.description !== undefined) spec.description = body.description;
   if (mapping) {
-    const bound = isMcp(kind) ? spec.proxyName : spec.providerName;
+    const bound = isMcp(kind) ? spec.proxyName : spec.provider;
     Object.assign(spec, withTarget(kind, targetOf(mapping) ?? bound));
     spec.configuration = mapping.configuration;
   }
@@ -114,7 +114,7 @@ export function agentConfigFromDocument(
   agentName: string,
 ): AgentModelConfigResponse {
   const mcp = isMcp(doc.kind);
-  const target = mcp ? doc.spec.proxyName : doc.spec.providerName;
+  const target = mcp ? doc.spec.proxyName : doc.spec.provider;
   const status = doc.status;
   const configuration: ProviderConfig = {
     providerName: target,
