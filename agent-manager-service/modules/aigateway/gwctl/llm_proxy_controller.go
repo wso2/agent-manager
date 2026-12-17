@@ -456,7 +456,8 @@ func (c *llmController) updateImportedProxy(
 	if description != nil {
 		update.Description = *description
 	}
-	updated, err := c.proxyService.Update(ctx, existing.Handle, ouID, update)
+	// Tied to the proxy checked above, should another take its handle meanwhile.
+	updated, err := c.proxyService.UpdateChecked(ctx, existing.UUID, existing.Handle, ouID, update)
 	if err != nil {
 		if writeArtifactGuardError(w, err) {
 			return

@@ -308,6 +308,18 @@ func TestImportedLLMProxyDescriptionSaveGoesByTheCheckedID(t *testing.T) {
 	assert.Empty(t, f.stored(t).Description)
 }
 
+func TestImportedLLMProxyUpdateCheckedRefusesAnotherProxy(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", time.Now().UTC(), nil)).Success)
+	svc := &LLMProxyService{proxyRepo: f.llm}
+
+	_, err := svc.UpdateChecked(context.Background(), uuid.New(), llmProxyHandle, f.ouID, &gwmodels.LLMProxy{Description: "edited"})
+
+	require.ErrorIs(t, err, gwerr.ErrLLMProxyNotFound, "the handle now names a proxy other than the one checked")
+	assert.Empty(t, f.stored(t).Description)
+}
+
 func TestImportedLLMProxyDeleteOfAProxyAlreadyGone(t *testing.T) {
 	require.ErrorIs(t, lockLLMProxy(context.Background(), db.GetDB(), uuid.New()), gwerr.ErrLLMProxyNotFound)
 }

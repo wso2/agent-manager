@@ -210,6 +210,19 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 
 // Update updates an existing LLM proxy
 func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
+	return s.update(ctx, uuid.Nil, proxyID, ouID, updates)
+}
+
+// UpdateChecked is Update for the proxy with the id the caller checked; one that took the handle since is not found.
+func (s *LLMProxyService) UpdateChecked(
+	ctx context.Context, id uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
+) (*gwmodels.LLMProxy, error) {
+	return s.update(ctx, id, proxyID, ouID, updates)
+}
+
+func (s *LLMProxyService) update(
+	ctx context.Context, want uuid.UUID, proxyID, ouID string, updates *gwmodels.LLMProxy,
+) (*gwmodels.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, httpx.ErrInvalidInput
 	}
@@ -222,7 +235,7 @@ func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, upda
 		}
 		return nil, fmt.Errorf("failed to get existing proxy: %w", err)
 	}
-	if existing == nil {
+	if existing == nil || (want != uuid.Nil && existing.UUID != want) {
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
 	imported, err := s.imported(ctx, ouID, existing.UUID)

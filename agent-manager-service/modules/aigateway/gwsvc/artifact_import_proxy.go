@@ -356,10 +356,21 @@ func (i *llmProxyImporter) write(
 ) (proxy *gwmodels.LLMProxy, refresh bool, err error) {
 	s := i.svc
 	// Every gateway's import, and a delete, lock the row first, so they take turns on whichever row holds the handle.
-	if err := lockLLMProxyHandle(ctx, tx, in.OUID, in.Handle); err != nil {
+	locked, err := lockLLMProxyHandle(ctx, tx, in.OUID, in.Handle)
+	if err != nil {
 		return nil, false, err
 	}
 	stored, err := s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID)
+	if err == nil && locked == 0 {
+		// Created after the lock found no row: lock it too, and read it again under its lock.
+		if err := lockLLMProxy(ctx, tx, stored.UUID); err != nil {
+			return nil, false, fmt.Errorf("failed to lock LLM proxy %q: %w", in.Handle, err)
+		}
+		created := stored.UUID
+		if stored, err = s.llmProxies.GetByIDInTx(ctx, tx, in.Handle, in.OUID); err == nil && stored.UUID != created {
+			return nil, false, fmt.Errorf("LLM proxy %q changed while it was imported", in.Handle)
+		}
+	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, fmt.Errorf("failed to read LLM proxy %q: %w", in.Handle, err)
 	}
@@ -429,15 +440,16 @@ func pushedLLMProxy(cfg importedLLMProxy, projectID, providerID uuid.UUID) *gwmo
 	}
 }
 
-// lockLLMProxyHandle locks, for the rest of tx, the row of the LLM proxy that holds handle, if one does.
-func lockLLMProxyHandle(ctx context.Context, tx *gorm.DB, ouID, handle string) error {
-	_, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id IN (?)",
+// lockLLMProxyHandle locks, for the rest of tx, the row of the LLM proxy that holds handle, if one does, and returns
+// how many rows it locked.
+func lockLLMProxyHandle(ctx context.Context, tx *gorm.DB, ouID, handle string) (int64, error) {
+	n, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.LLMProxy{}.TableName(), "status", "id IN (?)",
 		tx.Session(&gorm.Session{NewDB: true}).Model(&gwmodels.Artifact{}).Select("id").
 			Where("handle = ? AND org_id = ? AND kind = ?", handle, ouID, gwmodels.KindLLMProxy))
 	if err != nil {
-		return fmt.Errorf("failed to lock LLM proxy %q: %w", handle, err)
+		return 0, fmt.Errorf("failed to lock LLM proxy %q: %w", handle, err)
 	}
-	return nil
+	return n, nil
 }
 
 // checkNameFree refuses a name and version another LLM proxy of the organization holds, which the artifacts table's
