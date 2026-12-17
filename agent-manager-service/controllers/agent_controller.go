@@ -133,11 +133,15 @@ func HandleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	// The reason never names the other agent: it may be in a project the caller can't see.
 	case errors.Is(err, utils.ErrAgentIdentityConflict):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"Another agent already uses this identity", err.Error(), httpx.ErrCodeConflict)
+			"Another agent already uses this identity",
+			"Each agent needs its own claim values; these match an agent already registered", httpx.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentAccessDecidedByIdP):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"This agent's access is decided by its identity provider; the control plane issues no credentials for it",
 			err.Error(), httpx.ErrCodeConflict)
+	case errors.Is(err, utils.ErrAgentIDProviderChanged):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"The identity provider for AgentID changed; check it and try again", err.Error(), httpx.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentHasAMPCredentials):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"This agent has a control-plane identity; create a new agent with a trusted identity provider instead", err.Error(), httpx.ErrCodeConflict)

@@ -72,6 +72,8 @@ type IdentityProviderRepository interface {
 	Update(ctx context.Context, idp *models.IdentityProvider) error
 	// Delete removes the identity provider and its credential, or returns utils.ErrIdentityProviderNotFound.
 	Delete(ctx context.Context, ouID string, id uuid.UUID) error
+	// IssuerInUse reports whether any agent of the organization has an identity from the issuer.
+	IssuerInUse(ctx context.Context, ouID, issuer string) (bool, error)
 }
 
 // TrustedIssuers lists the organization's identity providers that have an issuer, by display name: the
@@ -171,10 +173,17 @@ func (r *identityProviderRepository) Create(ctx context.Context, idp *models.Ide
 			return err
 		}
 		idp.CredentialRef = secretID
+		if err := guardSoleAgentIDProvider(tx, idp); err != nil {
+			return err
+		}
 		return tx.Create(idp).Error
 	})
 	if dberr.IsDuplicateKey(err) {
 		return utils.ErrIdentityProviderHandleTaken
+	}
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
 	}
 	if err != nil {
 		return fmt.Errorf("failed to create identity provider %q: %w", idp.Handle, err)
@@ -216,6 +225,13 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 				return utils.ErrIdentityProviderRegistrationInUse
 			}
 		}
+		// Under the row lock, against what is stored now: the service checked an earlier read.
+		if err := guardAgentIDSettings(tx, idp.OUID, locked.Config, &idp.Config); err != nil {
+			return err
+		}
+		if err := guardSoleAgentIDProvider(tx, idp); err != nil {
+			return err
+		}
 		idp.CredentialRef = locked.CredentialRef
 		if idp.Credential != "" {
 			secretID, err := r.secrets.putCredential(tx, credentialSlot{org: idp.OUID, kind: identityProviderSecretOwner, handle: idp.ID.String()}, idp.ID, locked.CredentialRef, idp.Credential)
@@ -234,6 +250,10 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 			Select("display_name", "description", "config", "credential_ref", "updated_by", "updated_at").
 			UpdateColumns(idp).Error
 	})
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
+	}
 	if err != nil {
 		return fmt.Errorf("failed to update identity provider %q: %w", original.Handle, err)
 	}
@@ -243,12 +263,22 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 
 func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id uuid.UUID) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked before it is read, as in Update, so the AgentID settings checked below are the current ones.
+		if err := dbx.LockRow(tx, "identity_providers", "handle", "org_id = ? AND id = ?", ouID, id); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return utils.ErrIdentityProviderNotFound
+			}
+			return err
+		}
 		var idp models.IdentityProvider
 		err := tx.Where("org_id = ? AND id = ?", ouID, id).Take(&idp).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return utils.ErrIdentityProviderNotFound
 		}
 		if err != nil {
+			return err
+		}
+		if err := guardAgentIDSettings(tx, ouID, idp.Config, nil); err != nil {
 			return err
 		}
 		deleted := tx.Where("org_id = ? AND id = ?", ouID, id).Delete(&models.IdentityProvider{})
@@ -265,8 +295,22 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 		// After the row: the identity provider's foreign key refers to the secret.
 		return ReleaseSecret(tx, idp.CredentialRef)
 	})
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
+	}
 	if err != nil {
 		return fmt.Errorf("failed to delete identity provider %s: %w", id, err)
 	}
 	return nil
+}
+
+func (r *identityProviderRepository) IssuerInUse(ctx context.Context, ouID, issuer string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&models.AgentIdentityRow{}).
+		Where("org_id = ? AND issuer = ?", ouID, issuer).Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("failed to check whether agents use an identity issuer: %w", err)
+	}
+	return count > 0, nil
 }

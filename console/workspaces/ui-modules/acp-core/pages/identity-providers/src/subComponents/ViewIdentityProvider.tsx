@@ -136,6 +136,16 @@ function Details({
           <Detail label="Issuer" value={idp.issuer} copyable />
         </Grid>
       )}
+      {idp.agentId?.enabled && (
+        <>
+          <Grid size={half}>
+            <Detail label="Agent Identity" value="Agents take their identity from this identity provider" />
+          </Grid>
+          <Grid size={half}>
+            <Detail label="Claims That Identify an Agent" value={(idp.agentId.claims ?? []).join(", ")} />
+          </Grid>
+        </>
+      )}
       {idp.jwksUri && (
         <>
           <Grid size={half}>

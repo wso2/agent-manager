@@ -22,8 +22,6 @@ import {
   type AgentExternalIdentity,
 } from "@agent-management-platform/types";
 
-export const IDENTITY_TOKEN_LIMIT = 16 * 1024;
-export const SUGGESTED_IDENTITY_CLAIMS = ["sub", "client_id", "azp", "oid", "tid"];
 type IdentityClaim = AgentExternalIdentity["claims"][number];
 
 export function isIdentifyingClaim(claim: string, value: unknown): value is string {
@@ -46,44 +44,4 @@ export function validIdentityClaims(claims: IdentityClaim[]): boolean {
     new Set(claims.map((row) => row.claim)).size === claims.length &&
     claims.every((row) => isIdentifyingClaim(row.claim, row.value))
   );
-}
-
-/** Decodes for form assistance only. No signature verification or token persistence. */
-export function decodeIdentityToken(token: string, issuer: string): IdentityClaim[] {
-  if (token.length > IDENTITY_TOKEN_LIMIT) throw new Error("Token exceeds the 16 KiB limit.");
-  const parts = token.trim().split(".");
-  if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) {
-    throw new Error("Enter a JWT with three base64url parts.");
-  }
-  const decode = (part: string): Record<string, unknown> => {
-    const binary = atob(
-      part.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (part.length % 4)) % 4),
-    );
-    const json: unknown = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        Uint8Array.from(binary, (c) => c.charCodeAt(0)),
-      ),
-    );
-    if (!json || typeof json !== "object" || Array.isArray(json)) throw new Error();
-    return json as Record<string, unknown>;
-  };
-  let payload: Record<string, unknown>;
-  try {
-    decode(parts[0]);
-    payload = decode(parts[1]);
-  } catch {
-    throw new Error("Token header and payload must be valid UTF-8 JSON objects.");
-  }
-  if (!issuer || payload.iss !== issuer)
-    throw new Error("Token issuer must exactly match the selected identity provider.");
-  return Object.entries(payload)
-    .filter(([claim, value]) => isIdentifyingClaim(claim, value))
-    .map(([claim, value]) => ({ claim, value: value as string }))
-    .sort((a, b) => {
-      const rank = (name: string) => {
-        const index = SUGGESTED_IDENTITY_CLAIMS.indexOf(name);
-        return index < 0 ? SUGGESTED_IDENTITY_CLAIMS.length : index;
-      };
-      return rank(a.claim) - rank(b.claim) || a.claim.localeCompare(b.claim);
-    });
 }

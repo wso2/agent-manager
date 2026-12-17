@@ -18,7 +18,7 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 import { Box, Button, Chip, CircularProgress, Stack, Tooltip } from "@wso2/oxygen-ui";
-import { KeyRound, Search, Trash } from "@wso2/oxygen-ui-icons-react";
+import { Fingerprint, KeyRound, Search, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   extractServerErrorMessage,
@@ -118,7 +118,7 @@ export function IdentityProvidersTable({ addAction }: IdentityProvidersTableProp
         <ResourceTable.Head>
           <ResourceTable.Row variant="table">
             <ResourceTable.Cell>Name</ResourceTable.Cell>
-            <ResourceTable.Cell width="200px">Type</ResourceTable.Cell>
+            <ResourceTable.Cell width="280px">Type</ResourceTable.Cell>
             <ResourceTable.Cell width="160px" align="right">
               Last Updated
             </ResourceTable.Cell>
@@ -141,6 +141,7 @@ export function IdentityProvidersTable({ addAction }: IdentityProvidersTableProp
               {/* One column, as the API Portal has it: the identity server product, or identity
                   server managed when clients are created there. */}
               <ResourceTable.Cell>
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ flexWrap: "nowrap" }}>
                 <Tooltip
                   title={
                     idp.type !== IDENTITY_PROVIDER_TYPE_PROVISION
@@ -154,6 +155,17 @@ export function IdentityProvidersTable({ addAction }: IdentityProvidersTableProp
                     variant="outlined"
                   />
                 </Tooltip>
+                {idp.agentId?.enabled && (
+                  <Tooltip title="Agents take their identity from tokens this identity provider issues.">
+                    <Chip
+                      label="AgentID"
+                      size="small"
+                      variant="outlined"
+                      icon={<Fingerprint size={14} />}
+                    />
+                  </Tooltip>
+                )}
+                </Stack>
               </ResourceTable.Cell>
               <ResourceTable.Cell align="right">
                 <Stack direction="row" alignItems="center" justifyContent="flex-end">
