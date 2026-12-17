@@ -353,6 +353,9 @@ func (c *Channel) send(ctx context.Context, msg obsproto.Message) error {
 	if ws == nil {
 		return errNotConnected
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case c.write <- struct{}{}:
 	case <-ctx.Done():

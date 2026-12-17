@@ -412,7 +412,8 @@ func TestChannelHandlesAMessageOnce(t *testing.T) {
 }
 
 // TestChannelSendGivesUpWhileWaitingItsTurn: a send waiting for another
-// frame to be written gives up when its context ends, and is never sent.
+// frame to be written gives up when its context ends, and is never sent;
+// nor is one whose context already ended.
 func TestChannelSendGivesUpWhileWaitingItsTurn(t *testing.T) {
 	f, c, _ := newFakeAmp(t)
 	run(t, c)
@@ -426,6 +427,14 @@ func TestChannelSendGivesUpWhileWaitingItsTurn(t *testing.T) {
 	}
 	<-c.write
 	f.silent(t, "a send that gave up")
+	ended, end := context.WithCancel(context.Background())
+	end()
+	for range 20 {
+		if err := c.SendContext(ended, "test.note", "ended"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a send whose context already ended = %v, want it given up", err)
+		}
+	}
+	f.silent(t, "a send whose context already ended")
 	if err := c.SendContext(context.Background(), "test.note", "hello"); err != nil {
 		t.Fatal(err)
 	}
