@@ -183,6 +183,25 @@ func TestApplyNewerUpdatesOlderIsStale(t *testing.T) {
 	assert.Equal(t, "Newer", got.DisplayName)
 }
 
+func TestApplyKeepsAServerListTheModuleSendsAsNil(t *testing.T) {
+	f := newFixture(t)
+	first := server("listed")
+	first.Tools, first.Prompts = json.RawMessage(`[{"name":"ask"}]`), json.RawMessage(`[{"name":"plan"}]`)
+	_, err := f.apply("ai-gateway", models.ManagedKindMCPServer, first, 10)
+	require.NoError(t, err)
+
+	next := server("listed")
+	next.Prompts = json.RawMessage(`[]`)
+	res, err := f.apply("ai-gateway", models.ManagedKindMCPServer, next, 20)
+
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeUpdated, res.Outcome)
+	got, err := f.repos.servers.Get(context.Background(), f.ou, "listed")
+	require.NoError(t, err)
+	assert.JSONEq(t, `[{"name":"ask"}]`, string(got.Tools), "a nil list keeps the stored one")
+	assert.JSONEq(t, `[]`, string(got.Prompts), "an empty list clears it")
+}
+
 func TestApplyClashes(t *testing.T) {
 	f := newFixture(t)
 	_, err := f.repos.providers.Create(context.Background(), f.ou, repositories.LLMProviderInput{

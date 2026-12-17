@@ -140,9 +140,9 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	w := newPublishingWorld(t)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusNotFound)
 	w.call(t, http.MethodGet, "/publication", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusConflict)
-	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusNotFound)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusConflict)
 
 	draft := decodeBody(t, w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK))
 	assert.Empty(t, draft["productionUrl"], "a new draft holds only what was sent")
@@ -166,7 +166,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	assert.Equal(t, pngBytes, thumb.Body.Bytes())
 
 	// Published for the first time, then found on the portal and in the API.
-	published := w.call(t, http.MethodPost, "/publish", "", http.StatusCreated)
+	published := w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusCreated)
 	assert.Equal(t, "/api/v1/ai-hubs/"+w.portal.Handle+"/mcp-proxies/deepwiki/publication", published.Header().Get("Location"))
 	first := decodeBody(t, published)
 	assert.Equal(t, StatusPublished, first["status"])
@@ -184,7 +184,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// A second draft without labels: the portal is told to use its default view.
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2"}`, http.StatusOK)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest)
 	w.call(t, http.MethodPut, "/draft/definition", twoTools, http.StatusNoContent)
 	w.call(t, http.MethodPut, "/draft/landing-page", "x", http.StatusNoContent)
 	w.call(t, http.MethodGet, "/draft/landing-page", "", http.StatusOK)
@@ -194,15 +194,15 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	list := decodeBody(t, rec)
 	assert.EqualValues(t, 1, list["count"])
 	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", list["gatewayUrl"])
-	second := decodeBody(t, w.call(t, http.MethodPost, "/publish", "", http.StatusOK))
+	second := decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusOK))
 	assert.Equal(t, "DeepWiki 2", second["displayName"])
 	assert.Equal(t, []string{defaultView}, w.listed["deepwiki"].Labels)
 
-	deprecated := decodeBody(t, w.call(t, http.MethodPost, "/deprecate", "", http.StatusOK))
+	deprecated := decodeBody(t, w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusOK))
 	assert.Equal(t, StatusDeprecated, deprecated["status"])
-	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
+	w.call(t, http.MethodPost, "/change-status?action=DEPRECATE", "", http.StatusConflict)
 
-	w.call(t, http.MethodPost, "/unpublish", "", http.StatusNoContent)
+	w.call(t, http.MethodPost, "/change-status?action=UNPUBLISH", "", http.StatusNoContent)
 	assert.Empty(t, w.listed)
 	w.call(t, http.MethodGet, "/draft", "", http.StatusOK)
 }
@@ -231,5 +231,5 @@ func TestPublishingRoutesDefinitionNotSet(t *testing.T) {
 	w := newPublishingWorld(t)
 	w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK)
 	w.call(t, http.MethodGet, "/draft/definition", "", http.StatusNotFound)
-	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPost, "/change-status?action=PUBLISH", "", http.StatusBadRequest)
 }

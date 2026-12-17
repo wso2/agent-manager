@@ -93,9 +93,6 @@ describe("agent URLs with a project that has a space", () => {
     ["reading a card", () => getAgentListingCard(params, "publication"), "publication/definition"],
     ["saving the draft", () => saveAgentPublicationDraft(params, { displayName: "D", version: "v1" }), "draft"],
     ["replacing the card", () => replaceAgentPublicationDraftCard(params, { name: "D" }), "draft/definition"],
-    ["publishing", () => publishAgent(params), "publish"],
-    ["unpublishing", () => unpublishAgent(params), "unpublish"],
-    ["deprecating", () => deprecateAgent(params), "deprecate"],
     ["removing content", () => deleteAgentDraftContent(params, "thumbnail"), "draft/thumbnail"],
     ["saving the landing page", () => saveAgentDraftLandingPage(params, "# Hi"), "draft/landing-page"],
     [
@@ -107,5 +104,14 @@ describe("agent URLs with a project that has a space", () => {
     await settle(call() as Promise<unknown>);
     expect(sentUrl()).toBe(`${listing}/${part}?project=finance+team`);
     expect(new URL(sentUrl()).searchParams.get("project")).toBe("finance team");
+  });
+
+  it.each([
+    ["publishing", () => publishAgent(params), "PUBLISH"],
+    ["unpublishing", () => unpublishAgent(params), "UNPUBLISH"],
+    ["deprecating", () => deprecateAgent(params), "DEPRECATE"],
+  ])("sends the exact URL when %s", async (_what, call, action) => {
+    await settle(call() as Promise<unknown>);
+    expect(sentUrl()).toBe(`${listing}/change-status?action=${action}&project=finance+team`);
   });
 });

@@ -182,7 +182,8 @@ type Content struct {
 	OrgID         string    `gorm:"column:org_id"`
 	PublicationID uuid.UUID `gorm:"column:publication_id"`
 	Type          string    `gorm:"column:type"`
-	// ContentType is image/png or image/jpeg for a thumbnail, text/markdown for a landing page.
+	// ContentType is the file format: image/png or image/jpeg for a thumbnail, text/markdown for a
+	// landing page, application/json for a definition or Agent Card, text/plain for a card URL.
 	ContentType string    `gorm:"column:content_type"`
 	FileName    *string   `gorm:"column:file_name"`
 	Content     []byte    `gorm:"column:content"`

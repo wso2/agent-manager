@@ -76,7 +76,8 @@ type Provider struct {
 	OpenAPI                                    string
 }
 
-// Server is an MCP server, with what it offers as the source reports it.
+// Server is an MCP server, with what it offers as the source reports it. On an update, a nil Tools, Prompts or
+// Resources keeps the list the row holds; an empty JSON array clears it.
 type Server struct {
 	Handle, DisplayName, Description string
 	Upstream                         Endpoint
