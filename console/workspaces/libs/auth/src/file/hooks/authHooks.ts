@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { AuthHooks } from '../../thunderid/hooks/authHooks';
+import type { AuthHooks } from '../../types';
 import { useFileAuth } from '../FileAuthContext';
 
 /**

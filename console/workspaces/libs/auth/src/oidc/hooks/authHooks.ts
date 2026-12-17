@@ -1,0 +1,78 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { useCallback, useContext, useMemo } from "react";
+import { globalConfig, withBasePath } from "@agent-management-platform/types";
+import type { AuthHooks, UserInfo } from "../../types";
+import { userInfoFromUser } from "../claims";
+import { OIDCContext } from "../AuthProvider";
+
+export const useAuthHooks = (): AuthHooks => {
+  const context = useContext(OIDCContext);
+  if (!context) throw new Error("useAuthHooks needs the OIDC AuthProvider");
+  const { manager, user, isLoading, returnPath } = context;
+
+  // An expired token with a refresh token is renewed; without one the session is over.
+  const isAuthenticated = !!user && (!user.expired || !!user.refresh_token);
+  const userInfo = useMemo(() => (user ? userInfoFromUser(user) : ({} as UserInfo)), [user]);
+
+  const getToken = useCallback(async (): Promise<string> => {
+    const current = await manager.getUser();
+    if (!current) return "";
+    if (!current.expired) return current.access_token;
+    if (!current.refresh_token) return "";
+    const renewed = await manager.signinSilent().catch(() => null);
+    return renewed?.access_token ?? "";
+  }, [manager]);
+
+  const login = useCallback(
+    (returnTo?: string) => {
+      void manager.signinRedirect({ state: { returnTo } });
+    },
+    [manager],
+  );
+
+  const logout = useCallback(async () => {
+    const endSession = await manager.metadataService.getEndSessionEndpoint().catch(() => undefined);
+    if (endSession) {
+      await manager.signoutRedirect();
+      return;
+    }
+    await manager.removeUser();
+    window.location.assign(globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login"));
+  }, [manager]);
+
+  const trySignInSilently = useCallback(async (): Promise<unknown> => {
+    if (!user?.refresh_token) return false;
+    return manager.signinSilent();
+  }, [manager, user]);
+
+  return {
+    isAuthenticated,
+    userInfo,
+    isLoadingUserInfo: isLoading,
+    isLoadingIsAuthenticated: isLoading,
+    // The claims are decoded from the token as soon as the user is known.
+    isLoadingAccessToken: isLoading,
+    getToken,
+    login,
+    logout,
+    trySignInSilently,
+    returnPath,
+  };
+};

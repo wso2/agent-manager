@@ -22,6 +22,7 @@ import { AuthProvider as FileAuthProvider } from './file/FileAuthContext';
 import { useAuthHooks as useFileAuthHooks } from './file/hooks/authHooks';
 import { AuthProvider as NoAuthAuthProvider } from './no-auth/AuthProvider';
 import { useAuthHooks as useNoAuthHooks } from './no-auth/hooks/authHooks';
+import { AuthProvider as OIDCAuthProvider, useAuthHooks as useOIDCAuthHooks } from './oidc';
 import { AuthProvider as ThunderIDAuthProvider } from './thunderid/AuthProvider';
 import { useAuthHooks as useThunderIDAuthHooks } from './thunderid/hooks/authHooks';
 
@@ -62,22 +63,23 @@ export const authMode: AuthMode = (() => {
 export const isFileAuthMode = authMode === 'file';
 
 /**
- * True when ThunderID's admin API is there: idp sign-in through a ThunderID, which holds users, groups, roles,
- * profiles and agent identities. Another OpenID Connect provider ('oidc') signs users in but has none of these.
+ * True when ThunderID's admin API is there: idp sign-in through a ThunderID,
+ * which holds users, groups, roles, profiles and agent identities. Another
+ * OpenID Connect provider ('oidc') signs users in but has none of these.
  */
 export const hasIdentityAdmin = authMode === 'thunder';
 
 const providers = {
   file: FileAuthProvider,
   none: NoAuthAuthProvider,
-  oidc: NoAuthAuthProvider,
+  oidc: OIDCAuthProvider,
   thunder: ThunderIDAuthProvider,
 } as const;
 
 const hooks = {
   file: useFileAuthHooks,
   none: useNoAuthHooks,
-  oidc: useNoAuthHooks,
+  oidc: useOIDCAuthHooks,
   thunder: useThunderIDAuthHooks,
 } as const;
 

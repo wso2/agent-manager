@@ -69,3 +69,30 @@ export type ThunderIDUserProfile = {
     attributes?: ThunderIDUserAttributes;
     isReadOnly?: boolean;
 }
+
+export type AuthHooks = {
+  isAuthenticated: boolean;
+  userInfo: UserInfo;
+  isLoadingUserInfo: boolean;
+  isLoadingIsAuthenticated: boolean;
+  /**
+   * True until the access token's payload has settled, one way or the other.
+   *
+   * The token is decoded asynchronously after sign-in, so the claims it carries
+   * — `scope` above all — are absent from userInfo for a beat during which
+   * isLoadingUserInfo is already false. A caller reading a claim needs to tell
+   * that beat apart from a token that genuinely carries nothing, or it acts on
+   * an empty answer and then changes its mind.
+   */
+  isLoadingAccessToken: boolean;
+  getToken: () => Promise<string>;
+  /** Starts sign-in; returnTo is the page to come back to, kept by clients that can. */
+  login: (returnTo?: string) => void;
+  logout: () => Promise<void>;
+  trySignInSilently: () => Promise<unknown>;
+  /**
+   * The page a completed redirect sign-in asked to return to, a same-origin
+   * path. Only the OIDC client keeps it; the others leave it unset.
+   */
+  returnPath?: string;
+};
