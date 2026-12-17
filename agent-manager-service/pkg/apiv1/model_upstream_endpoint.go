@@ -23,7 +23,7 @@ type UpstreamEndpoint struct {
 	Url *string `json:"url,omitempty"`
 	// Reference to endpoint configuration
 	Ref *string `json:"ref,omitempty"`
-	// Provider API version sent with the requests Models make, e.g. Azure OpenAI's api-version (required for Azure OpenAI)
+	// Provider API version sent with the requests Models make, for a provider whose API takes one in each request
 	ApiVersion *string       `json:"apiVersion,omitempty"`
 	Auth       *UpstreamAuth `json:"auth,omitempty"`
 }

@@ -6101,7 +6101,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProviderGatewayConfig"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
           content:
             application/json:
               schema:
@@ -6126,8 +6127,9 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: >-
-            The settings clash with another artifact on a gateway, or (PROVIDER_ROUTE_IN_USE) exposure none was asked
-            for while LLM proxies use the provider's route
+            The settings clash with another artifact on a gateway; exposure none was asked for while LLM proxies use
+            the provider's route (PROVIDER_ROUTE_IN_USE); the change would take the provider off a gateway its Models
+            are placed on (PROVIDER_USED_BY_MODELS)
           content:
             application/json:
               schema:
@@ -6220,7 +6222,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/LlmProxyDocument"
         "400":
-          description: Invalid request
+          description: >-
+            Invalid request, or the context /openai/v1 is reserved for the default model endpoint (RESERVED_CONTEXT)
           content:
             application/json:
               schema:
@@ -6238,7 +6241,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Proxy already exists
+          description: Proxy already exists, or its provider is Models only and has no route (PROVIDER_MODELS_ONLY)
           content:
             application/json:
               schema:
@@ -6395,6 +6398,12 @@ paths:
                 $ref: "#/components/schemas/LlmProxyDocument"
         "400":
           description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Its provider is Models only and has no route (PROVIDER_MODELS_ONLY)
           content:
             application/json:
               schema:
@@ -9672,9 +9681,10 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: >-
-            Another Model has the modelName (MODEL_NAME_IN_USE), or the AI Gateway refuses the change on a gateway
-            the Model is placed on (PREREQUISITE_NOT_DEPLOYED, PROVIDER_ROUTE_CLOSED, MODEL_ENDPOINT_UNSERVABLE);
-            nothing is saved
+            Another Model has the modelName (MODEL_NAME_IN_USE); a module manages the Model and the update changes a
+            field it owns (MANAGED_FIELD_LOCKED), the message names the fields; or the AI Gateway refuses the change on
+            a gateway the Model is placed on (PREREQUISITE_NOT_DEPLOYED, PROVIDER_ROUTE_CLOSED,
+            MODEL_ENDPOINT_UNSERVABLE); nothing is saved
           content:
             application/json:
               schema:
@@ -9713,7 +9723,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: A module still uses the Model; the message names what
+          description: >-
+            A module manages the Model (MANAGED_BY_MODULE), or a module still uses the Model; the message names what
           content:
             application/json:
               schema:
@@ -9910,7 +9921,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The AI Gateway refuses the change (MODEL_ENDPOINT_UNSERVABLE); nothing is saved
+          description: >-
+            A module manages the endpoint and the update changes a field it owns (MANAGED_FIELD_LOCKED), the message
+            names the fields; or the AI Gateway refuses the change (MODEL_ENDPOINT_UNSERVABLE); nothing is saved
           content:
             application/json:
               schema:
@@ -9957,7 +9970,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Models name the endpoint (MODEL_ENDPOINT_IN_USE, additionalData.models), or a module still uses it
+          description: >-
+            A module manages the endpoint (MANAGED_BY_MODULE); Models name the endpoint (MODEL_ENDPOINT_IN_USE,
+            additionalData.models); or a module still uses it
           content:
             application/json:
               schema:
@@ -10118,7 +10133,7 @@ paths:
         "409":
           description: >-
             A gateway cannot serve the Model (PREREQUISITE_NOT_DEPLOYED, PROVIDER_ROUTE_CLOSED,
-            MODEL_ENDPOINT_UNSERVABLE), or two gateways of one environment (PLACEMENT_ENVIRONMENT_TAKEN); nothing is
+            MODEL_ENDPOINT_UNSERVABLE), or two gateways of one environment (GATEWAY_PLACEMENT); nothing is
             saved
           content:
             application/json:
@@ -10285,8 +10300,7 @@ paths:
         "409":
           description: >-
             The endpoint would stop serving a Model placed with it (MODEL_ENDPOINT_UNSERVABLE, additionalData.models),
-            its context is taken on a gateway, or two gateways of one environment (PLACEMENT_ENVIRONMENT_TAKEN);
-            nothing is saved
+            its context is taken on a gateway, or two gateways of one environment (GATEWAY_PLACEMENT); nothing is saved
           content:
             application/json:
               schema:
@@ -10365,7 +10379,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateLLMAPIKeyResponse"
         "400":
-          description: Invalid request, or the endpoint takes no keys (security off)
+          description: Invalid request, or the organization has no gateways
           content:
             application/json:
               schema:
@@ -10383,7 +10397,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The endpoint is not deployed on any gateway
+          description: >-
+            The endpoint doesn't check API keys: its security is off (ENDPOINT_KEY_UNCHECKABLE); or it is the built-in
+            openai endpoint and no gateway has reported it yet (MODEL_ENDPOINT_NOT_IMPORTED)
           content:
             application/json:
               schema:
@@ -19038,8 +19054,8 @@ components:
         apiVersion:
           type: string
           description: >-
-            Provider API version sent with the requests Models make, e.g. Azure OpenAI's api-version (required for
-            Azure OpenAI)
+            Provider API version sent with the requests Models make, for a provider whose API takes one in each
+            request
         auth:
           $ref: "#/components/schemas/UpstreamAuth"
     Resilience:
