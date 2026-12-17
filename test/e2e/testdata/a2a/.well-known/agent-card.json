@@ -1,0 +1,15 @@
+{
+  "name": "e2e-a2a-card",
+  "description": "Static A2A 1.0 agent card for the e2e suites. Nothing serves its interfaces.",
+  "version": "1.0.0",
+  "capabilities": {"streaming": false, "pushNotifications": false},
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "supportedInterfaces": [
+    {"url": "https://raw.githubusercontent.com/wso2/agent-manager/amp-2.x/test/e2e/testdata/a2a/rpc", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"},
+    {"url": "https://raw.githubusercontent.com/wso2/agent-manager/amp-2.x/test/e2e/testdata/a2a/rest", "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0"}
+  ],
+  "skills": [
+    {"id": "noop", "name": "No-op", "description": "Placeholder skill; the card is never called.", "tags": ["e2e"]}
+  ]
+}

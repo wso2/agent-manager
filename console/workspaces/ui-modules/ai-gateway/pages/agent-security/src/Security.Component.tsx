@@ -66,14 +66,15 @@ export const SecurityComponent: React.FC = () => {
     agentName: agentId,
   });
   const isExternal = isExternalAgent(agent);
-  // Null while the environment is direct.
+  // Null while the environment is direct. Reading it needs its own scope.
+  const canReadProxy = useFeatureAccess("a2a_proxy_read");
   const {
     data: proxy,
     isLoading: isLoadingProxy,
     isError: isProxyLookupFailed,
   } = useGetA2AProxy(
     { orgName: orgId, projName: projectId, agentName: agentId, envId },
-    { enabled: isExternal },
+    { enabled: isExternal && canReadProxy },
   );
 
   const securityEnabled = envConfig?.enableApiKeySecurity ?? true;
@@ -155,6 +156,12 @@ export const SecurityComponent: React.FC = () => {
         title: "Could not load the agent",
         description: "The agent's details failed to load, so its keys can't be shown.",
         actions: reloadAction,
+      }
+    : isExternal && !canReadProxy
+    ? {
+        icon: Network,
+        title: "Gateway routing is hidden",
+        description: "Your role can't view this agent's gateway routing, so its API keys can't be shown here.",
       }
     : isExternal && isProxyLookupFailed
     ? {

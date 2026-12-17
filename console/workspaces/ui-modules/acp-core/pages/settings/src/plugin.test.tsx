@@ -92,6 +92,17 @@ describe("settingsPlugin", () => {
     },
   );
 
+  it.each(["settings-nav", "settings-page"])(
+    "offers %s for the LLM provider templates, with or without an identity provider",
+    (id) => {
+      hoisted.access = new Set(["llm_provider_template_read"]);
+      expect(activated(id)).toBe(true);
+
+      hoisted.idp = false;
+      expect(activated(id)).toBe(true);
+    },
+  );
+
   it("shows org Events only to those who can read them", () => {
     expect(activated("org-events-nav")).toBe(false);
 

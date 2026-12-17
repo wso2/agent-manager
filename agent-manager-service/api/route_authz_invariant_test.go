@@ -105,6 +105,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
+	{"observabilityQueryRoutes", "HandleFunc", "route.method route.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
+		"configured console origins and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"mcpRoutes", "Handle", "mcpPath"}: "observability-query's MCP server, in the amp-observability binary, never linked into amp: " +
 		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
@@ -165,6 +169,7 @@ var gatewayInternalRoutes = []string{
 	"POST /gateways/{gatewayId}/manifest",
 	"POST /gateways/{gatewayId}/pricing",
 	"GET /llm-providers/{providerId}",
+	"GET /llm-provider-templates/{templateHandle}",
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
@@ -343,7 +348,7 @@ func TestSecurityInvariantPermissionsReachRolesAndIDP(t *testing.T) {
 		}
 	}
 	for scope := range e2eScopes {
-		if !containsMapValue(declared, scope) && !manifestScopes[scope] {
+		if !containsMapValue(declared, scope) && !manifestScopes[scope] && !pendingModelScopes[scope] { // [model-split]
 			t.Errorf("E2E client scope catalog contains stale or unknown scope %q", scope)
 		}
 	}

@@ -51,5 +51,9 @@ RUN python -m compileall -q /app && chmod -R go-rwx /app
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 EXPOSE 8080
+# /healthz answers 503 once the work loop stalls, which urlopen raises on. The port
+# comes from the runner's own settings, so a blank or custom value matches it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; sys.path.insert(0, '/app'); import settings; urllib.request.urlopen('http://127.0.0.1:%d/healthz' % settings.load().port, timeout=4)"]
 WORKDIR /
 ENTRYPOINT ["/sbin/tini", "--", "python", "/app/main.py"]

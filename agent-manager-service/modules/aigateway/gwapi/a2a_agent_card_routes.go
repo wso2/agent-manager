@@ -23,7 +23,7 @@ import (
 
 const agentCardBase = "/agents/{agentName}/agent-card"
 
-// registerA2AAgentCardRoutes gates writes like the deploy-settings save.
+// registerA2AAgentCardRoutes gates writes like the deploy-settings save; on a proxied agent the service also needs the proxy permission.
 func registerA2AAgentCardRoutes(rr Router, ctrl gwctl.A2AAgentCardController) {
 	rr.HandleFuncWithValidationAndAuthz("GET "+agentCardBase, gwperm.AgentRead, inProject(ctrl.GetAgentCard))
 	rr.HandleFuncWithValidationAndAllAuthz("POST "+agentCardBase+"/refresh", inProject(ctrl.RefreshAgentCard),

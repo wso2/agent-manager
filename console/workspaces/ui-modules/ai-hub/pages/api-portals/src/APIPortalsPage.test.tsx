@@ -29,18 +29,18 @@ const at = (path: string) =>
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/org/:orgId/api-portals/*" element={<OrgAPIPortals />} />
+        <Route path="/org/:orgId/ai-hubs/*" element={<OrgAPIPortals />} />
       </Routes>
     </MemoryRouter>,
   );
 
 describe("OrgAPIPortals", () => {
   it.each([
-    ["/org/acme/api-portals", "list"],
-    ["/org/acme/api-portals/create", "editor"],
-    ["/org/acme/api-portals/partners", "detail"],
-    ["/org/acme/api-portals/partners/edit", "editor"],
-    ["/org/acme/api-portals/partners/edit/more", "list"],
+    ["/org/acme/ai-hubs", "list"],
+    ["/org/acme/ai-hubs/create", "editor"],
+    ["/org/acme/ai-hubs/partners", "detail"],
+    ["/org/acme/ai-hubs/partners/edit", "editor"],
+    ["/org/acme/ai-hubs/partners/edit/more", "list"],
   ])("%s opens the %s", (path, page) => {
     at(path);
     expect(screen.getByText(page)).toBeInTheDocument();

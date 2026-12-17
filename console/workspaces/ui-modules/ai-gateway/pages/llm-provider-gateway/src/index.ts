@@ -27,3 +27,4 @@ export {
 } from "./LLMProviderGatewayTabs";
 export { LLMProviderGatewaySummary } from "./LLMProviderGatewaySummary";
 export { CredentialsAPIKeysTab } from "./CredentialsAPIKeysTab";
+export { LLMProviderTemplateTokenExtractionTab } from "./subComponents/LLMProviderTemplateTokenExtractionTab";

@@ -88,6 +88,8 @@ def run(sample, reports):
                 if k
                 in (
                     "PATH",
+                    # setup-python's interpreter finds libpython here on hosts that lack it.
+                    "LD_LIBRARY_PATH",
                     "SYSTEMROOT",
                     "JAVA_HOME",
                     "DOTNET_ROOT",
