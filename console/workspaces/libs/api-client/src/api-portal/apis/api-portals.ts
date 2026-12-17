@@ -231,6 +231,11 @@ export async function saveMCPProxyPublicationDraft(
   return res.json();
 }
 
+/** What change-status does with a listing on its portal. */
+type ListingStatusAction = "PUBLISH" | "UNPUBLISH" | "DEPRECATE";
+
+const statusParams = (action: ListingStatusAction): Record<string, string> => ({ action });
+
 /** Pushes the draft to the portal; the first publish creates the listing. */
 export async function publishMCPProxy(
   params: MCPProxyPublicationPathParams,
@@ -238,7 +243,11 @@ export async function publishMCPProxy(
   from?: ListingRevision,
 ): Promise<MCPProxyPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/publish`, {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(`${publicationBase(params)}/change-status`, {}, {
+    searchParams: statusParams("PUBLISH"),
+    token,
+    headers: revisionHeaders(from),
+  });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -250,7 +259,11 @@ export async function unpublishMCPProxy(
   from?: ListingRevision,
 ): Promise<void> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/unpublish`, {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(`${publicationBase(params)}/change-status`, {}, {
+    searchParams: statusParams("UNPUBLISH"),
+    token,
+    headers: revisionHeaders(from),
+  });
   if (!res.ok) throw await res.json();
 }
 
@@ -350,7 +363,11 @@ export async function deprecateMCPProxy(
   from?: ListingRevision,
 ): Promise<MCPProxyPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/deprecate`, {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(`${publicationBase(params)}/change-status`, {}, {
+    searchParams: statusParams("DEPRECATE"),
+    token,
+    headers: revisionHeaders(from),
+  });
   return res.json();
 }
 
@@ -493,8 +510,8 @@ export async function publishAgent(
   from?: ListingRevision,
 ): Promise<AgentPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingPath(params, "publish"), {}, {
-    searchParams: projectParams(params.projectName),
+  const res = await httpPOST(agentListingPath(params, "change-status"), {}, {
+    searchParams: { ...statusParams("PUBLISH"), ...projectParams(params.projectName) },
     token,
     headers: revisionHeaders(from),
   });
@@ -509,8 +526,8 @@ export async function unpublishAgent(
   from?: ListingRevision,
 ): Promise<void> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingPath(params, "unpublish"), {}, {
-    searchParams: projectParams(params.projectName),
+  const res = await httpPOST(agentListingPath(params, "change-status"), {}, {
+    searchParams: { ...statusParams("UNPUBLISH"), ...projectParams(params.projectName) },
     token,
     headers: revisionHeaders(from),
   });
@@ -524,8 +541,8 @@ export async function deprecateAgent(
   from?: ListingRevision,
 ): Promise<AgentPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingPath(params, "deprecate"), {}, {
-    searchParams: projectParams(params.projectName),
+  const res = await httpPOST(agentListingPath(params, "change-status"), {}, {
+    searchParams: { ...statusParams("DEPRECATE"), ...projectParams(params.projectName) },
     token,
     headers: revisionHeaders(from),
   });
@@ -771,7 +788,7 @@ const PORTAL_ERROR_MESSAGES: Record<string, string> = {
   API_PORTAL_EXISTS: "An AI Hub with this handle already exists. Choose another handle.",
   API_PORTAL_URL_TAKEN: "This portal is already added as an AI Hub in this organization.",
   API_PORTAL_UNAVAILABLE:
-    "The AI Hub couldn't be reached, or it refused the Portal Access Key. Check the URL and the key.",
+    "The AI Hub couldn't be reached, or it refused the Access Key. Check the URL and the key.",
   CONFLICT: "This AI Hub was changed at the same time. Reload the page and try again.",
   API_PORTAL_AGENTS_NOT_ENABLED:
     "This AI Hub doesn't take agents. Turn on agents in the portal first, then try again.",

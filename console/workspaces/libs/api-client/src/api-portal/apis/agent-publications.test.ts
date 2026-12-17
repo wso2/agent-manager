@@ -133,18 +133,18 @@ describe("agent listings", () => {
   it("posts the lifecycle actions", async () => {
     http.httpPOST.mockImplementation(async () => json({ status: "DEPRECATED" }));
     await expect(deprecateAgent(params)).resolves.toEqual({ status: "DEPRECATED" });
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/deprecate`, {}, {
-      searchParams,
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/change-status`, {}, {
+      searchParams: { action: "DEPRECATE", ...searchParams },
       token: undefined,
     });
     await publishAgent(params);
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/publish`, {}, {
-      searchParams,
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/change-status`, {}, {
+      searchParams: { action: "PUBLISH", ...searchParams },
       token: undefined,
     });
     await unpublishAgent(params);
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/unpublish`, {}, {
-      searchParams,
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/change-status`, {}, {
+      searchParams: { action: "UNPUBLISH", ...searchParams },
       token: undefined,
     });
   });

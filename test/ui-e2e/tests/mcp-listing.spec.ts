@@ -22,7 +22,7 @@ import { orgName, uniqueName } from '../support/env';
 
 // Publishing an organization MCP server to an API portal from its listing page.
 // Needs a reachable portal (PORTAL_URL, default: a portal on the host) that accepts
-// PORTAL_SHARED_KEY (a portal access key made in it), and a deployed MCP server with tools
+// PORTAL_SHARED_KEY (an access key made in it), and a deployed MCP server with tools
 // (MCP_SERVER, default: deepwiki). Skipped without PORTAL_SHARED_KEY.
 const portalUrl = process.env.PORTAL_URL ?? 'https://host.docker.internal:19543';
 const publicUrl = process.env.PORTAL_PUBLIC_URL ?? 'https://localhost:19543/api-portal/default';
@@ -42,7 +42,7 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('MCP server listing page', () => {
   test.beforeAll(async ({ api }) => {
-    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
@@ -57,10 +57,10 @@ test.describe('MCP server listing page', () => {
   test.afterAll(async ({ api }) => {
     // Nothing was registered when beforeAll skipped for want of a key (and with the
     // ai-hub module off, the calls below answer 501).
-    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+    test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
     // Not published (409) or never registered (404) is fine; after any other failure the
     // registration stays, as the listing is still on the portal and can be removed only through it.
-    const gone = await api.ctx.post(`${listing}/unpublish`);
+    const gone = await api.ctx.post(`${listing}/change-status?action=UNPUBLISH`);
     expect([204, 404, 409], await gone.text()).toContain(gone.status());
     const res = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
     expect([204, 404], await res.text()).toContain(res.status());
@@ -284,7 +284,7 @@ test.describe('MCP server listing page', () => {
     await expect(page.getByText(`Deprecated on ${portalName}.`)).toBeVisible();
     expect((await (await api.ctx.get(`${listing}/publication`)).json()).status).toBe('DEPRECATED');
     expect(await onPortal()).toMatchObject({ status: 'DEPRECATED', agentVisibility: 'HIDDEN' });
-    const deprecateAgain = await api.ctx.post(`${listing}/deprecate`);
+    const deprecateAgain = await api.ctx.post(`${listing}/change-status?action=DEPRECATE`);
     expect(deprecateAgain.status()).toBe(409);
     expect((await deprecateAgain.json()).code).toBe('PUBLICATION_STATE_CONFLICT');
 

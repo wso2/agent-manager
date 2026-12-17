@@ -38,7 +38,7 @@ const copyNow = "Copy it now. It won't be shown again.";
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Receive portal events', () => {
-  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
 
   test.beforeAll(async ({ api }) => {
     const res = await api.ctx.post(`${hub}/ai-hubs`, {
