@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
@@ -90,4 +91,11 @@ func TestErrors(t *testing.T) {
 	assert.True(t, IsPermanent(fmt.Errorf("render: %w", ErrRecordGone)))
 	assert.ErrorIs(t, fmt.Errorf("render: %w", ErrRecordGone), ErrRecordGone)
 	assert.NotErrorIs(t, Permanent(errors.New("invalid")), ErrRecordGone)
+}
+
+func TestWithdrawsOnFailureOnlyForAuthorizationInputs(t *testing.T) {
+	assert.True(t, withdrawsOnFailure(InputNotReady("no issuer")))
+	assert.True(t, withdrawsOnFailure(fmt.Errorf("render: %w", Permanent(errors.New("differing audiences")))))
+	assert.False(t, withdrawsOnFailure(errors.New("database unavailable")), "a transient read error keeps the deployment")
+	assert.False(t, withdrawsOnFailure(Permanent(fmt.Errorf("%w: /mcp", gwerr.ErrContextInUse))), "a context clash is not an authorization input")
 }

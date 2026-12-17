@@ -340,7 +340,7 @@ services:
   # The OTel collector receives agents' spans and writes them to the trace
   # store, and observability-query serves them to signed-in users. amp-api
   # keeps only the control part: it tells agents where to send spans and
-  # queues a deleted agent's span deletes, and never opens the trace store.
+  # tells observability-query of a deleted agent, and never opens the trace store.
   # Its settings are in observability.yaml; the bundled ClickHouse runs unless
   # BUNDLED_CLICKHOUSE=0, for your own ClickHouse.
   #
@@ -353,10 +353,10 @@ services:
   # its users file and observability-migrate applies the trace store's schema;
   # once amp-api is healthy (with the observability module on, which the same
   # profile turns on), observability-credential mints observability-query's
-  # workload credential; then observability-query starts and downloads
-  # amp-api's public keys into the keys file. The collector starts after it,
-  # and restarts until that file is there. observability-query reaches
-  # amp-api's internal port over TLS.
+  # workload credential; then observability-query starts, makes its signing
+  # key on a first start, and serves its public keys at its keys URL. The
+  # collector starts once it answers and checks agent keys against that URL.
+  # observability-query reaches amp-api's internal port over TLS.
 
   # Writes the data plane's files from observability.yaml and the settings
   # below. Runs as root, to give each folder to its reader's user; it reaches
@@ -372,7 +372,7 @@ services:
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
       MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
-      MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
+      MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: wss://amp-api:9243/api/internal/v1/ws/observability/connect
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
       MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE: /amp/gateway-keys/jwks.json
@@ -386,9 +386,6 @@ services:
       - observability-migrate-files:/out/migrate
       - observability-store-files:/out/store
       - observability-collector-files:/out/collector
-      # Owned by observability-query's user, who alone writes in it; the
-      # collector reads the keys file.
-      - observability-keys:/out/keys
     network_mode: none
 
   # The bundled trace store, left out with BUNDLED_CLICKHOUSE=0. It starts
@@ -474,12 +471,14 @@ services:
     networks: [amp]
 
   # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
-  # by default). Heartbeats to amp-api's internal port with its credential,
-  # and downloads amp-api's public keys into the keys file, which only it
-  # writes; it serves at once from a keys file it wrote before, and with none
-  # it waits for amp-api's keys before it listens. It also leases span deletes
-  # and reports the store's health. The only holder of the store's reader and
-  # cleaner logins; it never mounts amp-api's data.
+  # by default). Opens one WebSocket to amp-api's internal port with its
+  # credential, and downloads amp-api's public keys, which check file login's
+  # user tokens. Signs agents' span keys with its own key, made on the first
+  # start in its signing folder, and serves the public key at /keys with no
+  # sign-in, for the collector. Over the WebSocket it is told whose spans to
+  # delete and which span keys to sign, and reports the store's health. The
+  # only holder of the store's reader and cleaner logins and of the signing
+  # key; it never mounts amp-api's data.
   observability-query:
     <<: *observability-image
     user: *query-user
@@ -494,7 +493,13 @@ services:
     read_only: true
     volumes:
       - observability-query-files:/amp/query:ro
-      - observability-keys:/amp/keys
+      # Its signing key folder: the image makes it 0700 for its user, and no
+      # other container mounts it.
+      - observability-signing:/amp/signing
+      # Its own database, a SQLite file unless query.database-url names a
+      # PostgreSQL one: the copy of the evaluation settings, the schedule and
+      # the runs. No other container mounts it. Back it up.
+      - observability-data:/amp/data
       - observability-query-credential:/amp/credential:ro
     depends_on:
       observability-migrate:
@@ -510,11 +515,11 @@ services:
       retries: 40
     # This machine on any Docker, for the bundled ThunderID's published port.
     extra_hosts: ["host.docker.internal:host-gateway"]
-    networks: [observability-core, observability-query, observability-store]
+    networks: [observability-core, observability-query, observability-store, observability-keys]
     restart: unless-stopped
 
-  # Checks each agent key against the keys file observability-query keeps,
-  # and writes spans as the writer login; its config and password are in its
+  # Checks each agent key against observability-query's keys URL, over the
+  # observability-keys network, and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
   # (AMP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
   # gateway key to its OTLP/gRPC port 4319 on the observability-gateway
@@ -526,17 +531,16 @@ services:
       - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
-      - observability-keys:/amp/keys:ro
       - gateway-keys:/amp/gateway-keys:ro
     depends_on:
       observability-query:
-        condition: service_started
+        condition: service_healthy
       observability-migrate:
         condition: service_completed_successfully
       clickhouse:
         condition: service_healthy
         required: false
-    networks: [observability-otlp, observability-collector, observability-gateway]
+    networks: [observability-otlp, observability-collector, observability-gateway, observability-keys]
     restart: unless-stopped
 
 volumes:
@@ -558,12 +562,13 @@ volumes:
   observability-migrate-files:
   observability-store-files:
   observability-collector-files:
-  observability-keys:
+  observability-signing:
+  observability-data:
   clickhouse-data:
 
 networks:
   amp:
-  # observability-query with amp-api, for its heartbeats, work and public
+  # observability-query with amp-api, for its WebSocket and amp-api's public
   # keys. Internal.
   observability-core:
     internal: true
@@ -585,4 +590,7 @@ networks:
     internal: true
   # The collector's port 4319 and the gateways that send to it. Internal.
   observability-gateway:
+    internal: true
+  # The collector and observability-query, for the keys URL. Internal.
+  observability-keys:
     internal: true

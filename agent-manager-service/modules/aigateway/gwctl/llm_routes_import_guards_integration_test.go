@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -221,4 +222,174 @@ func TestManagedProviderDeleteRefusedByCore(t *testing.T) {
 	body := expect(t, a.raw(http.MethodDelete, "/api/v1/llm-providers/"+handle, nil), http.StatusConflict)
 
 	assert.Equal(t, "MANAGED_BY_MODULE", body["code"])
+}
+
+const deployedMessage = "the artifact is still deployed on the gateway that created it; remove it there first"
+
+// pushLLMProxy pushes one LlmProxy named handle into project over the provider, in status, and returns its result.
+func pushLLMProxy(t *testing.T, a *intAPI, project, provider, handle, status string, at time.Time) gwsvc.ImportArtifactResult {
+	t.Helper()
+	cfg, err := json.Marshal(map[string]any{
+		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": "LlmProxy",
+		"metadata": map[string]any{
+			"name": handle, "annotations": map[string]any{"gateway.api-platform.wso2.com/project-id": project},
+		},
+		"spec": map[string]any{
+			"displayName": "Shop " + handle, "version": "v1.0", "context": "/" + handle,
+			"provider": map[string]any{"id": provider, "auth": map[string]any{"type": "api-key", "header": "x-key", "value": "sk-pushed"}},
+		},
+	})
+	require.NoError(t, err)
+	dpid := uuid.NewString()
+	items := []gwsvc.ImportArtifactRequest{{
+		DPID: dpid, Configuration: cfg, Status: status, CreatedAt: at, UpdatedAt: at, DeployedAt: &at,
+	}}
+	body, ct := importForm(t, "artifacts", importZip(t, items))
+	resp := expectInto[gwsvc.ImportArtifactsResponse](t, a.call(http.MethodPost, importPath, body, ct), http.StatusOK)
+	require.Equal(t, 1, resp.Total)
+	return resp.Artifacts[dpid]
+}
+
+// importedLLMProxy is an LLM proxy a gateway created and runs, in a project over a provider of the organization.
+func importedLLMProxy(t *testing.T) (a *intAPI, project, provider, handle string) {
+	t.Helper()
+	a = newINTAPI(t)
+	project, handle = unique("proj"), unique("shop")
+	dbtest.EnsureProject(t, a.db, a.org, project)
+	provider = llmCreateProvider(t, a.routeAPI, unique("prov")).Metadata.Name
+	res := pushLLMProxy(t, a, project, provider, handle, gwsvc.ImportStatusDeployed, time.Now().UTC().Add(-time.Hour).Truncate(time.Second))
+	require.NotEmpty(t, res.ID, "%+v", res)
+	require.Empty(t, res.Error)
+	return a, project, provider, handle
+}
+
+func TestImportedLLMProxyDescriptionOnly(t *testing.T) {
+	a, project, _, handle := importedLLMProxy(t)
+	url := llmProxyURL(project, "/"+handle, "")
+
+	// The document as read, with a new description, is accepted and saves only the description.
+	edit := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	edit["spec"].(map[string]any)["description"] = "Edited in Agent Control Plane"
+	saved := expect(t, a.do(http.MethodPut, url, edit), http.StatusOK)
+	assert.Equal(t, "Edited in Agent Control Plane", saved["spec"].(map[string]any)["description"])
+	after := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	assert.Equal(t, "Edited in Agent Control Plane", after["spec"].(map[string]any)["description"])
+
+	// A changed gateway list is a change of the gateway's own placement.
+	changed := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+	changed["spec"].(map[string]any)["gateways"] = []string{}
+	body := expect(t, a.do(http.MethodPut, url, changed), http.StatusForbidden)
+	assert.Equal(t, "ARTIFACT_READ_ONLY", body["code"])
+	assert.Equal(t, readOnlyMessage, body["reason"])
+	assert.Equal(t, after, expect(t, a.do(http.MethodGet, url, nil), http.StatusOK), "a refused save changes nothing")
+}
+
+func TestImportedLLMProxyLockedFieldsAreRefused(t *testing.T) {
+	a, project, _, handle := importedLLMProxy(t)
+	url := llmProxyURL(project, "/"+handle, "")
+	before := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+
+	for _, field := range []struct {
+		key   string
+		value any
+	}{{"context", "/hijacked"}, {"version", "v9.9"}, {"vhost", "hijack.example.com"}} {
+		t.Run(field.key, func(t *testing.T) {
+			edit := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+			spec := edit["spec"].(map[string]any)
+			spec["description"] = "Edited in Agent Control Plane"
+			spec[field.key] = field.value
+
+			body := expect(t, a.do(http.MethodPut, url, edit), http.StatusForbidden)
+
+			assert.Equal(t, "ARTIFACT_READ_ONLY", body["code"])
+			assert.Equal(t, readOnlyMessage, body["reason"])
+			assert.Equal(t, before, expect(t, a.do(http.MethodGet, url, nil), http.StatusOK), "a refused save changes nothing")
+		})
+	}
+}
+
+func TestImportedLLMProxyDeleteWhilePlacedIs409(t *testing.T) {
+	a, project, provider, handle := importedLLMProxy(t)
+	url := llmProxyURL(project, "/"+handle, "")
+	before := expect(t, a.do(http.MethodGet, url, nil), http.StatusOK)
+
+	body := expect(t, a.do(http.MethodDelete, url, nil), http.StatusConflict)
+
+	assert.Equal(t, "ARTIFACT_DEPLOYED", body["code"])
+	assert.Equal(t, deployedMessage, body["reason"])
+	assert.Equal(t, before, expect(t, a.do(http.MethodGet, url, nil), http.StatusOK), "a refused delete changes nothing")
+
+	res := pushLLMProxy(t, a, project, provider, handle, gwsvc.ImportStatusUndeployed, time.Now().UTC().Truncate(time.Second))
+	require.Empty(t, res.Error, "%+v", res)
+	rec := a.do(http.MethodDelete, url, nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	expect(t, a.do(http.MethodGet, url, nil), http.StatusNotFound)
+}
+
+func TestImportedLLMProxyRestoreIs403(t *testing.T) {
+	a, project, _, handle := importedLLMProxy(t)
+	url := llmProxyURL(project, "/"+handle+"/deployments/restore", "deploymentId="+uuid.NewString()+"&gatewayId="+a.gateway.UUID.String())
+
+	body := expect(t, a.do(http.MethodPost, url, nil), http.StatusForbidden)
+
+	assert.Equal(t, "ARTIFACT_READ_ONLY", body["code"])
+	assert.Equal(t, readOnlyMessage, body["reason"])
+}
+
+func TestImportedLLMProxyDocumentReportsManaged(t *testing.T) {
+	a, project, provider, handle := importedLLMProxy(t)
+	own := unique("own")
+	llmCreateProxy(t, a.routeAPI, project, provider, own)
+
+	doc := expect(t, a.do(http.MethodGet, llmProxyURL(project, "/"+handle, ""), nil), http.StatusOK)
+	managed, _ := doc["status"].(map[string]any)["managed"].(map[string]any)
+	require.NotNil(t, managed, "document: %v", doc)
+	assert.Equal(t, "ai-gateway", managed["manager"])
+	assert.Equal(t, "AI Gateway", managed["managerDisplayName"])
+	assert.Equal(t, true, managed["managerActive"])
+	assert.Equal(t, a.gateway.Name, managed["sourceLabel"])
+	assert.Equal(t, []any{"description"}, managed["editableFields"])
+
+	list := expectInto[map[string]any](t, a.do(http.MethodGet, llmProxyURL(project, "", ""), nil), http.StatusOK)
+	byName := map[string]map[string]any{}
+	for _, row := range list["list"].([]any) {
+		r := row.(map[string]any)
+		byName[r["metadata"].(map[string]any)["name"].(string)] = r
+	}
+	require.Contains(t, byName, handle)
+	require.Contains(t, byName, own)
+	assert.NotNil(t, byName[handle]["status"].(map[string]any)["managed"])
+	if status, ok := byName[own]["status"].(map[string]any); ok {
+		assert.Nil(t, status["managed"], "a proxy created here is not managed")
+	}
+}
+
+// A gateway that imported a proxy owns its copy: deleting the proxy tells neither it nor any other active gateway.
+func TestImportedLLMProxyDeleteSendsNoEventToAnyGateway(t *testing.T) {
+	a, project, provider, handle := importedLLMProxy(t)
+	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
+	res := pushLLMProxy(t, a, project, provider, handle, gwsvc.ImportStatusUndeployed, time.Now().UTC().Truncate(time.Second))
+	require.Empty(t, res.Error, "%+v", res)
+	before := eventsTo(t, a, a.gateway, other)
+
+	rec := a.do(http.MethodDelete, llmProxyURL(project, "/"+handle, ""), nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Equal(t, before, eventsTo(t, a, a.gateway, other), "no gateway is told to delete the imported proxy")
+}
+
+// The control: a proxy created here is deleted on every active gateway, so the assertion above is not vacuous.
+func TestLLMProxyCreatedHereDeleteTellsActiveGateways(t *testing.T) {
+	a, project, provider, _ := importedLLMProxy(t)
+	other := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
+	own := unique("own")
+	llmCreateProxy(t, a.routeAPI, project, provider, own)
+	before := eventsTo(t, a, a.gateway, other)
+
+	rec := a.do(http.MethodDelete, llmProxyURL(project, "/"+own, ""), nil)
+
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	after := eventsTo(t, a, a.gateway, other)
+	assert.Greater(t, after[a.gateway.Name], before[a.gateway.Name])
+	assert.Greater(t, after[other.Name], before[other.Name])
 }

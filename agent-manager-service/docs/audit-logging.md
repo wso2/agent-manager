@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:a2a_proxy:create` / `:update` / `:delete`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -328,7 +328,7 @@ The operations below emit a record describing what actually changed, not just th
 | API keys | `ai_gateway:api_key:issue_test` (console Try-It) | Fail-open |
 | Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
-| Agent tokens | `agent-token:mint` | Fail-closed |
+| Span keys | `observability:span_key:create` (`POST /observability/agents/{agentName}/span-key`, and the MCP tool `create_external_agent` for the span key it returns) | Fail-closed |
 | Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
 | OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
 | OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
@@ -346,7 +346,7 @@ The operations below emit a record describing what actually changed, not just th
 | Subscription plans | `subscription_plan:delete` (a plan is deprecated, by the API or by a deletion at the developer portal it was copied from) | Fail-open |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
-| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes an Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
@@ -355,13 +355,14 @@ The operations below emit a record describing what actually changed, not just th
 | Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
 | A2A card source | `ai_gateway:agent:set_card_source` | Fail-open |
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
-| A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
+| A2A proxy | `ai_gateway:a2a_proxy:create` / `ai_gateway:a2a_proxy:update` / `ai_gateway:a2a_proxy:delete` | Fail-closed |
 | Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
-| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle) | Fail-open |
+| Internal | `ai_gateway:secret:sync` (once per gateway connection), `ai_gateway:secret:read` (one secret value fetched by handle; the handle is recorded as `secretId` and `secretVersion`) | Fail-open |
 
 Three of these carry detail worth calling out:
 
 - **Removing the card source of a proxied environment discards the stored upstream secret too**, so `ai_gateway:agent:remove_card_source` is fail-closed and carries the proxy's `upstreamAuthHeader` and `upstreamAuthChanged`.
+- **MCP proxy issuer writes are fail-closed**: a trusted issuer is a privilege change that lands at the gateway. The service annotates the record (`issuer id`, `toolNames`, `claimKeys`, never values or the audience) right after the change commits and before the gateway is re-emitted, so a failed re-emission still leaves the record. Deleting rules for tools an MCP server no longer lists is logged only: the module runtime has no way to record a system-actor event from an event handler.
 - **AI Gateway fail-closed routes are marked on the route** (`modkit.AuditFailClosed`): the core writes the intent record before the handler runs and answers 503 when it cannot; the route's record is the outcome record.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
 
@@ -380,7 +381,6 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `agent-identity:regenerate-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
 | `agent-identity:retry-provisioning` | credential | 4 critical | `agentName`, `environment` |
 | `agent-identity:revoke-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
-| `agent-token:mint` | credential | 4 critical | `agentName`, `expiresIn` |
 | `agent:create` | config | 2 notice | `agentName`, `agentType`, `tool` |
 | `agent:delete` | config | 3 warning | `agentName` |
 | `agent:read` | read | 1 info | — |
@@ -437,6 +437,10 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
+| `ai_gateway:a2a_proxy:create` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:a2a_proxy:delete` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:a2a_proxy:refresh` | config | 1 info | — |
+| `ai_gateway:a2a_proxy:update` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `ai_gateway:agent_config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
 | `ai_gateway:agent_config:update` | config | 1 info | `agentName`, `configName`, `configType`, `updatedFields` |
 | `ai_gateway:agent_identity:add_group_member` | credential | 4 critical | — |
@@ -446,11 +450,8 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's
 | `ai_gateway:agent_identity:remove_group_member` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:unassign_role` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:update` | credential | 4 critical | — |
-| `ai_gateway:agent:refresh_a2a_proxy` | config | 1 info | — |
 | `ai_gateway:agent:refresh_card` | config | 1 info | — |
-| `ai_gateway:agent:remove_a2a_proxy` | credential | 4 critical | — |
 | `ai_gateway:agent:remove_card_source` | config | 2 notice | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
-| `ai_gateway:agent:set_a2a_proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `ai_gateway:agent:set_card_source` | config | 1 info | `agentName`, `sourceUrl` |
 | `ai_gateway:agent:update_deploy_settings` | config | 1 info | — |
 | `ai_gateway:api_key:create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
@@ -488,6 +489,9 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 49 the module's
 | `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
 | `ai_gateway:mcp_proxy:read` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:update` | config | 1 info | — |
+| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceChanged`, `audienceOverridden`, `claimKeys`, `removedClaimKeys`, `removedToolNames`, `toolNames`, `toolRuleCount` |
 | `ai_gateway:scope:create` | identity | 4 critical | — |
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |
@@ -498,26 +502,29 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
-| `ai_hub:api_portal:check_connection` | config | 1 info | — |
 | `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
 | `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:portal:sync` | config | 1 info | — |
+| `ai_hub:publication:change_status` | deployment | 2 notice | `action`, `portal` |
 | `ai_hub:publication:delete_landing_page` | config | 1 info | `portal` |
 | `ai_hub:publication:delete_thumbnail` | config | 1 info | `portal` |
-| `ai_hub:publication:deprecate` | deployment | 2 notice | `portal` |
-| `ai_hub:publication:publish` | deployment | 2 notice | `portal` |
 | `ai_hub:publication:replace_definition` | config | 1 info | `portal` |
 | `ai_hub:publication:save_draft` | config | 1 info | `portal` |
 | `ai_hub:publication:save_landing_page` | config | 1 info | `portal` |
 | `ai_hub:publication:save_thumbnail` | config | 1 info | `portal` |
-| `ai_hub:publication:unpublish` | deployment | 2 notice | `portal` |
 | `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
-| `ai_gateway:secret:read` | read | 2 notice | `secretHandle` |
+| `ai_gateway:secret:read` | read | 2 notice | `secretId`, `secretVersion` |
 | `ai_gateway:secret:sync` | read | 2 notice | `includeValues`, `secretCount` |
+
+Observability actions (`modules/observability/observability.go`), all the module's manifest declares:
+
+| Action | Class | Severity | Detail keys |
+|---|---|---|---|
+| `observability:span_key:create` | credential | 4 critical | `agentName`, `expiresIn` |
 
 ### Sample records
 
@@ -791,49 +798,6 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
       "agentName": "checkout-agent",
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "environment": "production"
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>agent-token:mint</code> — RecordSync · `services/agent_token_manager.go:367`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "agent-token:mint",
-    "actionClass": "credential",
-    "severity": 4,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "POST",
-    "requestPath": "/agents/{agentName}/token",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "agent",
-    "resourceId": "5b1e7c2a-9d4f-4a3b-8e6c-0f2d1a9b7c34",
-    "resourceName": "checkout-agent",
-    "projectName": "payments",
-    "environment": "development",
-    "outcome": "success",
-    "requiredPermission": "amp:agent:token_manage",
-    "details": {
-      "agentName": "checkout-agent",
-      "expiresIn": 3600
     }
   }
 }

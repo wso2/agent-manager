@@ -319,6 +319,9 @@ func writeAgentConfigError(w http.ResponseWriter, log *slog.Logger, k agentConfi
 		httpx.WriteErrorResponse(w, http.StatusUnauthorized, "Unauthorized access")
 	case errors.Is(err, httpx.ErrForbidden):
 		httpx.WriteErrorResponse(w, http.StatusForbidden, "Forbidden")
+	case errors.Is(err, httpx.ErrConflict):
+		// Refusals such as a platform-identity agent on a proxy that accepts only external issuers.
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, gwerr.ErrLLMProxyExists):
 		httpx.WriteErrorResponse(w, http.StatusConflict, "LLM proxy name collision: another agent in this org already uses the same model-config name")
 	default:

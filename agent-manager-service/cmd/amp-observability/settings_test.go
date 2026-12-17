@@ -134,14 +134,14 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 		env, want  map[string]string
 	}{
 		{"beside amp-api", shippedSettings, map[string]string{
-			"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
+			"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
 			"MODULE_OBSERVABILITY_QUERY_KEYS_URL":                  "http://amp-api:8080/auth/external/jwks.json",
 			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":           "/amp/credential/observability-query",
 			"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS":           "http://localhost:9000,http://localhost:3000",
 			"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "true",
 		}, map[string]string{
 			"query.core-host":                 "",
-			"query.heartbeat-url":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
+			"query.channel-url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
 			"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
 			"query.credential-file":           "/amp/credential/observability-query",
 			"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
@@ -151,7 +151,7 @@ func TestInitWithTheShippedSettingsFile(t *testing.T) {
 			"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": "/run/secrets/observability-query-credential",
 		}, map[string]string{
 			"query.core-host":                 "amp.example.com",
-			"query.heartbeat-url":             "https://amp.example.com:9243/api/internal/v1/workloads/heartbeat",
+			"query.channel-url":               "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
 			"query.keys-url":                  "https://amp.example.com/auth/external/jwks.json",
 			"query.credential-file":           "/run/secrets/observability-query-credential",
 			"query.allowed-origins":           "https://amp.example.com",

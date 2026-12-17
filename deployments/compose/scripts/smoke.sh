@@ -104,9 +104,6 @@ check agent-create 202 "$(code "${A[@]}" -X POST "$AGS" -d "$(agent_doc "$AG" "E
 check agent-get 200 "$(code "${A[@]}" "$AGS/$AG?project=$P")"
 check agent-list 200 "$(code "${A[@]}" "$AGS?project=$P")"
 check agent-update 200 "$(code "${A[@]}" -X PUT "$AGS/$AG?project=$P" -d "$(agent_doc "$AG" "Renamed" ',"description":"smoke"')")"
-check agent-token 200 "$(code "${A[@]}" -X POST "$AGS/$AG/token?project=$P" -d '{}')"
-if jq -e '.token | type == "string" and length > 0' "$BODY" >/dev/null 2>&1; then check agent-token-issued yes yes
-else check agent-token-issued yes no; fi
 check environments 200 "$(code "${A[@]}" "$API/api/v1/environments")"
 # Smoke signs in from a file, which has no identity provider: users, groups
 # and roles answer 409 IDENTITY_PROVIDER_REQUIRED.
@@ -125,6 +122,7 @@ check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
 if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
 check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
+check mcp-proxy-issuers "$(pick 404 501)" "$(code "${A[@]}" "$GWR/mcp-proxies/smoke-none/issuers")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
@@ -148,6 +146,8 @@ check mcp-endpoint 401 "$(code -X POST "$API/mcp" -d '{}')"
 check ws-internal "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/ws/gateways/connect")"
 # Where a gateway pushes the artifacts it created itself; it needs the gateway's api-key.
 check gateway-import "$(pick 401 404)" "$(code -k -X POST "$INT/api/internal/v1/artifacts/import-gateway-artifacts")"
+# Where a gateway fetches an organization's own LLM provider template; it needs the gateway's api-key.
+check gateway-llm-template "$(pick 401 404)" "$(code -k "$INT/api/internal/v1/llm-provider-templates/smoke")"
 # Trace content is served by observability-query, outside amp: amp-api has no
 # trace routes, whether or not the observability module is on.
 OBS=$API/api/v1/observability/traces

@@ -1019,8 +1019,6 @@ CREATE TABLE mod_ai_gateway_model_prices (
     CONSTRAINT pk_mod_ai_gateway_model_prices PRIMARY KEY (org_id, model)
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
-
--- module ai-gateway 002_gateway_span_keys
 CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1031,8 +1029,6 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
-
--- module ai-gateway 003_gateway_imports
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1064,6 +1060,40 @@ CREATE TABLE mod_ai_gateway_import_refused_templates (
     created_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY (org_id, gateway_id, template_handle),
     CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    mcp_proxy_id UUID NOT NULL,
+    issuer VARCHAR(512) NOT NULL,
+    audience VARCHAR(512),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    mcp_proxy_issuer_id UUID NOT NULL,
+    tool_name VARCHAR(255) NOT NULL,
+    tool_name_length INTEGER NOT NULL,
+    claims JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE
+);
+
+-- module ai-gateway 004_mcp_proxy_external_auth
+CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
+    org_id UUID NOT NULL,
+    mcp_proxy_id UUID NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_external_auth PRIMARY KEY (org_id, mcp_proxy_id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_external_auth_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE
 );
 
 -- module ai-hub 001_init
@@ -1138,20 +1168,14 @@ CREATE TABLE mod_ai_hub_publications (
     kind VARCHAR(20) NOT NULL,
     is_draft BOOLEAN NOT NULL,
     status VARCHAR(16),
-    portal_ref VARCHAR(255) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     description VARCHAR(1023),
-    endpoint_url VARCHAR(2048) NOT NULL,
     production_url VARCHAR(255),
     sandbox_url VARCHAR(255),
-    card_url VARCHAR(2048),
-    definition TEXT,
-    synced_definition TEXT,
     agent_visibility VARCHAR(10) NOT NULL,
     tags JSONB,
     labels JSONB,
-    subscription_plans JSONB,
     business_owner VARCHAR(255),
     business_owner_email VARCHAR(255),
     technical_owner VARCHAR(255),
@@ -1174,31 +1198,61 @@ CREATE TABLE mod_ai_hub_publication_contents (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     publication_id UUID NOT NULL,
-    kind VARCHAR(20) NOT NULL,
-    media_type VARCHAR(64) NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    content_type VARCHAR(64) NOT NULL,
     file_name VARCHAR(255),
     content BYTEA NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
     updated_by VARCHAR(255),
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_hub_publication_contents PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_kind UNIQUE (org_id, publication_id, kind),
+    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_type UNIQUE (org_id, publication_id, type),
     CONSTRAINT fk_mod_ai_hub_publication_contents_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (kind IN ('THUMBNAIL', 'LANDING_PAGE'))
+    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (type IN ('IMAGE', 'MARKETING', 'API_DEFINITION', 'SYNCED_DEFINITION', 'CARD_URL'))
+);
+CREATE TABLE mod_ai_hub_publication_plan_mappings (
+    org_id UUID NOT NULL,
+    publication_id UUID NOT NULL,
+    subscription_plan_id UUID NOT NULL,
+    plan_handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publication_plan_mappings PRIMARY KEY (org_id, publication_id, subscription_plan_id),
+    CONSTRAINT fk_mod_ai_hub_publication_plan_mappings_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE
 );
 
 -- module observability 001_init
-CREATE TABLE mod_observability_span_deletes (
+CREATE TABLE mod_observability_plane_states (
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id)
+);
+CREATE TABLE mod_observability_plane_messages (
+    id UUID NOT NULL,
+    plane_id VARCHAR(64) NOT NULL,
+    seq BIGINT NOT NULL,
+    kind VARCHAR(64) NOT NULL,
+    body JSONB NOT NULL,
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
+CREATE TABLE mod_observability_key_requests (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
-    agent_id UUID NOT NULL,
-    attempts INTEGER NOT NULL,
-    claimed_by VARCHAR(64),
-    claimed_until TIMESTAMPTZ,
+    slot INTEGER NOT NULL,
+    plane_id VARCHAR(64) NOT NULL,
+    sealed_key TEXT,
     created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id)
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
 CREATE TABLE mod_observability_reports (
     instance VARCHAR(255) NOT NULL,
     store VARCHAR(64) NOT NULL,
@@ -1209,8 +1263,6 @@ CREATE TABLE mod_observability_reports (
     reported_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );
-
--- module observability 002_evaluation
 CREATE TABLE mod_observability_evaluators (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1275,6 +1327,23 @@ CREATE TABLE mod_observability_judge_connections (
     updated_by VARCHAR(255) NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id)
+);
+CREATE TABLE mod_observability_last_runs (
+    org_id UUID NOT NULL,
+    monitor_id UUID NOT NULL,
+    run_id UUID NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    trace_start TIMESTAMPTZ NOT NULL,
+    trace_end TIMESTAMPTZ NOT NULL,
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ NOT NULL,
+    error VARCHAR(1024),
+    totals JSONB NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    next_run_at TIMESTAMPTZ,
+    CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
+    CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_last_runs_1 CHECK (state IN ('success', 'failed'))
 );
 
 -- module shadow-ai-discovery 001_init
@@ -1397,12 +1466,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '9ee022d1fa36f82462c1ce9d63609fc6cf6e6c211b699b3254bc6c36b42e6362', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '7c0f614c737e8892be56978f45c8c7ed35d17a392387dde05263a04eeb70f1b2', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6556ddffaf3a39cbe9bc5559f8ba3e8d56ae85491341ca324d61c5fbfb5fbc19', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '004_mcp_proxy_external_auth', '0df8dd48affae318aeca91ba3a8080bcdc6519a0fbe8604c6368aea4933106bc', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('shadow-ai-discovery', '001_init', '7a41beb0738edc9075ff5aca1888e52e42638c981655f811ffc86dd06b91603c', CURRENT_TIMESTAMP);
 
 COMMIT;

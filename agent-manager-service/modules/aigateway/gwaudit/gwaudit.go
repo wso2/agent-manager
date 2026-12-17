@@ -31,10 +31,11 @@ type Action string
 // Resource kinds the module's records name with modkit.AuditResource. Kept as
 // constants so a query written against one route matches every other.
 const (
-	ResourceAPIKey  = "api-key"
-	ResourceGateway = "gateway"
-	ResourceAgent   = "agent"
-	ResourceBudget  = "budget"
+	ResourceAPIKey         = "api-key"
+	ResourceGateway        = "gateway"
+	ResourceAgent          = "agent"
+	ResourceBudget         = "budget"
+	ResourceMCPProxyIssuer = "mcp-proxy-issuer"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -50,6 +51,10 @@ const (
 
 // Actions are the module's audit actions, by their manifest names.
 var Actions = withDetails([]modkit.AuditAction{
+	{Name: "a2a_proxy:create", Class: "credential", Severity: "critical", Description: "Create (a2a proxies)"},
+	{Name: "a2a_proxy:delete", Class: "credential", Severity: "critical", Description: "Delete (a2a proxies)"},
+	{Name: "a2a_proxy:refresh", Class: "config", Severity: "info", Description: "Refresh (a2a proxies)"},
+	{Name: "a2a_proxy:update", Class: "credential", Severity: "critical", Description: "Update (a2a proxies)"},
 	{Name: "agent_config:delete", Class: "config", Severity: "notice", Description: "Delete (agent configs)"},
 	{Name: "agent_config:update", Class: "config", Severity: "info", Description: "Update (agent configs)"},
 	{Name: "agent_identity:add_group_member", Class: "credential", Severity: "critical", Description: "Add group member (agent identities)"},
@@ -59,11 +64,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "agent_identity:remove_group_member", Class: "credential", Severity: "critical", Description: "Remove group member (agent identities)"},
 	{Name: "agent_identity:unassign_role", Class: "credential", Severity: "critical", Description: "Unassign role (agent identities)"},
 	{Name: "agent_identity:update", Class: "credential", Severity: "critical", Description: "Update (agent identities)"},
-	{Name: "agent:refresh_a2a_proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
 	{Name: "agent:refresh_card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
-	{Name: "agent:remove_a2a_proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},
 	{Name: "agent:remove_card_source", Class: "config", Severity: "notice", Description: "Remove card source (agents)"},
-	{Name: "agent:set_a2a_proxy", Class: "credential", Severity: "critical", Description: "Set a2a proxy (agents)"},
 	{Name: "agent:set_card_source", Class: "config", Severity: "info", Description: "Set card source (agents)"},
 	{Name: "agent:update_deploy_settings", Class: "config", Severity: "info", Description: "Update deploy settings (agents)"},
 	{Name: "api_key:create", Class: "credential", Severity: "critical", Description: "Create (api keys)"},
@@ -104,6 +106,9 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
 	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
+	{Name: "mcp_proxy_issuer:create", Class: "identity", Severity: "critical", Description: "Accept a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:delete", Class: "identity", Severity: "critical", Description: "Stop accepting a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:update", Class: "identity", Severity: "critical", Description: "Update the rules of a token issuer (mcp proxy issuers)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -163,6 +168,14 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
+	// Names only: tools with rules and the claim keys they use, never claim values or audiences.
+	issuerFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag",
+	}
+	issuerUpdateFields := map[string]string{
+		"toolRuleCount": "count", "toolNames": "name-list", "claimKeys": "name-list", "audienceOverridden": "flag", "audienceChanged": "flag",
+		"removedToolNames": "name-list", "removedClaimKeys": "name-list",
+	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -175,7 +188,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		},
 		"api_key:sync": {"keyCount": "count"},
 		"secret:sync":  {"secretCount": "count", "includeValues": "flag"},
-		"secret:read":  {"secretHandle": "identifier"},
+		"secret:read":  {"secretId": "identifier", "secretVersion": "identifier"},
 		"gateway_token:rotate": {
 			"gatewayName": "name", "tokenId": "identifier", "expiresAt": "name", "requestedOrgId": "identifier",
 		},
@@ -194,6 +207,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"budget:import": {
 			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
 		},
+		"mcp_proxy_issuer:create": issuerFields,
+		"mcp_proxy_issuer:update": issuerUpdateFields,
+		"mcp_proxy_issuer:delete": issuerFields,
 		// A gateway pushing the artifacts it created: the items it sent and the ones that failed.
 		"artifact:import": {"artifactCount": "count", "failedCount": "count"},
 
@@ -209,8 +225,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.
 		"agent:remove_card_source": a2aProxyFields,
-		"agent:set_a2a_proxy":      a2aProxyFields,
-		"agent:remove_a2a_proxy":   a2aProxyFields,
+		"a2a_proxy:create":         a2aProxyFields,
+		"a2a_proxy:update":         a2aProxyFields,
+		"a2a_proxy:delete":         a2aProxyFields,
 	}
 	for i := range actions {
 		actions[i].Details = details[actions[i].Name]

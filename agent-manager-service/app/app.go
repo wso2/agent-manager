@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
@@ -375,6 +376,7 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 			notifyv1.ID.ID(): services.NewModuleNotifier(func(db *gorm.DB) repositories.EventRepository {
 				return repositories.NewEventRepository(db, nil)
 			}, repositories.NewEventOutboxRepository, database),
+			mcpprobev1.ID.ID(): services.NewModuleMCPProbe(services.NewMCPServerProbe()),
 		},
 		Managed: deps.ManagedResources,
 	}

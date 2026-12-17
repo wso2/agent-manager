@@ -20,7 +20,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { MCPProxyDefinition } from "@agent-management-platform/types";
 import { ListingToolsTab } from "./ListingToolsTab";
-import { serverChanges, isNewEntrySet } from "../listing";
+import { serverChanges } from "../listing";
 
 vi.mock("@agent-management-platform/views", () => ({
   StateNotice: ({ title }: { title: string }) => <p>{title}</p>,
@@ -37,7 +37,7 @@ function renderTab(
   synced: MCPProxyDefinition | undefined,
   server: MCPProxyDefinition,
 ) {
-  const handlers = { onSync: vi.fn(), onReplace: vi.fn(), onChange: vi.fn() };
+  const handlers = { onSync: vi.fn(), onChange: vi.fn() };
   render(
     <ListingToolsTab
       definition={listed}
@@ -45,9 +45,7 @@ function renderTab(
       syncedDefinition={synced}
       serverDefinition={synced ? server : undefined}
       changes={synced ? serverChanges(listed, synced, server) : []}
-      newEntrySet={!!synced && isNewEntrySet(synced, server)}
       onSync={handlers.onSync}
-      onReplace={handlers.onReplace}
       onLoadFromServer={vi.fn()}
       disabled={false}
     />,
@@ -56,13 +54,12 @@ function renderTab(
 }
 
 describe("ListingToolsTab", () => {
-  it("lists what was synced, and shows a new tool only among the changes until synced", () => {
+  it("lists what was synced, and says the server changed without listing a new tool until synced", () => {
     const { onSync } = renderTab(def("ask"), def("ask", "read_wiki"), def("ask", "read_wiki", "search"));
     expect(screen.getByRole("checkbox", { name: "List ask" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "List read_wiki" })).not.toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "List search" })).not.toBeInTheDocument();
-    expect(screen.getByText("New tool: search")).toBeInTheDocument();
-    expect(screen.queryByText(/read_wiki/, { selector: ".MuiChip-label" })).not.toBeInTheDocument();
+    expect(screen.getByText("The MCP server has changed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
     expect(onSync).toHaveBeenCalled();
   });
@@ -70,15 +67,14 @@ describe("ListingToolsTab", () => {
   it("says nothing when only the user left tools out", () => {
     renderTab(def("ask"), def("ask", "read_wiki"), def("ask", "read_wiki"));
     expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/changed since/)).not.toBeInTheDocument();
+    expect(screen.queryByText("The MCP server has changed")).not.toBeInTheDocument();
   });
 
-  it("offers to replace, not sync, an entirely different set", () => {
-    const { onReplace } = renderTab(def("ask"), def("ask", "read_wiki"), def("list_issues"));
-    expect(screen.getByText("The MCP server offers a completely different set")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Replace…" }));
-    expect(onReplace).toHaveBeenCalled();
+  it("offers the same Sync when the server's set is entirely different", () => {
+    const { onSync } = renderTab(def("ask"), def("ask", "read_wiki"), def("list_issues"));
+    expect(screen.getByText("The MCP server has changed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+    expect(onSync).toHaveBeenCalled();
   });
 
   it("shows the published listing's own tools only", () => {

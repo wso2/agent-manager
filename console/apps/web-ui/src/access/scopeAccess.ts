@@ -18,7 +18,8 @@
 
 import type { FeatureAccessConfig } from '@agent-management-platform/am-core-ui';
 
-type ScopeRule = { anyOf: string[] };
+/** Granted by any scope in anyOf, and only when the token also holds every scope in allOf. */
+type ScopeRule = { anyOf: string[]; allOf?: string[] };
 
 const crud = (resource: string) => [`amp:${resource}:create`, `amp:${resource}:update`, `amp:${resource}:delete`];
 
@@ -44,6 +45,12 @@ const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
 const mcpProxy = gatewayResource('mcp_proxy');
+// These writes also deploy to a non-production environment, so the server requires that scope too.
+const deployNonProduction = 'amp:ai_gateway:deploy:non_production';
+const a2aProxyWrite = (actions: string[]): ScopeRule => ({
+  anyOf: actions.map((action) => gatewayScope('a2a_proxy', action)),
+  allOf: [deployNonProduction],
+});
 const portalScope = (name: string, action: string) => `amp:ai_hub:${name}:${action}`;
 const apiPortal = {
   read: { anyOf: [portalScope('api_portal', 'read')] },
@@ -67,6 +74,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   agent_write: agent.write,
   agent_create: { anyOf: ['amp:agent:create'] },
   agent_delete: { anyOf: ['amp:agent:delete'] },
+  agent_deploy_settings_update: { anyOf: ['amp:agent:update'], allOf: [deployNonProduction] },
   agent_identity_read: agentIdentity.read,
   agent_identity_write: agentIdentity.write,
   gateway_read: gateway.read,
@@ -101,6 +109,12 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
   mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
   catalog_item_read: { anyOf: ['amp:catalog_item:read'] },
+  a2a_proxy_read: { anyOf: [gatewayScope('a2a_proxy', 'read')] },
+  a2a_proxy_write: a2aProxyWrite(['create', 'update', 'delete']),
+  a2a_proxy_create: a2aProxyWrite(['create']),
+  // Update also covers retrying a failed deployment (refresh).
+  a2a_proxy_update: a2aProxyWrite(['update']),
+  a2a_proxy_delete: a2aProxyWrite(['delete']),
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
   // Subscription plans (core resources). Each action has its own scope, so a role
@@ -118,6 +132,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   api_portal_draft_read: { anyOf: [portalScope('publication', 'draft_read')] },
   api_portal_draft_update: { anyOf: [portalScope('publication', 'draft_update')] },
   api_portal_mcp_proxy_publish: { anyOf: [portalScope('publication', 'mcp_proxy_publish')] },
+  api_portal_agent_publish: { anyOf: [portalScope('publication', 'agent_publish')] },
   // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
   webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
@@ -157,7 +172,8 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
 export function accessFromScopes(scopes: ReadonlySet<string>): FeatureAccessConfig {
   const entries = Object.entries(SCOPE_RULES).map(([key, rule]) => [
     key,
-    rule.anyOf.some((scope) => scopes.has(scope)),
+    rule.anyOf.some((scope) => scopes.has(scope)) &&
+      (rule.allOf ?? []).every((scope) => scopes.has(scope)),
   ]);
   return Object.fromEntries(entries) as FeatureAccessConfig;
 }

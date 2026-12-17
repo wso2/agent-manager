@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -32,9 +33,16 @@ import (
 // LLM provider templates: the module's own for the built-in templates, which
 // are read-only, and the organization's for its own templates.
 type LLMProviderTemplateConfigService struct {
-	repo  gwrepo.LLMProviderTemplateConfigRepository
-	core  modkit.CoreAPI
-	guard *ImportGuard
+	repo     gwrepo.LLMProviderTemplateConfigRepository
+	core     modkit.CoreAPI
+	guard    *ImportGuard
+	notifier *LLMProviderTemplateNotifier
+}
+
+// WithNotifier makes Put tell the organization's gateways that the template changed.
+func (s *LLMProviderTemplateConfigService) WithNotifier(n *LLMProviderTemplateNotifier) *LLMProviderTemplateConfigService {
+	s.notifier = n
+	return s
 }
 
 // WithImportGuard makes Put refuse a template that a gateway manages.
@@ -91,5 +99,31 @@ func (s *LLMProviderTemplateConfigService) Put(ctx context.Context, ouID, handle
 	if err := s.repo.Put(ouID, handle, cfg); err != nil {
 		return gwmodels.TokenExtraction{}, fmt.Errorf("failed to store the template's gateway settings: %w", err)
 	}
+	// The gateways render the token settings into the template they fetch, so they fetch it again. The settings are
+	// saved whatever happens here: a gateway that misses the event gets the template before its next deploy of a
+	// provider on it, or on its next full sync.
+	if s.notifier != nil {
+		if err := s.notifier.Notify(ctx, ouID, LLMProviderTemplateUpdatedEvent, handle); err != nil {
+			slog.WarnContext(ctx, "Failed to tell the gateways about an LLM provider template's new gateway settings",
+				"templateHandle", handle, "error", err)
+		}
+	}
 	return cfg, nil
+}
+
+// Manifest is one of the organization's own templates as the gateway's LlmProviderTemplate resource. A built-in
+// template is ErrLLMProviderTemplateNotFound: the gateway ships it.
+func (s *LLMProviderTemplateConfigService) Manifest(ctx context.Context, ouID, handle string) (string, error) {
+	t, err := s.template(ctx, ouID, handle)
+	if err != nil {
+		return "", err
+	}
+	if t.BuiltIn {
+		return "", gwerr.ErrLLMProviderTemplateNotFound
+	}
+	cfg, err := s.repo.Get(ouID, handle)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the template's gateway settings: %w", err)
+	}
+	return RenderLLMProviderTemplate(t, cfg)
 }

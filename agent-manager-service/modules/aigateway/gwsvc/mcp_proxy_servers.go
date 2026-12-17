@@ -77,8 +77,8 @@ func (h mcpServerHandles) of(proxy *gwmodels.MCPProxy) *string {
 	return nil
 }
 
-// mcpServerToolNames are the names of the tools an MCP server lists, as its tools/list returned them.
-func mcpServerToolNames(server modkit.MCPServer) ([]string, error) {
+// MCPServerToolNames are the names of the tools an MCP server lists, as its tools/list returned them.
+func MCPServerToolNames(server modkit.MCPServer) ([]string, error) {
 	if len(server.Tools) == 0 {
 		return nil, nil
 	}

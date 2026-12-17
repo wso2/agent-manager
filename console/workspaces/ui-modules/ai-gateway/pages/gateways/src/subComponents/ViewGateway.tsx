@@ -40,6 +40,7 @@ import {
 } from "@agent-management-platform/types";
 import { PageLayout } from "@agent-management-platform/views";
 import { useGatewayFeatures } from "@agent-management-platform/feature-management";
+import { GatewayIdentityProvidersCard } from "./GatewayIdentityProvidersCard";
 import { SelfHostedGatewayTokensCard } from "./SelfHostedGatewayTokensCard";
 import { SelfHostedSetupSteps } from "./SelfHostedSetupSteps";
 import { useForgetNewGatewayTokenOnLeave } from "./newGatewayToken";
@@ -196,6 +197,7 @@ export const ViewGateway: React.FC = () => {
                   orgName={orgId ?? ""}
                   gatewayId={gateway.uuid}
                 />
+                <GatewayIdentityProvidersCard orgId={orgId ?? ""} gatewayName={gateway.name} />
               </>
             )}
           </Stack>

@@ -69,6 +69,9 @@ OPENAI_API_KEY=smoke-test OPENAI_BASE_URL=http://127.0.0.1:$MODEL_PORT/v1 HOTEL_
 PIDS+=($!)
 wait_for http://127.0.0.1:$AGENT_PORT/openapi.json "$WORK/agent.log"
 
+echo "==> Checking validation errors against openapi.yaml"
+"$WORK/agent/bin/python" scripts/chat_contract.py --agent "http://127.0.0.1:$AGENT_PORT"
+
 echo "==> Calling agent tools against the hotel API"
 (cd agent && OPENAI_API_KEY=smoke-test HOTEL_API_BASE_URL=http://127.0.0.1:$HOTEL_PORT "$WORK/agent/bin/python" - <<'EOF'
 import tools

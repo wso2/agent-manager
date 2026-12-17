@@ -16,3 +16,11 @@ reviews:
     - "!**/*.gen.go"
     - "!**/*_mock.go"
     - "!**/*.generated.ts"
+    # Rendered by `make schema` from the schema/*.yaml files; CI fails if they differ.
+    - "!**/migrations/postgres/**"
+    - "!**/migrations/sqlite/**"
+    - "!**/migrations/sqlserver/**"
+    - "!deployments/compose/db/*/schema.sql"
+    # Rendered by docs/platform/src/render.sh; CI fails if they differ.
+    - "!docs/platform/*.html"
+    - "!docs/platform/*.drawio"

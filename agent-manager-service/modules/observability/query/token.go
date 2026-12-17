@@ -21,23 +21,19 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/big"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
 // maxTokenBytes caps a bearer token; a user token lists all its permissions.
 const maxTokenBytes = 16 << 10
 
-// minKeyBits is the smallest RSA key the keys file may hold.
+// minKeyBits is the smallest RSA key a downloaded key set may hold.
 const minKeyBits = 2048
 
 // issueSkew is how far ahead of this host's clock a token's iat and nbf may
@@ -47,46 +43,40 @@ const issueSkew = time.Minute
 var (
 	// errToken refuses a token; callers learn nothing more.
 	errToken = errors.New("invalid token")
-	// errPermission is a good token that may not read traces.
-	errPermission = errors.New("no permission to read traces")
+	// errPermission is a good token without the scope the route needs.
+	errPermission = errors.New("the token lacks the permission")
 	// errNoKeys is any token while there are no keys to check it with.
 	errNoKeys = errors.New("no public keys yet")
 )
 
-// Keys are the public keys that verify tokens: the core's, kept in the keys
-// file, or an identity provider's, in memory only. Each good key set fetched
-// replaces them. A token's key is looked up in memory only, so an unknown kid
-// never makes the service read or fetch.
+// Keys are the public keys that verify user tokens: amp-api's or an identity
+// provider's, in memory only. Each good key set fetched replaces them. A
+// token's key is looked up in memory only, so an unknown kid never makes the
+// service fetch.
 type Keys struct {
-	path  string
 	ready chan struct{}
 	once  sync.Once
 
 	mu   sync.RWMutex
 	keys map[string]*rsa.PublicKey
-	// checked is when the keys were last loaded or fetched good, or made
-	// before that.
+	// checked is when the keys were last fetched good, or made before that.
 	checked time.Time
 }
 
-// NewKeys holds no key until a good key set is fetched, into the file at path
-// if it names one; until then their age counts from now.
-func NewKeys(path string) *Keys {
-	return &Keys{path: path, ready: make(chan struct{}), checked: time.Now()}
+// NewKeys holds no key until a good key set is fetched; until then their age
+// counts from now.
+func NewKeys() *Keys {
+	return &Keys{ready: make(chan struct{}), checked: time.Now()}
 }
 
-// LoadKeys reads the keys file at path; it fails when the file is missing or
-// holds no usable key.
-func LoadKeys(path string) (*Keys, error) {
-	k := NewKeys(path)
-	b, err := os.ReadFile(path)
+// ParseKeys holds the keys of a JWK Set; it fails when the set holds no
+// usable key.
+func ParseKeys(set []byte) (*Keys, error) {
+	keys, err := parseKeySet(set)
 	if err != nil {
-		return nil, fmt.Errorf("keys file: %w", err)
+		return nil, err
 	}
-	keys, err := parseKeySet(b)
-	if err != nil {
-		return nil, fmt.Errorf("keys file %s: %w", path, err)
-	}
+	k := NewKeys()
 	k.set(keys, time.Now())
 	return k, nil
 }
@@ -94,19 +84,15 @@ func LoadKeys(path string) (*Keys, error) {
 // Ready is closed once the keys hold a good set.
 func (k *Keys) Ready() <-chan struct{} { return k.ready }
 
-// set makes keys the keys in use, good as of at; a zero at keeps the last.
+// set makes keys the keys in use, good as of at.
 func (k *Keys) set(keys map[string]*rsa.PublicKey, at time.Time) {
 	k.mu.Lock()
-	k.keys = keys
-	if !at.IsZero() {
-		k.checked = at
-	}
+	k.keys, k.checked = keys, at
 	k.mu.Unlock()
 	k.once.Do(func() { close(k.ready) })
 }
 
-// checkedAt is when the keys were last loaded or fetched good, or made before
-// that.
+// checkedAt is when the keys were last fetched good, or made before that.
 func (k *Keys) checkedAt() time.Time {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
@@ -157,8 +143,8 @@ func parseKeySet(b []byte) (map[string]*rsa.PublicKey, error) {
 	return out, nil
 }
 
-// UserTokens are the tokens that may read traces: signed with one of Keys, by
-// one of Issuers, for one of Audiences.
+// UserTokens are the user tokens the routes accept: signed with one of Keys,
+// by one of Issuers, for one of Audiences.
 type UserTokens struct {
 	Keys      *Keys
 	Issuers   []string
@@ -175,10 +161,10 @@ type userClaims struct {
 // parser checks the header and signature; userClaims.valid checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}), jwt.WithoutClaimsValidation())
 
-// verify checks a user token and returns its organization's ID. It fails with
-// errPermission for a good token that may not read traces, with errNoKeys
+// verify checks a user token and returns its organization's ID.
+// It fails with errPermission for a good token without scope, with errNoKeys
 // before the first keys arrive, and with errToken for any other.
-func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) {
+func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID string, err error) {
 	if raw == "" || len(raw) > maxTokenBytes {
 		return "", errToken
 	}
@@ -199,7 +185,7 @@ func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) 
 	if err != nil || !u.valid(c, now) {
 		return "", errToken
 	}
-	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), obsproto.UserTracesScope) {
+	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), scope) {
 		return "", errPermission
 	}
 	return c.OrgID, nil

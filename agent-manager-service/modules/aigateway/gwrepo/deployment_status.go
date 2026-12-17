@@ -481,6 +481,7 @@ type syncRow struct {
 	Handle        string                    `gorm:"column:handle"`
 	DeploymentID  uuid.UUID                 `gorm:"column:deployment_id"`
 	StatusDesired gwmodels.DeploymentStatus `gorm:"column:status_desired"`
+	StatusReason  string                    `gorm:"column:status_reason"`
 	PerformedAt   time.Time                 `gorm:"column:performed_at"`
 }
 
@@ -491,9 +492,9 @@ type syncRow struct {
 func (r *DeploymentRepo) ListForGatewaySync(ctx context.Context, ouID, gatewayID string) ([]gwmodels.GatewaySyncRow, error) {
 	var rows []syncRow
 	err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifact_gateway_status s").
-		Select("s.artifact_id, s.org_id, a.kind, a.handle, s.deployment_id, s.status_desired, s.performed_at").
+		Select("s.artifact_id, s.org_id, a.kind, a.handle, s.deployment_id, s.status_desired, s.status_reason, s.performed_at").
 		Joins("INNER JOIN mod_ai_gateway_artifacts a ON a.id = s.artifact_id").
-		Where("s.gateway_id = ? AND s.org_id = ? AND s.deployment_id IS NOT NULL", gatewayID, ouID).
+		Where("s.gateway_id = ? AND s.org_id = ? AND (s.deployment_id IS NOT NULL OR s.status_reason = ?)", gatewayID, ouID, gwmodels.RenderWithdrawalReason).
 		Where("NOT " + ImportDeploymentSQL("s")).
 		Scan(&rows).Error
 	if err != nil {
@@ -506,7 +507,7 @@ func (r *DeploymentRepo) ListForGatewaySync(ctx context.Context, ouID, gatewayID
 			State:       gwmodels.GatewaySyncStateUndeployed,
 			DeployedAt:  row.PerformedAt,
 		}
-		if row.StatusDesired == gwmodels.DeploymentStatusDeployed {
+		if row.StatusDesired == gwmodels.DeploymentStatusDeployed && row.StatusReason != gwmodels.RenderWithdrawalReason {
 			entry.State, entry.DeploymentID = gwmodels.GatewaySyncStateDeployed, row.DeploymentID.String()
 		}
 		synced = append(synced, entry)

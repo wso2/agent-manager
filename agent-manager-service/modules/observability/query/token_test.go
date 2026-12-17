@@ -25,8 +25,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,8 +37,8 @@ import (
 
 func TestVerifyReadsTheOrganizationFromTheToken(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
-	if org, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow); err != nil || org != "acme-id" {
+	keys := loadKeys(t, core)
+	if org, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow, obsproto.UserTracesScope); err != nil || org != "acme-id" {
 		t.Errorf("verify = %q, %v; want acme-id", org, err)
 	}
 }
@@ -57,7 +55,7 @@ func with(c jwt.MapClaims, claim string, v any) jwt.MapClaims {
 // one needs an organization and the permission to read traces.
 func TestVerifyRefusals(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	user := func() jwt.MapClaims { return querytest.User("acme", testNow) }
 	signed := func(claim string, v any) string { return core.Sign(t, with(user(), claim, v)) }
 	public, err := x509.MarshalPKIXPublicKey(&core.Key.PublicKey)
@@ -99,44 +97,44 @@ func TestVerifyRefusals(t *testing.T) {
 		"no permission":          {signed("scope", "amp:agent:read"), errPermission},
 		"no scope":               {signed("scope", nil), errPermission},
 		"a longer permission":    {signed("scope", obsproto.UserTracesScope+"er"), errPermission},
-		"a heartbeat's scope":    {signed("scope", obsproto.ScopeTracesDelete), errPermission},
+		"a heartbeat's scope":    {signed("scope", obsproto.ScopeChannel), errPermission},
 		"no organization":        {signed("ouId", nil), errPermission},
 		"an empty organization":  {signed("ouId", ""), errPermission},
 		"no permission, expired": {core.Sign(t, with(with(user(), "scope", ""), "exp", testNow.Unix())), errToken},
 	} {
-		if org, err := users.verify(tc.raw, testNow); !errors.Is(err, tc.want) || org != "" {
+		if org, err := users.verify(tc.raw, testNow, obsproto.UserTracesScope); !errors.Is(err, tc.want) || org != "" {
 			t.Errorf("%s: verify = %q, %v; want %v", name, org, err, tc.want)
 		}
 	}
-	if _, err := (UserTokens{Keys: keys}).verify(userToken(t, core, "acme"), testNow); !errors.Is(err, errToken) {
+	if _, err := (UserTokens{Keys: keys}).verify(userToken(t, core, "acme"), testNow, obsproto.UserTracesScope); !errors.Is(err, errToken) {
 		t.Errorf("no issuer or audience configured: %v, want every token refused", err)
 	}
 }
 
 func TestVerifyRefusesATamperedPayload(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	parts := strings.Split(userToken(t, core, "acme"), ".")
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	parts[1] = base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(payload, []byte("acme-id"), []byte("evil-id")))
-	if _, err := fileLogin(keys).verify(strings.Join(parts, "."), testNow); err == nil {
+	if _, err := fileLogin(keys).verify(strings.Join(parts, "."), testNow, obsproto.UserTracesScope); err == nil {
 		t.Error("a token naming another organization after signing: accepted")
 	}
 }
 
 func TestVerifyAllowances(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	ahead := testNow.Add(30 * time.Second).Unix()
 	c := with(with(querytest.User("acme", testNow), "nbf", ahead), "iat", ahead)
 	c["aud"] = []string{"another-api", querytest.Audience}
 	users := fileLogin(keys)
 	users.Issuers = append([]string{"https://idp.example.com"}, users.Issuers...)
 	for _, method := range []jwt.SigningMethod{jwt.SigningMethodRS256, jwt.SigningMethodRS384, jwt.SigningMethodRS512} {
-		if _, err := users.verify(core.SignWith(t, method, core.Key, c), testNow); err != nil {
+		if _, err := users.verify(core.SignWith(t, method, core.Key, c), testNow, obsproto.UserTracesScope); err != nil {
 			t.Errorf("%s: a token from a clock 30 s ahead, with another audience too: %v", method.Alg(), err)
 		}
 	}
@@ -145,7 +143,7 @@ func TestVerifyAllowances(t *testing.T) {
 // TestVerifyMatchesAudiencesAsTheCoreDoes: the token's audience, trimmed, matches an entry ending in * by prefix, any other exactly.
 func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	users := fileLogin(keys)
 	users.Audiences = []string{"urn:tenant:*", "amctl"}
 	for aud, want := range map[string]error{
@@ -156,31 +154,26 @@ func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
 		"urn:tenant":         errToken,
 		"urn:other:console":  errToken,
 	} {
-		if _, err := users.verify(core.Sign(t, with(querytest.User("acme", testNow), "aud", aud)), testNow); !errors.Is(err, want) {
+		if _, err := users.verify(core.Sign(t, with(querytest.User("acme", testNow), "aud", aud)), testNow, obsproto.UserTracesScope); !errors.Is(err, want) {
 			t.Errorf("audience %q: err = %v, want %v", aud, err, want)
 		}
 	}
 }
 
-// TestKeysAreReadOnlyFromMemory: with the keys file gone, known keys still
-// verify and an unknown kid is refused, so no token makes the service read
-// or fetch keys.
+// TestKeysAreReadOnlyFromMemory: an unknown kid is refused from memory, so no
+// token makes the service fetch keys.
 func TestKeysAreReadOnlyFromMemory(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, path := loadKeys(t, core)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	keys := loadKeys(t, core)
 	if !verifies(t, keys, core) {
-		t.Error("a known key with the file gone: refused")
+		t.Error("a known key: refused")
 	}
 	if verifies(t, keys, querytest.NewSigner(t, "k9")) {
 		t.Error("an unknown kid: accepted")
 	}
 }
 
-func TestLoadKeysRefusesABadFile(t *testing.T) {
-	dir := t.TempDir()
+func TestParseKeysRefusesABadSet(t *testing.T) {
 	small, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		t.Fatal(err)
@@ -192,17 +185,10 @@ func TestLoadKeysRefusesABadFile(t *testing.T) {
 		"an encryption key": `{"keys":[` + jwkJSON(t, querytest.NewSigner(t, "k1"), "enc") + `]}`,
 		"a 1024-bit key":    `{"keys":[` + jwkJSON(t, querytest.Signer{Kid: "k1", Key: small}, "sig") + `]}`,
 	} {
-		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		_, err := LoadKeys(path)
+		_, err := ParseKeys([]byte(body))
 		if err == nil || strings.Contains(err.Error(), "secret-response-body") {
-			t.Errorf("%s: LoadKeys = %v, want a refusal that doesn't print the file", name, err)
+			t.Errorf("%s: ParseKeys = %v, want a refusal that doesn't print the set", name, err)
 		}
-	}
-	if _, err := LoadKeys(filepath.Join(dir, "missing")); err == nil {
-		t.Error("a missing file: loaded")
 	}
 }
 

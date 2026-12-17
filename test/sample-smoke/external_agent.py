@@ -170,7 +170,7 @@ def make_venv(python, work, requirements, log_path, *extra):
 
 def base_env():
     # Only what a process needs to run; never the caller's model or telemetry settings.
-    return {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "SYSTEMROOT") if k in os.environ}
+    return {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "LD_LIBRARY_PATH") if k in os.environ}
 
 
 class _SpanSink(BaseHTTPRequestHandler):
@@ -229,7 +229,9 @@ def run(args, sample: ExternalSample):
             phase = "external agent registration"
             print(f"==> {phase}", flush=True)
             registered = True
-            token = client.register_external_agent(args.org, name)
+            client.register_external_agent(args.org, name)
+            # The sink only checks that the instrumentation sends the key it was given.
+            token = "smoke-" + uuid.uuid4().hex
 
             phase = "model stub and services"
             print(f"==> {phase}", flush=True)

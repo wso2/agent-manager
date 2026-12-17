@@ -54,11 +54,13 @@ const (
 	PathParamProviderId   = "providerId"
 	PathParamTemplateId   = "templateId"
 	PathParamProxyId      = "proxyId"
+	PathParamProxyName    = "proxyName"
 	PathParamConfigId     = "configId"
 	PathParamGatewayId    = "gatewayId"
 	PathParamEnvID        = "envID"
 	PathParamDeploymentId = "deploymentId"
 	PathParamScopeAction  = "scopeAction"
+	PathParamIssuerId     = "issuerId"
 )
 
 // AgentType is an agent's component type.
@@ -127,6 +129,11 @@ func CreateAPIYamlZip(apiYamlMap map[string]string) ([]byte, error) {
 // CreateLLMProviderYamlZip creates a ZIP file containing LLM provider YAML files
 func CreateLLMProviderYamlZip(providerYamlMap map[string]string) ([]byte, error) {
 	return createYamlZip(llmProviderFilePrefix, providerYamlMap)
+}
+
+// CreateLLMProviderTemplateYamlZip creates a ZIP file containing LLM provider template YAML files.
+func CreateLLMProviderTemplateYamlZip(templateYamlMap map[string]string) ([]byte, error) {
+	return createYamlZip(llmProviderTemplateFilePrefix, templateYamlMap)
 }
 
 // CreateLLMProxyYamlZip creates a ZIP file containing LLM proxy YAML files
@@ -238,9 +245,11 @@ func ValidateEnvironmentVariableName(varName string) error {
 const (
 	apiFilePrefix         = "api-"
 	llmProviderFilePrefix = "llm-provider-"
-	llmProxyFilePrefix    = "llm-proxy-"
-	mcpProxyFilePrefix    = "mcp-proxy-"
-	agentFilePrefix       = "agent-"
+	// llmProviderTemplateFilePrefix names the one entry of a template's zip: llm-provider-template-<handle>.yaml.
+	llmProviderTemplateFilePrefix = "llm-provider-template-"
+	llmProxyFilePrefix            = "llm-proxy-"
+	mcpProxyFilePrefix            = "mcp-proxy-"
+	agentFilePrefix               = "agent-"
 )
 
 var batchFilePrefixes = map[string]string{

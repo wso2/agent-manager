@@ -173,13 +173,17 @@ func initDir(dir string, config func(string) string) error {
 		s.Settings[obsinit.QueryDir] = map[string]string{}
 	}
 	for _, q := range serveSettings {
+		// A secret stays out of the file: serve reads it from its own environment.
+		if q.Secret {
+			continue
+		}
 		if v := cmp.Or(config(q.Key), q.Default); v != "" {
 			s.Settings[obsinit.QueryDir][q.Key] = v
 		}
 	}
 	cfg := obsinit.Config{
 		Store: s, Owners: owners,
-		AgentKeyIssuer:  cmp.Or(config("collector.agent-key-issuer"), obsinit.DefaultAgentKeyIssuer),
+		KeysURL:         cmp.Or(config("collector.keys-url"), obsinit.DefaultKeysURL),
 		GatewayKeysFile: config("collector.gateway-keys-file"),
 	}
 	if err := obsinit.Write(cfg, dir); err != nil {

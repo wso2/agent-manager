@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
@@ -45,7 +45,7 @@ const console = "http://localhost:3000"
 func testServer(t *testing.T) (*Server, querytest.Signer, *bytes.Buffer) {
 	t.Helper()
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, tr := range []struct {
@@ -128,9 +128,12 @@ func TestReadsNeedAUserToken(t *testing.T) {
 				t.Errorf("%s, %s: %d, %q; want 401 with a bearer challenge", route, name, w.Code, w.Header().Get("WWW-Authenticate"))
 			}
 		}
-		w := get(srv, target, core.Sign(t, with(querytest.User("acme", testNow), "scope", "amp:agent:read")))
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("WWW-Authenticate"), "insufficient_scope") {
-			t.Errorf("%s, no permission: %d, %q; want 403", route, w.Code, w.Header().Get("WWW-Authenticate"))
+		// A token that may read monitors but not traces is refused too.
+		for _, scope := range []string{"amp:agent:read", obsproto.UserMonitorReadScope} {
+			w := get(srv, target, core.Sign(t, with(querytest.User("acme", testNow), "scope", scope)))
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Header().Get("WWW-Authenticate"), "insufficient_scope") {
+				t.Errorf("%s, %s only: %d, %q; want 403", route, scope, w.Code, w.Header().Get("WWW-Authenticate"))
+			}
 		}
 		if w := get(srv, target, valid); w.Code != http.StatusOK {
 			t.Errorf("%s, a valid token: %d %s", route, w.Code, w.Body.String())
@@ -142,7 +145,7 @@ func TestReadsNeedAUserToken(t *testing.T) {
 // a 503, not a 401.
 func TestReadsWaitForTheFirstKeys(t *testing.T) {
 	srv, core, _ := testServer(t)
-	srv.users.Keys = NewKeys("")
+	srv.users.Keys = NewKeys()
 	if w := get(srv, "/traces?"+bot+"&"+testWindow, userToken(t, core, "acme")); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("a read before any keys: %d, want 503", w.Code)
 	}
@@ -280,7 +283,7 @@ func TestAccessLogHoldsNoTokenOrQuery(t *testing.T) {
 // from another organization's or agent's list, or not a cursor at all, is a 400.
 func TestACursorPagesOnlyItsOwnScope(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	traces := memory.New()
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	for _, sc := range []struct{ org, agent string }{{"acme", "bot"}, {"acme", "pal"}, {"other", "bot"}} {
@@ -340,8 +343,8 @@ var traceFilterParams = []string{
 }
 
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
-// each a GET that takes the project and agent; the list and export take the
-// filters, and only the list a cursor.
+// each with the method it is served with and taking the project and agent; the
+// trace list and export take the filters, and only the list a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
@@ -356,16 +359,13 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	}
 	var documented []string
 	for path, ops := range doc.Paths {
-		documented = append(documented, path)
 		for method, op := range ops {
-			if method != "get" {
-				t.Errorf("%s %s: only GET is served", method, path)
-			}
+			documented = append(documented, strings.ToUpper(method)+" "+path)
 			var refs []string
 			for _, p := range op.Parameters {
 				refs = append(refs, p.Ref)
 				if p.Name == "cursor" && path != "/traces" {
-					t.Errorf("GET %s documents a cursor it refuses", path)
+					t.Errorf("%s %s documents a cursor it refuses", method, path)
 				}
 			}
 			want := []string{"projectId", "agentId"}
@@ -374,12 +374,18 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 			}
 			for _, p := range want {
 				if !slices.Contains(refs, "#/components/parameters/"+p) {
-					t.Errorf("GET %s doesn't document %s", path, p)
+					t.Errorf("%s %s doesn't document %s", method, path, p)
 				}
 			}
 		}
 	}
-	served := slices.Collect(maps.Keys(handlers{}.routes()))
+	var served []string
+	for pattern := range (handlers{}).routes() {
+		served = append(served, "GET "+pattern)
+	}
+	for _, route := range (runRoutes{}).routes() {
+		served = append(served, route.method+" "+route.pattern)
+	}
 	slices.Sort(documented)
 	slices.Sort(served)
 	if !slices.Equal(documented, served) {

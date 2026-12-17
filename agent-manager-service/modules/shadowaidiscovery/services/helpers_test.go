@@ -150,6 +150,7 @@ func (r *shadowDetailRecorder) AuditResource(kind, id, name string) {
 }
 
 func (*shadowDetailRecorder) AuditEnvironment(string)                                    {}
+func (*shadowDetailRecorder) AuditProject(string)                                        {}
 func (*shadowDetailRecorder) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
 
 // auditableCtx is the context of a request whose audit record is kept.

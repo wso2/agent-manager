@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -66,7 +67,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 40)
+	require.Len(t, tables, 43)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -338,8 +339,10 @@ func TestProviderUpdatedEventFromUserRedeploys(t *testing.T) {
 
 func TestMCPServerUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	rec := &redeployRecorder{}
-	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
-	subscribeMCPServers(rt, rec)
+	// A server that lists no tools: nothing to prune, so only the redeploy is observed.
+	core := pruneRuntime{core: serverWithTools(`[]`), logger: slog.New(slog.DiscardHandler)}
+	rt := &eventRuntime{Runtime: core, handlers: map[string]modkit.EventHandler{}}
+	subscribeMCPServers(rt, rec, &gwrepomocks.MCPProxyIssuerRepositoryMock{})
 	h := rt.handlers[modkit.EventMCPServerUpdated]
 	require.NotNil(t, h)
 
@@ -347,6 +350,29 @@ func TestMCPServerUpdatedEventFromImportRedeploysNothing(t *testing.T) {
 	assert.Empty(t, rec.calls)
 	deliver(t, modkit.EventMCPServerUpdated, h, userData)
 	assert.Equal(t, []string{"p1"}, rec.calls)
+}
+
+// agentRedeployRecorder records the agents whose MCP proxies were redeployed.
+type agentRedeployRecorder struct{ agents []string }
+
+func (r *agentRedeployRecorder) RedeployAgentMCPProxies(_ context.Context, _, agentID string) error {
+	r.agents = append(r.agents, agentID)
+	return nil
+}
+
+// Only an agent update that changed its identity redeploys the MCP proxies the agent is connected to.
+func TestAgentIdentityChangeRedeploysItsMCPProxies(t *testing.T) {
+	rec := &agentRedeployRecorder{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeAgentIdentity(rt, rec)
+	h := rt.handlers[modkit.EventAgentUpdated]
+	require.NotNil(t, h)
+
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a1"}`)
+	assert.Empty(t, rec.agents, "an update that kept the identity")
+	deliver(t, modkit.EventAgentUpdated, h, `{"id":"a2","identityChanged":true}`)
+	assert.Equal(t, []string{"a2"}, rec.agents)
+	require.Error(t, h(context.Background(), modkit.Event{Type: modkit.EventAgentUpdated, OrgID: "org", Data: json.RawMessage(`not json`)}))
 }
 
 func TestFromThisModuleIgnoresMalformedData(t *testing.T) {
@@ -482,4 +508,151 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 		require.NoError(t, validate(ctx, req(org, "ops-email")), "no budget sends to it")
 		require.NoError(t, validate(ctx, req(other, channel)), "the budget is another organization's")
 	})
+}
+
+// pruneRuntime is the part of the module runtime the MCP server handler reads: the core and a logger.
+type pruneRuntime struct {
+	modkit.Runtime
+	core   modkit.CoreAPI
+	logger *slog.Logger
+}
+
+func (r pruneRuntime) Core() modkit.CoreAPI { return r.core }
+func (r pruneRuntime) Logger() *slog.Logger { return r.logger }
+
+type redeployerFunc func(ctx context.Context, orgID, serverID string) error
+
+func (f redeployerFunc) RedeployProxiesOn(ctx context.Context, orgID, serverID string) error {
+	return f(ctx, orgID, serverID)
+}
+
+// serverCore answers the one core call the handler makes.
+type serverCore struct {
+	modkit.CoreAPI
+	server modkit.MCPServer
+	err    error
+}
+
+func (c serverCore) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	return c.server, c.err
+}
+
+func serverWithTools(tools string) serverCore {
+	return serverCore{server: modkit.MCPServer{ID: "srv", Handle: "ledger", Tools: json.RawMessage(tools)}}
+}
+
+// The handler always redeploys, then returns the redeploy and cleanup errors together so the dispatcher retries.
+func TestMCPServerUpdatedRedeploysAndReturnsBothErrors(t *testing.T) {
+	event := modkit.Event{OrgID: "org1", Data: json.RawMessage(`{"id":"srv"}`)}
+	readErr, pruneErr, redeployErr := errors.New("core down"), errors.New("db down"), errors.New("queue down")
+	prune := func(err error, calls *[]time.Time) *gwrepomocks.MCPProxyIssuerRepositoryMock {
+		return &gwrepomocks.MCPProxyIssuerRepositoryMock{
+			PruneRulesForServerFunc: func(_ context.Context, _, _ string, keep []string, notAfter time.Time) (int64, error) {
+				assert.Equal(t, []string{"a"}, keep)
+				*calls = append(*calls, notAfter)
+				return 1, err
+			},
+		}
+	}
+	discard := slog.New(slog.DiscardHandler)
+	var calls []time.Time
+
+	for name, tc := range map[string]struct {
+		core       modkit.CoreAPI
+		repo       *gwrepomocks.MCPProxyIssuerRepositoryMock
+		redeploy   error
+		want       []error
+		wantPrunes int
+	}{
+		"all fine":             {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), nil, nil, 1},
+		"server read fails":    {serverCore{err: readErr}, prune(nil, &calls), nil, []error{readErr}, 0},
+		"prune fails":          {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), nil, []error{pruneErr}, 1},
+		"redeploy fails":       {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), redeployErr, []error{redeployErr}, 1},
+		"both fail":            {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), redeployErr, []error{redeployErr, pruneErr}, 1},
+		"redeploy after read":  {serverCore{err: readErr}, prune(nil, &calls), redeployErr, []error{redeployErr, readErr}, 0},
+		"unparsable tool list": {serverWithTools(`not json`), prune(nil, &calls), nil, nil, 0},
+		"no tools listed":      {serverWithTools(`[]`), prune(nil, &calls), nil, nil, 0},
+	} {
+		calls = nil
+		redeployed := 0
+		h := mcpServerUpdated(pruneRuntime{core: tc.core, logger: discard},
+			redeployerFunc(func(context.Context, string, string) error { redeployed++; return tc.redeploy }), tc.repo)
+		before := time.Now().UTC()
+		err := h(context.Background(), event)
+		assert.Equal(t, 1, redeployed, name+": the redeploy always runs")
+		assert.Len(t, calls, tc.wantPrunes, name)
+		if tc.wantPrunes > 0 {
+			assert.False(t, calls[0].Before(before.Add(-pruneSkewMargin-time.Second)) || calls[0].After(time.Now().UTC().Add(-pruneSkewMargin)),
+				name+": the cutoff is the start of the prune minus the skew margin")
+		}
+		if len(tc.want) == 0 {
+			assert.NoError(t, err, name)
+		}
+		for _, w := range tc.want {
+			assert.ErrorIs(t, err, w, name)
+		}
+	}
+}
+
+// A rule saved within the margin of the prune's start is not before the cutoff, so it is not pruned.
+func TestPruneCutoffLeavesRulesSavedWithinTheMargin(t *testing.T) {
+	start := time.Date(2026, 1, 2, 3, 4, 5, 123456000, time.UTC)
+	cutoff := pruneCutoff(start)
+	assert.Equal(t, start.Add(-5*time.Second), cutoff)
+	for _, saved := range []time.Time{start, start.Add(-time.Second), cutoff} {
+		assert.False(t, saved.Before(cutoff), "saved %v is kept", saved)
+	}
+	assert.True(t, start.Add(-time.Minute).Before(cutoff), "an older rule is pruned")
+}
+
+type templateNotices struct {
+	sent []string
+	err  error
+}
+
+func (n *templateNotices) Notify(_ context.Context, ouID, eventType, handle string) error {
+	n.sent = append(n.sent, ouID+"/"+eventType+"/"+handle)
+	return n.err
+}
+
+// Each change of an organization's template goes to its gateways as the gateway event of the same kind, naming the
+// template's handle.
+func TestTemplateEventsAreSentToTheGateways(t *testing.T) {
+	notices := &templateNotices{}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+
+	for _, eventType := range []string{
+		modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated, modkit.EventLLMProviderTemplateDeleted,
+	} {
+		h := rt.handlers[eventType]
+		require.NotNil(t, h, eventType)
+		deliver(t, eventType, h, `{"id":"t1","handle":"acme-llm"}`)
+	}
+
+	assert.Equal(t, []string{
+		"org/llmprovidertemplate.created/acme-llm",
+		"org/llmprovidertemplate.updated/acme-llm",
+		"org/llmprovidertemplate.deleted/acme-llm",
+	}, notices.sent)
+}
+
+// A delivery the gateways did not all get, or one naming no template, fails so the event is retried or reported.
+func TestTemplateEventDeliveryFailures(t *testing.T) {
+	notices := &templateNotices{err: errors.New("gateway unreachable")}
+	rt := &eventRuntime{handlers: map[string]modkit.EventHandler{}}
+	subscribeLLMProviderTemplates(rt, notices)
+	h := rt.handlers[modkit.EventLLMProviderTemplateUpdated]
+
+	ev := modkit.Event{Type: modkit.EventLLMProviderTemplateUpdated, OrgID: "org"}
+	ev.Data = json.RawMessage(`{"handle":"acme-llm"}`)
+	assert.Error(t, h(context.Background(), ev))
+
+	notices.err = nil
+	notices.sent = nil
+	ev.Data = json.RawMessage(`{"id":"t1"}`)
+	assert.Error(t, h(context.Background(), ev))
+	ev.Data = json.RawMessage(`not json`)
+	assert.Error(t, h(context.Background(), ev))
+	assert.Empty(t, notices.sent)
 }

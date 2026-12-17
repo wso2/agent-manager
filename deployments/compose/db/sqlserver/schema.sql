@@ -1276,8 +1276,6 @@ CREATE TABLE mod_ai_gateway_model_prices (
     CONSTRAINT ck_mod_ai_gateway_model_prices_5 CHECK (cached_input_per_million IS NULL OR LEN(CONCAT(CAST(cached_input_per_million AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32)
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
-
--- module ai-gateway 002_gateway_span_keys
 CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1289,8 +1287,6 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     CONSTRAINT ck_mod_ai_gateway_gateway_span_keys_1 CHECK (LEN(CONCAT(CAST(public_key AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2000)
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
-
--- module ai-gateway 003_gateway_imports
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1327,6 +1323,43 @@ CREATE TABLE mod_ai_gateway_import_refused_templates (
     CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY NONCLUSTERED (org_id, gateway_id, template_handle),
     CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_ai_gateway_import_refused_templates_1 CHECK (LEN(CONCAT(CAST(template_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_issuers (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    issuer NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    audience NVARCHAR(1024) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_issuers PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_mcp_proxy_id_issuer UNIQUE (mcp_proxy_id, issuer),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_issuers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_issuers_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_issuers_1 CHECK (audience IS NULL OR LEN(CONCAT(CAST(audience AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 512)
+);
+CREATE TABLE mod_ai_gateway_mcp_proxy_tool_rules (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_issuer_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    tool_name_length INT NOT NULL,
+    claims NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_tool_rules PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_mcp_proxy_tool_rules_mcp_proxy_issue_e35a7658 UNIQUE (mcp_proxy_issuer_id, tool_name, tool_name_length),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_tool_rules_org_id_mcp_prox_e2f6556b FOREIGN KEY (org_id, mcp_proxy_issuer_id) REFERENCES mod_ai_gateway_mcp_proxy_issuers (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_1 CHECK (LEN(CONCAT(CAST(tool_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_gateway_mcp_proxy_tool_rules_2 CHECK (ISJSON(claims, VALUE) = 1)
+);
+
+-- module ai-gateway 004_mcp_proxy_external_auth
+CREATE TABLE mod_ai_gateway_mcp_proxy_external_auth (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    mcp_proxy_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_mcp_proxy_external_auth PRIMARY KEY (org_id, mcp_proxy_id),
+    CONSTRAINT fk_mod_ai_gateway_mcp_proxy_external_auth_org_id_mcp_proxy_id FOREIGN KEY (org_id, mcp_proxy_id) REFERENCES mod_ai_gateway_mcp_proxies (org_id, id) ON DELETE CASCADE
 );
 
 -- module ai-hub 001_init
@@ -1417,20 +1450,14 @@ CREATE TABLE mod_ai_hub_publications (
     kind NVARCHAR(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
     is_draft BIT NOT NULL,
     status NVARCHAR(32) COLLATE Latin1_General_100_BIN2 NULL,
-    portal_ref NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     display_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     version NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
     description NVARCHAR(2046) COLLATE Latin1_General_100_BIN2 NULL,
-    endpoint_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     production_url NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     sandbox_url NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
-    card_url NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
-    definition NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
-    synced_definition NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     agent_visibility NVARCHAR(20) COLLATE Latin1_General_100_BIN2 NOT NULL,
     tags NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     labels NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
-    subscription_plans NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     business_owner NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     business_owner_email NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     technical_owner NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
@@ -1445,27 +1472,23 @@ CREATE TABLE mod_ai_hub_publications (
     CONSTRAINT fk_mod_ai_hub_publications_org_id_portal_id FOREIGN KEY (org_id, portal_id) REFERENCES mod_ai_hub_portals (org_id, id),
     CONSTRAINT ck_mod_ai_hub_publications_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 20),
     CONSTRAINT ck_mod_ai_hub_publications_2 CHECK (status IS NULL OR LEN(CONCAT(CAST(status AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
-    CONSTRAINT ck_mod_ai_hub_publications_3 CHECK (LEN(CONCAT(CAST(portal_ref AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_4 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_5 CHECK (LEN(CONCAT(CAST(version AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
-    CONSTRAINT ck_mod_ai_hub_publications_6 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1023),
-    CONSTRAINT ck_mod_ai_hub_publications_7 CHECK (LEN(CONCAT(CAST(endpoint_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
-    CONSTRAINT ck_mod_ai_hub_publications_8 CHECK (production_url IS NULL OR LEN(CONCAT(CAST(production_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_9 CHECK (sandbox_url IS NULL OR LEN(CONCAT(CAST(sandbox_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_10 CHECK (card_url IS NULL OR LEN(CONCAT(CAST(card_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
-    CONSTRAINT ck_mod_ai_hub_publications_11 CHECK (LEN(CONCAT(CAST(agent_visibility AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 10),
-    CONSTRAINT ck_mod_ai_hub_publications_12 CHECK (tags IS NULL OR ISJSON(tags, VALUE) = 1),
-    CONSTRAINT ck_mod_ai_hub_publications_13 CHECK (labels IS NULL OR ISJSON(labels, VALUE) = 1),
-    CONSTRAINT ck_mod_ai_hub_publications_14 CHECK (subscription_plans IS NULL OR ISJSON(subscription_plans, VALUE) = 1),
-    CONSTRAINT ck_mod_ai_hub_publications_15 CHECK (business_owner IS NULL OR LEN(CONCAT(CAST(business_owner AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_16 CHECK (business_owner_email IS NULL OR LEN(CONCAT(CAST(business_owner_email AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_17 CHECK (technical_owner IS NULL OR LEN(CONCAT(CAST(technical_owner AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_18 CHECK (technical_owner_email IS NULL OR LEN(CONCAT(CAST(technical_owner_email AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_19 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_20 CHECK (updated_by IS NULL OR LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publications_21 CHECK (kind IN ('mcp-proxy', 'agent')),
-    CONSTRAINT ck_mod_ai_hub_publications_22 CHECK (status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')),
-    CONSTRAINT ck_mod_ai_hub_publications_23 CHECK (agent_visibility IN ('VISIBLE', 'HIDDEN'))
+    CONSTRAINT ck_mod_ai_hub_publications_3 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_4 CHECK (LEN(CONCAT(CAST(version AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
+    CONSTRAINT ck_mod_ai_hub_publications_5 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1023),
+    CONSTRAINT ck_mod_ai_hub_publications_6 CHECK (production_url IS NULL OR LEN(CONCAT(CAST(production_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_7 CHECK (sandbox_url IS NULL OR LEN(CONCAT(CAST(sandbox_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_8 CHECK (LEN(CONCAT(CAST(agent_visibility AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 10),
+    CONSTRAINT ck_mod_ai_hub_publications_9 CHECK (tags IS NULL OR ISJSON(tags, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_hub_publications_10 CHECK (labels IS NULL OR ISJSON(labels, VALUE) = 1),
+    CONSTRAINT ck_mod_ai_hub_publications_11 CHECK (business_owner IS NULL OR LEN(CONCAT(CAST(business_owner AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_12 CHECK (business_owner_email IS NULL OR LEN(CONCAT(CAST(business_owner_email AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_13 CHECK (technical_owner IS NULL OR LEN(CONCAT(CAST(technical_owner AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_14 CHECK (technical_owner_email IS NULL OR LEN(CONCAT(CAST(technical_owner_email AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_15 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_16 CHECK (updated_by IS NULL OR LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publications_17 CHECK (kind IN ('mcp-proxy', 'agent')),
+    CONSTRAINT ck_mod_ai_hub_publications_18 CHECK (status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')),
+    CONSTRAINT ck_mod_ai_hub_publications_19 CHECK (agent_visibility IN ('VISIBLE', 'HIDDEN'))
 );
 CREATE INDEX idx_mod_ai_hub_publications_portal_id ON mod_ai_hub_publications (portal_id);
 CREATE INDEX idx_mod_ai_hub_publications_item_id ON mod_ai_hub_publications (item_id);
@@ -1473,36 +1496,74 @@ CREATE TABLE mod_ai_hub_publication_contents (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     publication_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    kind NVARCHAR(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    media_type NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    type NVARCHAR(40) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    content_type NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     file_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     content VARBINARY(MAX) NOT NULL,
+    created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
     updated_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_ai_hub_publication_contents PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_kind UNIQUE (org_id, publication_id, kind),
+    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_type UNIQUE (org_id, publication_id, type),
     CONSTRAINT fk_mod_ai_hub_publication_contents_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 20),
-    CONSTRAINT ck_mod_ai_hub_publication_contents_2 CHECK (LEN(CONCAT(CAST(media_type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (LEN(CONCAT(CAST(type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 20),
+    CONSTRAINT ck_mod_ai_hub_publication_contents_2 CHECK (LEN(CONCAT(CAST(content_type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
     CONSTRAINT ck_mod_ai_hub_publication_contents_3 CHECK (file_name IS NULL OR LEN(CONCAT(CAST(file_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publication_contents_4 CHECK (updated_by IS NULL OR LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
-    CONSTRAINT ck_mod_ai_hub_publication_contents_5 CHECK (kind IN ('THUMBNAIL', 'LANDING_PAGE'))
+    CONSTRAINT ck_mod_ai_hub_publication_contents_4 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publication_contents_5 CHECK (updated_by IS NULL OR LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publication_contents_6 CHECK (type IN ('IMAGE', 'MARKETING', 'API_DEFINITION', 'SYNCED_DEFINITION', 'CARD_URL'))
+);
+CREATE TABLE mod_ai_hub_publication_plan_mappings (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    publication_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    subscription_plan_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    plan_handle NVARCHAR(80) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    display_name NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publication_plan_mappings PRIMARY KEY (org_id, publication_id, subscription_plan_id),
+    CONSTRAINT fk_mod_ai_hub_publication_plan_mappings_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_hub_publication_plan_mappings_1 CHECK (LEN(CONCAT(CAST(plan_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40),
+    CONSTRAINT ck_mod_ai_hub_publication_plan_mappings_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
+    CONSTRAINT ck_mod_ai_hub_publication_plan_mappings_3 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 
 -- module observability 001_init
-CREATE TABLE mod_observability_span_deletes (
+CREATE TABLE mod_observability_plane_states (
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    seen_at DATETIMEOFFSET(6) NULL,
+    updated_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_states PRIMARY KEY (plane_id),
+    CONSTRAINT ck_mod_observability_plane_states_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+);
+CREATE TABLE mod_observability_plane_messages (
+    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    seq BIGINT NOT NULL,
+    kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    expires_at DATETIMEOFFSET(6) NULL,
+    created_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_messages PRIMARY KEY (id),
+    CONSTRAINT ck_mod_observability_plane_messages_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_2 CHECK (LEN(CONCAT(CAST(kind AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
+    CONSTRAINT ck_mod_observability_plane_messages_3 CHECK (ISJSON(body, VALUE) = 1)
+);
+CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
+CREATE TABLE mod_observability_key_requests (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    agent_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    attempts INT NOT NULL,
-    claimed_by NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NULL,
-    claimed_until DATETIMEOFFSET(6) NULL,
+    slot INT NOT NULL,
+    plane_id NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    sealed_key NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
-    CONSTRAINT pk_mod_observability_span_deletes PRIMARY KEY (id),
-    CONSTRAINT uq_mod_observability_span_deletes_org_id_agent_id UNIQUE (org_id, agent_id),
-    CONSTRAINT ck_mod_observability_span_deletes_1 CHECK (claimed_by IS NULL OR LEN(CONCAT(CAST(claimed_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot),
+    CONSTRAINT ck_mod_observability_key_requests_1 CHECK (LEN(CONCAT(CAST(plane_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
 );
-CREATE INDEX idx_mod_observability_span_deletes_created_at ON mod_observability_span_deletes (created_at);
+CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
 CREATE TABLE mod_observability_reports (
     instance NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,
     store NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1516,8 +1577,6 @@ CREATE TABLE mod_observability_reports (
     CONSTRAINT ck_mod_observability_reports_2 CHECK (LEN(CONCAT(CAST(store AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64),
     CONSTRAINT ck_mod_observability_reports_3 CHECK (LEN(CONCAT(CAST(error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 32)
 );
-
--- module observability 002_evaluation
 CREATE TABLE mod_observability_evaluators (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1602,6 +1661,26 @@ CREATE TABLE mod_observability_judge_connections (
     CONSTRAINT ck_mod_observability_judge_connections_1 CHECK (LEN(CONCAT(CAST(base_url AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2048),
     CONSTRAINT ck_mod_observability_judge_connections_2 CHECK (LEN(CONCAT(CAST(model AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
     CONSTRAINT ck_mod_observability_judge_connections_3 CHECK (LEN(CONCAT(CAST(updated_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+);
+CREATE TABLE mod_observability_last_runs (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    monitor_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    run_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    state NVARCHAR(32) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    trace_start DATETIMEOFFSET(6) NOT NULL,
+    trace_end DATETIMEOFFSET(6) NOT NULL,
+    started_at DATETIMEOFFSET(6) NULL,
+    completed_at DATETIMEOFFSET(6) NOT NULL,
+    error NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
+    totals NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    received_at DATETIMEOFFSET(6) NOT NULL,
+    next_run_at DATETIMEOFFSET(6) NULL,
+    CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
+    CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_last_runs_1 CHECK (LEN(CONCAT(CAST(state AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
+    CONSTRAINT ck_mod_observability_last_runs_2 CHECK (error IS NULL OR LEN(CONCAT(CAST(error AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1024),
+    CONSTRAINT ck_mod_observability_last_runs_3 CHECK (ISJSON(totals, VALUE) = 1),
+    CONSTRAINT ck_mod_observability_last_runs_4 CHECK (state IN ('success', 'failed'))
 );
 
 -- module shadow-ai-discovery 001_init
@@ -1747,12 +1826,10 @@ CREATE TABLE schema_migrations (
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'b5dbb21e1ed9688a754d357cef7e1fcc7b13137c74d896febf0ab7b35e5969a1', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'f2bd66a2d53f3fdc732080f33e0a977f34d11fa90026aeb909297d72bce4a1f2', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'003_gateway_imports', N'444cf9314b5f7e4b92f4f846d9f177fd26a13b0e1bec990121b12fdfc0beedca', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'9b1034ebd5c976e08217d05f8535d574b41f2205225033b92a7251f872d56d2c', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'66d6b4dd3ab188e819cc6b96c11daa2d40fa8df98083f3c03cbe793abd581bb2', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'004_mcp_proxy_external_auth', N'7907e27855aa49eed01ac31e7b6f1ae01a678144fbef13be8853c73b6e4a6459', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'385e85efe89de2cae10c01dfbbed81206e57404c7f02b78f351bd758841410f4', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'shadow-ai-discovery', N'001_init', N'c22913db457c768e2f9c83a448f60f70a07e3c11941adab4ce5ace870d501a86', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

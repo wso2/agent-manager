@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package querytest signs tokens as the core does, and writes the keys file
+// Package querytest signs tokens as the core does, and serves the key set
 // that verifies them, for tests of observability-query.
 package querytest
 
@@ -24,7 +24,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"math/big"
-	"os"
 	"testing"
 	"time"
 
@@ -72,14 +71,6 @@ func KeySet(tb testing.TB, signers ...Signer) []byte {
 	return b
 }
 
-// WriteKeySet writes the signers' public keys to path, as observability-query does.
-func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
-	tb.Helper()
-	if err := os.WriteFile(path, KeySet(tb, signers...), 0o644); err != nil {
-		tb.Fatal(err)
-	}
-}
-
 // Issuer and Audience are those of a user token from file login.
 const (
 	Issuer          = "amp-file-auth"
@@ -110,7 +101,7 @@ func Heartbeat(org string, now time.Time) jwt.MapClaims {
 		"iss": "agent-manager-service/workload", "sub": "observability-query", "aud": "amp-module:" + obsproto.Module, "jti": "jti-1",
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(), "org_id": org + "-id",
 		"mod": obsproto.Module, "wl": "observability-query", "inst": "q-1",
-		"scope": obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport,
+		"scope": obsproto.ScopeChannel,
 	}
 }
 

@@ -74,6 +74,22 @@ type IdentityProviderRepository interface {
 	Delete(ctx context.Context, ouID string, id uuid.UUID) error
 }
 
+// TrustedIssuers lists the organization's identity providers that have an issuer, by display name: the
+// issuers a gateway can be configured to trust.
+func TrustedIssuers(ctx context.Context, repo IdentityProviderRepository, ouID string) ([]models.IdentityProvider, error) {
+	idps, _, err := repo.List(ctx, ouID, Page{})
+	if err != nil {
+		return nil, err
+	}
+	trusted := idps[:0]
+	for _, idp := range idps {
+		if idp.Config.Issuer != "" {
+			trusted = append(trusted, idp)
+		}
+	}
+	return trusted, nil
+}
+
 type identityProviderRepository struct {
 	db      *gorm.DB
 	secrets *SecretStore

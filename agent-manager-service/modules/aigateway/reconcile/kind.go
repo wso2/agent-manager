@@ -67,6 +67,13 @@ type Kind interface {
 	RendersInline() bool
 }
 
+// DeployPrerequisites is implemented by a kind whose deployment needs something on the gateway first. Its events
+// are written just before the deploy event, to the same gateway and in the same transaction (ref.Tx), so the gateway
+// handles them first. An error fails the deploy.
+type DeployPrerequisites interface {
+	PrerequisiteEvents(ctx context.Context, ref EventRef) ([]eventhub.Event, error)
+}
+
 // ArtifactKinds is implemented by a kind that deploys artifacts whose artifacts.kind differs from its Name (MCP
 // proxies and their mappings are both the gateway's Mcp). Without it, the kind deploys artifacts of kind Name.
 type ArtifactKinds interface {
@@ -112,4 +119,28 @@ type DriftChecker interface {
 // ErrorDescriber turns a render error into the reason a user is shown (render_reason).
 type ErrorDescriber interface {
 	DescribeRenderError(err error) string
+}
+
+// GatewayRenderer renders against the selected placement's trust and policy manifest.
+// Kinds without gateway-dependent inputs retain Render unchanged.
+type GatewayRenderer interface {
+	RenderOn(context.Context, gwmodels.ArtifactRef, uuid.UUID) (Rendered, error)
+}
+
+func renderOn(ctx context.Context, kind Kind, ref gwmodels.ArtifactRef, gateway uuid.UUID) (Rendered, error) {
+	if k, ok := kind.(GatewayRenderer); ok {
+		return k.RenderOn(ctx, ref, gateway)
+	}
+	return kind.Render(ctx, ref)
+}
+
+// RenderFailureHook withdraws a security-sensitive stale deployment while preserving its render queue.
+// Called inside the gateway lock and transaction; true asks the core to publish an undeploy event.
+type RenderFailureHook interface {
+	WithdrawOnRenderFailure(context.Context, *gorm.DB, gwmodels.ClaimedRender) (bool, error)
+}
+
+// RestoreValidator prevents restoring a revision that would revive revoked authorization.
+type RestoreValidator interface {
+	ValidateRestore(context.Context, gwmodels.ArtifactRef, uuid.UUID, []byte) error
 }

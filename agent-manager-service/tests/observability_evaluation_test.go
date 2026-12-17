@@ -87,6 +87,7 @@ type evalRoute struct {
 // TestObservabilityEvaluationRoutes: each route needs its permission, writes its audit record, and answers 501 while the module is off.
 func TestObservabilityEvaluationRoutes(t *testing.T) {
 	w := newObsWorld(t)
+	rerun := uuid.NewString()
 
 	routes := []evalRoute{
 		{http.MethodGet, "/api/v1/observability/evaluators", nil, http.StatusOK, ""},
@@ -102,6 +103,7 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 		{http.MethodPatch, evalMonitor(""), map[string]any{"intervalMinutes": 30}, http.StatusOK, observability.MonitorUpdate},
 		{http.MethodPost, evalMonitor("/stop"), nil, http.StatusOK, "observability:monitor:stop"},
 		{http.MethodPost, evalMonitor("/start"), nil, http.StatusOK, "observability:monitor:start"},
+		{http.MethodPost, evalMonitor("/runs/" + rerun + "/rerun"), nil, http.StatusAccepted, "observability:monitor:rerun"},
 		{http.MethodDelete, evalMonitor(""), nil, http.StatusNoContent, observability.MonitorDelete},
 		{http.MethodDelete, "/api/v1/observability/evaluators/polite", nil, http.StatusNoContent, observability.EvaluatorDelete},
 		{http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"}, http.StatusOK, "observability:judge:set"},
@@ -132,6 +134,11 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 			assert.Equal(t, w.a.id, last.OUID, "%s %s", r.method, r.path)
 			assert.NotEmpty(t, last.ResourceName, "%s %s names what it changed", r.method, r.path)
 		}
+	}
+
+	reruns := w.audit.outcomes("observability:monitor:rerun")
+	if assert.NotEmpty(t, reruns) {
+		assert.Equal(t, rerun, reruns[len(reruns)-1].Details["runId"], "the rerun's record names the run")
 	}
 
 	w = w.restart()
@@ -425,6 +432,9 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 		return n
 	}
 	require.Equal(t, int64(1), count("mod_observability_monitors", w.a.id))
+	// A restart forgets the agents' IDs.
+	deletedA := map[string]string{w.a.id: w.a.agentID}
+	deletedBoth := map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}
 
 	code, body := w.call(t, w.a.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
@@ -432,7 +442,8 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.a.id))
 	assert.Equal(t, int64(1), count("mod_observability_monitors", w.b.id), "another organization's agent keeps its monitor")
 	assert.Equal(t, int64(1), count("mod_observability_monitor_evaluators", w.b.id))
-	eventually(t, "the span delete queued", func() bool { return count("mod_observability_span_deletes", w.a.id) == 1 })
+	eventually(t, "the plane's message of the deleted agent waits", func() bool { return len(w.waitingDeletes(t)) == 1 })
+	assert.Equal(t, deletedA, w.waitingDeletes(t))
 
 	// With the module off, an agent's delete still deletes its monitors.
 	w = w.restart()
@@ -441,5 +452,6 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, count("mod_observability_monitors", w.b.id), "deleted while the module is off")
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.b.id))
 	w = w.restart(observability.Name)
-	eventually(t, "the span delete queued once the module is on", func() bool { return count("mod_observability_span_deletes", w.b.id) == 1 })
+	eventually(t, "the plane's message waits once the module is on", func() bool { return len(w.waitingDeletes(t)) == 2 })
+	assert.Equal(t, deletedBoth, w.waitingDeletes(t))
 }

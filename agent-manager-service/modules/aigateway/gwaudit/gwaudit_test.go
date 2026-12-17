@@ -41,7 +41,7 @@ func declared(t *testing.T, name string) modkit.AuditAction {
 func TestCredentialActionsAreCritical(t *testing.T) {
 	for _, name := range []string{
 		"api_key:create", "api_key:rotate", "api_key:revoke", "gateway_token:rotate", "gateway_token:revoke",
-		"agent:set_a2a_proxy", "agent:remove_a2a_proxy",
+		"a2a_proxy:create", "a2a_proxy:update", "a2a_proxy:delete",
 	} {
 		if a := declared(t, name); a.Severity != "critical" || a.Class != "credential" {
 			t.Errorf("%s is %s/%s, want a critical credential action", name, a.Class, a.Severity)

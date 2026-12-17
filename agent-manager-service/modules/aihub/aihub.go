@@ -47,7 +47,7 @@ import (
 )
 
 // Name is the module's name: its routes are under /api/v1 (the webhook secrets at /api/v1/webhook-secrets, the
-// portals at /api/v1/api-portals), its tables are mod_ai_hub_*, and its permissions are ai_hub:<resource>:<verb>.
+// portals at /api/v1/ai-hubs), its tables are mod_ai_hub_*, and its permissions are ai_hub:<resource>:<verb>.
 const Name = portalperm.Module
 
 // A subscription change is published, in the same transaction, as the contract's
@@ -242,6 +242,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
 	// The core counts a plan's subscriptions, which keep its name, conditions and expiry from changing.
 	modkit.Provide(rt, subplanv1.Subscriptions, subplanv1.SubscriptionCounter(subs.countOnPlan))
-	// Publishing: API portals and listings, under /api/v1/api-portals and /api/v1/mcp-proxies/{proxyId}/publications.
+	// Publishing: API portals and listings, under /api/v1/ai-hubs and /api/v1/mcp-proxies/{proxyId}/publications.
 	return activatePublishing(rt, secrets)
 }

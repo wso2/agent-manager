@@ -96,9 +96,12 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 }
 
 // observabilityControlRoutes mounts the module's routes for signed-in users.
-func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup) {
+func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup, keys keyRequests) {
 	// Any signed-in user of the organization, as the Set up agent drawer needs.
 	rt.Handle(http.MethodGet, "/observability/setup", "", setup.getSetup)
+	// A credential: the core's agent key permission, recorded before it runs.
+	rt.Handle(http.MethodPost, "/observability/agents/{agentName}/span-key", permAgentTokenManage, keys.createSpanKey,
+		modkit.Audit(auditSpanKeyCreate), modkit.AuditFailClosed())
 }
 
 // getSetup serves GET /observability/setup.

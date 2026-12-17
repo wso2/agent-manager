@@ -60,7 +60,7 @@ interface FormValues {
   url: string;
   publicUrl: string;
   description: string;
-  /** The portal access key made in the portal; on edit, an optional replacement. */
+  /** The access key made in the portal; on edit, an optional replacement. */
   sharedKey: string;
 }
 
@@ -137,7 +137,7 @@ function publicUrlError(raw: string): string | undefined {
 
 /**
  * Add an API portal or change one. The portal makes the credential: an admin of
- * the portal organization creates a portal access key there, and it is entered
+ * the portal organization creates an access key there, and it is entered
  * here. The key also decides which portal organization our listings land in.
  * On edit, entering a new key replaces the stored one (rotation: the portal keeps
  * the old key working until its admin removes it).
@@ -266,7 +266,7 @@ export function APIPortalEditor() {
     <PageLayout
       title={editing ? `Edit ${existing.data?.name ?? "AI Hub"}` : "Add an AI Hub"}
       description={
-        editing ? undefined : "You need the portal's URL and a Portal Access Key from its Settings."
+        editing ? undefined : "You need the portal's URL and an Access Key from its Settings."
       }
       disableIcon
       backHref={backPath}
@@ -345,7 +345,7 @@ export function APIPortalEditor() {
         </Grid>
         <Grid size={{ xs: 12, xl: 8 }}>
           <TextInput
-            label={editing ? "New Portal Access Key (optional)" : "Portal Access Key"}
+            label={editing ? "New Access Key (optional)" : "Access Key"}
             type="password"
             autoComplete="off"
             placeholder="64 hexadecimal characters"

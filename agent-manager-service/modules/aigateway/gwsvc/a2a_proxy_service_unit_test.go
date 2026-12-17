@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -192,6 +194,12 @@ func devEnv() *modkit.Environment {
 	return &modkit.Environment{ID: proxyTestEnvUUID, Name: "dev"}
 }
 
+// proxyWriteCtx holds the proxy's update and delete scopes that card-source writes on a proxied agent need.
+func proxyWriteCtx(t *testing.T) context.Context {
+	t.Helper()
+	return tierCtx(t, gwperm.A2AProxyUpdate, gwperm.A2AProxyDelete)
+}
+
 // tierOnlyCtx authorises both tiers but carries no audit recorder.
 func tierOnlyCtx() context.Context {
 	return tierGrantedOn(context.Background())
@@ -206,7 +214,7 @@ func TestSetA2AProxyReturnsAStagingFailureBeforeTheTransaction(t *testing.T) {
 	}
 	value := "s3cret"
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate,
 		&gwmodels.A2AProxyAuthUpdate{Header: "X-Upstream-Key", Value: &value})
 
 	require.ErrorContains(t, err, "vault unavailable")
@@ -219,7 +227,7 @@ func TestSetA2AProxySwitchesADirectEnvironmentToProxied(t *testing.T) {
 	h.acceptsWrites()
 	value := "s3cret"
 
-	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
+	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate,
 		&gwmodels.A2AProxyAuthUpdate{Header: "X-Upstream-Key", Value: &value}))
 
 	upserted := h.txProxies.UpsertCalls()
@@ -247,7 +255,7 @@ func TestSetA2AProxyNeedsARegisteredCardURL(t *testing.T) {
 		return nil, gwrepo.ErrA2AAgentCardNotFound
 	}
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 
 	assert.ErrorIs(t, err, gwerr.ErrA2AProxyNeedsCardSource)
 	h.assertNothingWritten(t)
@@ -260,7 +268,7 @@ func TestSetA2AProxyRefusesACardURLTheGatewayCannotFront(t *testing.T) {
 		return &gwmodels.A2AAgentCard{Source: gwmodels.A2AAgentCardSourceExternal, SourceURL: "https://agent.example/card.json"}, nil
 	}
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 
 	require.ErrorIs(t, err, gwerr.ErrA2ACardURLNotProxyable)
 	assert.Contains(t, err.Error(), "/.well-known/agent-card.json")
@@ -273,7 +281,7 @@ func TestSetA2AProxyRefusesACredentialForAnHTTPCardURL(t *testing.T) {
 	h.cardAt("http://agent.example/.well-known/agent-card.json")
 	value := "s3cret"
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate,
 		&gwmodels.A2AProxyAuthUpdate{Header: "X-Upstream-Key", Value: &value})
 
 	assert.ErrorIs(t, err, gwerr.ErrA2AProxyUpstreamAuthNeedsHTTPS)
@@ -286,7 +294,7 @@ func TestSetA2AProxyRefusesToKeepAStoredSecretOnAnHTTPCardURL(t *testing.T) {
 	h.proxied("X-Old", "b2xk")
 	h.cardAt("http://agent.example/.well-known/agent-card.json")
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", &gwmodels.A2AProxyAuthUpdate{Header: "X-New"})
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyUpdate, &gwmodels.A2AProxyAuthUpdate{Header: "X-New"})
 
 	assert.ErrorIs(t, err, gwerr.ErrA2AProxyUpstreamAuthNeedsHTTPS)
 	h.assertNothingWritten(t)
@@ -298,9 +306,32 @@ func TestSetA2AProxyAllowsAnHTTPCardURLWithoutACredential(t *testing.T) {
 	h.acceptsWrites()
 	h.cardAt("http://agent.example/.well-known/agent-card.json")
 
-	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil))
+	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil))
 
 	assert.Len(t, h.txProxies.UpsertCalls(), 1)
+}
+
+// A create refuses an agent the gateway already proxies, and an update one it does not.
+func TestSetA2AProxyModeGuardsCreateAndUpdate(t *testing.T) {
+	t.Run("create on a proxied agent", func(t *testing.T) {
+		h := newProxyHarness(t)
+		h.acceptsWrites()
+		h.proxied("X-Key", "b2xk")
+
+		err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
+
+		assert.ErrorIs(t, err, gwerr.ErrA2AProxyExists)
+		assert.Empty(t, h.txProxies.UpsertCalls())
+	})
+	t.Run("update on a direct agent", func(t *testing.T) {
+		h := newProxyHarness(t)
+		h.acceptsWrites()
+
+		err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyUpdate, nil)
+
+		assert.ErrorIs(t, err, gwerr.ErrEnvironmentNotProxied)
+		assert.Empty(t, h.txProxies.UpsertCalls())
+	})
 }
 
 // The stored card stays until the fetch after the republish replaces it.
@@ -311,7 +342,7 @@ func TestSetA2AProxyUpdatesAProxiedEnvironmentInPlace(t *testing.T) {
 	h.txCards.ClearCardFunc = nil
 	h.txConfigs.CreateIfAbsentFunc = nil
 
-	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev",
+	require.NoError(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyUpdate,
 		&gwmodels.A2AProxyAuthUpdate{Header: "X-New"}))
 
 	upserted := h.txProxies.UpsertCalls()
@@ -356,7 +387,7 @@ func TestSetA2AProxySecretSemantics(t *testing.T) {
 			h.acceptsWrites()
 			h.proxied("X-Key", tc.stored)
 
-			err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", tc.auth)
+			err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyUpdate, tc.auth)
 
 			if tc.wantErr != nil {
 				assert.ErrorIs(t, err, tc.wantErr)
@@ -434,7 +465,7 @@ func TestA2AProxyOnADirectEnvironmentIsNotFound(t *testing.T) {
 func TestA2AProxyTransitionsLockBeforeReadingTheProxy(t *testing.T) {
 	calls := map[string]func(h *proxyHarness) error{
 		"set": func(h *proxyHarness) error {
-			return h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+			return h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 		},
 		"delete": func(h *proxyHarness) error {
 			h.proxied("", "")
@@ -446,7 +477,7 @@ func TestA2AProxyTransitionsLockBeforeReadingTheProxy(t *testing.T) {
 		},
 		"card source stored": func(h *proxyHarness) error {
 			h.proxied("", "")
-			return h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(),
+			return h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(),
 				"https://agent.example/v2/.well-known/agent-card.json")
 		},
 	}
@@ -535,10 +566,11 @@ func TestGetA2AProxyReportsItsDeploymentStatus(t *testing.T) {
 			got, err := h.svc.GetA2AProxy(tierOnlyCtx(), "org-1", "checkout", "weather", "dev")
 
 			require.NoError(t, err)
-			assert.Equal(t, &gwmodels.A2AProxyStatus{
-				Status: tc.want.Status, StatusReason: tc.want.Reason, UpstreamAuthHeader: "X-Key",
-				GatewayURL: "https://agents.example.com/weather",
-			}, got)
+			assert.Equal(t, "weather", got.AgentName)
+			assert.Equal(t, tc.want.Status, got.Status)
+			assert.Equal(t, tc.want.Reason, got.StatusReason)
+			assert.Equal(t, "X-Key", got.UpstreamAuthHeader)
+			assert.Equal(t, "https://agents.example.com/weather", got.GatewayURL)
 			require.Len(t, h.proxies.GetByEnvUUIDCalls(), 1)
 			assert.Equal(t, uuid.MustParse(proxyTestEnvUUID), h.proxies.GetByEnvUUIDCalls()[0].EnvironmentUUID)
 			assert.Empty(t, h.proxies.GetCalls(), "the name-keyed lookup is not used")
@@ -642,7 +674,7 @@ func TestSetA2AProxyRejectsAnInternalAgent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newProxyHarness(t)
 			h.oc.GetAgentFunc = func(context.Context, string, string, string) (*modkit.Agent, error) { return agent, nil }
-			assert.ErrorIs(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil), gwerr.ErrA2AProxyAgentNotExternal)
+			assert.ErrorIs(t, h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil), gwerr.ErrA2AProxyAgentNotExternal)
 		})
 	}
 }
@@ -652,7 +684,7 @@ func TestSetA2AProxyEnforcesTheEnvironmentTier(t *testing.T) {
 	h.oc.GetEnvironmentFunc = func(_ context.Context, _, name string) (*modkit.Environment, error) {
 		return &modkit.Environment{ID: proxyTestEnvUUID, Name: name, IsProduction: true}, nil
 	}
-	err := h.svc.SetA2AProxy(tierCtx(t, gwperm.DeployNonProduction), "org-1", "checkout", "weather", "prod", nil)
+	err := h.svc.SetA2AProxy(tierCtx(t, gwperm.DeployNonProduction), "org-1", "checkout", "weather", "prod", A2AProxyCreate, nil)
 	assert.ErrorIs(t, err, httpx.ErrForbidden)
 	assert.Zero(t, h.transactions)
 }
@@ -671,7 +703,7 @@ func TestSetA2AProxyDropsItsWritesWhenTheAgentIsDeletedMeanwhile(t *testing.T) {
 		return nil, gwerr.ErrAgentNotFound
 	}
 
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 
 	assert.ErrorIs(t, err, gwerr.ErrAgentNotFound)
 	assert.Len(t, h.artifacts.DeleteCalls(), 1)
@@ -695,7 +727,7 @@ func TestSetA2AProxyReportsTheRollbackWhenTheAgentIsDeletedMeanwhile(t *testing.
 		}
 		return nil, gwerr.ErrAgentNotFound
 	}
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 
 	require.ErrorIs(t, err, gwerr.ErrAgentNotFound)
 }
@@ -712,7 +744,7 @@ func TestSetA2AProxyKeepsACommittedWriteWhenTheAgentCheckFails(t *testing.T) {
 		}
 		return nil, assert.AnError
 	}
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 
 	require.NoError(t, err)
 	assert.Len(t, h.txProxies.UpsertCalls(), 1)
@@ -727,7 +759,7 @@ func TestStoreCardSourceStoresTheURLParksTheCardAndRepublishes(t *testing.T) {
 	h.proxied("", "")
 	newURL := "https://other.example/.well-known/agent-card.json"
 
-	require.NoError(t, h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(), newURL))
+	require.NoError(t, h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(), newURL))
 
 	written := h.txCards.EnqueueCalls()
 	require.Len(t, written, 1, "the URL is written inside the transaction, never on the plain repo")
@@ -749,7 +781,7 @@ func TestStoreCardSourceRefusesACardURLTheGatewayCannotFront(t *testing.T) {
 			h := newProxyHarness(t)
 			h.proxied("", "")
 
-			err := h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(), newURL)
+			err := h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(), newURL)
 
 			require.ErrorIs(t, err, gwerr.ErrA2ACardURLNotProxyable)
 			h.assertNothingWritten(t)
@@ -768,7 +800,7 @@ func TestStoreCardSourceRefusesToMoveAStoredSecretToAnotherOrigin(t *testing.T) 
 			h := newProxyHarness(t)
 			h.proxied("X-Key", "c2VjcmV0")
 
-			err := h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(), newURL)
+			err := h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(), newURL)
 
 			require.ErrorIs(t, err, gwerr.ErrA2AProxyOriginChangeNeedsAuthReset)
 			assert.Len(t, h.txProxies.GetByEnvUUIDCalls(), 1, "the proxy is read inside the transaction")
@@ -788,7 +820,7 @@ func TestStoreCardSourceRefusesWhenNoRegisteredURLVouchesForTheSecret(t *testing
 		return nil, gwrepo.ErrA2AAgentCardNotFound
 	}
 
-	err := h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(),
+	err := h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(),
 		"https://agent.example/.well-known/agent-card.json")
 
 	require.ErrorIs(t, err, gwerr.ErrA2AProxyOriginChangeNeedsAuthReset)
@@ -801,7 +833,7 @@ func TestStoreCardSourceKeepsTheSecretOnTheSameOrigin(t *testing.T) {
 	h.proxied("X-Key", "c2VjcmV0")
 	newURL := "https://AGENT.example:443/v2/.well-known/agent-card.json"
 
-	require.NoError(t, h.svc.StoreCardSource(context.Background(), externalAgent(), "org-1", "checkout", devEnv(), newURL))
+	require.NoError(t, h.svc.StoreCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv(), newURL))
 
 	written := h.txCards.EnqueueCalls()
 	require.Len(t, written, 1)
@@ -814,7 +846,7 @@ func TestRemoveCardSourceTearsDownAndDeletesTheCard(t *testing.T) {
 	h.acceptsWrites()
 	h.proxied("X-Key", "c2VjcmV0")
 
-	require.NoError(t, h.svc.RemoveCardSource(auditableCtx(t), externalAgent(), "org-1", "checkout", devEnv()))
+	require.NoError(t, h.svc.RemoveCardSource(proxyWriteCtx(t), externalAgent(), "org-1", "checkout", devEnv()))
 
 	assert.Len(t, h.txCards.DeleteForAgentEnvCalls(), 1)
 	assert.Empty(t, h.txCards.RequeueCalls())
@@ -875,7 +907,206 @@ func TestSetA2AProxyRejectsAnAgentFromAnotherProject(t *testing.T) {
 		agent.ProjectName = "other"
 		return agent, nil
 	}
-	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", nil)
+	err := h.svc.SetA2AProxy(tierGrantedCtx(t), "org-1", "checkout", "weather", "dev", A2AProxyCreate, nil)
 	assert.ErrorIs(t, err, gwerr.ErrAgentNotFound)
 	assert.Zero(t, h.transactions)
+}
+
+// listHarness lists cart (header X-Key) and weather in checkout, beside rows of another project and of a gone agent.
+func listHarness(t *testing.T, weatherRowAgent uuid.UUID) *proxyHarness {
+	t.Helper()
+	h := newProxyHarness(t)
+	cartID := uuid.MustParse("0198c0de-0000-7000-8000-0000000000c1")
+	h.oc.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) {
+		return &modkit.Project{ID: "proj-1", Name: "checkout"}, nil
+	}
+	h.oc.ListAgentsFunc = func(_ context.Context, orgID, projectID string) ([]modkit.Agent, error) {
+		assert.Equal(t, "org-1", orgID)
+		assert.Equal(t, "proj-1", projectID)
+		cart := *externalAgent()
+		cart.ID, cart.Name = cartID.String(), "cart"
+		return []modkit.Agent{cart, *externalAgent()}, nil
+	}
+	h.oc.GetAgentFunc = func(context.Context, string, string, string) (*modkit.Agent, error) {
+		t.Error("the list reads the project's agents once, never one by one")
+		return nil, modkit.ErrNotFound
+	}
+	h.proxies.ListForEnvironmentFunc = func(_ context.Context, ouID string, envUUID uuid.UUID) ([]gwmodels.A2AProxy, error) {
+		assert.Equal(t, "org-1", ouID)
+		assert.Equal(t, uuid.MustParse(proxyTestEnvUUID), envUUID)
+		return []gwmodels.A2AProxy{
+			{ProjectName: "billing", AgentName: "invoices"},
+			{ProjectName: "checkout", AgentName: "cart", AgentUUID: &cartID, UpstreamAuthHeader: "X-Key"},
+			{ProjectName: "checkout", AgentName: "weather", AgentUUID: &weatherRowAgent},
+			{ProjectName: "", AgentName: ""},
+		}, nil
+	}
+	h.gateways.ListWithFiltersFunc = func(gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		return []*gwmodels.Gateway{{Vhost: "agents.example.com", GatewayFunctionalityType: gwmodels.GatewayRoleIngress}}, nil
+	}
+	h.deployments.StatusRecordsFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+		return []gwmodels.DeploymentStatusRecord{}, nil
+	}
+	return h
+}
+
+// The list keeps the project's rows, pages them by agent name and leaves out a row whose agent is gone.
+func TestListA2AProxiesPagesTheProjectsProxies(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 1, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "X-Key", page[0].UpstreamAuthHeader)
+
+	page, total, err = h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+
+	page, total, err = h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 5)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Empty(t, page)
+}
+
+// An offset near the int limit must not wrap the page bounds.
+func TestListA2AProxiesTakesAHugeOffset(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, math.MaxInt)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Empty(t, page)
+}
+
+// A row whose agent was deleted and re-created under its name since is not the new agent's proxy.
+func TestListA2AProxiesSkipsARowOfAReCreatedAgent(t *testing.T) {
+	h := listHarness(t, uuid.MustParse("0198c0de-0000-7000-8000-0000000000ff"))
+
+	page, _, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(t, "cart", page[0].AgentName)
+}
+
+// A stale row ahead of a live one takes no page slot and is not counted.
+func TestListA2AProxiesPagesOnlyLiveRows(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	stale, weatherID := uuid.MustParse("0198c0de-0000-7000-8000-0000000000ff"), uuid.MustParse(externalAgent().ID)
+	h.proxies.ListForEnvironmentFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.A2AProxy, error) {
+		return []gwmodels.A2AProxy{
+			{ProjectName: "checkout", AgentName: "cart", AgentUUID: &stale},
+			{ProjectName: "checkout", AgentName: "weather", AgentUUID: &weatherID},
+		}, nil
+	}
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 1, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+}
+
+// An agent deleted after the rows were read drops out of the list instead of failing it.
+func TestListA2AProxiesSkipsADeletedAgent(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	h.oc.ListAgentsFunc = func(context.Context, string, string) ([]modkit.Agent, error) {
+		return []modkit.Agent{*externalAgent()}, nil
+	}
+
+	page, total, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
+	require.Len(t, page, 1)
+	assert.Equal(t, "weather", page[0].AgentName)
+}
+
+// Any other lookup failure still fails the list.
+func TestListA2AProxiesFailsOnALookupError(t *testing.T) {
+	h := listHarness(t, uuid.MustParse(externalAgent().ID))
+	h.oc.ListAgentsFunc = func(context.Context, string, string) ([]modkit.Agent, error) {
+		return nil, errors.New("core unavailable")
+	}
+
+	_, _, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "checkout", "dev", 20, 0)
+
+	assert.ErrorContains(t, err, "core unavailable")
+}
+
+func TestListA2AProxiesRefusesAnUnknownProject(t *testing.T) {
+	h := newProxyHarness(t)
+	h.oc.GetProjectFunc = func(context.Context, string, string) (*modkit.Project, error) {
+		return nil, modkit.ErrNotFound
+	}
+
+	_, _, err := h.svc.ListA2AProxies(tierOnlyCtx(), "org-1", "nope", "dev", 20, 0)
+
+	assert.ErrorIs(t, err, gwerr.ErrProjectNotFound)
+}
+
+// Re-pointing a proxied agent's card URL changes the proxy, so the agent permissions alone are not enough.
+func TestStoreCardSourceOnAProxiedAgentNeedsTheProxyUpdateScope(t *testing.T) {
+	for name, scopes := range map[string][]rbac.Permission{
+		"no proxy scope":    {gwperm.DeployNonProduction},
+		"only delete scope": {gwperm.DeployNonProduction, gwperm.A2AProxyDelete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newProxyHarness(t)
+			h.acceptsWrites()
+			h.proxied("", "")
+
+			err := h.svc.StoreCardSource(tierCtx(t, scopes...), externalAgent(), "org-1", "checkout", devEnv(),
+				"https://agent.example/v2/.well-known/agent-card.json")
+
+			require.ErrorIs(t, err, httpx.ErrForbidden)
+			assert.Contains(t, err.Error(), gwperm.Scope(gwperm.A2AProxyUpdate))
+			h.assertNothingWritten(t)
+		})
+	}
+}
+
+// Removing a proxied agent's card URL also removes its proxy, so it needs the proxy's delete scope.
+func TestRemoveCardSourceOnAProxiedAgentNeedsTheProxyDeleteScope(t *testing.T) {
+	for name, scopes := range map[string][]rbac.Permission{
+		"no proxy scope":    {gwperm.DeployNonProduction},
+		"only update scope": {gwperm.DeployNonProduction, gwperm.A2AProxyUpdate},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newProxyHarness(t)
+			h.acceptsWrites()
+			h.proxied("X-Key", "c2VjcmV0")
+
+			err := h.svc.RemoveCardSource(tierCtx(t, scopes...), externalAgent(), "org-1", "checkout", devEnv())
+
+			require.ErrorIs(t, err, httpx.ErrForbidden)
+			assert.Contains(t, err.Error(), gwperm.Scope(gwperm.A2AProxyDelete))
+			h.assertNothingWritten(t)
+		})
+	}
+}
+
+// Reading one proxy needs only the read permission the route checks, like the list: no deploy tier.
+func TestGetA2AProxyNeedsNoDeployTier(t *testing.T) {
+	h := newProxyHarness(t)
+	h.proxied("", "")
+	h.oc.GetEnvironmentFunc = func(_ context.Context, _, name string) (*modkit.Environment, error) {
+		return &modkit.Environment{ID: proxyTestEnvUUID, Name: name, IsProduction: true}, nil
+	}
+	h.deployments.StatusRecordsFunc = func(context.Context, string, uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+		return []gwmodels.DeploymentStatusRecord{}, nil
+	}
+
+	_, err := h.svc.GetA2AProxy(tierCtx(t), "org-1", "checkout", "weather", "prod")
+
+	require.NoError(t, err)
 }

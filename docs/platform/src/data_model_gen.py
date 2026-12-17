@@ -51,7 +51,7 @@ ORG_ID = {
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
     "delivery": "same org as its parent",
     "audit": "no FK, empty if none", "usage": "no FK, empty if none",
-    "obsrep": "",
+    "obsdel": "", "obsrep": "",
 }
 
 PURPOSE_CW = 6.25
@@ -415,6 +415,11 @@ card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
 card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
      "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
      [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
+card("missuer", "gateway", 1500, 0, 477, "MCP proxy issuer", "mcp_proxy_issuers, mcp_proxy_tool_rules, mcp_proxy_external_auth",
+     "An external issuer a proxy accepts, with its optional audience, and the claim rules that gate its tools.",
+     [("issuer", "unique per proxy"), ("audience", "empty = the proxy's URL"), ("tool_name", "one rule per tool"),
+      ("claims", "JSON")])
+cards["missuer"].y = max(cards[k].y + cards[k].h for k in ("cost", "prices")) + 70
 
 # ---------------------------------------------------------------- Right column
 RX = 2050
@@ -475,7 +480,7 @@ card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks",
      [("name", "e.g. agent_identity.reconciler"), ("owner", "empty = free"), ("expires_at", "")],
      rel="The gateway module keeps its drift-scan lease in its own table, same columns.")
 card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claimed_until",
-     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes.",
+     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries.",
      [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
@@ -492,8 +497,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation runs", "runs, scores, alerts",
-     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; running them comes with its data plane."),
+    ("d_eval", "Evaluation scores", "scores, alerts",
+     "Not in AMP 2.x yet. Evaluators, monitors and the judge connection are the observability module's tables; runs and their totals live in observability-query's own database."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -532,23 +537,26 @@ card("hportal", "hub", 740, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
-card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
-     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
-     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
+card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents, publication_plan_mappings",
+     "An MCP proxy's or agent's draft or live listing on a portal, with what it holds and the plans it offers.",
+     [("item_id", "the MCP proxy or agent"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
-card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
-     "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
-     [("agent_id", "unique per org"), ("attempts", "")], chips=["queue"])
+card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
+     "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
+card("obskey", "obs", 2540, 0, 280, "Span key request", "key_requests",
+     "A call waiting for an agent's span key, which observability-query signs and seals to the call's one-time key.",
+     [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 # Evaluation's settings, in a second row.
 EW = 320
 card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
      "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
      [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
-card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
-     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window.",
+card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, last_runs",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-query reported for it.",
      [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
       ("started", "false while stopped")])
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",
@@ -606,13 +614,13 @@ area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 HY = bottom + 22 + 58
-for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep"):
+for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep", "obskey"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
-OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
+OY = HY + max(cards[k].h for k in ("obsdel", "obsrep", "obskey")) + 44
 for k in ("obseval", "obsmon", "obsjudge"):
     cards[k].y = OY
-h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsjudge"])
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obseval", "obsmon", "obsjudge"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -857,13 +865,12 @@ def render_svg(viewbox=None, width=None):
     out.append(f'<text x="{mb[0] + 180}" y="{mb[1] + 30}" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>')
     notes = [(cards["hportal"], area_boxes["hub"], ["Its tables are named mod_ai_hub_<table>.",
                                                  "Subscription keys and webhook secret",
-                                                 "values are in Secrets, by path."]),
-             (cards["obsrep"], area_boxes["obs"], ["Its tables are named mod_observability_<table>.",
-                                                   "Span content is in the trace store,",
-                                                   "outside this database."])]
+                                                 "values are in Secrets, by path."])]
     for last, box, lines in notes:
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
+    ob = area_boxes["obs"]
+    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Span content is in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]

@@ -90,12 +90,10 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `AUTH_HEADER` | `auth.header` | `Authorization` | Header the API reads the bearer token from. |
 | `OAUTH_AUTHORIZATION_SERVERS` | `oauth.authorization_servers` | `IDP_ISSUER` | Authorization servers the MCP endpoint advertises. |
 | `OAUTH_SCOPES_SUPPORTED` | `oauth.scopes_supported` | `the scopes of the active modules` | Scopes the MCP endpoint advertises, comma-separated. |
-| `JWT_SIGNING_PRIVATE_KEY_PATH` | `jwt.signing_private_key_path` | `<secrets dir>/jwt/private.pem` | Key agent tokens are signed with; generated on first start. **Secret.** |
-| `JWT_SIGNING_PUBLIC_KEYS_CONFIG` | `jwt.signing_public_keys_config` | `<secrets dir>/jwt/public-keys-config.json` | The public keys agent tokens are checked with. |
+| `JWT_SIGNING_PRIVATE_KEY_PATH` | `jwt.signing_private_key_path` | `<secrets dir>/jwt/private.pem` | Key file login tokens and workload tokens are signed with; generated on first start. **Secret.** |
+| `JWT_SIGNING_PUBLIC_KEYS_CONFIG` | `jwt.signing_public_keys_config` | `<secrets dir>/jwt/public-keys-config.json` | The public keys those tokens are checked with. |
 | `JWT_SIGNING_ACTIVE_KEY_ID` | `jwt.signing_active_key_id` | `key-1` | Key id of the signing key. |
-| `JWT_SIGNING_DEFAULT_EXPIRY` | `jwt.signing_default_expiry` | `2160h` | Lifetime of an agent token. |
-| `JWT_SIGNING_ISSUER` | `jwt.signing_issuer` | `agent-manager-service` | Issuer of agent tokens. |
-| `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
+| `JWT_SIGNING_ISSUER` | `jwt.signing_issuer` | `agent-manager-service` | Issuer the API gateway trusts Agent Manager's signing key under. FILE_AUTH_ISSUER must differ. |
 | `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
 | `IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` | `identity.provider_allow_private_endpoints` | `false` | Allow the identity provider endpoints the platform calls (token, registration and discovery) on private or loopback addresses, such as an identity server inside your network. https is still required unless IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS is set. The authorization endpoint and JWKS URI are only stored and shown, for browsers and gateways, so any address is accepted for them. |
@@ -320,7 +318,7 @@ modules:
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
 | `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address. |
 | `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
-| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `5` | How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. A connection check, with its retries, stops after 60 seconds. |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `5` | How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. |
 
 ## Module: observability
 

@@ -1,0 +1,10 @@
+module: ai-gateway
+# Persist explicit issuer authorization even after the last accepted issuer is removed.
+tables:
+  - name: mod_ai_gateway_mcp_proxy_external_auth
+    columns:
+      - {name: org_id, type: id}
+      - {name: mcp_proxy_id, type: id}
+    primary_key: [org_id, mcp_proxy_id]
+    foreign_keys:
+      - {columns: [org_id, mcp_proxy_id], references: mod_ai_gateway_mcp_proxies, ref_columns: [org_id, id], on_delete: cascade}

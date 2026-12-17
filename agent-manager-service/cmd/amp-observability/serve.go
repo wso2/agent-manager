@@ -27,10 +27,13 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
@@ -59,9 +62,10 @@ const (
 )
 
 // serve runs observability-query until ctx ends. It refuses to start while
-// the store's schema is behind this build. It serves at once from a good keys
-// file; without one it listens only once the core's keys are downloaded.
-// While the module is off, agent keys and reads are refused.
+// the store's schema is behind this build. It makes its signing key on its
+// first start and serves its public keys at once, while amp-api is down too;
+// reads wait for the keys that check user tokens. While the module is off,
+// the keys URL serves no key and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -93,14 +97,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	session, err := newSession(config, log)
-	if err != nil {
-		return err
-	}
-	if config("query.keys-url") == "" {
-		return coreAddressNotSet("query.keys-url")
-	}
-	keysURL, err := urlSetting(config, "query.keys-url")
+	channel, err := newChannel(config, log)
 	if err != nil {
 		return err
 	}
@@ -108,24 +105,61 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
+	publicURL, authorizationServer, err := mcpSettings(config)
+	if err != nil {
+		return err
+	}
+	// Tokens for the MCP server's address are accepted too, as amp-api accepts its own MCP server's.
+	if publicURL != "" {
+		users.Audiences = append(users.Audiences, publicURL+"/mcp")
+	}
+	// With file login, user tokens are checked with amp-api's keys.
+	whose, keysURL := "the identity provider", idp.keysURL
+	if idp == (identityProvider{}) {
+		if config("query.keys-url") == "" {
+			return coreAddressNotSet("query.keys-url")
+		}
+		if keysURL, err = urlSetting(config, "query.keys-url"); err != nil {
+			return err
+		}
+		whose = "amp-api"
+	}
+	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile))
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
+	}
+	signer.RefuseWhileOff(channel)
+	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption-key-file"), obsinit.EncryptionKeyFile))
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption-key-file"), err)
+	}
+	database := planedb.Config{
+		URL: config("query.database-url"), User: config("query.database-user"), Password: config("query.database-password"),
+		File: cmp.Or(config("query.database-file"), obsinit.DatabaseFile),
+	}
+	db, err := planedb.Open(ctx, database, log)
+	if err != nil {
+		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database-url"), backends.EnvName("query.database-file"), err)
+	}
+	settings := query.NewSettings(db, sealer, channel.Reopen, log)
+	// The schedule ends before its database closes.
+	var scheduling sync.WaitGroup
+	defer func() {
+		cancel()
+		scheduling.Wait()
+		planedb.Close(db)
+	}()
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), session, log)
-	if !ok {
-		return nil
-	}
-	users.Keys = keys
-	var idpKeys *query.Keys
-	if idp != (identityProvider{}) {
-		idpKeys = query.StartUserKeys(ctx, idp.keysURL, idp.issuer, log)
-		users.Keys = idpKeys
-	}
+	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
+	names := query.NewNames(channel.SendContext)
 	srv := &http.Server{
-		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).Handler(),
+		Addr: cmp.Or(config("query.listen"), defaultListen),
+		Handler: query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).ServeRuns(db).
+			ServeMCP(names, publicURL, authorizationServer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -136,14 +170,25 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
-	// The core shows a session as connected, so it starts once reads get in.
-	go session.Run(ctx)
-	go query.NewReporter(session, b.Name, traces, keys, idpKeys, log).Run(ctx)
+	// amp-api shows an open channel as connected, so it opens once reads get in.
+	var deleter *query.Deleter
 	if cleaner != nil {
-		go query.NewDeleter(session, cleaner, log).Run(ctx)
+		deleter = query.NewDeleter(cleaner, log)
 	} else {
-		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+		log.Warn("observability-query: no cleaner login; deleted agents' spans stay, and their deletes wait in amp-api until one is set")
 	}
+	channel.Handle(obsproto.KindAgentDeleted, query.AgentDeletes(settings, deleter))
+	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	channel.HandleCopy(obsproto.CopySettings, settings)
+	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
+	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
+	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
+	channel.Handle(obsproto.KindRunRerun, query.Reruns(db, log))
+	channel.Handle(obsproto.KindNamesFound, names.Found)
+	go channel.Run(ctx)
+	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
+	scheduling.Go(func() { runReports.Run(ctx) })
+	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)
 }
@@ -158,7 +203,7 @@ func coreHostDefaults(config func(string) string) (func(string) string, error) {
 		return nil, fmt.Errorf("observability: %s must be a host name alone, with no scheme, port or path", backends.EnvName("query.core-host"))
 	}
 	derived := map[string]string{
-		"query.heartbeat-url":   "https://" + host + ":9243/api/internal/v1/workloads/heartbeat",
+		"query.channel-url":     "wss://" + host + ":9243" + obsproto.PathChannel,
 		"query.keys-url":        "https://" + host + "/auth/external/jwks.json",
 		"query.allowed-origins": "https://" + strings.ToLower(host),
 	}
@@ -185,24 +230,22 @@ func coreAddressNotSet(key string) error {
 	return fmt.Errorf("observability: %s is not set: set it, or %s to Agent Manager's host name", backends.EnvName(key), backends.EnvName("query.core-host"))
 }
 
-// version is reported in heartbeats; the image sets it at build time.
+// version is reported when the channel opens; the image sets it at build time.
 var version = "dev"
 
-// newSession is observability-query's session with the core, from the
-// heartbeat URL, the credential file and whether to check the core's
-// certificate.
-func newSession(config func(string) string, log *slog.Logger) (*query.Session, error) {
-	heartbeat := config("query.heartbeat-url")
-	if heartbeat == "" {
-		return nil, coreAddressNotSet("query.heartbeat-url")
+// newChannel is observability-query's channel to amp-api, built from its settings.
+func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, error) {
+	target := config("query.channel-url")
+	if target == "" {
+		return nil, coreAddressNotSet("query.channel-url")
 	}
 	skipVerify, err := coreSkipVerify(config)
 	if err != nil {
 		return nil, err
 	}
-	client, err := query.CoreClient(heartbeat, skipVerify)
+	tlsConfig, err := query.CoreTLS(target, skipVerify)
 	if err != nil {
-		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.heartbeat-url"), err)
+		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.channel-url"), err)
 	}
 	if skipVerify {
 		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core-insecure-skip-verify") + "); give amp-api a real certificate in production")
@@ -215,12 +258,12 @@ func newSession(config func(string) string, log *slog.Logger) (*query.Session, e
 	if err != nil || instance == "" || strings.ContainsFunc(instance, unicode.IsSpace) {
 		instance = "default"
 	}
-	return query.NewSession(heartbeat, credential, instance, version, client, log), nil
+	return query.NewChannel(target, credential, instance, version, tlsConfig, log), nil
 }
 
 // identityProvider is where an identity provider's public keys are: at
 // keysURL, or, when it is empty, where issuer's discovery document says. The
-// zero value is file login, which has none.
+// zero value is file login, whose keys are amp-api's at query.keys-url.
 type identityProvider struct {
 	keysURL string
 	issuer  string

@@ -20,6 +20,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -32,18 +33,42 @@ func TestUserTracesScope(t *testing.T) {
 	}
 }
 
+// TestUserMonitorScope: the scope observability-query asks of a user token
+// on its run routes is the module's permission to read monitors.
+func TestUserMonitorScope(t *testing.T) {
+	if got := rbac.Permission(MonitorRead).Scope(); got != obsproto.UserMonitorReadScope {
+		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserMonitorReadScope)
+	}
+}
+
 // TestWorkloads: observability-query is the only workload; it is required
-// and holds only the scopes of its own calls, never traces.read.
+// and holds only the channel's scope, never traces.read.
 func TestWorkloads(t *testing.T) {
 	ws := (module{}).Manifest().Workloads
 	if len(ws) != 1 || ws[0].Name != QueryWorkload || !ws[0].Required {
 		t.Fatalf("workloads = %+v, want only observability-query, required", ws)
 	}
-	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport}) {
+	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeChannel}) {
 		t.Errorf("observability-query's scopes = %v", ws[0].Scopes)
 	}
 	if !slices.Equal(ws[0].Protocols, []string{obsproto.Protocol}) {
 		t.Errorf("observability-query speaks %v", ws[0].Protocols)
+	}
+}
+
+// TestSpanKeysNeedTheAgentKeyPermission: the span key route checks the core's
+// agent:token_manage.
+func TestSpanKeysNeedTheAgentKeyPermission(t *testing.T) {
+	if permAgentTokenManage != string(rbac.AgentTokenManage) {
+		t.Errorf("the span key route checks %q, want %q", permAgentTokenManage, rbac.AgentTokenManage)
+	}
+}
+
+// TestSpanKeyAuditAction: the contract names the action the span key route
+// records, as the host names it.
+func TestSpanKeyAuditAction(t *testing.T) {
+	if got := Name + ":" + auditSpanKeyCreate; got != spankeyv1.AuditAction {
+		t.Errorf("the route records %q, the contract names %q", got, spankeyv1.AuditAction)
 	}
 }
 

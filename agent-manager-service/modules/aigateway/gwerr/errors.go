@@ -31,6 +31,10 @@ const (
 	ErrCodeEnvironmentNotFound     = "ENVIRONMENT_NOT_FOUND"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeMCPProxyIssuerNotApplied: an issuer change was saved but the gateway has not applied it yet.
+	ErrCodeMCPProxyIssuerNotApplied = "MCP_PROXY_ISSUER_NOT_APPLIED"
+	// ErrCodeMCPProxyIssuerSaved: an issuer change was saved and applied, but the response could not be built.
+	ErrCodeMCPProxyIssuerSaved = "MCP_PROXY_ISSUER_SAVED"
 	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
 	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
 	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
@@ -73,12 +77,21 @@ var (
 	ErrAgentCardSourceNotExternal    = errors.New("a card source can be set only for external agents")
 	ErrEnvironmentNotProxied         = errors.New("the environment does not route this agent through its gateway")
 	ErrA2AProxyAgentNotExternal      = errors.New("only external agents can be routed through the gateway")
-	ErrA2AProxyNeedsCardSource       = errors.New("register the agent's card URL for this environment before routing it through the gateway")
-	ErrA2ACardURLNotProxyable        = errors.New("the card URL cannot be routed through the gateway")
-	ErrInvalidUpstreamAuth           = errors.New("invalid upstream auth")
+	// ErrA2AProxyExists refuses creating a proxy for an agent that already has one. Maps to 409.
+	ErrA2AProxyExists          = errors.New("the agent already has an A2A proxy")
+	ErrA2AProxyNeedsCardSource = errors.New("register the agent's card URL for this environment before routing it through the gateway")
+	ErrA2ACardURLNotProxyable  = errors.New("the card URL cannot be routed through the gateway")
+	ErrInvalidUpstreamAuth     = errors.New("invalid upstream auth")
 	// ErrA2AProxyUpstreamAuthNeedsHTTPS keeps a stored upstream credential off an origin that would receive it in cleartext. Maps to 400.
 	ErrA2AProxyUpstreamAuthNeedsHTTPS = errors.New("the card URL must use https before an upstream credential can be stored, as the gateway would otherwise send it in cleartext")
 	ErrScopeNotFound                  = errors.New("scope not found")
+	ErrMCPProxyIssuerNotFound         = errors.New("MCP proxy issuer not found")
+	// ErrMCPProxyIssuerNotApplied wraps the failure to re-emit the proxy after an issuer change that committed. The
+	// change is stored; redeploying the proxy applies it. Maps to 500 with its own code.
+	ErrMCPProxyIssuerNotApplied = errors.New("the MCP proxy issuer change was saved but the gateway has not applied it yet")
+	// ErrMCPProxyIssuerSaved wraps the failure to build the response of an issuer write that committed and was applied.
+	// The change is stored; reading the issuer returns it. Maps to 500 with its own code.
+	ErrMCPProxyIssuerSaved = errors.New("the MCP proxy issuer change was saved, but its response could not be built")
 	// ErrAPIKeyNotFound means the owner has no API key of that name. Maps to 404.
 	ErrAPIKeyNotFound = errors.New("API key not found")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.

@@ -29,6 +29,11 @@ RUN apk add --no-cache 'ca-certificates>=20261020' 'ca-certificates-bundle>=2026
 
 COPY --from=builder /out/amp-observability /usr/local/bin/amp-observability
 
+# observability-query's signing folder and its database's folder, for the
+# user Compose runs it as: a new volume mounted on either starts with this
+# owner and mode, so no other container mounts it to set them.
+RUN mkdir -p /amp/signing /amp/data && chown 1000:1000 /amp/signing /amp/data && chmod 0700 /amp/signing /amp/data
+
 # init runs as root, since it gives each folder to its reader's user; migrate
 # and serve run as the user that owns their files.
 USER 65532:65532

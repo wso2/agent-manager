@@ -20,16 +20,32 @@
 // the page components: they are reached only through the dynamic import() in
 // each `load`, which keeps them in the package's own chunk.
 import type { ComponentType } from "react";
-import { Store } from "@wso2/oxygen-ui-icons-react";
+import { Send, Store } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import { useRouteAgent } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_PAGE_TABS,
+  type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
 
 const orgNav = absoluteRouteMap.children.org.children;
+const agentEnv = orgNav.projects.children.agents.children.environment.children;
+
+/**
+ * The Publish tab shows for external agents (the only ones the AI Gateway serves over A2A, and
+ * so the only ones the server publishes) to users who can read publications. Reads the agent in
+ * the URL; the query is shared with the layout's own, so it adds no request.
+ */
+export function useAgentPublishActivation(): PluginActivationState {
+  const canRead = useFeatureAccess("api_portal_publications_read");
+  const { data: agent, isLoading } = useRouteAgent();
+  if (!canRead) return false;
+  if (isLoading) return undefined;
+  return agent?.provisioning?.type === "external";
+}
 export const apiPortalsPlugin: PluginManifest = {
   id: "api-portals",
   name: "AI Hubs",
@@ -79,6 +95,38 @@ export const apiPortalsPlugin: PluginManifest = {
         import("./MCPProxyPublishingPanel").then((m) => ({
           default: m.MCPProxyPublishingPanel as unknown as ComponentType,
         })),
+    },
+    {
+      // An agent's Publish tab: every AI Hub, the agent's status there and its publish
+      // actions. Reachable for any agent (it says why one can't be published); only the
+      // tab itself is gated.
+      type: "route",
+      id: "agent-publish-page",
+      level: "agent",
+      path: agentEnv.publish.path,
+      load: () => import("./AgentPublishPage").then((m) => ({ default: m.AgentPublishPage })),
+    },
+    {
+      // The agent's listing on one AI Hub, under its Publish tab.
+      type: "route",
+      id: "agent-listing-page",
+      level: "agent",
+      path: agentEnv.publish.children.portal.path,
+      load: () =>
+        import("./AgentListingPage/AgentListingPage").then((m) => ({
+          default: m.AgentListingPage,
+        })),
+    },
+    {
+      type: "agent-tab",
+      id: "agent-publish-tab",
+      // After Credentials (security, 10), as Publish closes an MCP proxy's tabs.
+      group: "security",
+      order: 20,
+      label: "Publish",
+      icon: Send,
+      route: agentEnv.publish,
+      useActivation: useAgentPublishActivation,
     },
   ],
 };
