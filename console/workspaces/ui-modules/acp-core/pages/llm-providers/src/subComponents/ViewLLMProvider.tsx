@@ -37,6 +37,7 @@ import {
   CreatedMetadata,
   LockedPageTab,
   PageLayout,
+  truncateName,
   usePageTabs,
 } from "@agent-management-platform/views";
 import {
@@ -157,7 +158,7 @@ export const ViewLLMProvider: React.FC = () => {
 
   return (
     <PageLayout
-      title={providerName}
+      title={truncateName(providerName)}
       description={description}
       backHref={generatePath(
         absoluteRouteMap.children.org.children.llmProviders.path,

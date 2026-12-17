@@ -16,9 +16,10 @@
  * under the License.
  */
 
-import { ListingTable, Typography } from "@wso2/oxygen-ui";
+import { ListingTable, Tooltip, Typography } from "@wso2/oxygen-ui";
 import type { ModelEndpointTransformer } from "@agent-management-platform/types";
-import { CodeCell, SectionCard } from "@agent-management-platform/shared-component";
+import { SectionCard } from "@agent-management-platform/shared-component";
+import { truncateName } from "@agent-management-platform/views";
 
 export interface TransformersCardProps {
   transformers: ModelEndpointTransformer[] | undefined;
@@ -56,7 +57,12 @@ export function TransformersCard({ transformers = [] }: TransformersCardProps) {
                   <ListingTable.Row key={`${t.provider ?? t.template ?? "*"}:${t.type}`}>
                     <ListingTable.Cell>{target}</ListingTable.Cell>
                     <ListingTable.Cell>
-                      <CodeCell value={t.type} />
+                      {/* Up to 40 characters, the rest on hover. */}
+                      <Tooltip title={t.type} placement="top">
+                        <Typography variant="body2" component="code" sx={{ whiteSpace: "nowrap" }}>
+                          {truncateName(t.type)}
+                        </Typography>
+                      </Tooltip>
                     </ListingTable.Cell>
                     <ListingTable.Cell>{t.version ?? "—"}</ListingTable.Cell>
                   </ListingTable.Row>

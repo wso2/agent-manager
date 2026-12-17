@@ -48,6 +48,7 @@ import {
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,
   ResourceTable,
+  truncateName,
 } from "@agent-management-platform/views";
 import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -197,7 +198,7 @@ export function LLMProviderTable({ createAction }: LLMProviderTableProps) {
                   {/* Name */}
                   <ResourceTable.Cell>
                     <Stack direction="row" alignItems="center" spacing={1}>
-                      <ResourceTable.Name name={displayName} />
+                      <ResourceTable.Name name={truncateName(displayName)} />
                       <ManagedBadge managed={provider.managed} />
                       {modelsOnly.has(provider.id) && (
                         <Chip label="Models only" size="small" variant="outlined" color="info" />
