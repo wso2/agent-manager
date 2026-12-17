@@ -60,6 +60,8 @@ func (s *spanKeyStub) Cancel(_ context.Context, orgID, gatewayID, keyID string) 
 	return s.err
 }
 
+func (s *spanKeyStub) CancelDeleted(context.Context) error { return s.err }
+
 // spanKeyRequest targets gateway gw-1, and key keyID when set, in org ou-org.
 func spanKeyRequest(method, keyID string) *http.Request {
 	req := httptest.NewRequest(method, "/gateways/gw-1/span-keys", nil)
@@ -71,7 +73,10 @@ func spanKeyRequest(method, keyID string) *http.Request {
 }
 
 func TestGatewaySpanKeyRoutesAnswerWithTheServiceResult(t *testing.T) {
-	stub := &spanKeyStub{madeKeys: []gwspankey.Key{{ID: "key-1", OrgID: "ou-org", GatewayID: "gw-1", CreatedAt: time.Unix(0, 0).UTC()}}}
+	stub := &spanKeyStub{madeKeys: []gwspankey.Key{
+		{ID: "key-1", OrgID: "ou-org", GatewayID: "gw-1", CreatedAt: time.Unix(0, 0).UTC()},
+		{ID: "key-2", OrgID: "ou-org", GatewayID: "gw-1", CreatedAt: time.Unix(1, 0).UTC(), Sent: true},
+	}}
 	c := NewGatewaySpanKeyController(stub)
 
 	rec := httptest.NewRecorder()
@@ -83,8 +88,18 @@ func TestGatewaySpanKeyRoutesAnswerWithTheServiceResult(t *testing.T) {
 	rec = httptest.NewRecorder()
 	c.ListGatewaySpanKeys(rec, spanKeyRequest(http.MethodGet, ""))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `"id":"key-1"`)
 	assert.NotContains(t, rec.Body.String(), `"key"`, "a listed key shows no key")
+	var list struct {
+		List []struct {
+			ID                 string `json:"id"`
+			SentOverConnection bool   `json:"sentOverConnection"`
+		} `json:"list"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	require.Len(t, list.List, 2)
+	assert.Equal(t, "key-1", list.List[0].ID)
+	assert.False(t, list.List[0].SentOverConnection, "a key a user made is marked sent")
+	assert.True(t, list.List[1].SentOverConnection, "a sent key is not marked")
 
 	rec = httptest.NewRecorder()
 	c.CancelGatewaySpanKey(rec, spanKeyRequest(http.MethodDelete, "key-1"))

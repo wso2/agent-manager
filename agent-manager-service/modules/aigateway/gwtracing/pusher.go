@@ -21,7 +21,6 @@ package gwtracing
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -32,7 +31,8 @@ import (
 )
 
 // EventType is the event a controller is sent: send spans to Endpoint, with
-// Token as a bearer token. No endpoint means tracing off.
+// Token as a bearer token. No endpoint means Agent Manager names no collector,
+// and the gateway uses its own tracing settings.
 const EventType = "tracing.updated"
 
 // retryInterval is how soon a target that couldn't be made is tried again.
@@ -51,7 +51,7 @@ type Payload struct {
 // keys it replaces.
 type Targets interface {
 	ConnectionTarget(ctx context.Context, orgID, gatewayID string) (gwspankey.Target, error)
-	Delivered(ctx context.Context, orgID, gatewayID, keyID string) error
+	Delivered(ctx context.Context, orgID, gatewayID string, replaces []string) error
 	Undelivered(ctx context.Context, orgID, gatewayID, keyID string) error
 }
 
@@ -138,7 +138,7 @@ func (p *Pusher) run(ctx context.Context, conn *websocket.Connection, st *pushes
 		case err != nil:
 			if !failing {
 				p.log.Warn("Failed to send the gateway where to send its spans, trying again every few seconds",
-					"gatewayID", conn.GatewayID, "error", err)
+					"orgID", st.orgID, "gatewayID", conn.GatewayID, "error", err)
 			}
 			failing = true
 			retry = time.After(p.retry)
@@ -148,29 +148,26 @@ func (p *Pusher) run(ctx context.Context, conn *websocket.Connection, st *pushes
 	}
 }
 
-// push sends conn its target once. A target is a new key: one that doesn't
-// reach the gateway is cancelled, and one that does cancels the keys sent
-// before it. The key is never logged.
+// push sends conn its target once. A target with an address is a new key:
+// one that doesn't reach the gateway is cancelled, and one that does cancels
+// the sent keys it replaces. The key is never logged.
 func (p *Pusher) push(ctx context.Context, conn *websocket.Connection, orgID string) error {
 	target, err := p.targets.ConnectionTarget(ctx, orgID, conn.GatewayID)
-	if errors.Is(err, gwspankey.ErrNoGatewayEndpoint) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-	defer cancel()
 	evt := eventhub.NewGatewayEvent(EventType, "UPDATE", conn.GatewayID, Payload{Endpoint: target.Endpoint, Token: target.Key})
 	err = evt.Err()
 	if err == nil {
 		err = conn.Send([]byte(evt.EventData))
 	}
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
 	if err != nil {
 		if target.KeyID != "" {
 			if cerr := p.targets.Undelivered(cleanup, orgID, conn.GatewayID, target.KeyID); cerr != nil {
-				p.log.Error("Failed to cancel a gateway key that didn't reach its gateway", "gatewayID", conn.GatewayID,
-					"keyID", target.KeyID, "error", cerr)
+				p.log.Error("Failed to cancel a gateway key that didn't reach its gateway", "orgID", orgID,
+					"gatewayID", conn.GatewayID, "keyID", target.KeyID, "error", cerr)
 			}
 		}
 		if conn.IsClosed() {
@@ -179,13 +176,14 @@ func (p *Pusher) push(ctx context.Context, conn *websocket.Connection, orgID str
 		return err
 	}
 	if target.KeyID == "" {
-		p.log.Info("Told the gateway that tracing is off", "gatewayID", conn.GatewayID)
+		p.log.Info("Told the gateway that Agent Manager names no collector for it, so it uses its own tracing settings",
+			"orgID", orgID, "gatewayID", conn.GatewayID)
 		return nil
 	}
-	p.log.Info("Sent the gateway where to send its spans, with a new gateway key", "gatewayID", conn.GatewayID,
-		"keyID", target.KeyID, "endpoint", target.Endpoint)
-	if err := p.targets.Delivered(cleanup, orgID, conn.GatewayID, target.KeyID); err != nil {
-		p.log.Error("Failed to cancel the gateway keys sent before", "gatewayID", conn.GatewayID, "error", err)
+	p.log.Info("Sent the gateway where to send its spans, with a new gateway key", "orgID", orgID,
+		"gatewayID", conn.GatewayID, "keyID", target.KeyID, "endpoint", target.Endpoint)
+	if err := p.targets.Delivered(cleanup, orgID, conn.GatewayID, target.Replaces); err != nil {
+		p.log.Error("Failed to cancel the gateway keys sent before", "orgID", orgID, "gatewayID", conn.GatewayID, "error", err)
 	}
 	return nil
 }

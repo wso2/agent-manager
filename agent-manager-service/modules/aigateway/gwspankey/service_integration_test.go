@@ -720,7 +720,7 @@ func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsCancelled(t *testing.T) {
 func sentKeys(t *testing.T, org, gateway string) []string {
 	t.Helper()
 	var ids []string
-	require.NoError(t, db.GetDB().Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent_seq > 0", org, gateway).
+	require.NoError(t, db.GetDB().Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent = ?", org, gateway, true).
 		Pluck("id", &ids).Error)
 	return ids
 }
@@ -732,6 +732,8 @@ func TestTheConnectionIsSentTheAddressAndANewKeyListedAsSent(t *testing.T) {
 	issuer := newFakeIssuer()
 	issuer.endpoint = "http://otel-collector:4319"
 	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	own, err := svc.Make(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
 
 	target, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
@@ -740,28 +742,59 @@ func TestTheConnectionIsSentTheAddressAndANewKeyListedAsSent(t *testing.T) {
 	require.True(t, ok, "the key doesn't verify")
 	assert.Equal(t, org, claims["org_id"])
 	assert.Equal(t, gw.UUID.String(), claims["sub"])
-	assert.Equal(t, []string{target.KeyID}, listed(t, svc, org, gw.UUID.String()))
-	assert.Equal(t, []string{target.KeyID}, sentKeys(t, org, gw.UUID.String()))
+	assert.Empty(t, target.Replaces, "a key a user made is replaced")
+	keys, err := svc.List(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	sent := map[string]bool{}
+	for _, k := range keys {
+		sent[k.ID] = k.Sent
+	}
+	assert.Equal(t, map[string]bool{own.ID: false, target.KeyID: true}, sent, "the list marks only the sent key")
 
 	_, err = svc.ConnectionTarget(ctx, dbtest.Org(t, db.GetDB()), gw.UUID.String())
 	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound, "another organization's gateway")
-	assert.Equal(t, 1, issuer.asked())
+	assert.Equal(t, 2, issuer.asked())
 }
 
-func TestWithNoAddressForGatewaysTheConnectionGetsNoKey(t *testing.T) {
+// A key made with the routes or for the registered gateway's file is never
+// replaced by a sent key.
+func TestASentKeyReplacesOnlySentKeys(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: filepath.Join(t.TempDir(), "span-key")}, org, issuer)
+	_, err := svc.Make(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	require.NoError(t, svc.EnsureBundled(ctx))
+	require.Len(t, listed(t, svc, org, gw.UUID.String()), 2)
+
+	first, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Empty(t, first.Replaces)
+	second, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, []string{first.KeyID}, second.Replaces)
+}
+
+// With no address for gateways the connection gets the empty target, which
+// has the gateway use its own settings, and no key is made.
+func TestWithNoAddressForGatewaysTheConnectionGetsTheEmptyTarget(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	issuer := newFakeIssuer()
 	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
 
-	_, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
-	assert.ErrorIs(t, err, ErrNoGatewayEndpoint)
+	target, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, Target{}, target)
 	assert.Zero(t, issuer.asked())
 	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
 }
 
-func TestWithObservabilityOffTheConnectionIsToldTracingOffAndNoKeyIsAsked(t *testing.T) {
+func TestWithObservabilityOffTheConnectionGetsTheEmptyTarget(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
@@ -771,11 +804,11 @@ func TestWithObservabilityOffTheConnectionIsToldTracingOffAndNoKeyIsAsked(t *tes
 	require.NoError(t, err)
 	assert.Equal(t, Target{}, target)
 	assert.Empty(t, listed(t, off, org, gw.UUID.String()))
-	require.NoError(t, off.Delivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
+	require.NoError(t, off.Delivered(ctx, org, gw.UUID.String(), []string{"not-a-key-id"}))
 	require.NoError(t, off.Undelivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
 }
 
-func TestADeliveredKeyCancelsOnlyTheGatewaysOtherSentKeys(t *testing.T) {
+func TestADeliveredKeyCancelsOnlyTheSentKeysItReplaces(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
@@ -793,7 +826,7 @@ func TestADeliveredKeyCancelsOnlyTheGatewaysOtherSentKeys(t *testing.T) {
 	another, err := svc.ConnectionTarget(ctx, org, other.UUID.String())
 	require.NoError(t, err)
 
-	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.KeyID))
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.Replaces))
 	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: first.KeyID}}, issuer.cancelsOf(org))
 	assert.ElementsMatch(t, []string{own.ID, second.KeyID}, listed(t, svc, org, gw.UUID.String()))
 	_, ok := issuer.verifies(first.Key)
@@ -802,12 +835,13 @@ func TestADeliveredKeyCancelsOnlyTheGatewaysOtherSentKeys(t *testing.T) {
 		_, ok := issuer.verifies(key)
 		assert.True(t, ok, name)
 	}
-	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.KeyID))
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.Replaces))
 	assert.Len(t, issuer.cancelsOf(org), 1, "delivered twice cancels nothing more")
 }
 
 // A Delivered that comes late, for a key made before the one the gateway
-// already got, cancels nothing newer.
+// already got, cancels nothing newer: a key made later is never among the
+// keys an older one replaces.
 func TestALateDeliveredForAnOlderKeyLeavesTheNewerOne(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
@@ -815,20 +849,25 @@ func TestALateDeliveredForAnOlderKeyLeavesTheNewerOne(t *testing.T) {
 	issuer := newFakeIssuer()
 	issuer.endpoint = "http://otel-collector:4319"
 	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	gone, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
 	stale, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 	live, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 
-	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), live.KeyID))
-	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), stale.KeyID))
-	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: stale.KeyID}}, issuer.cancelsOf(org))
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), live.Replaces))
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), stale.Replaces))
+	assert.ElementsMatch(t, []spankeyv1.GatewayKeyCancel{
+		{OrgID: org, GatewayID: gw.UUID.String(), KeyID: gone.KeyID},
+		{OrgID: org, GatewayID: gw.UUID.String(), KeyID: stale.KeyID},
+	}, issuer.cancelsOf(org))
 	assert.Equal(t, []string{live.KeyID}, listed(t, svc, org, gw.UUID.String()))
 	_, ok := issuer.verifies(live.Key)
 	assert.True(t, ok, "a late Delivered for an older key cancelled the live one")
 
-	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
-	assert.Len(t, issuer.cancelsOf(org), 1, "a Delivered for a key not listed cancels nothing")
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), []string{"not-a-key-id", live.KeyID + "x"}))
+	assert.Len(t, issuer.cancelsOf(org), 2, "a Delivered naming no listed key cancels nothing")
 }
 
 func TestAnUndeliveredKeyIsCancelled(t *testing.T) {
@@ -886,7 +925,7 @@ func TestCancellingASentKeyTellsTheGatewaysConnection(t *testing.T) {
 	require.NoError(t, svc.Cancel(ctx, org, id, made.ID))
 	sent, err := svc.ConnectionTarget(ctx, org, id)
 	require.NoError(t, err)
-	require.NoError(t, svc.Delivered(ctx, org, id, sent.KeyID))
+	require.NoError(t, svc.Delivered(ctx, org, id, sent.Replaces))
 	lost, err := svc.ConnectionTarget(ctx, org, id)
 	require.NoError(t, err)
 	require.NoError(t, svc.Undelivered(ctx, org, id, lost.KeyID))

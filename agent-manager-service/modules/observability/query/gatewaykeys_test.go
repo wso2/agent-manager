@@ -177,6 +177,48 @@ func TestCancelledGatewayKeysLeaveTheKeysURL(t *testing.T) {
 	}
 }
 
+// TestAGatewayKeySignedTwiceKeepsTheFirst: a key.sign delivered again for an
+// ID already signed is refused and leaves the first public half, so the key
+// amp-api kept still verifies.
+func TestAGatewayKeySignedTwiceKeepsTheFirst(t *testing.T) {
+	s, _ := newSigner(t)
+	k := testGatewayKey()
+	first := signGateway(t, s, k)
+	file := filepath.Join(s.gatewayDir, k.ID+".json")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, err := s.SignGatewayKey(k); err == nil || key != "" {
+		t.Errorf("signing %s again = %q, %v, want an error and no key", k.ID, key, err)
+	}
+	if after, err := os.ReadFile(file); err != nil || string(after) != string(before) {
+		t.Errorf("the public half changed: %v", err)
+	}
+	_, body := keysURL(t, s)
+	if _, err := verifyGatewayKey(first, publicKeys(t, body)); err != nil {
+		t.Errorf("the first key after a second sign: %v", err)
+	}
+}
+
+// TestACancelWhoseKeyFileCannotBeReadFails: a cancel by key ID whose file
+// can't be read returns an error, so it is tried again, and removes nothing.
+func TestACancelWhoseKeyFileCannotBeReadFails(t *testing.T) {
+	s, _ := newSigner(t)
+	signGateway(t, s, testGatewayKey())
+	id := uuid.NewString()
+	unreadable := filepath.Join(s.gatewayDir, id+".json")
+	if err := os.Mkdir(unreadable, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CancelGatewayKeys("org-id", "gw-1", id); err == nil || n != 0 {
+		t.Errorf("cancel = %d, %v, want an error and nothing removed", n, err)
+	}
+	if _, err := os.Stat(unreadable); err != nil {
+		t.Errorf("the unreadable file was removed: %v", err)
+	}
+}
+
 // TestGatewayKeysOutliveARestart: a gateway key signed before a restart
 // still verifies after it.
 func TestGatewayKeysOutliveARestart(t *testing.T) {
@@ -199,7 +241,7 @@ func TestGatewayKeyIDMustBeAUUID(t *testing.T) {
 	s, path := newSigner(t)
 	for _, k := range []GatewayKey{
 		{ID: "../../signing-key", OrgID: "org-id", GatewayID: "gw-1"},
-		{ID: strings.ToUpper(uuid.NewString()), OrgID: "org-id", GatewayID: "gw-1"},
+		{ID: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", OrgID: "org-id", GatewayID: "gw-1"},
 		{ID: uuid.NewString(), GatewayID: "gw-1"},
 		{ID: uuid.NewString(), OrgID: "org-id"},
 	} {

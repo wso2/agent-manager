@@ -17388,6 +17388,7 @@ components:
       required:
         - id
         - createdAt
+        - sentOverConnection
       properties:
         id:
           type: string
@@ -17398,6 +17399,9 @@ components:
           format: date-time
           description: When the key was made
           example: "2026-12-09T10:30:00Z"
+        sentOverConnection:
+          type: boolean
+          description: True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
     GatewaySpanKeyListResponse:
       type: object
       required:

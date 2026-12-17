@@ -87,8 +87,8 @@ func tracingEvents(got []wsMessage) []string {
 }
 
 // With the observability module off, a controller that lists the tracing
-// event is told tracing is off when it connects; one that doesn't is sent
-// no tracing event at all.
+// event is sent no address when it connects, so it uses its own tracing
+// settings; one that doesn't is sent no tracing event at all.
 func TestTheWebSocketSendsTheTracingEventOnlyToAControllerThatAcceptsIt(t *testing.T) {
 	a := newINTAPI(t)
 	srv := httptest.NewServer(a.internal)
@@ -99,7 +99,7 @@ func TestTheWebSocketSendsTheTracingEventOnlyToAControllerThatAcceptsIt(t *testi
 	got := connectGateway(t, srv, a.token, "some.other.event, "+gwtracing.EventType, 2*time.Second)
 	require.NotEmpty(t, got)
 	assert.Equal(t, "connection.ack", got[0].Type)
-	assert.Equal(t, []string{`{"endpoint":""}`}, tracingEvents(got), "tracing off, with no key")
+	assert.Equal(t, []string{`{"endpoint":""}`}, tracingEvents(got), "no address and no key")
 
 	got = connectGateway(t, srv, releasedToken, "", time.Second)
 	require.NotEmpty(t, got)

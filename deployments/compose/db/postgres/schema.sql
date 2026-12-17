@@ -1024,7 +1024,7 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     org_id UUID NOT NULL,
     gateway_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
-    sent_seq BIGINT NOT NULL,
+    sent BOOLEAN NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
@@ -1346,7 +1346,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '9ee022d1fa36f82462c1ce9d63609fc6cf6e6c211b699b3254bc6c36b42e6362', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '4ecf6bcdfe8bc643578d8cf52591f6e082a6d2f4b74e59d7c1d4d8a350b846e4', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd8afa4cc04753d0bd8d7c674cc0955c550a1aba7c78054aae72c3f2b197f54c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);
 

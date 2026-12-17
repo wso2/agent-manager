@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -38,7 +39,7 @@ var (
 var controlSettings = []modkit.Setting{
 	{Key: "otlp-endpoint", Default: defaultOTLPEndpoint, Description: "The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment."},
 	{Key: "query-url", Default: defaultQueryURL, Description: "observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host."},
-	{Key: "gateway-otlp-endpoint", Description: "The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings."},
+	{Key: "gateway-otlp-endpoint", Description: "The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out, and each gateway controller that accepts it is sent no address and uses its own tracing settings."},
 }
 
 // baseURL is the URL setting key holds, or def when it is unset, with no
@@ -78,18 +79,22 @@ func envName(key string) string {
 }
 
 // gatewayEndpoint is the gateway-otlp-endpoint setting, "" when unset: an
-// http(s) URL with a host and port and nothing else. An error names the
-// setting, never the URL.
+// http(s) URL with a host and a port from 1 to 65535, and nothing else. An
+// error names the setting, never the URL.
 func gatewayEndpoint(config func(string) string) (string, error) {
 	const key = "gateway-otlp-endpoint"
 	raw := config(key)
 	if raw == "" {
 		return "", nil
 	}
+	refused := fmt.Errorf("observability: %s must be http(s)://<host>:<port>, with no path, login, query or fragment", envName(key))
 	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Port() == "" ||
 		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", fmt.Errorf("observability: %s must be http(s)://<host>:<port>, with no path, login, query or fragment", envName(key))
+		return "", refused
+	}
+	if port, err := strconv.Atoi(u.Port()); err != nil || port < 1 || port > 65535 {
+		return "", refused
 	}
 	return u.String(), nil
 }

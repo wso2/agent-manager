@@ -38,15 +38,16 @@ import (
 )
 
 // fakeTargets makes targets as gwspankey does, with a random stand-in key
-// per target, and records which keys were delivered or not.
+// per target that replaces every key made before it, and records the keys
+// each delivered target replaced and the keys not delivered. With no endpoint
+// it makes the empty target.
 type fakeTargets struct {
 	mu          sync.Mutex
 	endpoint    string
-	off         bool
 	errs        []error
 	made        []gwspankey.Target
 	asked       []string
-	delivered   []string
+	delivered   [][]string
 	undelivered []string
 }
 
@@ -59,23 +60,23 @@ func (f *fakeTargets) ConnectionTarget(_ context.Context, orgID, gatewayID strin
 		f.errs = f.errs[1:]
 		return gwspankey.Target{}, err
 	}
-	if f.off {
-		return gwspankey.Target{}, nil
-	}
 	if f.endpoint == "" {
-		return gwspankey.Target{}, gwspankey.ErrNoGatewayEndpoint
+		return gwspankey.Target{}, nil
 	}
 	raw := make([]byte, 24)
 	_, _ = rand.Read(raw)
-	t := gwspankey.Target{Endpoint: f.endpoint, Key: "test-" + hex.EncodeToString(raw), KeyID: uuid.NewString()}
+	t := gwspankey.Target{Endpoint: f.endpoint, Key: "test-" + hex.EncodeToString(raw), KeyID: uuid.NewString(), Replaces: []string{}}
+	for _, m := range f.made {
+		t.Replaces = append(t.Replaces, m.KeyID)
+	}
 	f.made = append(f.made, t)
 	return t, nil
 }
 
-func (f *fakeTargets) Delivered(_ context.Context, _, _, keyID string) error {
+func (f *fakeTargets) Delivered(_ context.Context, _, _ string, replaces []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.delivered = append(f.delivered, keyID)
+	f.delivered = append(f.delivered, replaces)
 	return nil
 }
 
@@ -97,7 +98,7 @@ func (f *fakeTargets) snapshot() fakeTargets {
 	defer f.mu.Unlock()
 	return fakeTargets{
 		made: append([]gwspankey.Target(nil), f.made...), asked: append([]string(nil), f.asked...),
-		delivered: append([]string(nil), f.delivered...), undelivered: append([]string(nil), f.undelivered...),
+		delivered: append([][]string(nil), f.delivered...), undelivered: append([]string(nil), f.undelivered...),
 	}
 }
 
@@ -209,7 +210,7 @@ func TestConnectAndEachChangeSendTheAddressAndANewKey(t *testing.T) {
 		{Endpoint: "http://otel-collector:4319", Token: got.made[1].Key},
 	}, tr.events(t))
 	assert.Eventually(t, func() bool { return len(targets.snapshot().delivered) == 2 }, time.Second, 5*time.Millisecond)
-	assert.Equal(t, []string{got.made[0].KeyID, got.made[1].KeyID}, targets.snapshot().delivered,
+	assert.Equal(t, [][]string{{}, {got.made[0].KeyID}}, targets.snapshot().delivered,
 		"each delivered key cancels the ones sent before it")
 	assert.Equal(t, []string{"org-1/gw-1", "org-1/gw-1"}, got.asked, "the organization is the connection's")
 	noKeyIn(t, logs, targets)
@@ -231,11 +232,12 @@ func TestAnAddressChangeReachesTheController(t *testing.T) {
 	noKeyIn(t, logs, targets)
 }
 
-// With observability off the controller is told tracing is off: no address,
-// no key, and nothing to cancel.
-func TestObservabilityOffSaysTracingOff(t *testing.T) {
-	targets := &fakeTargets{off: true}
-	p, _ := newPusher(targets)
+// When Agent Manager names no collector for the gateway, with the
+// observability module off or no address for gateways, the controller is
+// sent no address and no key, and uses its own tracing settings.
+func TestNoAddressIsSentWhenAgentManagerNamesNoCollector(t *testing.T) {
+	targets := &fakeTargets{}
+	p, logs := newPusher(targets)
 	tr := &transport{}
 	conn := connect(p, "gw-1", tr)
 	t.Cleanup(func() { p.Disconnected(conn) })
@@ -245,25 +247,12 @@ func TestObservabilityOffSaysTracingOff(t *testing.T) {
 	raw := string(tr.sent[0])
 	tr.mu.Unlock()
 	assert.Equal(t, []Payload{{}}, tr.events(t))
-	assert.Contains(t, raw, `"payload":{"endpoint":""}`, "tracing off carries an empty address and no key")
+	assert.Contains(t, raw, `"payload":{"endpoint":""}`, "no address and no key")
 	got := targets.snapshot()
 	assert.Empty(t, got.made)
 	assert.Empty(t, got.delivered)
-}
-
-// With no address for gateways nothing is sent: the gateway keeps its own
-// settings.
-func TestNoAddressSendsNothing(t *testing.T) {
-	targets := &fakeTargets{}
-	p, _ := newPusher(targets)
-	tr := &transport{}
-	conn := connect(p, "gw-1", tr)
-	t.Cleanup(func() { p.Disconnected(conn) })
-
-	require.Eventually(t, func() bool { return len(targets.snapshot().asked) == 1 }, time.Second, 5*time.Millisecond)
-	time.Sleep(50 * time.Millisecond)
-	assert.Zero(t, tr.count())
-	assert.Len(t, targets.snapshot().asked, 1, "no address is not tried again")
+	assert.Contains(t, logs.String(), "Agent Manager names no collector for it")
+	assert.Contains(t, logs.String(), "orgID=org-1")
 }
 
 // A change of one gateway reaches only that gateway's connection, and a

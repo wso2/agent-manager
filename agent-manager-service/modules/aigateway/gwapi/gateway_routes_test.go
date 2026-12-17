@@ -167,14 +167,18 @@ func newGatewayFixture(t *testing.T) *gatewayFixture {
 	}
 	ctrl := gwctl.NewGatewayController(gwsvc.NewPlatformGatewayService(repo), ocClient, nil)
 	f.mux = http.NewServeMux()
-	f.spanKeys = &fakeSpanKeys{}
+	f.spanKeys = &fakeSpanKeys{f: f}
 	RegisterGatewayRoutes(coreRouter{middleware.NewRouteRegistrar(f.mux, nil, f.audits)}, ctrl,
 		gwctl.NewGatewaySpanKeyController(f.spanKeys))
 	return f
 }
 
-// fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway.
-type fakeSpanKeys struct{}
+// fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway. It records the
+// fixture's mutations as each cancel of deleted gateways' keys finds them.
+type fakeSpanKeys struct {
+	f              *gatewayFixture
+	cancelsDeleted [][]string
+}
 
 func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made, error) {
 	if orgID != gatewayTestOU {
@@ -191,6 +195,11 @@ func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
 	if keyID != "key-1" {
 		return gwspankey.ErrKeyNotFound
 	}
+	return nil
+}
+
+func (k *fakeSpanKeys) CancelDeleted(context.Context) error {
+	k.cancelsDeleted = append(k.cancelsDeleted, append([]string(nil), k.f.mutations...))
 	return nil
 }
 
@@ -270,6 +279,11 @@ func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 
 	rec = f.call(http.MethodPost, path, "", gwperm.Read)
 	assert.Equal(t, http.StatusForbidden, rec.Code, "making a key needs token_manage")
+
+	rec = f.call(http.MethodDelete, "/"+f.selfHosted.UUID.String(), "", gwperm.Delete)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	assert.Equal(t, [][]string{{"delete"}}, f.spanKeys.cancelsDeleted,
+		"deleting a gateway queues its keys' cancel once, after it is deleted")
 }
 
 func TestGatewayRoutes_CreateReturnsNoToken(t *testing.T) {

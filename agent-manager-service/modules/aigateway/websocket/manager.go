@@ -182,7 +182,9 @@ const TokenRevokedEvent = "gateway_token.revoked"
 
 // TracingChangedEvent is published on a gateway's event stream when a key
 // sent to it is cancelled. It is not for the controller: the replica holding
-// the gateway's socket sends the gateway where its spans go, with a new key.
+// the gateway's socket sends the gateway its tracing target again, the
+// collector's address with a new key, or no address when Agent Manager names
+// none.
 const TracingChangedEvent = "gateway_tracing.changed"
 
 // UseTracing sets what is called for each TracingChangedEvent on this

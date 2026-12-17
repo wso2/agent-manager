@@ -205,7 +205,7 @@ func (s *Signer) KeySet() ([]byte, error) {
 		}
 		j.Kid, j.Use, j.Alg = s.kid, "sig", "ES256"
 		set.Keys = append(set.Keys, j)
-		gateways, err := s.gatewayKeys()
+		gateways, err := s.gatewayKeys(true)
 		if err != nil {
 			return nil, err
 		}

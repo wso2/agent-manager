@@ -73,8 +73,8 @@ func isCanonicalUUID(id string) bool {
 }
 
 // SignGatewayKey makes a key pair for one gateway key, signs the key with it,
-// saves its public half and drops the private half. Signing the same ID again
-// replaces the public half.
+// saves its public half and drops the private half. An ID signed before is
+// refused, so the first key signed for it is the one that verifies.
 func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
 	if !isCanonicalUUID(k.ID) || k.OrgID == "" || k.GatewayID == "" {
 		return "", errors.New("a gateway key needs its ID, organization and gateway")
@@ -107,7 +107,7 @@ func (s *Signer) SignGatewayKey(k GatewayKey) (string, error) {
 }
 
 // saveGatewayKey writes a public half to its file through a temporary file,
-// so the keys URL never reads half a file.
+// so the keys URL never reads half a file, and refuses a file already there.
 func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 	if err := os.MkdirAll(s.gatewayDir, 0o700); err != nil {
 		return err
@@ -131,12 +131,18 @@ func (s *Signer) saveGatewayKey(f gatewayKeyFile) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.gatewayDir, f.ID+".json"))
+	if err := os.Link(tmp.Name(), filepath.Join(s.gatewayDir, f.ID+".json")); errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("gateway key %s was signed before", f.ID)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
-// gatewayKeys reads the saved public halves; a file that can't be read as
-// one is skipped, so it never stops the keys URL serving the others.
-func (s *Signer) gatewayKeys() ([]gatewayKeyFile, error) {
+// gatewayKeys reads the saved public halves. A file that isn't one is
+// skipped; so is one that can't be read when skipUnreadable is set, as the
+// keys URL does, so it never stops serving the others.
+func (s *Signer) gatewayKeys(skipUnreadable bool) ([]gatewayKeyFile, error) {
 	entries, err := os.ReadDir(s.gatewayDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -150,44 +156,57 @@ func (s *Signer) gatewayKeys() ([]gatewayKeyFile, error) {
 		if !ok || !e.Type().IsRegular() {
 			continue
 		}
-		if f, ok := s.gatewayKey(id); ok {
+		f, ok, err := s.gatewayKey(id)
+		if err != nil && !skipUnreadable {
+			return nil, err
+		}
+		if ok {
 			out = append(out, f)
 		}
 	}
 	return out, nil
 }
 
-// gatewayKey reads the public half saved for id, if there is one that can be
-// read as one.
-func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool) {
+// gatewayKey reads the public half saved for id. It is not there when the
+// file is missing or isn't one; any other read error is returned.
+func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool, error) {
 	if !isCanonicalUUID(id) {
-		return gatewayKeyFile{}, false
+		return gatewayKeyFile{}, false, nil
 	}
 	b, err := os.ReadFile(filepath.Join(s.gatewayDir, id+".json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return gatewayKeyFile{}, false, nil
+	}
 	if err != nil {
-		return gatewayKeyFile{}, false
+		return gatewayKeyFile{}, false, err
 	}
 	var f gatewayKeyFile
-	if json.Unmarshal(b, &f) != nil || f.ID != id || f.Key.Kid != id {
-		return gatewayKeyFile{}, false
+	isKey := json.Unmarshal(b, &f) == nil && f.ID == id && f.Key.Kid == id
+	if !isKey {
+		return gatewayKeyFile{}, false, nil
 	}
-	return f, true
+	return f, true, nil
 }
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
-// keyID's when it is set, so they no longer verify; it returns how many.
+// keyID's when it is set, so they no longer verify; it returns how many. A
+// key file that can't be read is an error, so the cancel is tried again.
 func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) {
 	if orgID == "" || gatewayID == "" {
 		return 0, errors.New("a gateway key cancel needs the organization and gateway")
 	}
 	var keys []gatewayKeyFile
 	if keyID != "" {
-		if k, ok := s.gatewayKey(keyID); ok {
+		k, ok, err := s.gatewayKey(keyID)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
 			keys = append(keys, k)
 		}
 	} else {
 		var err error
-		if keys, err = s.gatewayKeys(); err != nil {
+		if keys, err = s.gatewayKeys(false); err != nil {
 			return 0, err
 		}
 	}

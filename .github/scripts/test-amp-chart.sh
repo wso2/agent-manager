@@ -74,8 +74,8 @@ check "modules: none" test "$(modules --set modules.ai-gateway.enabled=false)" =
 refuses "observability needs its URLs" modules.observability --set modules.observability.enabled=true
 obs="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml")"
 check "observability: the gateways' collector address" grep -q 'gateway-otlp-endpoint: http://otel-collector.observability:4319' <<<"$obs"
-none "observability: no gateways' collector address unless set" "$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml" \
-	--set modules.observability.gatewayOtlpUrl=)" gateway-otlp-endpoint
+unset_url="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml" --set modules.observability.gatewayOtlpUrl=)"
+none "observability: no gateways' collector address unless set" "$unset_url" gateway-otlp-endpoint
 
 # --- the bundled gateway left out ------------------------------------------
 off="$(helm template amp "$chart" --set gateway.enabled=false)"

@@ -38,6 +38,8 @@ type GatewaySpanKeyController interface {
 	MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request)
 	ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request)
 	CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request)
+	// CancelDeletedAfter runs h, then cancels the keys of the gateways that are gone.
+	CancelDeletedAfter(h http.HandlerFunc) http.HandlerFunc
 }
 
 // GatewaySpanKeyService is what the controller needs of the gateway key service.
@@ -45,6 +47,7 @@ type GatewaySpanKeyService interface {
 	Make(ctx context.Context, orgID, gatewayID string) (gwspankey.Made, error)
 	List(ctx context.Context, orgID, gatewayID string) ([]gwspankey.Key, error)
 	Cancel(ctx context.Context, orgID, gatewayID, keyID string) error
+	CancelDeleted(ctx context.Context) error
 }
 
 type gatewaySpanKeyController struct {
@@ -75,7 +78,7 @@ func (c *gatewaySpanKeyController) MakeGatewaySpanKey(w http.ResponseWriter, r *
 	})
 }
 
-// ListGatewaySpanKeys lists a gateway's keys, without the keys themselves.
+// ListGatewaySpanKeys lists a gateway's keys, without the keys themselves, marking those sent over its connection.
 func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -89,7 +92,7 @@ func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r 
 	}
 	list := make([]apiv1.GatewaySpanKeyInfo, 0, len(keys))
 	for _, k := range keys {
-		list = append(list, apiv1.GatewaySpanKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt})
+		list = append(list, apiv1.GatewaySpanKeyInfo{Id: k.ID, CreatedAt: k.CreatedAt, SentOverConnection: k.Sent})
 	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
 }
@@ -110,6 +113,17 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// CancelDeletedAfter runs h, then queues the cancel of a deleted gateway's keys at once; the gateway keys round
+// queues any it misses.
+func (c *gatewaySpanKeyController) CancelDeletedAfter(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		h(w, r)
+		if err := c.keys.CancelDeleted(r.Context()); err != nil {
+			logger.GetLogger(r.Context()).Error("Failed to cancel a deleted gateway's gateway keys", "error", err)
+		}
+	}
 }
 
 // observabilityModule is the module that signs and cancels gateway keys.

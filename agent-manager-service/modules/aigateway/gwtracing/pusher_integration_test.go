@@ -221,7 +221,7 @@ func TestAChangeOnOneAmpAPIReachesTheGatewayOnTheOther(t *testing.T) {
 		require.NoError(t, err)
 		var ids []string
 		for _, k := range keys {
-			if k.SentSeq > 0 {
+			if k.Sent {
 				ids = append(ids, k.ID)
 			}
 		}
@@ -278,16 +278,27 @@ func TestANewAddressReachesTheGatewayWhenItReconnects(t *testing.T) {
 	assert.NotContains(t, logs.String(), got.Token)
 }
 
-// With the observability module off the gateway is told tracing is off, and
-// no key is asked for.
-func TestWithObservabilityOffTheGatewayIsToldTracingOff(t *testing.T) {
-	log, _ := captureLogs(t)
-	org := dbtest.Org(t, db.GetDB())
-	gw := gwtest.Gateway(t, db.GetDB(), org, "both").UUID.String()
-	iss := &issuer{endpoint: "http://otel-collector:4319", keys: map[string]string{}}
+// With the observability module off, or with no address for gateways, the
+// gateway is sent no address, so it uses its own tracing settings, and no key
+// is asked for.
+func TestWithNoCollectorNamedTheGatewayIsSentNoAddress(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endpoint string
+		on       bool
+	}{
+		"module off":    {endpoint: "http://otel-collector:4319"},
+		"address unset": {on: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log, _ := captureLogs(t)
+			org := dbtest.Org(t, db.GetDB())
+			gw := gwtest.Gateway(t, db.GetDB(), org, "both").UUID.String()
+			iss := &issuer{endpoint: tc.endpoint, keys: map[string]string{}}
 
-	tr := newReplica(t, iss, false, log).connect(t, org, gw, true)
-	require.Eventually(t, func() bool { return tr.count() == 1 }, 5*time.Second, 10*time.Millisecond)
-	assert.Equal(t, []Payload{{}}, tr.events(t))
-	assert.Zero(t, iss.askedCount())
+			tr := newReplica(t, iss, tc.on, log).connect(t, org, gw, true)
+			require.Eventually(t, func() bool { return tr.count() == 1 }, 5*time.Second, 10*time.Millisecond)
+			assert.Equal(t, []Payload{{}}, tr.events(t))
+			assert.Zero(t, iss.askedCount())
+		})
+	}
 }

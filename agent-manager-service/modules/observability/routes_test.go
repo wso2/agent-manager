@@ -75,6 +75,8 @@ func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {
 		{"otel-collector:4319", ""},
 		{"grpc://otel-collector:4319", ""},
 		{"http://otel-collector", ""},
+		{"http://localhost:65536", ""},
+		{"http://localhost:0", ""},
 		{"http://:4319", ""},
 		{"http://otel-collector:4319/v1/traces", ""},
 		{"https://user:s3cret@gateway-otel.example.com:4319", ""},

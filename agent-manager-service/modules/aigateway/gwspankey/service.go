@@ -44,9 +44,6 @@ var (
 	// ErrObservabilityOff means the observability module, which signs and
 	// cancels gateway keys, is off.
 	ErrObservabilityOff = errors.New("the observability module is off")
-	// ErrNoGatewayEndpoint means the observability module names no collector
-	// address for gateways, so they keep their own settings.
-	ErrNoGatewayEndpoint = errors.New("the observability module names no collector address for gateways")
 )
 
 // HeaderPrefix starts the bundled gateway's key file: the gateway key as an
@@ -153,10 +150,7 @@ func (s *Service) make(ctx context.Context, issuer spankeyv1.GatewayIssuer, gw g
 	if err != nil {
 		return Made{}, err
 	}
-	row := Key{ID: key.ID, OrgID: gw.OUID, GatewayID: gw.UUID.String(), CreatedAt: key.IssuedAt.UTC()}
-	if sent {
-		row.SentSeq = time.Now().UnixNano()
-	}
+	row := Key{ID: key.ID, OrgID: gw.OUID, GatewayID: gw.UUID.String(), CreatedAt: key.IssuedAt.UTC(), Sent: sent}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		s.cancelUnlisted(ctx, issuer, row)
 		return Made{}, fmt.Errorf("list gateway key: %w", err)
@@ -204,9 +198,12 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 		return ErrObservabilityOff
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var seqs []int64
-		key := tx.Model(&Key{}).Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gw.UUID.String())
-		if err := key.Pluck("sent_seq", &seqs).Error; err != nil {
+		var key Key
+		err := tx.Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gw.UUID.String()).Take(&key).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrKeyNotFound
+		}
+		if err != nil {
 			return fmt.Errorf("cancel gateway key: %w", err)
 		}
 		res := tx.Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gw.UUID.String()).Delete(&Key{})
@@ -219,7 +216,7 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 		if err := issuer.CancelGatewayKeys(ctx, tx, spankeyv1.GatewayKeyCancel{OrgID: orgID, GatewayID: gw.UUID.String(), KeyID: keyID}); err != nil {
 			return err
 		}
-		if len(seqs) == 1 && seqs[0] > 0 {
+		if key.Sent {
 			return s.tellChanged(ctx, tx, gw.UUID.String())
 		}
 		return nil
@@ -227,16 +224,20 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 }
 
 // Target is what a gateway's connection is sent: the collector's address for
-// gateways and a key to send spans there with. No Endpoint means tracing off.
+// gateways and a key to send spans there with. No Endpoint means Agent
+// Manager names no collector, and the gateway uses its own tracing settings.
+// Replaces are the sent keys listed before Key was made.
 type Target struct {
 	Endpoint string
 	Key      string
 	KeyID    string
+	Replaces []string
 }
 
 // ConnectionTarget makes what the organization's gateway's connection is
 // sent: the collector's address and a new key, listed as sent. With the
-// observability module off it is tracing off, and no key is asked for.
+// observability module off or no address for gateways it is the empty
+// target, and no key is asked for.
 func (s *Service) ConnectionTarget(ctx context.Context, orgID, gatewayID string) (Target, error) {
 	issuer, ok := s.issuerOf()
 	if !ok {
@@ -247,37 +248,37 @@ func (s *Service) ConnectionTarget(ctx context.Context, orgID, gatewayID string)
 		return Target{}, fmt.Errorf("look up the gateways' collector address: %w", err)
 	}
 	if endpoint == "" {
-		return Target{}, ErrNoGatewayEndpoint
+		return Target{}, nil
 	}
 	gw, err := s.gatewayOf(ctx, orgID, gatewayID)
 	if err != nil {
 		return Target{}, err
 	}
+	var replaces []string
+	err = s.db.WithContext(ctx).Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent = ?", orgID, gw.UUID.String(), true).
+		Pluck("id", &replaces).Error
+	if err != nil {
+		return Target{}, fmt.Errorf("find the gateway's sent keys: %w", err)
+	}
 	made, err := s.make(ctx, issuer, gw, true)
 	if err != nil {
 		return Target{}, err
 	}
-	return Target{Endpoint: endpoint, Key: made.Key, KeyID: made.ID}, nil
+	return Target{Endpoint: endpoint, Key: made.Key, KeyID: made.ID, Replaces: replaces}, nil
 }
 
-// Delivered cancels the gateway's sent keys made before keyID, once keyID
-// reached it. A late call for an older key leaves the newer ones alone.
-func (s *Service) Delivered(ctx context.Context, orgID, gatewayID, keyID string) error {
+// Delivered cancels replaces, the gateway's sent keys listed before the key
+// that reached it; a key made later is never among them.
+func (s *Service) Delivered(ctx context.Context, orgID, gatewayID string, replaces []string) error {
 	issuer, ok := s.issuerOf()
-	if !ok || !isKeyID(keyID) {
+	if !ok {
 		return nil
 	}
-	db := s.db.WithContext(ctx)
-	delivered := db.Model(&Key{}).Select("sent_seq").Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gatewayID)
-	var older []Key
-	err := db.Where("org_id = ? AND gateway_id = ? AND sent_seq > 0 AND sent_seq < (?)", orgID, gatewayID, delivered).
-		Find(&older).Error
-	if err != nil {
-		return fmt.Errorf("find the gateway's older sent keys: %w", err)
-	}
 	var errs []error
-	for _, k := range older {
-		errs = append(errs, s.cancelListed(ctx, issuer, k))
+	for _, id := range replaces {
+		if isKeyID(id) {
+			errs = append(errs, s.cancelListed(ctx, issuer, Key{ID: id, OrgID: orgID, GatewayID: gatewayID}))
+		}
 	}
 	return errors.Join(errs...)
 }

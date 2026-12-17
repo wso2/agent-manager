@@ -344,7 +344,7 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
      "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
      "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("gateway_id", "gateway key, spans only"),
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("sent", "gateway key sent over the connection"),
       ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",

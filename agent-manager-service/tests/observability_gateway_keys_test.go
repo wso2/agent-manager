@@ -26,6 +26,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +44,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
@@ -87,6 +90,23 @@ func (w obsWorld) gatewayKeyWorkLeft(t *testing.T) int64 {
 	require.NoError(t, w.db.Table("mod_observability_plane_messages").
 		Where("kind IN ?", []string{obsproto.KindKeySign, obsproto.KindKeyCancel}).Count(&messages).Error)
 	return rows + messages
+}
+
+// waitingKeyCancels are the key.cancel messages waiting for the shared plane that name organization A.
+func (w obsWorld) waitingKeyCancels(t *testing.T) []obsproto.KeyCancel {
+	t.Helper()
+	var rows []struct{ Body string }
+	require.NoError(t, w.db.Table("mod_observability_plane_messages").Select("body").
+		Where("plane_id = ? AND kind = ?", obsproto.SharedPlane, obsproto.KindKeyCancel).Scan(&rows).Error)
+	var out []obsproto.KeyCancel
+	for _, r := range rows {
+		var c obsproto.KeyCancel
+		require.NoError(t, json.Unmarshal([]byte(r.Body), &c))
+		if c.OrgID == w.a.id {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // gatewayKeyAt checks token against the keys URL's key set as the collector's
@@ -139,7 +159,8 @@ func (o fixedOrg) DefaultOrgID(context.Context) string { return string(o) }
 // the gateway and its organization, and serves the public half at the keys
 // URL until a cancel reaches it, also one made while it was away. With no
 // plane a key request gets "didn't answer" and leaves nothing. Keys outlive
-// its restart; deleting a gateway cancels all its keys; another
+// its restart; deleting a gateway queues the cancel of all its keys as it
+// answers; another
 // organization's gateway gets no key or cancel; no key is logged; with the
 // module off there are none to make.
 func TestObservabilityGatewayKeys(t *testing.T) {
@@ -225,9 +246,23 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(line), string(again), "a second key for a listed one")
 
-	// Deleting a gateway cancels all its keys, on the gateway keys round.
-	require.NoError(t, gwrepo.NewGatewayRepo(w.db).Delete(gw.UUID.String(), w.a.id))
-	require.NoError(t, keys.CancelDeleted(ctx))
+	// Deleting a gateway through its route drops its listed keys and queues
+	// their cancel before it answers, with no round run; the plane takes it
+	// once it connects.
+	require.Eventually(t, func() bool { return w.gatewayKeyWorkLeft(t) == 0 }, 10*time.Second, 50*time.Millisecond,
+		"a key request, its message or a cancel is left")
+	stop()
+	deleteGateway := gwctl.NewGatewaySpanKeyController(keys).CancelDeletedAfter(func(rw http.ResponseWriter, _ *http.Request) {
+		require.NoError(t, gwrepo.NewGatewayRepo(w.db).Delete(gw.UUID.String(), w.a.id))
+		rw.WriteHeader(http.StatusNoContent)
+	})
+	deleteGateway(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/gateways/"+gw.UUID.String(), nil))
+	var left int64
+	require.NoError(t, w.db.Model(&gwspankey.Key{}).Where("org_id = ? AND gateway_id = ?", w.a.id, gw.UUID.String()).Count(&left).Error)
+	assert.Zero(t, left, "a deleted gateway's key is still listed")
+	assert.Equal(t, []obsproto.KeyCancel{{OrgID: w.a.id, GatewayID: gw.UUID.String()}}, w.waitingKeyCancels(t),
+		"the deleted gateway's cancel is not queued")
+	stop = w.planeKeys(t, restarted)
 	require.Eventually(t, func() bool {
 		_, ok := gatewayKeyAt(t, restarted, second.Key)
 		return !ok
@@ -248,7 +283,7 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	cols, err := rows.Columns()
 	require.NoError(t, rows.Close())
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent_seq"}, cols, "the list holds no key")
+	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent"}, cols, "the list holds no key")
 }
 
 // controller records what amp-api sends one gateway controller.
@@ -291,17 +326,13 @@ func (c *controller) tracing(t *testing.T) []gwtracing.Payload {
 // TestObservabilityGatewayTracingEvent: a gateway controller that accepts it
 // is sent the collector's address with a gateway key observability-query
 // signed over the channel; cancelling that key sends a new one, and the
-// cancel reaches the data plane. A controller that doesn't accept the event
-// gets nothing, and no key is logged on either side.
+// cancel reaches the data plane. With the module off, or with no address for
+// gateways, it is sent no address and no key, and uses its own settings. A
+// controller that doesn't accept the event gets nothing, and no key is logged
+// on either side.
 func TestObservabilityGatewayTracingEvent(t *testing.T) {
-	t.Setenv("MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT", "http://otel-collector:4319")
 	w := newObsWorld(t)
-	w = w.restart(observability.Name)
 	ctx := context.Background()
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
-	require.NoError(t, err)
-	w.planeKeys(t, signer)
-
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	hubCfg := eventhub.DefaultSQLBackendConfig()
 	hubCfg.PollInterval = 20 * time.Millisecond
@@ -332,6 +363,27 @@ func TestObservabilityGatewayTracingEvent(t *testing.T) {
 		})
 		return c
 	}
+
+	for i, why := range []string{"the module off", "no address for gateways"} {
+		if i == 1 {
+			w = w.restart(observability.Name)
+		}
+		own := gwtest.GatewayIn(t, w.db, w.a.id, "both")
+		toOwn := connect(own.UUID.String(), true)
+		require.Eventually(t, func() bool { return len(toOwn.tracing(t)) == 1 }, 15*time.Second, 50*time.Millisecond,
+			"the tracing event with %s", why)
+		assert.Equal(t, []gwtracing.Payload{{}}, toOwn.tracing(t), "an address or key with %s", why)
+		listed, err := keys.List(ctx, w.a.id, own.UUID.String())
+		require.NoError(t, err)
+		assert.Empty(t, listed, "a key made with %s", why)
+	}
+
+	t.Setenv("MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT", "http://otel-collector:4319")
+	w = w.restart(observability.Name)
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+	w.planeKeys(t, signer)
+
 	gw := gwtest.GatewayIn(t, w.db, w.a.id, "both")
 	released := gwtest.GatewayIn(t, w.db, w.a.id, "both")
 	toGW := connect(gw.UUID.String(), true)
