@@ -1223,6 +1223,8 @@ func TestShadowOnboardAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, v.Row.LinkedAgentID)
 	assert.Equal(t, fakeAgentID("support-agent"), v.Row.LinkedAgentID.String())
+	assert.Equal(t, "default", v.LinkedProject, "the agent's page links to the agent it was onboarded as")
+	assert.Equal(t, "support-agent", v.LinkedAgent)
 	assert.Len(t, repo.OnboardFindingCalls(), 1, "only the matching project is linked")
 	assert.Equal(t, fakeAgentID("support-agent"), rec.details[0][AuditDetailAgentID], "the record names the agent")
 	_, err = svc.Onboard(ctx, shadowTestOU, id, "default", "support-agent")
@@ -1246,6 +1248,24 @@ func TestShadowOnboardAgent_DeletedMeanwhile(t *testing.T) {
 		testSecrets, false, "scanner:test", discardLogger())
 	_, err := svc.Onboard(auditableCtx(t), shadowTestOU, id, "default", "support-agent")
 	assert.ErrorIs(t, err, models.ErrAgentNotFound)
+}
+
+// An agent deleted after it was onboarded, before its delete hook removed the
+// link, leaves the finding without a project and name to link to.
+func TestShadowGetFinding_LinkedAgentDeleted(t *testing.T) {
+	id, gone := uuid.New(), uuid.New()
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetFindingFunc: func(context.Context, string, uuid.UUID) (*repositories.ShadowFindingRow, error) {
+			return &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
+				ID: id, OrgID: shadowTestOU, LinkedAgentID: &gone,
+			}}, nil
+		},
+		ListSignalsFunc: func(context.Context, string, uuid.UUID) ([]models.ShadowFindingSignal, error) { return nil, nil },
+	}
+	v, err := newShadowSvc(repo).GetFinding(context.Background(), shadowTestOU, id)
+	require.NoError(t, err)
+	assert.Empty(t, v.LinkedProject)
+	assert.Empty(t, v.LinkedAgent)
 }
 
 // deletedOnLock finds agents by name, but not when it locks them: the agent

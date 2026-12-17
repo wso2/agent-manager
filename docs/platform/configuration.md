@@ -337,3 +337,19 @@ modules:
 |---|---|---|---|
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |
+
+## Module: shadow-ai-discovery
+
+Set under `config:` in the module's `modules:` entry in `amp.yaml`; `MODULE_SHADOW_AI_DISCOVERY_<KEY>` in the server's environment overrides it:
+
+```yaml
+modules:
+  - name: shadow-ai-discovery
+    config:
+      allow_private_endpoints: ...
+```
+
+| Key | Variable | Default | Description |
+|---|---|---|---|
+| `allow_private_endpoints` | `MODULE_SHADOW_AI_DISCOVERY_ALLOW_PRIVATE_ENDPOINTS` | `false` | true lets AI platform connections reach private, loopback or link-local addresses and use plain http://. Leave it off unless the platforms run on this network. **Advanced.** |
+| `scanner_image` | `MODULE_SHADOW_AI_DISCOVERY_SCANNER_IMAGE` |  | The container image of the source code scan command (GitHub), which runs on the customer's machine; for example, an image built from shadow-agent-runner. Unset, source code scans are refused. |

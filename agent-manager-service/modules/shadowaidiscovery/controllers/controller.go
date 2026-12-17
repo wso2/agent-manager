@@ -977,6 +977,7 @@ func toShadowFindingDetail(v *services.ShadowFindingView) apiv1.ShadowFindingDet
 		OwnerHint: sum.OwnerHint, ProviderCreatedAt: sum.ProviderCreatedAt,
 		FirstSeenAt: sum.FirstSeenAt, LastSeenAt: sum.LastSeenAt, Present: sum.Present, FoundBy: sum.FoundBy,
 		Onboarded: sum.Onboarded, LinkedAgentId: sum.LinkedAgentId,
+		LinkedProject: optionalString(v.LinkedProject), LinkedAgent: optionalString(v.LinkedAgent),
 		OnboardedAt: sum.OnboardedAt, OnboardedBy: f.OnboardedBy, ReviewedBy: sum.ReviewedBy,
 		Attributes: sa.AllowedFindingAttributes(f.Kind, f.Attributes), Related: make([]apiv1.ShadowFindingRelation, 0, len(v.Related)),
 		Signals: make([]apiv1.ShadowFindingSignal, 0, len(v.Signals)),

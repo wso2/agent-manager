@@ -37,6 +37,7 @@ import {
   listShadowFindings,
   listShadowProviders,
   listShadowScans,
+  listUnmanagedShadowFindings,
   onboardShadowFinding,
   testShadowConnection,
   updateShadowConnection,
@@ -52,6 +53,7 @@ import type {
   ShadowFindingDetail,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
+  ShadowFindingSummary,
   ShadowInventoryFormat,
   ShadowInventoryUploadResponse,
   ShadowOnboardingRequest,
@@ -71,6 +73,7 @@ import type {
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
+import { isNotFoundError } from "../../shared/utils";
 
 /** The module's id; its hooks stay idle while the server has it off. */
 const SHADOW_MODULE = "shadow-ai-discovery";
@@ -168,6 +171,17 @@ export function useShadowFindings(orgName: string | undefined, query: ShadowFind
   return useApiQuery<ShadowFindingListResponse>({
     queryKey: ["shadow-ai-discovery", "findings", orgName, query],
     queryFn: () => listShadowFindings(query, getToken),
+    enabled: present && !!orgName,
+  });
+}
+
+/** Every unmanaged agent, for the Catalog's Unmanaged tab. */
+export function useUnmanagedShadowFindings(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  const present = useUIModulePresent(SHADOW_MODULE);
+  return useApiQuery<ShadowFindingSummary[]>({
+    queryKey: ["shadow-ai-discovery", "findings", orgName, "unmanaged"],
+    queryFn: () => listUnmanagedShadowFindings(getToken),
     enabled: present && !!orgName,
   });
 }
@@ -460,12 +474,30 @@ export function useOnboardShadowFinding(
 /** Deletes an agent, on every connection that found it. */
 export function useDeleteShadowFinding() {
   const { getToken } = useAuthHooks();
-  const invalidate = useInvalidateShadow();
+  const queryClient = useQueryClient();
   return useApiMutation<void, unknown, string>({
     action: { verb: "delete", target: "agent" },
-    mutationFn: (findingId) => deleteShadowFinding(findingId, getToken),
-    onSuccess: () => invalidate(),
+    mutationFn: async (findingId) => {
+      // An agent another admin already deleted counts as deleted.
+      try {
+        await deleteShadowFinding(findingId, getToken);
+      } catch (e) {
+        if (!isNotFoundError(e)) throw e;
+      }
+    },
+    // Refresh everything but the deleted agent's own page, which would only fail with 404
+    // while it goes back to the list. After an error, refresh it too.
+    onSettled: (_data, error, findingId) =>
+      queryClient.invalidateQueries({
+        queryKey: ["shadow-ai-discovery"],
+        predicate: (q) => !!error || !isQueryOfFinding(q.queryKey, findingId),
+      }),
   });
+}
+
+/** Whether a query is useShadowFinding's query of this agent. */
+function isQueryOfFinding(key: QueryKey, findingId: string): boolean {
+  return key[1] === "findings" && key[3] === "one" && key[4] === findingId;
 }
 
 /** Deletes every agent of the organization. Platforms and scans are kept. */

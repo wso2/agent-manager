@@ -56,6 +56,10 @@ type ShadowFindingDetail struct {
 	Signals []ShadowFindingSignal `json:"signals"`
 	// Who onboarded the agent.
 	OnboardedBy *string `json:"onboardedBy,omitempty"`
+	// The project of the agent it was onboarded as, so the console can link to it. Absent when it is not onboarded.
+	LinkedProject *string `json:"linkedProject,omitempty"`
+	// The name of the agent it was onboarded as, in linkedProject. Absent when it is not onboarded.
+	LinkedAgent *string `json:"linkedAgent,omitempty"`
 }
 
 // NewShadowFindingDetail instantiates a new ShadowFindingDetail object
@@ -685,6 +689,70 @@ func (o *ShadowFindingDetail) SetOnboardedBy(v string) {
 	o.OnboardedBy = &v
 }
 
+// GetLinkedProject returns the LinkedProject field value if set, zero value otherwise.
+func (o *ShadowFindingDetail) GetLinkedProject() string {
+	if o == nil || IsNil(o.LinkedProject) {
+		var ret string
+		return ret
+	}
+	return *o.LinkedProject
+}
+
+// GetLinkedProjectOk returns a tuple with the LinkedProject field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowFindingDetail) GetLinkedProjectOk() (*string, bool) {
+	if o == nil || IsNil(o.LinkedProject) {
+		return nil, false
+	}
+	return o.LinkedProject, true
+}
+
+// HasLinkedProject returns a boolean if a field has been set.
+func (o *ShadowFindingDetail) HasLinkedProject() bool {
+	if o != nil && !IsNil(o.LinkedProject) {
+		return true
+	}
+
+	return false
+}
+
+// SetLinkedProject gets a reference to the given string and assigns it to the LinkedProject field.
+func (o *ShadowFindingDetail) SetLinkedProject(v string) {
+	o.LinkedProject = &v
+}
+
+// GetLinkedAgent returns the LinkedAgent field value if set, zero value otherwise.
+func (o *ShadowFindingDetail) GetLinkedAgent() string {
+	if o == nil || IsNil(o.LinkedAgent) {
+		var ret string
+		return ret
+	}
+	return *o.LinkedAgent
+}
+
+// GetLinkedAgentOk returns a tuple with the LinkedAgent field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowFindingDetail) GetLinkedAgentOk() (*string, bool) {
+	if o == nil || IsNil(o.LinkedAgent) {
+		return nil, false
+	}
+	return o.LinkedAgent, true
+}
+
+// HasLinkedAgent returns a boolean if a field has been set.
+func (o *ShadowFindingDetail) HasLinkedAgent() bool {
+	if o != nil && !IsNil(o.LinkedAgent) {
+		return true
+	}
+
+	return false
+}
+
+// SetLinkedAgent gets a reference to the given string and assigns it to the LinkedAgent field.
+func (o *ShadowFindingDetail) SetLinkedAgent(v string) {
+	o.LinkedAgent = &v
+}
+
 func (o ShadowFindingDetail) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -727,6 +795,12 @@ func (o ShadowFindingDetail) ToMap() (map[string]interface{}, error) {
 	toSerialize["signals"] = o.Signals
 	if !IsNil(o.OnboardedBy) {
 		toSerialize["onboardedBy"] = o.OnboardedBy
+	}
+	if !IsNil(o.LinkedProject) {
+		toSerialize["linkedProject"] = o.LinkedProject
+	}
+	if !IsNil(o.LinkedAgent) {
+		toSerialize["linkedAgent"] = o.LinkedAgent
 	}
 	return toSerialize, nil
 }

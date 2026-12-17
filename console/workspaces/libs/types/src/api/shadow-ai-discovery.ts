@@ -466,6 +466,10 @@ export interface ShadowFindingDetail extends ShadowFindingSummary {
   signals: ShadowFindingSignal[];
   /** Who onboarded the agent. */
   onboardedBy?: string;
+  /** The project of the agent it was onboarded as. Absent when it is not onboarded. */
+  linkedProject?: string;
+  /** The name of the agent it was onboarded as, in linkedProject. */
+  linkedAgent?: string;
 }
 
 /** POST .../findings/{findingId}/onboarding: the registered external agent. */

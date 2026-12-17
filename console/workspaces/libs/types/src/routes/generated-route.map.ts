@@ -29,6 +29,17 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId",
               "wildPath": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId/*",
               "children": {}
+            },
+            "unmanagedAgent": {
+              "path": "/org/:orgId/catalog/unmanaged/:findingId",
+              "wildPath": "/org/:orgId/catalog/unmanaged/:findingId/*",
+              "children": {
+                "onboard": {
+                  "path": "/org/:orgId/catalog/unmanaged/:findingId/onboard",
+                  "wildPath": "/org/:orgId/catalog/unmanaged/:findingId/onboard/*",
+                  "children": {}
+                }
+              }
             }
           }
         },

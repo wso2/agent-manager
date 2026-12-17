@@ -49,6 +49,18 @@ export const rootRouteMap: AppRoute = {
                             index: true,
                             children: {},
                         },
+                        // An unmanaged agent that Shadow AI Discovery found, and onboarding it.
+                        unmanagedAgent: {
+                            path: 'unmanaged/:findingId',
+                            index: true,
+                            children: {
+                                onboard: {
+                                    path: 'onboard',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
                     },
                 },
                 analytics: {

@@ -16,19 +16,37 @@
  * under the License.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Box, Button, ButtonGroup, SearchBar, Stack, Typography } from "@wso2/oxygen-ui";
 import { ListFilter, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
 import {
-  type CatalogFilterOptions,
-  type CatalogFilters,
-  type FilterChip,
-  filterChips,
-  NO_FILTERS,
-  type PanelFilters,
-  panelFiltersOf,
-} from "../catalogFilters";
-import { CatalogFiltersPanel, FILTERS_PANEL_ID } from "./CatalogFiltersPanel";
+  type ListFilterField,
+  type ListFilterValues,
+  ListFiltersPanel,
+} from "./ListFiltersPanel";
+
+/** An applied filter, shown as a chip under the search. */
+interface FilterChip {
+  key: string;
+  name: string;
+  value: string;
+}
+
+/** The applied filters, in the panel's order. */
+function filterChips(fields: ListFilterField[], values: ListFilterValues): FilterChip[] {
+  return fields
+    .filter((field) => values[field.key])
+    .map((field) => ({
+      key: field.key,
+      name: field.name,
+      // A value no item has any more (from an old link) still shows, as its raw value.
+      value: field.options.find((o) => o.value === values[field.key])?.label ?? values[field.key],
+    }));
+}
+
+/** Every field cleared. */
+const noValues = (fields: ListFilterField[]): ListFilterValues =>
+  Object.fromEntries(fields.map((field) => [field.key, ""]));
 
 /** The filter's name and value, which open the panel, and an × that removes it. */
 function FilterChipButton({
@@ -79,66 +97,81 @@ function FilterChipButton({
   );
 }
 
-export interface CatalogFilterBarProps {
-  filters: CatalogFilters;
-  options: CatalogFilterOptions;
-  onChange: (filters: CatalogFilters) => void;
-  /** How many items the filters leave, and how many there are. */
-  shownCount: number;
-  totalCount: number;
+export interface ListFilterBarProps {
+  searchPlaceholder: string;
+  search: string;
+  onSearchChange: (search: string) => void;
+  /** The Filters panel's fields, under panelHeading. */
+  fields: ListFilterField[];
+  panelHeading?: string;
+  /** The applied value of each field. */
+  values: ListFilterValues;
+  onValuesChange: (values: ListFilterValues) => void;
+  /** Clears the search and every filter. */
+  onClearAll: () => void;
+  /** How many items the filters leave, and how many there are. Leave out while loading. */
+  shownCount?: number;
+  totalCount?: number;
+  /** What the items are, in the count: "Showing 1 of 2 agents". */
+  itemsName?: string;
 }
 
 /**
  * First row: the search, and Filters on the right. Second row, when anything is filtered:
  * the applied filters as chips, and how many items they leave.
  */
-export function CatalogFilterBar({
-  filters,
-  options,
-  onChange,
+export function ListFilterBar({
+  searchPlaceholder,
+  search,
+  onSearchChange,
+  fields,
+  panelHeading,
+  values,
+  onValuesChange,
+  onClearAll,
   shownCount,
   totalCount,
-}: CatalogFilterBarProps) {
+  itemsName = "agents",
+}: ListFilterBarProps) {
+  const panelId = useId();
   const [panelOpen, setPanelOpen] = useState(false);
-  const [draft, setDraft] = useState<PanelFilters>(() => panelFiltersOf(filters));
+  const [draft, setDraft] = useState<ListFilterValues>(() => values);
   const [filtersButton, setFiltersButton] = useState<HTMLButtonElement | null>(null);
 
-  const chips = filterChips(filters, options);
-  const isAnythingFiltered = chips.length > 0 || filters.search.trim() !== "";
+  const chips = filterChips(fields, values);
+  const isAnythingFiltered = chips.length > 0 || search.trim() !== "";
 
   /** Opens the panel on the applied filters; an open panel keeps its draft. */
   const openPanel = () => {
     if (panelOpen) return;
-    setDraft(panelFiltersOf(filters));
+    setDraft(values);
     setPanelOpen(true);
   };
   const applyDraft = () => {
-    onChange({ ...filters, ...draft });
+    onValuesChange(draft);
     setPanelOpen(false);
   };
   const removeChip = (chip: FilterChip) => {
-    onChange({ ...filters, [chip.key]: "" });
+    onValuesChange({ ...values, [chip.key]: "" });
     setDraft((d) => ({ ...d, [chip.key]: "" }));
   };
   /** Clears the draft; Filter applies it. */
-  const resetDraft = () => setDraft(panelFiltersOf(NO_FILTERS));
+  const resetDraft = () => setDraft(noValues(fields));
   const clearAll = () => {
-    onChange(NO_FILTERS);
-    setDraft(panelFiltersOf(NO_FILTERS));
+    onClearAll();
+    setDraft(noValues(fields));
   };
 
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} alignItems="center">
         <SearchBar
-          placeholder="Search the catalog"
+          placeholder={searchPlaceholder}
           size="small"
           fullWidth
           sx={{ flex: 1, minWidth: 0 }}
-          value={filters.search}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-            onChange({ ...filters, search: e.target.value })
-          }
+          value={search}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onSearchChange(e.target.value)}
         />
         <Button
           ref={setFiltersButton}
@@ -146,7 +179,7 @@ export function CatalogFilterBar({
           color="inherit"
           startIcon={<ListFilter size={16} />}
           aria-expanded={panelOpen}
-          aria-controls={FILTERS_PANEL_ID}
+          aria-controls={panelId}
           onClick={() => (panelOpen ? setPanelOpen(false) : openPanel())}
           sx={{ textTransform: "none", borderColor: "divider", flexShrink: 0 }}
         >
@@ -168,17 +201,21 @@ export function CatalogFilterBar({
             Clear all
           </Button>
           <Box sx={{ flexGrow: 1 }} />
-          <Typography variant="body2" color="text.secondary">
-            {`Showing ${shownCount} of ${totalCount} agents`}
-          </Typography>
+          {shownCount !== undefined && totalCount !== undefined && (
+            <Typography variant="body2" color="text.secondary">
+              {`Showing ${shownCount} of ${totalCount} ${itemsName}`}
+            </Typography>
+          )}
         </Stack>
       )}
 
       {panelOpen && filtersButton && (
-        <CatalogFiltersPanel
+        <ListFiltersPanel
+          id={panelId}
           anchorEl={filtersButton}
+          heading={panelHeading}
+          fields={fields}
           draft={draft}
-          options={options}
           onDraftChange={setDraft}
           onReset={resetDraft}
           onApply={applyDraft}

@@ -17,8 +17,4 @@
  */
 
 export { ShadowAIDiscovery } from "./ShadowAIDiscovery/ShadowAIDiscovery";
-// For the Catalog's Unmanaged tab, which lists and opens the agents found.
-export * from "./ShadowAIDiscovery/shadowUi";
-export { useShadowAccess } from "./ShadowAIDiscovery/useShadowAccess";
-export { ProviderLogo } from "./ShadowAIDiscovery/providerLogos";
 export { shadowAIDiscoveryPlugin } from "./plugin";

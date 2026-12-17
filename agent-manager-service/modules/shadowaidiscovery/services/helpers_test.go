@@ -175,6 +175,15 @@ func (f fakeAgents) GetAgentByName(_ context.Context, orgID, projectName, name s
 	return modkit.Agent{ID: fakeAgentID(name), OrgID: orgID, ProjectName: project, Name: name}, nil
 }
 
+func (f fakeAgents) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
+	for name, project := range f {
+		if fakeAgentID(name) == agentID {
+			return f.GetAgentByName(ctx, orgID, project, name)
+		}
+	}
+	return modkit.Agent{}, modkit.ErrNotFound
+}
+
 func (f fakeAgents) LockAgent(ctx context.Context, _ *gorm.DB, orgID, agentID string) (modkit.Agent, error) {
 	for name, project := range f {
 		if fakeAgentID(name) == agentID {

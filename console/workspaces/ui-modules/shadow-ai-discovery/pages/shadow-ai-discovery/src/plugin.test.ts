@@ -17,7 +17,11 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { PLUGIN_API_VERSION, absoluteRouteMap } from "@agent-management-platform/types";
+import {
+  PLUGIN_API_VERSION,
+  PLUGIN_PAGE_TABS,
+  absoluteRouteMap,
+} from "@agent-management-platform/types";
 import { shadowAIDiscoveryPlugin } from "./plugin";
 import { ShadowAIDiscovery } from "./index";
 
@@ -30,6 +34,11 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   },
 }));
 vi.mock("./ShadowAIDiscovery/ShadowAIDiscovery", () => ({ ShadowAIDiscovery: () => null }));
+vi.mock("./UnmanagedAgent/UnmanagedAgents", () => ({ UnmanagedAgents: () => null }));
+vi.mock("./UnmanagedAgent/UnmanagedAgentPages", () => ({
+  UnmanagedAgentPage: () => null,
+  UnmanagedAgentOnboardPage: () => null,
+}));
 
 describe("shadowAIDiscoveryPlugin", () => {
   it("declares the plugin at the current API version", () => {
@@ -58,5 +67,36 @@ describe("shadowAIDiscoveryPlugin", () => {
     expect(nav.route).toBe(absoluteRouteMap.children.org.children.shadowAiDiscovery);
     expect(nav.useActivation()).toBe(true);
     expect(access.keys).toEqual(["shadow_ai_discovery_finding_read"]);
+  });
+
+  it("adds the Unmanaged tab to the Catalog, for users who can read findings", async () => {
+    access.keys = [];
+    const tab = shadowAIDiscoveryPlugin.contributions.find((c) => c.type === "page-tab") as {
+      id: string;
+      page: string;
+      label: string;
+      useActivation: () => boolean;
+      load: () => Promise<{ default: unknown }>;
+    };
+    // The id is the tab's ?tab= value, which this module's "View agents" links set.
+    expect(tab).toMatchObject({ id: "unmanaged", page: PLUGIN_PAGE_TABS.catalogAgents, label: "Unmanaged" });
+    expect(tab.useActivation()).toBe(true);
+    expect(access.keys).toEqual(["shadow_ai_discovery_finding_read"]);
+    const { UnmanagedAgents } = await import("./UnmanagedAgent/UnmanagedAgents");
+    expect((await tab.load()).default).toBe(UnmanagedAgents);
+  });
+
+  it("mounts an unmanaged agent's page and its onboarding page under the Catalog", async () => {
+    const catalog = absoluteRouteMap.children.org.children.catalog.children;
+    const routes = shadowAIDiscoveryPlugin.contributions.filter(
+      (c) => c.type === "route" && c.id !== "page",
+    ) as { id: string; level: string; path: string; load: () => Promise<{ default: unknown }> }[];
+    expect(routes.map((r) => [r.id, r.level, r.path])).toEqual([
+      ["unmanaged-agent", "org", catalog.unmanagedAgent.path],
+      ["unmanaged-agent-onboard", "org", catalog.unmanagedAgent.children.onboard.path],
+    ]);
+    const pages = await import("./UnmanagedAgent/UnmanagedAgentPages");
+    expect((await routes[0].load()).default).toBe(pages.UnmanagedAgentPage);
+    expect((await routes[1].load()).default).toBe(pages.UnmanagedAgentOnboardPage);
   });
 });

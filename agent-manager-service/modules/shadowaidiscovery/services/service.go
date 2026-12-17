@@ -76,6 +76,10 @@ type ShadowFindingView struct {
 	Row     repositories.ShadowFindingRow
 	Signals []models.ShadowFindingSignal
 	Related []ShadowRelationView
+	// LinkedProject and LinkedAgent name the agent it was onboarded as, so the
+	// console can link to it. Both are empty when it is not onboarded.
+	LinkedProject string
+	LinkedAgent   string
 }
 
 // ShadowRelationView is a relation with the related finding's name.
@@ -144,8 +148,10 @@ type ShadowAgentService interface {
 const SettingScannerImage = "scanner_image"
 
 // AgentDirectory is the part of the core's read API the service uses to find
-// the agent an unmanaged agent is onboarded as. rt.Core() implements it.
+// the agent an unmanaged agent is onboarded as, and to name it on the
+// agent's page. rt.Core() implements it.
 type AgentDirectory interface {
+	GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error)
 	GetAgentByName(ctx context.Context, orgID, projectName, name string) (modkit.Agent, error)
 	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (modkit.Agent, error)
 }
@@ -1411,7 +1417,30 @@ func (s *shadowAgentService) GetFinding(ctx context.Context, orgID string, id uu
 	if err != nil {
 		return nil, err
 	}
-	return &ShadowFindingView{Row: *row, Signals: signals, Related: related}, nil
+	view := &ShadowFindingView{Row: *row, Signals: signals, Related: related}
+	if err := s.setLinkedAgent(ctx, orgID, view); err != nil {
+		return nil, err
+	}
+	return view, nil
+}
+
+// setLinkedAgent sets the project and name of the agent the finding was
+// onboarded as. The finding keeps only the agent's ID, so they are read from
+// the core each time and never go stale. An agent deleted meanwhile leaves
+// them empty: its delete hook removes the link.
+func (s *shadowAgentService) setLinkedAgent(ctx context.Context, orgID string, view *ShadowFindingView) error {
+	if view.Row.LinkedAgentID == nil {
+		return nil
+	}
+	agent, err := s.agents.GetAgent(ctx, orgID, view.Row.LinkedAgentID.String())
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to get the onboarded agent: %w", err)
+	}
+	view.LinkedProject, view.LinkedAgent = agent.ProjectName, agent.Name
+	return nil
 }
 
 func (s *shadowAgentService) relatedViews(

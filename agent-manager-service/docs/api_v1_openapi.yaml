@@ -22877,6 +22877,16 @@ components:
             onboardedBy:
               type: string
               description: Who onboarded the agent.
+            linkedProject:
+              type: string
+              description: >-
+                The project of the agent it was onboarded as, so the console can link to it. Absent when it
+                is not onboarded.
+            linkedAgent:
+              type: string
+              description: >-
+                The name of the agent it was onboarded as, in linkedProject. Absent when it is not
+                onboarded.
 
     ShadowInventoryProblem:
       type: object

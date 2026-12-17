@@ -20,18 +20,18 @@ import { Box, Button, CircularProgress, Stack, Typography } from "@wso2/oxygen-u
 import { Bot, ExternalLink } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout, StateNotice, useReturnTo } from "@agent-management-platform/views";
 import { useGetCatalogAgent } from "@agent-management-platform/api-client";
-import { LabelChips } from "@agent-management-platform/shared-component";
-import { absoluteRouteMap, type CatalogAgent as CatalogAgentEntry } from "@agent-management-platform/types";
-import { Link, generatePath, useParams } from "react-router-dom";
 import {
   AgentPageColumns,
   ClampedText,
+  LabelChips,
   Property,
   PropertiesSidebar,
   SectionCard,
   SidebarHeading,
   TimeAgo,
-} from "./subComponents/AgentPageParts";
+} from "@agent-management-platform/shared-component";
+import { absoluteRouteMap, type CatalogAgent as CatalogAgentEntry } from "@agent-management-platform/types";
+import { Link, generatePath, useParams } from "react-router-dom";
 
 const catalogRoute = absoluteRouteMap.children.org.children.catalog;
 

@@ -29,10 +29,10 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { Info } from "@wso2/oxygen-ui-icons-react";
-import { formatRelativeTime } from "@agent-management-platform/shared-component";
+import { formatRelativeTime } from "../utils/format";
 
-// The pieces of the Catalog's agent page: a main column of titled cards, and a
-// properties sidebar beside it.
+// The pieces of an agent page in the Catalog, managed or unmanaged: a main column
+// of titled cards, and a properties sidebar beside it.
 
 /** The main column and the properties sidebar beside it; the sidebar drops below when narrow. */
 export function AgentPageColumns({ main, sidebar }: { main: ReactNode; sidebar: ReactNode }) {

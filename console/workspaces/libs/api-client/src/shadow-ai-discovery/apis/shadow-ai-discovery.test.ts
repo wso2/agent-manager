@@ -23,6 +23,7 @@ import {
   deleteShadowScan,
   fetchShadowInventoryTemplate,
   listShadowScans,
+  listUnmanagedShadowFindings,
   uploadShadowInventory,
 } from "./shadow-ai-discovery";
 
@@ -105,5 +106,42 @@ describe("Scans API", () => {
     vi.mocked(httpDELETE).mockResolvedValue(new Response(null, { status: 204 }));
     await deleteShadowScan("s 1", getToken);
     expect(httpDELETE).toHaveBeenCalledWith(`${BASE}/scans/s%201`, { token: "jwt" });
+  });
+});
+
+describe("Unmanaged agents API", () => {
+  /** A page of the findings list: `count` agents of `total`. */
+  const page = (start: number, count: number, total: number) =>
+    new Response(
+      JSON.stringify({
+        findings: Array.from({ length: count }, (_, i) => ({ id: `f${start + i}` })),
+        total,
+        limit: 200,
+        offset: start,
+      }),
+    );
+
+  it("reads every page of agents that are not onboarded", async () => {
+    vi.mocked(httpGET)
+      .mockResolvedValueOnce(page(0, 200, 250))
+      .mockResolvedValueOnce(page(200, 50, 250));
+    const findings = await listUnmanagedShadowFindings(getToken);
+    expect(findings).toHaveLength(250);
+    expect(findings[249]?.id).toBe("f249");
+    expect(httpGET).toHaveBeenCalledTimes(2);
+    expect(httpGET).toHaveBeenNthCalledWith(1, `${BASE}/findings`, {
+      searchParams: { onboarded: "false", limit: "200", offset: "0" },
+      token: "jwt",
+    });
+    expect(httpGET).toHaveBeenNthCalledWith(2, `${BASE}/findings`, {
+      searchParams: { onboarded: "false", limit: "200", offset: "200" },
+      token: "jwt",
+    });
+  });
+
+  it("stops at an empty page, even when the total says there are more", async () => {
+    vi.mocked(httpGET).mockResolvedValueOnce(page(0, 0, 3));
+    expect(await listUnmanagedShadowFindings(getToken)).toEqual([]);
+    expect(httpGET).toHaveBeenCalledTimes(1);
   });
 });

@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import { catalogItem } from "../__test__/fixtures";
 import {
   buildFilterOptions,
-  filterChips,
+  filterFields,
   filterItems,
   filtersFromSearchParams,
   filtersToSearchParams,
@@ -100,20 +100,14 @@ describe("the URL", () => {
   });
 });
 
-describe("filterChips", () => {
-  it("names each applied panel filter by its option's label", () => {
-    const options = buildFilterOptions(items);
-    expect(
-      filterChips({ ...NO_FILTERS, search: "x", project: "marketing", createdBy: "u1" }, options),
-    ).toEqual([
-      { key: "project", name: "Project", value: "Marketing" },
-      { key: "createdBy", name: "Created by", value: "alice" },
+describe("filterFields", () => {
+  it("lists the panel's fields in order, each with the choices the items have", () => {
+    const fields = filterFields(buildFilterOptions(items));
+    expect(fields.map((f) => [f.key, f.name, f.allLabel])).toEqual([
+      ["project", "Project", "All projects"],
+      ["createdBy", "Created by", "Anyone"],
+      ["label", "Label", "Any label"],
     ]);
-  });
-
-  it("shows a value no item has any more as it is", () => {
-    expect(filterChips({ ...NO_FILTERS, label: "gone:x" }, buildFilterOptions(items))).toEqual([
-      { key: "label", name: "Label", value: "gone:x" },
-    ]);
+    expect(fields[0].options).toContainEqual({ value: "marketing", label: "Marketing" });
   });
 });

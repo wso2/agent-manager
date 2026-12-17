@@ -185,7 +185,11 @@ describe("an agent's overview", () => {
   it("shows its description, details, labels and identity", () => {
     api.agent = {
       data: catalogAgent({
-        identity: { issuer: "https://idp.example", claims: [{ claim: "sub", value: "bot-1" }] },
+        identity: {
+          source: "trusted_idp",
+          issuer: "https://idp.example",
+          claims: [{ claim: "sub", value: "bot-1" }],
+        },
       }),
       isLoading: false,
       error: null,

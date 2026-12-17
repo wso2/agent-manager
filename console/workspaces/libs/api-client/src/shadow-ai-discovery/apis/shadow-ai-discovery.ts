@@ -27,6 +27,7 @@ import type {
   ShadowFindingDetail,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
+  ShadowFindingSummary,
   ShadowInventoryFormat,
   ShadowInventoryUploadResponse,
   ShadowOnboardingRequest,
@@ -245,6 +246,27 @@ export async function listShadowFindings(
   }
   const res = await httpGET(`${SHADOW_BASE}/findings`, { searchParams, token });
   return res.json();
+}
+
+/** The most agents the findings list returns in one page. */
+export const SHADOW_FINDINGS_PAGE_SIZE = 200;
+
+/**
+ * Every unmanaged agent: the agents found that are not onboarded, page by page. Without a
+ * scan ID the list holds only the agents their platforms still list.
+ */
+export async function listUnmanagedShadowFindings(
+  getToken?: () => Promise<string>,
+): Promise<ShadowFindingSummary[]> {
+  const findings: ShadowFindingSummary[] = [];
+  for (let offset = 0; ; offset += SHADOW_FINDINGS_PAGE_SIZE) {
+    const page = await listShadowFindings(
+      { onboarded: "false", limit: SHADOW_FINDINGS_PAGE_SIZE, offset },
+      getToken,
+    );
+    findings.push(...page.findings);
+    if (page.findings.length === 0 || findings.length >= page.total) return findings;
+  }
 }
 
 export async function getShadowFinding(

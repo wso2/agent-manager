@@ -30,16 +30,26 @@ import {
 } from "@wso2/oxygen-ui";
 import { X as CloseIcon } from "@wso2/oxygen-ui-icons-react";
 import { TextInput } from "@agent-management-platform/views";
-import {
-  ALL_LABELS,
-  type CatalogFilterOptions,
-  optionsFor,
-  PANEL_FILTER_KEYS,
-  PANEL_FILTER_NAMES,
-  type PanelFilters,
-} from "../catalogFilters";
 
-export const FILTERS_PANEL_ID = "catalog-filters-panel";
+/** A choice of a filter: its value and what the menu shows. */
+export interface ListFilterOption {
+  value: string;
+  label: string;
+}
+
+/** A filter the Filters panel sets with a select. */
+export interface ListFilterField {
+  /** Its key in the filter values. */
+  key: string;
+  /** Its name: the select's label and the chip's name. */
+  name: string;
+  /** The first choice, which clears it, such as "All projects". */
+  allLabel: string;
+  options: ListFilterOption[];
+}
+
+/** The value of each filter by its key; empty for all. */
+export type ListFilterValues = Record<string, string>;
 
 const PANEL_WIDTH = 360;
 
@@ -57,34 +67,40 @@ const PANEL_MODIFIERS: PopperProps["modifiers"] = [
     fn: ({ state }) => {
       const anchorBottom = state.elements.reference.getBoundingClientRect().bottom;
       state.elements.popper.style.setProperty(
-        "--catalog-filters-max-height",
+        "--list-filters-max-height",
         `${window.innerHeight - anchorBottom - PANEL_GAP - 16}px`,
       );
     },
   },
 ];
 
-export interface CatalogFiltersPanelProps {
+export interface ListFiltersPanelProps {
+  /** The panel's id, which the Filters button names in aria-controls. */
+  id: string;
   /** The Filters button the panel hangs from. */
   anchorEl: HTMLElement;
-  draft: PanelFilters;
-  options: CatalogFilterOptions;
-  onDraftChange: (draft: PanelFilters) => void;
+  /** The heading over the fields, such as "Ownership". */
+  heading?: string;
+  fields: ListFilterField[];
+  draft: ListFilterValues;
+  onDraftChange: (draft: ListFilterValues) => void;
   onReset: () => void;
   onApply: () => void;
   onClose: () => void;
 }
 
 /** Panel under the Filters button that edits a draft; Filter applies it, Escape discards it. */
-export function CatalogFiltersPanel({
+export function ListFiltersPanel({
+  id,
   anchorEl,
+  heading,
+  fields,
   draft,
-  options,
   onDraftChange,
   onReset,
   onApply,
   onClose,
-}: CatalogFiltersPanelProps) {
+}: ListFiltersPanelProps) {
   // A callback ref, as the panel mounts in the portal after this component.
   const focusOnMount = useCallback(
     (el: HTMLElement | null) => el?.focus({ preventScroll: true }),
@@ -114,7 +130,7 @@ export function CatalogFiltersPanel({
         <Grow {...TransitionProps} style={{ transformOrigin: "right top" }}>
           <Paper
             ref={focusOnMount}
-            id={FILTERS_PANEL_ID}
+            id={id}
             component="aside"
             aria-label="Filters"
             tabIndex={-1}
@@ -123,7 +139,7 @@ export function CatalogFiltersPanel({
               width: PANEL_WIDTH,
               maxWidth: "calc(100vw - 32px)",
               // Scrolls inside on short windows, so Filter stays reachable.
-              maxHeight: "var(--catalog-filters-max-height)",
+              maxHeight: "var(--list-filters-max-height)",
               display: "flex",
               flexDirection: "column",
               border: 1,
@@ -150,23 +166,29 @@ export function CatalogFiltersPanel({
               </IconButton>
             </Stack>
             <Stack spacing={1.5} sx={{ flex: 1, minHeight: 0, overflowY: "auto", px: 2.5, py: 2 }}>
-              <Typography variant="subtitle2" component="h3" sx={{ fontWeight: 600 }}>
-                Ownership
-              </Typography>
-              {PANEL_FILTER_KEYS.map((key) => (
+              {heading && (
+                <Typography variant="subtitle2" component="h3" sx={{ fontWeight: 600 }}>
+                  {heading}
+                </Typography>
+              )}
+              {fields.map(({ key, name, allLabel, options }) => (
                 <TextInput
                   key={key}
                   select
                   size="small"
                   fullWidth
-                  label={PANEL_FILTER_NAMES[key]}
-                  value={draft[key]}
+                  label={name}
+                  value={draft[key] ?? ""}
                   onChange={(e) => onDraftChange({ ...draft, [key]: e.target.value })}
                   // A select with nothing chosen still shows its "All …" choice.
                   slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
                 >
-                  <MenuItem value="">{ALL_LABELS[key]}</MenuItem>
-                  {optionsFor(options, key).map((option) => (
+                  <MenuItem value="">{allLabel}</MenuItem>
+                  {/* A value no item has any more (from an old link) still shows, to clear it. */}
+                  {draft[key] && !options.some((o) => o.value === draft[key]) && (
+                    <MenuItem value={draft[key]}>{draft[key]}</MenuItem>
+                  )}
+                  {options.map((option) => (
                     <MenuItem key={option.value} value={option.value}>
                       {option.label}
                     </MenuItem>

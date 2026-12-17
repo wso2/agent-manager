@@ -20,17 +20,19 @@ import { useEffect, useMemo, useState } from "react";
 import { Box, CircularProgress, TablePagination } from "@wso2/oxygen-ui";
 import { Bot, Search } from "@wso2/oxygen-ui-icons-react";
 import { useListAllCatalogItems } from "@agent-management-platform/api-client";
-import { ResourceListShell } from "@agent-management-platform/shared-component";
+import { ListFilterBar, ResourceListShell } from "@agent-management-platform/shared-component";
 import { useSearchParams } from "react-router-dom";
 import {
   buildFilterOptions,
   type CatalogFilters,
+  filterFields,
   filterItems,
   filtersFromSearchParams,
   filtersToSearchParams,
+  NO_FILTERS,
+  panelValuesOf,
 } from "../catalogFilters";
 import { CatalogAgentCard } from "./CatalogAgentCard";
-import { CatalogFilterBar } from "./CatalogFilterBar";
 
 // Multiples of the columns at each breakpoint, so a full page has no ragged last row.
 const CARDS_PER_PAGE_OPTIONS = [12, 24, 48];
@@ -67,10 +69,15 @@ export function ManagedAgents({ orgId }: { orgId: string }) {
       searchValue={filters.search}
       onSearchChange={(search) => setFilters({ ...filters, search })}
       toolbar={
-        <CatalogFilterBar
-          filters={filters}
-          options={options}
-          onChange={setFilters}
+        <ListFilterBar
+          searchPlaceholder="Search the catalog"
+          search={filters.search}
+          onSearchChange={(search) => setFilters({ ...filters, search })}
+          fields={filterFields(options)}
+          panelHeading="Ownership"
+          values={panelValuesOf(filters)}
+          onValuesChange={(values) => setFilters({ ...filters, ...values })}
+          onClearAll={() => setFilters(NO_FILTERS)}
           shownCount={shown.length}
           totalCount={items.length}
         />

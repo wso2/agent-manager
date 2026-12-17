@@ -18,11 +18,10 @@
 
 import { alpha, Box, Card, CardActionArea, Chip, Divider, Stack, Typography } from "@wso2/oxygen-ui";
 import { Users } from "@wso2/oxygen-ui-icons-react";
-import { formatRelativeTime } from "@agent-management-platform/shared-component";
+import { exactDate, formatRelativeTime } from "@agent-management-platform/shared-component";
 import { returnToState } from "@agent-management-platform/views";
 import { absoluteRouteMap, type CatalogItem } from "@agent-management-platform/types";
 import { generatePath, useLocation, useNavigate } from "react-router-dom";
-import { exactDate } from "../../CatalogAgent/subComponents/AgentPageParts";
 
 const agentRoute = absoluteRouteMap.children.org.children.catalog.children.agent;
 

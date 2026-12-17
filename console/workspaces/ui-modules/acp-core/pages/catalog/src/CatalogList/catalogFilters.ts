@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import type { ListFilterField } from "@agent-management-platform/shared-component";
 import type { CatalogItem } from "@agent-management-platform/types";
 
 // The Catalog's search and filters. They run in the browser over every item, as the
@@ -136,8 +137,6 @@ export type PanelFilterKey = "project" | "createdBy" | "label";
 
 export const PANEL_FILTER_KEYS: PanelFilterKey[] = ["project", "createdBy", "label"];
 
-export type PanelFilters = Pick<CatalogFilters, PanelFilterKey>;
-
 export const PANEL_FILTER_NAMES: Record<PanelFilterKey, string> = {
   project: "Project",
   createdBy: "Created by",
@@ -157,27 +156,17 @@ const OPTIONS_OF: Record<PanelFilterKey, keyof CatalogFilterOptions> = {
   label: "labels",
 };
 
-/** The choices a panel field offers. */
-export function optionsFor(options: CatalogFilterOptions, key: PanelFilterKey): FilterOption[] {
-  return options[OPTIONS_OF[key]];
-}
-
-export function panelFiltersOf(filters: CatalogFilters): PanelFilters {
-  return { project: filters.project, createdBy: filters.createdBy, label: filters.label };
-}
-
-/** An applied panel filter, shown as a chip under the search. */
-export interface FilterChip {
-  key: PanelFilterKey;
-  name: string;
-  value: string;
-}
-
-export function filterChips(filters: CatalogFilters, options: CatalogFilterOptions): FilterChip[] {
-  return PANEL_FILTER_KEYS.filter((key) => filters[key]).map((key) => ({
+/** The Filters panel's fields, in its order, each with the choices the items have. */
+export function filterFields(options: CatalogFilterOptions): ListFilterField[] {
+  return PANEL_FILTER_KEYS.map((key) => ({
     key,
     name: PANEL_FILTER_NAMES[key],
-    // A value no item has any more (from an old link) still shows, as its raw value.
-    value: optionsFor(options, key).find((o) => o.value === filters[key])?.label ?? filters[key],
+    allLabel: ALL_LABELS[key],
+    options: options[OPTIONS_OF[key]],
   }));
+}
+
+/** The values the Filters panel sets, by its fields' keys. */
+export function panelValuesOf(filters: CatalogFilters): Record<PanelFilterKey, string> {
+  return { project: filters.project, createdBy: filters.createdBy, label: filters.label };
 }
