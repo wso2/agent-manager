@@ -29,7 +29,6 @@ import {
   absoluteRouteMap,
   type AgentExternalIdentity,
 } from "@agent-management-platform/types";
-import { FillFromTokenDrawer } from "./FillFromTokenDrawer";
 import { validIdentityClaims } from "./identityToken";
 
 export interface AgentIdentitySectionProps {
@@ -62,7 +61,6 @@ export function AgentIdentitySection({
     error: providerError,
     refetch,
   } = useListIdentityProviders({ orgName: orgId });
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [claimsTouched, setClaimsTouched] = useState(false);
   // One identity provider is configured for AgentID. Several can only be left from before that
   // rule: the one the agent already has, else the first.
@@ -164,24 +162,7 @@ export function AgentIdentitySection({
           Issuer: {provider.issuer}
         </Typography>
       </Stack>
-      <Stack
-        role="group"
-        aria-label="Identifying claims"
-        direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        spacing={1}
-      >
-        <Typography variant="subtitle2">Identifying claims</Typography>
-        <Button
-          size="small"
-          variant="outlined"
-          disabled={disabled || !available || !current}
-          onClick={() => setDrawerOpen(true)}
-        >
-          Fill from token
-        </Button>
-      </Stack>
+      <Typography variant="subtitle2">Identifying claims</Typography>
       <Typography variant="body2" color="text.secondary">
         This identity provider identifies an agent by these claims. Enter the value each one has in
         the agent&apos;s tokens. No other agent can have the same values.
@@ -219,14 +200,6 @@ export function AgentIdentitySection({
         </Typography>
       )}
       {error && <Alert severity="error">{error}</Alert>}
-      <FillFromTokenDrawer
-        open={drawerOpen && !disabled}
-        canApply={available && current}
-        issuer={value.issuer}
-        claimNames={claimNames}
-        onClose={() => setDrawerOpen(false)}
-        onApply={(claims) => onChange({ ...value, claims })}
-      />
     </Stack>
   );
 }

@@ -49,10 +49,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
 }));
 vi.mock("@agent-management-platform/views", () => ({
-  DrawerWrapper: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
-    open ? <div>{children}</div> : null,
-  DrawerHeader: () => null,
-  DrawerContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   returnToState: () => ({ returnTo: "/back" }),
   StateNotice: ({
     title,
@@ -198,16 +194,6 @@ describe("AgentIdentitySection", () => {
       "tenant",
     ]);
   });
-  it("keeps the token drawer mounted during a provider refresh", () => {
-    const { rerender } = render(<Harness initial={identity} />);
-    fireEvent.click(screen.getByRole("button", { name: "Fill from token" }));
-    fireEvent.change(screen.getByLabelText("Token"), {
-      target: { value: "pasted token" },
-    });
-    state.query.isFetching = true;
-    rerender(<Harness initial={identity} />);
-    expect(screen.getByLabelText("Token")).toHaveValue("pasted token");
-  });
   it("uses only a provider configured for AgentID whose issuer an identity can use", () => {
     state.query.data.list = [
       { displayName: "Not enabled", issuer: "https://off.example.com" },
@@ -243,7 +229,11 @@ describe("AgentIdentitySection", () => {
     render(<Harness initial={identity} validity={validity} />);
     expect(validity).toHaveBeenLastCalledWith(false);
     expect(screen.getByLabelText("oid")).toHaveValue("object");
-    expect(screen.getByRole("button", { name: "Fill from token" })).toBeDisabled();
+    expect(screen.getByLabelText("oid")).toBeEnabled();
+  });
+  it("offers no way to fill the values from a token", () => {
+    render(<Harness initial={identity} />);
+    expect(screen.queryByRole("button", { name: /Fill from token/ })).not.toBeInTheDocument();
   });
   it.each(["loading", "error", "none", "not configured"])(
     "blocks the identity when %s",
@@ -306,7 +296,6 @@ describe("AgentIdentitySection", () => {
       </MemoryRouter>,
     );
     expect(screen.getByLabelText("oid")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Fill from token" })).toBeDisabled();
     expect(screen.getByText("Another agent already uses this identity")).toBeInTheDocument();
   });
 });
