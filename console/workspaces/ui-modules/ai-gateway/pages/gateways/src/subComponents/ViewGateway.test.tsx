@@ -71,6 +71,12 @@ vi.mock("./SelfHostedGatewayTokensCard", () => ({
   SelfHostedGatewayTokensCard: () => <div>tokens card</div>,
 }));
 
+vi.mock("./GatewayIdentityProvidersCard", () => ({
+  GatewayIdentityProvidersCard: ({ orgId }: { orgId: string }) => (
+    <div>identity providers card {orgId}</div>
+  ),
+}));
+
 // Like the real steps, the stand-in reads the token from the store.
 vi.mock("./SelfHostedSetupSteps", async () => {
   const { useNewGatewayToken } = await import("./newGatewayToken");
@@ -141,6 +147,7 @@ describe("ViewGateway hosting", () => {
 
     expect(screen.getByText("setup steps")).toBeInTheDocument();
     expect(screen.getByText("tokens card")).toBeInTheDocument();
+    expect(screen.getByText("identity providers card acme")).toBeInTheDocument();
   });
 
   it("shows the steps a token the add page left behind, and forgets it on leaving", async () => {
@@ -166,6 +173,7 @@ describe("ViewGateway hosting", () => {
 
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
     expect(screen.getByText("tokens card")).toBeInTheDocument();
+    expect(screen.getByText("identity providers card acme")).toBeInTheDocument();
   });
 
   it("shows neither the virtual host nor the environments", () => {
@@ -180,6 +188,8 @@ describe("ViewGateway hosting", () => {
 
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
     expect(screen.queryByText("tokens card")).not.toBeInTheDocument();
+    // The platform runs a managed gateway's config, so it has no entry to add.
+    expect(screen.queryByText(/identity providers card/)).not.toBeInTheDocument();
   });
 });
 
