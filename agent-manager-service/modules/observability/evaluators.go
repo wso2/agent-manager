@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/catalog"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -280,7 +281,13 @@ func (e evaluation) createEvaluator(w http.ResponseWriter, r *http.Request) {
 	}
 	row.CreatedAt = dbx.Now()
 	row.UpdatedAt = row.CreatedAt
-	if err := e.db().WithContext(ctx).Create(&row).Error; err != nil {
+	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingEvaluator, row.ID)
+	})
+	if err != nil {
 		if dberr.IsDuplicateKey(err) {
 			writeError(w, http.StatusConflict, fmt.Sprintf("an evaluator %q already exists", row.Identifier))
 			return
@@ -288,6 +295,7 @@ func (e evaluation) createEvaluator(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, r, "creating the evaluator", err)
 		return
 	}
+	e.copy.hub.nudge()
 	auditEvaluator(r, row)
 	writeJSON(w, http.StatusCreated, row.response())
 }
@@ -332,7 +340,10 @@ func (e evaluation) updateEvaluator(w http.ResponseWriter, r *http.Request) {
 		if res.Error == nil && res.RowsAffected == 0 {
 			return errInUse
 		}
-		return res.Error
+		if res.Error != nil {
+			return res.Error
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingEvaluator, row.ID)
 	})
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
@@ -344,6 +355,7 @@ func (e evaluation) updateEvaluator(w http.ResponseWriter, r *http.Request) {
 	case e.refused(w, r, "changing the evaluator", err):
 		return
 	}
+	e.copy.hub.nudge()
 	auditEvaluator(r, row)
 	writeJSON(w, http.StatusOK, row.response())
 }
@@ -403,7 +415,10 @@ func (e evaluation) deleteEvaluator(w http.ResponseWriter, r *http.Request) {
 		}
 		res := tx.Where("org_id = ? AND id = ?", row.OrgID, row.ID).Where(notInUse, row.OrgID, row.Identifier).Delete(&evaluatorRow{})
 		deleted = res.RowsAffected > 0
-		return res.Error
+		if res.Error != nil || !deleted {
+			return res.Error
+		}
+		return e.copy.changed(ctx, tx, row.OrgID, obsproto.SettingEvaluator, row.ID)
 	})
 	if err != nil {
 		e.fail(w, r, "deleting the evaluator", err)
@@ -413,6 +428,7 @@ func (e evaluation) deleteEvaluator(w http.ResponseWriter, r *http.Request) {
 		e.refuseInUse(w, r, row, "the evaluator can't be deleted")
 		return
 	}
+	e.copy.hub.nudge()
 	auditEvaluator(r, row)
 	w.WriteHeader(http.StatusNoContent)
 }

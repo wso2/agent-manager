@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 
@@ -449,9 +450,8 @@ func listBounds(r *http.Request) (limit, offset int) {
 	if limit > maxListLimit {
 		limit = maxListLimit
 	}
-	if offset < 0 {
-		offset = 0
-	}
+	// Kept within int32, which the response's pagination carries.
+	offset = min(max(offset, 0), math.MaxInt32)
 	return limit, offset
 }
 

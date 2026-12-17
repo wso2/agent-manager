@@ -141,8 +141,8 @@ MODS = (
      "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
      "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
-     "tells agents where to send spans and read traces; asks observability-query for span keys and "
-     "tells it of deleted agents over its WebSocket<br/>"
+     "tells agents where to send spans and read traces; owns the evaluation settings; sends them, "
+     "key requests and deletes to the data plane<br/>"
      "<i>provides observability.span-keys/v1 · never opens the trace store</i>"),
 )
 for mid, my, mval in MODS:
@@ -201,7 +201,8 @@ text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
      "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
      "credential; observability-query makes its signing key on a first start, and with file sign-in "
-     "fetches amp-api's public keys every 5 minutes",
+     "fetches amp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
+     "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL)",
      size=11)
 
 # ---------------------------------------------------------------- startup order

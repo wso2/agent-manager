@@ -366,3 +366,33 @@ func TestLLMProviderTxFunctionsKeepUnexpectedErrors(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	assert.Contains(t, err.Error(), `creating LLM provider "p"`)
 }
+
+// A new provider that brings no specification starts with its template's uploaded one; one that brings its own
+// keeps it, and an update never takes the template's.
+func TestLLMProviderCreateTakesTheTemplateSpecification(t *testing.T) {
+	tmpl := &models.LLMProviderTemplateResponse{Handle: "own", Metadata: &models.LLMProviderTemplateMetadata{
+		EndpointURL: "https://api.acme.example/v1", OpenAPISpec: "openapi: 3.0.0\n",
+	}}
+	in := func(spec string) repositories.LLMProviderInput {
+		return repositories.LLMProviderInput{Handle: "p", DisplayName: "x", Template: "own", OpenAPI: spec}
+	}
+
+	var got repositories.LLMProviderInput
+	_, err := providerServiceWithTemplate(storing(&got), tmpl).Create(context.Background(), "ou", in(""))
+	require.NoError(t, err)
+	assert.Equal(t, "openapi: 3.0.0\n", got.OpenAPI)
+
+	_, err = providerServiceWithTemplate(storing(&got), tmpl).Create(context.Background(), "ou", in("swagger: '2.0'\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "swagger: '2.0'\n", got.OpenAPI)
+
+	repo := &repomocks.LLMProviderRepositoryMock{
+		UpdateFunc: func(_ context.Context, _ string, in repositories.LLMProviderInput) (*models.LLMProviderResponse, error) {
+			got = in
+			return &models.LLMProviderResponse{Handle: in.Handle}, nil
+		},
+	}
+	_, err = providerServiceWithTemplate(repo, tmpl).Update(context.Background(), "ou", in(""))
+	require.NoError(t, err)
+	assert.Empty(t, got.OpenAPI, "an update keeps what the caller sent")
+}

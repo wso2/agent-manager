@@ -41,7 +41,7 @@ test.describe('Receive portal events', () => {
   test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
 
   test.beforeAll(async ({ api }) => {
-    const res = await api.ctx.post(`${hub}/api-portals`, {
+    const res = await api.ctx.post(`${hub}/ai-hubs`, {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'ApiPortal',
@@ -55,7 +55,7 @@ test.describe('Receive portal events', () => {
   test.afterAll(async ({ api }) => {
     // Both are tried before either is judged: a portal left behind fails the next run.
     const secret = await api.ctx.delete(`${hub}/webhook-secrets/${portalHandle}`);
-    const portal = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+    const portal = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
     expect([204, 404], await secret.text()).toContain(secret.status());
     expect([204, 404], await portal.text()).toContain(portal.status());
   });
@@ -67,7 +67,7 @@ test.describe('Receive portal events', () => {
     const card = page.locator('.MuiCard-root', { has: page.getByText('Portal events', { exact: true }) });
     const readSecret = () => api.ctx.get(`${hub}/webhook-secrets/${portalHandle}`);
 
-    await page.goto(`/org/${orgName}/api-portals/${portalHandle}`);
+    await page.goto(`/org/${orgName}/ai-hubs/${portalHandle}`);
     await expect(card).toBeVisible();
 
     // The instructions are there before any secret: the receiver URL.

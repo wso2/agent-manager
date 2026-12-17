@@ -40,31 +40,12 @@ import {
   LISTING_KINDS,
   type ListingKind,
   type ServerChange,
-  type ServerChangeKind,
 } from "../listing";
 
 const KIND_LABEL: Record<ListingKind, string> = {
   tools: "Tools",
   resources: "Resources",
   prompts: "Prompts",
-};
-
-const ONE_OF_KIND: Record<ListingKind, string> = {
-  tools: "tool",
-  resources: "resource",
-  prompts: "prompt",
-};
-
-const CHANGE_LABEL: Record<ServerChangeKind, string> = {
-  new: "New",
-  changed: "Changed",
-  removed: "Removed",
-};
-
-const CHANGE_COLOR: Record<ServerChangeKind, "success" | "info" | "error"> = {
-  new: "success",
-  changed: "info",
-  removed: "error",
 };
 
 interface ListingToolsTabProps {
@@ -76,16 +57,12 @@ interface ListingToolsTabProps {
    * entries are shown.
    */
   syncedDefinition?: MCPProxyDefinition;
-  /** What the MCP server offers now, to mark entries it no longer offers. */
+  /** What the MCP server offers now: "select all" ticks only entries it still offers. */
   serverDefinition?: MCPProxyDefinition;
   /** What changed on the server since the sync; shown until the user syncs. */
   changes: ServerChange[];
-  /** The server offers an entirely different set: replacing, not syncing, is offered. */
-  newEntrySet: boolean;
   /** Takes the server's changes into the listing (new entries ticked). */
   onSync: () => void;
-  /** Asks, then replaces the listing's entries with everything the server offers. */
-  onReplace: () => void;
   /** Lists everything the server offers, for a listing that lists nothing. */
   onLoadFromServer: () => void;
   /** The MCP server couldn't be read, so its tools can't be compared or loaded. */
@@ -102,8 +79,8 @@ type Row = {
 
 /**
  * The rows of one kind: the entries the listing was synced with, in that order, then
- * listed entries it doesn't have. Entries the server offered since show only among the
- * changes until the user syncs.
+ * listed entries it doesn't have. Entries the server offered since show only once
+ * the user syncs.
  */
 function rowsOf(
   kind: ListingKind,
@@ -150,8 +127,8 @@ function rowsOf(
 
 /**
  * The tools, resources and prompts the listing shows, chosen from what the MCP
- * server serves: one checkbox each, "select all" per kind. Entries the listing
- * has but the server no longer serves are marked; unticking one drops it.
+ * server serves: one checkbox each, "select all" per kind. Entries the server no
+ * longer serves stay until the user syncs or unticks them.
  */
 export function ListingToolsTab({
   definition,
@@ -159,9 +136,7 @@ export function ListingToolsTab({
   syncedDefinition,
   serverDefinition,
   changes,
-  newEntrySet,
   onSync,
-  onReplace,
   onLoadFromServer,
   serverUnreadable = false,
   disabled,
@@ -204,58 +179,24 @@ export function ListingToolsTab({
           Check that you can view the MCP server, or try again later.
         </Alert>
       )}
-      {newEntrySet ? (
+      {changes.length > 0 && (
         <Alert
-          severity="warning"
+          severity="info"
           action={
             <Button
               size="small"
+              variant="outlined"
               startIcon={<RefreshCw size={14} />}
-              onClick={onReplace}
+              onClick={onSync}
               disabled={disabled}
             >
-              Replace…
+              Sync
             </Button>
           }
         >
-          <AlertTitle>The MCP server offers a completely different set</AlertTitle>
-          None of its tools, resources or prompts are the ones this listing was made
-          from, for example after its endpoint changed. Replace the listing&apos;s with
-          them?
+          <AlertTitle>The MCP server has changed</AlertTitle>
+          Sync to update this listing. What you left out stays out.
         </Alert>
-      ) : (
-        changes.length > 0 && (
-          <Alert
-            severity="info"
-            action={
-              <Button
-                size="small"
-                startIcon={<RefreshCw size={14} />}
-                onClick={onSync}
-                disabled={disabled}
-              >
-                Sync
-              </Button>
-            }
-          >
-            <AlertTitle>The MCP server changed since this listing was synced</AlertTitle>
-            <Typography variant="body2" sx={{ mb: 1 }}>
-              Sync adds the new ones (ticked), updates the changed ones and drops the
-              removed ones. What you left out stays out.
-            </Typography>
-            <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: "wrap" }}>
-              {changes.map((c, i) => (
-                <Chip
-                  key={`${c.change}-${c.kind}-${c.name}-${i}`}
-                  size="small"
-                  variant="outlined"
-                  color={CHANGE_COLOR[c.change]}
-                  label={`${CHANGE_LABEL[c.change]} ${ONE_OF_KIND[c.kind]}: ${c.name}`}
-                />
-              ))}
-            </Stack>
-          </Alert>
-        )
       )}
       {kinds.length === 0 ? (
         <StateNotice
@@ -380,28 +321,12 @@ export function ListingToolsTab({
                           />
                         )}
                         <Box sx={{ minWidth: 0, flex: 1 }}>
-                          <Stack
-                            direction="row"
-                            spacing={1}
-                            alignItems="center"
-                            useFlexGap
-                            sx={{ flexWrap: "wrap" }}
+                          <Typography
+                            variant="body2"
+                            sx={{ fontWeight: 500, wordBreak: "break-all" }}
                           >
-                            <Typography
-                              variant="body2"
-                              sx={{ fontWeight: 500, wordBreak: "break-all" }}
-                            >
-                              {row.name || "(no name)"}
-                            </Typography>
-                            {!row.onServer && (
-                              <Chip
-                                size="small"
-                                color="warning"
-                                variant="outlined"
-                                label="Not on this MCP server"
-                              />
-                            )}
-                          </Stack>
+                            {row.name || "(no name)"}
+                          </Typography>
                           {uri && uri !== row.name && (
                             <Typography
                               variant="caption"

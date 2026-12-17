@@ -144,6 +144,10 @@ func emitEnvelope(
 		audit.RequiredPermissions(meta.Perms...),
 		audit.Detail("envelope", true),
 	}, scopeOpts...)
+	// A project the handler named wins over the path or query.
+	if p := scope.Project(); p != "" {
+		opts = append(opts, audit.Project(p))
+	}
 	if attempt != nil {
 		// A fail-closed route's record completes its intent record whatever
 		// else the request recorded.

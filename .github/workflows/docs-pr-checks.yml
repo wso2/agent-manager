@@ -15,6 +15,11 @@ on:
       - 'deployments/compose/docker-compose*.yml'
       - '.github/workflows/docs-pr-checks.yml'
 
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

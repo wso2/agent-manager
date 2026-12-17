@@ -79,6 +79,19 @@ export const llmProviderGatewayPlugin: PluginManifest = {
     tab("guardrails", "Guardrails", 60, "GuardrailsTab"),
     tab("consumers", "Consumers", 70, "ConsumersTab"),
     {
+      // Settings > LLM provider templates: where the gateway reads a template's token usage.
+      type: "page-tab",
+      id: "token-extraction",
+      page: PLUGIN_PAGE_TABS.llmProviderTemplate,
+      label: "Token extraction",
+      order: 10,
+      useActivation: useGatewayRead,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.LLMProviderTemplateTokenExtractionTab as ComponentType,
+        })),
+    },
+    {
       type: "panel",
       id: "overview-summary",
       mountPoint: PLUGIN_MOUNT_POINTS.llmProviderOverview,

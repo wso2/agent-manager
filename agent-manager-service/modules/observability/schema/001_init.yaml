@@ -1,7 +1,11 @@
 module: observability
-# The observability module's control part keeps no trace content: only the
+# The observability module's control part keeps no trace content: the
 # messages that wait for an observability plane, the calls that wait for a
-# span key and the plane's health reports.
+# span key, the plane's health reports, evaluation's settings (custom
+# evaluators, monitors and the judge connection) and each monitor's last run
+# report. Built-in evaluators are compiled in (catalog/). Runs and scores stay
+# in observability-query's own database. Fractions are stored as parts per
+# million in int columns.
 tables:
 
   # One row per observability plane a message was made for. seq is its newest
@@ -62,10 +66,6 @@ tables:
       - {name: reported_at, type: time}
     primary_key: [instance]
 
-  # Evaluation's settings: an organization's custom evaluators, its monitors
-  # with their evaluators, and its judge connection. Built-in evaluators are
-  # compiled in (catalog/). Runs and scores are never kept here.
-  # Fractions are stored as parts per million in int columns.
   # A custom evaluator: an LLM judge's prompt or Python code, by the
   # identifier the API and monitors name it with, unique in its organization.
   - name: mod_observability_evaluators
@@ -152,3 +152,29 @@ tables:
       - {name: updated_by, type: text, size: 255}
       - {name: updated_at, type: time}
     primary_key: [org_id]
+
+  # The newest run report observability-query sent for a monitor: the run,
+  # how it ended, its time window, and its totals for each evaluator (how many
+  # traces or spans it scored, skipped and failed, and the mean score), and
+  # when the monitor runs next. The monitor list shows it. Never a single score.
+  - name: mod_observability_last_runs
+    columns:
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: run_id, type: id}
+      # success or failed.
+      - {name: state, type: text, size: 16}
+      - {name: trace_start, type: time}
+      - {name: trace_end, type: time}
+      - {name: started_at, type: time, nullable: true}
+      - {name: completed_at, type: time}
+      - {name: error, type: text, size: 1024, nullable: true}
+      - {name: totals, type: json}
+      - {name: received_at, type: time}
+      # When the monitor runs next, as the report said; cleared when it is started, stopped or given a new interval.
+      - {name: next_run_at, type: time, nullable: true}
+    primary_key: [monitor_id]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "state IN ('success', 'failed')"
