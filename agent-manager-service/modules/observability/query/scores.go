@@ -46,6 +46,8 @@ const (
 	// maxEvaluatorFilters caps the evaluator names a score query takes, each at most maxEvaluatorName characters.
 	maxEvaluatorFilters = 50
 	maxEvaluatorName    = 128
+	// minuteWindow is the longest window whose points are per minute when no granularity is asked for.
+	minuteWindow = 3 * time.Hour
 	// scoreFilterChunk is how many trace IDs a score-filtered list reads from the score table at a time, and
 	// maxScoreFilterChunks how many chunks one page reads at most.
 	scoreFilterChunk     = 500
@@ -54,13 +56,14 @@ const (
 	maxScoreCursorLen = 1024
 )
 
-// A series' granularities: one point per trace, read from the score table, or per hour, day or week, read from run
-// totals.
+// A series' granularities: one point per trace or per minute, read from the score table, or per hour, day or week,
+// read from run totals.
 const (
-	granularityTrace = "trace"
-	granularityHour  = "hour"
-	granularityDay   = "day"
-	granularityWeek  = "week"
+	granularityTrace  = "trace"
+	granularityMinute = "minute"
+	granularityHour   = "hour"
+	granularityDay    = "day"
+	granularityWeek   = "week"
 )
 
 // Score filter levels: which scores a trace list's score bounds apply to.
@@ -654,6 +657,8 @@ func (h handlers) monitorSummary(w http.ResponseWriter, r *http.Request) {
 // seriesGranularity is the bucket for a window with more scored traces than rawSeriesPoints.
 func seriesGranularity(d time.Duration) string {
 	switch {
+	case d <= minuteWindow:
+		return granularityMinute
 	case d <= 7*24*time.Hour:
 		return granularityHour
 	case d <= 28*24*time.Hour:
@@ -684,6 +689,12 @@ type seriesPoint struct {
 // tracePoints are the query's monitor's scores per trace and evaluator, from the score table; at most limit points.
 func (h handlers) tracePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, limit int) ([]seriesPoint, error) {
 	rows, err := tracePointRows(ctx, h.db, sc, q, limit)
+	return tablePoints(rows), err
+}
+
+// minutePoints are the query's monitor's scores per evaluator and minute, from the score table; at most limit points.
+func (h handlers) minutePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, limit int) ([]seriesPoint, error) {
+	rows, err := minutePointRows(ctx, h.db, sc, q, limit)
 	return tablePoints(rows), err
 }
 
@@ -731,8 +742,18 @@ func (h handlers) bucketPoints(ctx context.Context, q monitorScoreQuery, granula
 	return out, nil
 }
 
+// timePoints are the query's monitor's scores per evaluator and minute, from the score table, or per hour, day or
+// week, from run totals.
+func (h handlers) timePoints(ctx context.Context, sc store.Scope, q monitorScoreQuery, granularity string) ([]seriesPoint, error) {
+	if granularity == granularityMinute {
+		return h.minutePoints(ctx, sc, q, maxSeriesPoints+1)
+	}
+	return h.bucketPoints(ctx, q, granularity)
+}
+
 // monitorSeries serves GET /monitors/{monitorId}/scores/timeseries: each evaluator's scores by trace while the
-// window has few scored traces, else by hour, day or week, or at the granularity asked for.
+// window has few scored traces, else by minute up to 3 hours, by hour, day or week beyond, or at the granularity
+// asked for.
 func (h handlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	q, err := h.monitorQuery(r)
 	if err != nil {
@@ -744,18 +765,21 @@ func (h handlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	granularity := q.values.Get("granularity")
 	switch granularity {
 	case "":
-		// Scores expire with their traces, and run totals don't: a window with no score left is shown by time.
 		granularity = granularityTrace
 		if points, err = h.tracePoints(ctx, sc, q, rawSeriesPoints+1); err == nil && (len(points) == 0 || len(points) > rawSeriesPoints) {
 			granularity = seriesGranularity(q.to.Sub(q.from))
-			points, err = h.bucketPoints(ctx, q, granularity)
+			// Scores expire with their traces, and run totals don't: a window with no score left is shown from the totals.
+			if granularity == granularityMinute && len(points) == 0 {
+				granularity = granularityHour
+			}
+			points, err = h.timePoints(ctx, sc, q, granularity)
 		}
 	case granularityTrace:
 		points, err = h.tracePoints(ctx, sc, q, maxSeriesPoints+1)
-	case granularityHour, granularityDay, granularityWeek:
-		points, err = h.bucketPoints(ctx, q, granularity)
+	case granularityMinute, granularityHour, granularityDay, granularityWeek:
+		points, err = h.timePoints(ctx, sc, q, granularity)
 	default:
-		err = badRequest("granularity must be 'trace', 'hour', 'day' or 'week'")
+		err = badRequest("granularity must be 'trace', 'minute', 'hour', 'day' or 'week'")
 	}
 	if err != nil {
 		h.fail(w, r, err)

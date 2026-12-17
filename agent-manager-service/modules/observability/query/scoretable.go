@@ -61,9 +61,10 @@ type scoreRow struct {
 	SkipReason  string `gorm:"column:skip_reason"`
 	// SpanLabel names a span score's agent or model.
 	SpanLabel string `gorm:"column:span_label"`
-	// TraceStart is when the trace started.
-	TraceStart time.Time `gorm:"column:trace_start"`
-	ScoredAt   time.Time `gorm:"column:scored_at"`
+	// TraceStart is when the trace started, and TraceMinute the same cut to the minute.
+	TraceStart  time.Time `gorm:"column:trace_start"`
+	TraceMinute time.Time `gorm:"column:trace_minute"`
+	ScoredAt    time.Time `gorm:"column:scored_at"`
 }
 
 func (scoreRow) TableName() string { return scoresTable }
@@ -98,7 +99,7 @@ func saveScores(ctx context.Context, db *gorm.DB, rows []scoreRow) error {
 			Columns: []clause.Column{{Name: "org_id"}, {Name: "monitor_id"}, {Name: "evaluator"}, {Name: "trace_id"}, {Name: "span_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
 				"project_id", "agent_id", "run_id", "level", "score_ppm", "explanation", "skip_reason", "span_label",
-				"trace_start", "scored_at",
+				"trace_start", "trace_minute", "scored_at",
 			}),
 			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: scoresTable + ".scored_at < excluded.scored_at"}}},
 		}).CreateInBatches(rows, scoreInsertBatch).Error
@@ -135,13 +136,14 @@ func oneStartPerTrace(tx *gorm.DB, rows []scoreRow) error {
 	}
 	for id, start := range starts {
 		res := tx.Model(&scoreRow{}).Where("org_id = ? AND trace_id = ? AND trace_start > ?", rows[0].OrgID, id, start).
-			Update("trace_start", start)
+			Updates(map[string]any{"trace_start": start, "trace_minute": start.Truncate(time.Minute)})
 		if res.Error != nil {
 			return res.Error
 		}
 	}
 	for i := range rows {
 		rows[i].TraceStart = starts[rows[i].TraceID]
+		rows[i].TraceMinute = rows[i].TraceStart.Truncate(time.Minute)
 		rows[i].ScoredAt = scoreTime(rows[i].ScoredAt)
 	}
 	return nil
@@ -275,7 +277,8 @@ func matchingTraces(ctx context.Context, db *gorm.DB, sc store.Scope, monitorIDs
 	return out, err
 }
 
-// pointRow is one point of a monitor's chart read from the score table: an evaluator's scores of one trace.
+// pointRow is one point of a monitor's chart read from the score table: an evaluator's scores of one trace, or of
+// the traces that started in one minute.
 type pointRow struct {
 	Evaluator string    `gorm:"column:evaluator"`
 	TraceID   string    `gorm:"column:trace_id"`
@@ -314,6 +317,18 @@ func tracePointRows(ctx context.Context, db *gorm.DB, sc store.Scope, q monitorS
 	// Every row of a trace has the same start.
 	err := rows.Select("evaluator, trace_id, trace_start AS at, " + pointTotals).
 		Group("evaluator, trace_id, trace_start").Order("trace_start, trace_id, evaluator").Limit(limit).Scan(&out).Error
+	return out, err
+}
+
+// minutePointRows are q's monitor's scores per evaluator and minute of trace starts; at most limit points.
+func minutePointRows(ctx context.Context, db *gorm.DB, sc store.Scope, q monitorScoreQuery, limit int) ([]pointRow, error) {
+	rows, ok := monitorScores(ctx, db, sc, q)
+	if !ok {
+		return nil, nil
+	}
+	var out []pointRow
+	err := rows.Select("evaluator, trace_minute AS at, " + pointTotals).
+		Group("trace_minute, evaluator").Order("trace_minute, evaluator").Limit(limit).Scan(&out).Error
 	return out, err
 }
 

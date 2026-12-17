@@ -533,6 +533,7 @@ func (s *scored) scoreTargets(m monitorCopy, runID string) map[string]string {
 		"summary":       mon + "/scores" + s.params(m),
 		"chart":         mon + "/scores/timeseries" + s.params(m),
 		"chart by hour": mon + "/scores/timeseries" + s.params(m, "granularity", "hour"),
+		"chart by min":  mon + "/scores/timeseries" + s.params(m, "granularity", "minute"),
 		"breakdown":     mon + "/scores/breakdown" + s.params(m, "level", "llm"),
 		"list column":   "/traces" + s.params(m, "includeScores", "true"),
 		"span list":     "/traces/" + traceID(0) + "/spans" + s.params(m, "includeScores", "true"),
@@ -601,12 +602,11 @@ func TestScoreReadsRefuseWhatTheyCannotAnswer(t *testing.T) {
 	mon := "/monitors/" + m.ID
 	ids := "?projectId=" + m.ProjectID + "&agentId=" + m.AgentID
 	for target, want := range map[string]int{
-		mon + "/scores/timeseries" + s.params(m, "granularity", "minute"): http.StatusBadRequest,
-		mon + "/scores/timeseries" + s.params(m, "granularity", "year"):   http.StatusBadRequest,
-		mon + "/scores/breakdown" + s.params(m):                           http.StatusBadRequest,
-		mon + "/scores/breakdown" + s.params(m, "level", "trace"):         http.StatusBadRequest,
-		mon + "/scores" + s.params(m, "level", "span"):                    http.StatusBadRequest,
-		mon + "/scores" + ids: http.StatusBadRequest,
+		mon + "/scores/timeseries" + s.params(m, "granularity", "year"):                        http.StatusBadRequest,
+		mon + "/scores/breakdown" + s.params(m):                                                http.StatusBadRequest,
+		mon + "/scores/breakdown" + s.params(m, "level", "trace"):                              http.StatusBadRequest,
+		mon + "/scores" + s.params(m, "level", "span"):                                         http.StatusBadRequest,
+		mon + "/scores" + ids:                                                                  http.StatusBadRequest,
 		mon + "/scores" + ids + "&startTime=2026-11-03T00:00:00Z&endTime=2026-11-02T00:00:00Z": http.StatusBadRequest,
 		mon + "/scores" + s.params(m, "evaluator", strings.Repeat("e", 129)):                   http.StatusBadRequest,
 		mon + "/runs/" + runID + "/scores" + s.params(m, "limit", "0"):                         http.StatusBadRequest,
@@ -659,8 +659,73 @@ func speedScores(m monitorCopy, n, count int, from time.Time, step time.Duration
 	return rows
 }
 
+// pointsOf are an evaluator's chart points as text: the time, the trace, the counts and the mean.
+func pointsOf(resp TimeSeriesResponse, evaluator string) []string {
+	out := []string{}
+	for _, e := range resp.Evaluators {
+		if e.EvaluatorName != evaluator {
+			continue
+		}
+		for _, p := range e.Points {
+			out = append(out, fmt.Sprintf("%s %s count=%d skipped=%d mean=%.4f", p.Timestamp, p.TraceID, p.Count, p.SkippedCount, meanOf(p.Aggregations)))
+		}
+	}
+	return out
+}
+
+// TestChartShowsMinutePointsForShortWindows: a window of 3 hours or less with more scored traces than the chart
+// shows one by one has a point per minute of trace starts, read from the score table and counted by hand; the same
+// points come when minute is asked for, and a window of several hours shows hour points.
+func TestChartShowsMinutePointsForShortWindows(t *testing.T) { eachDB(t, minutePoints) }
+
+func minutePoints(t *testing.T, db *gorm.DB) {
+	s := newScored(t, db)
+	m := monitorWith(t, db)
+	token := s.reader(t, m)
+	// 60 traces, 20 a minute from 10:00; each minute's scores are a tenth more than the minute before, and every tenth
+	// trace is skipped.
+	rows := speedScores(m, 0, 3*20, s.h10, 3*time.Second, func(k int) *float64 {
+		if k%10 == 0 {
+			return nil
+		}
+		return f64p(0.1 * float64(k/20+1))
+	})
+	require.NoError(t, saveScores(context.Background(), db, rows))
+	series := "/monitors/" + m.ID + "/scores/timeseries"
+	short := url.Values{"projectId": {m.ProjectID}, "agentId": {m.AgentID}, "evaluator": {"Speed"}}
+	short.Set("startTime", s.h10.Add(-time.Hour).Format(time.RFC3339))
+	short.Set("endTime", s.h10.Add(2*time.Hour).Format(time.RFC3339))
+
+	minute := func(n int) string { return formatTime(s.h10.Add(time.Duration(n) * time.Minute)) }
+	want := []string{
+		minute(0) + "  count=20 skipped=2 mean=0.1000", minute(1) + "  count=20 skipped=2 mean=0.2000", minute(2) + "  count=20 skipped=2 mean=0.3000",
+	}
+	got := read[TimeSeriesResponse](t, s, token, series+"?"+short.Encode())
+	assert.Equal(t, "minute", got.Granularity)
+	assert.Equal(t, want, pointsOf(got, "Speed"))
+	asked := read[TimeSeriesResponse](t, s, token, series+s.params(m, "granularity", "minute", "evaluator", "Speed"))
+	assert.Equal(t, "minute", asked.Granularity)
+	assert.Equal(t, want, pointsOf(asked, "Speed"))
+	// Over several hours the points are by hour, from run totals, which no run made here.
+	long := read[TimeSeriesResponse](t, s, token, series+s.params(m, "evaluator", "Speed"))
+	assert.Equal(t, "hour", long.Granularity)
+	assert.Empty(t, pointsOf(long, "Speed"))
+	// Few scored traces in a short window: a point per trace.
+	short.Set("endTime", s.h10.Add(15*time.Second).Format(time.RFC3339))
+	few := read[TimeSeriesResponse](t, s, token, series+"?"+short.Encode())
+	assert.Equal(t, "trace", few.Granularity)
+	assert.Equal(t, []string{
+		formatTime(s.h10) + " " + traceID(0) + " count=1 skipped=1 mean=-1.0000",
+		formatTime(s.h10.Add(3*time.Second)) + " " + traceID(1) + " count=1 skipped=0 mean=0.1000",
+		formatTime(s.h10.Add(6*time.Second)) + " " + traceID(2) + " count=1 skipped=0 mean=0.1000",
+		formatTime(s.h10.Add(9*time.Second)) + " " + traceID(3) + " count=1 skipped=0 mean=0.1000",
+		formatTime(s.h10.Add(12*time.Second)) + " " + traceID(4) + " count=1 skipped=0 mean=0.1000",
+		formatTime(s.h10.Add(15*time.Second)) + " " + traceID(5) + " count=1 skipped=0 mean=0.1000",
+	}, pointsOf(few, "Speed"))
+}
+
 // TestChartFallsBackToRunTotals: with many scored traces over several hours, a chart with no granularity asked for
-// shows the run totals by hour; once the window's scores expired it shows the same.
+// shows the run totals by hour; once the window's scores expired it shows the same, for a short window as well.
 func TestChartFallsBackToRunTotals(t *testing.T) {
 	db := planeDB(t)
 	s := newScored(t, db)
@@ -685,6 +750,12 @@ func TestChartFallsBackToRunTotals(t *testing.T) {
 	assert.Equal(t, "hour", gone.Granularity)
 	require.Len(t, gone.Evaluators, 2)
 	assert.Len(t, gone.Evaluators[1].Points, 3)
+	q := url.Values{"projectId": {m.ProjectID}, "agentId": {m.AgentID}, "evaluator": {"Speed"}}
+	q.Set("startTime", s.h10.Format(time.RFC3339))
+	q.Set("endTime", s.h10.Add(3*time.Hour).Format(time.RFC3339))
+	short := read[TimeSeriesResponse](t, s, token, "/monitors/"+m.ID+"/scores/timeseries?"+q.Encode())
+	assert.Equal(t, "hour", short.Granularity)
+	assert.Len(t, pointsOf(short, "Speed"), 3)
 }
 
 // pages lists every page of target from the first, and returns the traces in order and the size of each page that

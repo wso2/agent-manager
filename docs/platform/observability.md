@@ -460,7 +460,7 @@ Each score is a row of `mod_observability_scores` in [observability-query's own 
 | `score_ppm` | The score from 0 to 1 in millionths; empty when the evaluator skipped or failed |
 | `explanation`, `skip_reason` | The evaluator's explanation, at most 10,000 characters, or why it skipped; `error: ...` when it failed on that trace or span |
 | `span_label` | The scored span's label, such as the agent's or the model's name |
-| `trace_start` | When the trace started |
+| `trace_start`, `trace_minute` | When the trace started, and the same time cut to the minute, for the chart's points per minute |
 | `scored_at` | When the score was made |
 
 - **The newest wins.** A score whose key is already there replaces the row only when it was made later; an older one changes nothing. So a rerun replaces a run's scores, and a batch saved twice leaves the same rows.
@@ -486,10 +486,10 @@ observability-query serves scores to the user's token, on the routes of its [API
 | The trace filter by score | `minScore`, `maxScore`, `evaluator` and `scoreLevel` (`trace` or `span`) on the trace list and the export | Score table, then the trace store |
 | One run's scores | `GET <queryUrl>/monitors/<monitorId>/runs/<runId>/scores` | Score table |
 | A monitor's summary | `GET <queryUrl>/monitors/<monitorId>/scores` | Run totals |
-| A monitor's chart | `GET .../scores/timeseries`, with points per `trace`, `hour`, `day` or `week` | Run totals; points per trace from the score table |
+| A monitor's chart | `GET .../scores/timeseries`, with points per `trace`, `minute`, `hour`, `day` or `week` | Run totals; points per trace and per minute from the score table |
 | A monitor's breakdown by span label | `GET .../scores/breakdown` | Run totals |
 
-With no `granularity`, the chart has a point per trace while the window has at most 50 scored traces, else a point per hour for up to 7 days, per day for up to 28 days, and per week beyond.
+With no `granularity`, the chart has a point per trace while the window has at most 50 scored traces, else a point per minute for up to 3 hours, per hour for up to 7 days, per day for up to 28 days, and per week beyond. A window of up to 3 hours whose scores have expired is shown per hour, from the run totals.
 
 The filter by score works in two steps. observability-query reads the matching trace IDs from the score table, 500 at a time, in the list's order (trace start, then trace ID), and then asks the trace store for those traces by ID, with the list's other filters. It goes on until the page is full, the IDs run out, or it has read 10 such chunks (5,000 IDs) for the request. The next cursor is a place in the score table, so a page can hold fewer traces than asked for, even none, and still have a next cursor; no trace is listed twice or skipped. A list filtered by score has no total.
 

@@ -32,8 +32,10 @@ tables:
       - {name: skip_reason, type: longtext}
       # The scored span's agent name or model; empty for the trace's own score.
       - {name: span_label, type: text, size: 256}
-      # When the trace started, the same for every row of one trace.
+      # When the trace started, the same for every row of one trace, and the
+      # same cut to the whole minute, which the chart's minute points group by.
       - {name: trace_start, type: time}
+      - {name: trace_minute, type: time}
       # When the score was made; of two scores for one key the later wins.
       - {name: scored_at, type: time}
     primary_key: [org_id, monitor_id, evaluator, trace_id, span_id]

@@ -15,6 +15,7 @@ CREATE TABLE mod_observability_scores (
     skip_reason TEXT NOT NULL,
     span_label VARCHAR(256) NOT NULL,
     trace_start TIMESTAMPTZ NOT NULL,
+    trace_minute TIMESTAMPTZ NOT NULL,
     scored_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_scores PRIMARY KEY (org_id, monitor_id, evaluator, trace_id, span_id)
 );

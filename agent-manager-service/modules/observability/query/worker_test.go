@@ -346,6 +346,7 @@ func runIsScored(t *testing.T, db *gorm.DB) {
 		assert.Equal(t, runID, r.RunID)
 		assert.WithinDuration(t, dbx.Now(), r.ScoredAt, time.Minute)
 		assert.True(t, r.TraceStart.Equal(starts[r.TraceID]), "a score holds its trace's start, not its span's: %v", r.TraceStart)
+		assert.True(t, r.TraceMinute.Equal(starts[r.TraceID].Truncate(time.Minute)))
 	}
 	// 4 trace scores, and a score for each of the 5 LLM spans.
 	require.Len(t, got, 9, "scores: %+v", rows)

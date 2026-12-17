@@ -77,8 +77,8 @@ func newestScoreWins(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, map[string]float64{monitor: 0.8, other: 0.3}, values)
 }
 
-// TestATraceKeepsItsEarliestStart: every row of a trace has the earliest start a run saw for it, so the trace has
-// one place in the score filter's order.
+// TestATraceKeepsItsEarliestStart: every row of a trace has the earliest start a run saw for it, and its minute, so
+// the trace has one place in the score filter's order.
 func TestATraceKeepsItsEarliestStart(t *testing.T) { eachDB(t, earliestStart) }
 
 func earliestStart(t *testing.T, db *gorm.DB) {
@@ -97,6 +97,7 @@ func earliestStart(t *testing.T, db *gorm.DB) {
 	require.Len(t, rows, 2)
 	for _, r := range rows {
 		assert.True(t, r.TraceStart.Equal(start), "%s: start %v, want %v", r.Evaluator, r.TraceStart, start)
+		assert.True(t, r.TraceMinute.Equal(start.Truncate(time.Minute)), "%s: minute %v", r.Evaluator, r.TraceMinute)
 	}
 }
 
@@ -193,5 +194,8 @@ func anotherScope(t *testing.T, db *gorm.DB) {
 		points, err := tracePointRows(ctx, db, s, q, 10)
 		require.NoError(t, err)
 		assert.Len(t, points, want, "%s: chart points", name)
+		minutes, err := minutePointRows(ctx, db, s, q, 10)
+		require.NoError(t, err)
+		assert.Len(t, minutes, want, "%s: minute points", name)
 	}
 }

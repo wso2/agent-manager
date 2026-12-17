@@ -16,7 +16,7 @@ info:
     row per monitor, evaluator, trace and span; the trace store holds no score. When a
     trace or span was scored more than once by a monitor's evaluator, the row holds the
     score made last. The routes that show single scores, the score filter and the chart by
-    trace read those rows. The routes that show sums, a monitor's summary, chart
+    trace or minute read those rows. The routes that show sums, a monitor's summary, chart
     by hour, day or week and breakdown, read the totals each run keeps per evaluator, span
     label and hour of trace starts; of the runs over one window only the newest that
     succeeded counts, so a rerun replaces the run it repeats. A score is shown only while
@@ -508,14 +508,16 @@ paths:
       summary: A monitor's scores over time
       description: |
         Each evaluator's scores of the traces that start in the window. At `trace`
-        granularity a point is one trace, at its start, read from the stored scores:
-        `count` is the scores, `skippedCount` those with no value. At `hour`, `day` or
-        `week` (weeks start on Monday, in UTC) a point is the traces that start then, read
-        from the run totals: `count` is every trace or span the evaluator was given,
-        `skippedCount` those it skipped or failed on. Without `granularity`, a point is one
-        trace while the window has from 1 to 50 such points; else a point is an hour up to
-        a 7-day window, a day up to 28 days, else a week. At most 10000 points are sent;
-        `truncated` says when more were left out.
+        granularity a point is one trace, at its start; at `minute` it is the traces that
+        start in that minute. Both are read from the stored scores: `count` is the scores,
+        `skippedCount` those with no value. At `hour`, `day` or `week` (weeks start on
+        Monday, in UTC) a point is the traces that start then, read from the run totals:
+        `count` is every trace or span the evaluator was given, `skippedCount` those it
+        skipped or failed on. Without `granularity`, a point is one trace while the window
+        has from 1 to 50 such points; else a point is a minute up to a 3-hour window, an
+        hour up to 7 days, a day up to 28 days, else a week. A window of up to 3 hours with
+        no stored score left, as after its traces expired, is shown by hour. At most 10000
+        points are sent; `truncated` says when more were left out.
       operationId: getMonitorScoresTimeSeries
       parameters:
         - $ref: "#/components/parameters/monitorId"
@@ -529,7 +531,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [trace, hour, day, week]
+            enum: [trace, minute, hour, day, week]
       responses:
         "200":
           description: Each evaluator's points
@@ -1648,7 +1650,7 @@ components:
           type: string
         granularity:
           type: string
-          enum: [trace, hour, day, week]
+          enum: [trace, minute, hour, day, week]
         timeRange:
           $ref: "#/components/schemas/TimeRange"
         evaluators:
@@ -1669,7 +1671,7 @@ components:
                     timestamp:
                       type: string
                       format: date-time
-                      description: The trace's start, or the start of the hour, day or week
+                      description: The trace's start, or the start of the minute, hour, day or week
                     traceId:
                       type: string
                       description: The trace's, at `trace` granularity only
