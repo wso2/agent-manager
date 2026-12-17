@@ -451,9 +451,9 @@ func (modelAdapter) exists(err error) bool { return errors.Is(err, utils.ErrMode
 // Model locks them, so the two cannot each hold what the other waits for. The create or update reports one that
 // is unknown, or a spec it cannot read.
 func (modelAdapter) lockParent(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, spec any) error {
-	in, err := modelInput(spec, "", "")
-	if err != nil {
-		return nil
+	if in, err := modelInput(spec, "", ""); err == nil {
+		return repositories.LockModelParents(ctx, tx, orgID, in)
 	}
-	return repositories.LockModelParents(ctx, tx, orgID, in)
+	// A spec that cannot be read locks nothing: the create or update reports it.
+	return nil
 }

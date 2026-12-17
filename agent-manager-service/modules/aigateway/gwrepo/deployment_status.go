@@ -634,7 +634,7 @@ func (r *DeploymentRepo) ApplyModelServing(ctx context.Context, gatewayID string
 		return false, fmt.Errorf("invalid gateway id %q: %w", gatewayID, err)
 	}
 	// A report about an id that isn't a UUID can't name a Model here: nothing to record.
-	if uuid.Validate(serving.ArtifactID) != nil {
+	if !isUUID(serving.ArtifactID) {
 		return false, nil
 	}
 	modelUUID := uuid.MustParse(serving.ArtifactID)
@@ -650,3 +650,6 @@ func (r *DeploymentRepo) ApplyModelServing(ctx context.Context, gatewayID string
 	}
 	return res.RowsAffected > 0, nil
 }
+
+// isUUID reports whether s is a UUID.
+func isUUID(s string) bool { return uuid.Validate(s) == nil }

@@ -78,3 +78,34 @@ func TestErrorFromServerExplainsAModuleThatIsOff(t *testing.T) {
 		t.Errorf("err = %s %q, want %s about a module that is not on", err.Code, err.Message, clierr.FeatureUnavailable)
 	}
 }
+
+// A 409 naming Models keeps its code, message and reason, and its Models as
+// additionalData; one without them has no additionalData.
+func TestConflictError(t *testing.T) {
+	if ConflictError(nil) != nil {
+		t.Fatal("nil conflict must give nil")
+	}
+	reason := "used by 1 Model"
+	why := "no route"
+	models := []struct {
+		Model  string  `json:"model"`
+		Reason *string `json:"reason,omitempty"`
+	}{{Model: "chat", Reason: &why}}
+	got := ConflictError(&amsvc.ModelEndpointConflictResponse{
+		Code: "LLM_PROVIDER_USED_BY_MODELS", Message: "in use", Reason: &reason,
+		AdditionalData: &amsvc.EndpointModels{Models: &models},
+	})
+	if got.Code != "LLM_PROVIDER_USED_BY_MODELS" || got.Message != "in use" || got.Reason == nil || *got.Reason != reason {
+		t.Fatalf("got = %+v", got)
+	}
+	if got.AdditionalData == nil {
+		t.Fatal("additionalData dropped")
+	}
+	list, _ := (*got.AdditionalData)["models"].([]interface{})
+	if len(list) != 1 || list[0].(map[string]interface{})["model"] != "chat" || list[0].(map[string]interface{})["reason"] != why {
+		t.Errorf("additionalData = %v", *got.AdditionalData)
+	}
+	if bare := ConflictError(&amsvc.ModelEndpointConflictResponse{Code: "C", Message: "m"}); bare.AdditionalData != nil || bare.Reason != nil {
+		t.Errorf("bare = %+v", bare)
+	}
+}
