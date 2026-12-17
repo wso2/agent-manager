@@ -66,7 +66,7 @@ The release bundle runs the bundled ClickHouse unless you turn it off. To use yo
    docker compose up -d --wait amp-api
    ```
 
-3. Print the setup SQL and apply it once as your ClickHouse's admin. It creates the reader's settings profile, the four logins with their password hashes (no password is in it), their hosts and their grants on the database. It is safe to rerun, but it re-creates the logins, so a running stack may have a few reads or writes refused while it runs. A ClickHouse cluster needs replicated access storage, or the SQL applied on every node:
+3. Print the setup SQL and apply it once as your ClickHouse's admin. It creates the reader's settings profile, the five logins with their password hashes (no password is in it), their hosts and their grants on the database. It is safe to rerun, but it re-creates the logins, so a running stack may have a few reads or writes refused while it runs. A ClickHouse cluster needs replicated access storage, or the SQL applied on every node:
 
    ```bash
    docker compose run --rm observability-init
@@ -203,7 +203,7 @@ On Kubernetes the data plane installs from a chart of its own, [`deployments/hel
 | `observability-signing`, observability-query's key volume | One Secret, made once, that every copy of observability-query mounts |
 | `OBSERVABILITY_QUERY_CREDENTIAL` in `.env` | A Secret you make, named by `agentManager.credential.existingSecret` |
 | `SSL_CERT_FILE` for a company CA | `agentManager.caSecret` |
-| Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its four passwords in a Secret |
+| Your own ClickHouse | The bundled ClickHouse for trials, or your own with `clickhouse.bundled: false`, its URL in `config` and its five passwords in a Secret |
 
 The chart's README covers each value, exposing the collector and observability-query with an Ingress or a LoadBalancer, your own ClickHouse, and the Secrets that stay after `helm uninstall`.
 
@@ -214,14 +214,16 @@ The chart's README covers each value, exposing the collector and observability-q
 | Key | Environment | Default | Description |
 |---|---|---|---|
 | `clickhouse.url` | `MODULE_OBSERVABILITY_CLICKHOUSE_URL` |  | ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network. |
-| `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it. |
-| `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login, which observability-query reads traces as; required with url. |
+| `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span and score tables are in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it. |
+| `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login, which observability-query reads traces and scores as; required with url. |
 | `clickhouse.password` | `MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD` |  | The reader login's password. **Secret.** |
-| `clickhouse.cleaner-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER` |  | The login observability-query deletes a deleted agent's spans as; unset, they are kept until the TTL. |
+| `clickhouse.cleaner-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER` |  | The login observability-query deletes a deleted agent's spans and scores as; unset, they are kept until the TTL. |
 | `clickhouse.cleaner-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD` |  | The cleaner login's password. **Secret.** |
+| `clickhouse.scorer-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER` |  | The login observability-query saves monitor runs' scores as; it may only insert into the score table. Required with url. |
+| `clickhouse.scorer-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD` |  | The scorer login's password. **Secret.** |
 | `clickhouse.migrator-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER` |  | The login that applies the schema; used only by `amp-observability migrate`. |
 | `clickhouse.migrator-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD` |  | The migrator login's password. **Secret.** |
-| `clickhouse.ttl-days` | `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` | `30` | Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. observability-query keeps the scores of monitor runs as long, counted from their trace's start, and deletes older ones once an hour; it keeps ended runs and their totals 400 days, or as long if that is longer. |
+| `clickhouse.ttl-days` | `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` | `30` | Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans and scores written or merged after the next migrate. Scores are kept as long, counted from their trace's start; observability-query keeps ended runs and their totals 400 days, or as long if that is longer. |
 | `query.file-owner` | `MODULE_OBSERVABILITY_QUERY_FILE_OWNER` |  | init: uid:gid observability-query's folder and files are given, the user it runs as; unset, they are left as created. |
 | `migrate.file-owner` | `MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER` |  | init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created. |
 | `store.file-owner` | `MODULE_OBSERVABILITY_STORE_FILE_OWNER` |  | init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created. |
@@ -238,7 +240,7 @@ The chart's README covers each value, exposing the collector and observability-q
 | `query.allowed-origins` | `MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS` |  | serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may. |
 | `query.signing-key-file` | `MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE` | `/amp/signing/signing-key.pem` | serve: observability-query's private key, which signs agents' span keys: made on the first start, mode 0600, and kept. Its folder must be observability-query's to write and no other container's to read. Back it up: a new key makes every span key signed before it fail. |
 | `query.encryption-key-file` | `MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE` | `/amp/signing/encryption-key` | serve: the key observability-query encrypts the judge connection's key with in its own database: with Compose, made on the first start, mode 0600, and kept; on Kubernetes, kept in a Secret beside the signing key. Back it up, but not to the same place as the database: whoever holds both can read the stored judge keys. When it is lost, amp-api sends the judge key again the next time the channel opens. |
-| `query.database-file` | `MODULE_OBSERVABILITY_QUERY_DATABASE_FILE` | `/amp/data/observability.db` | serve: observability-query's own database as a SQLite file, used unless query.database-url is set: made on the first start with its tables. It holds the copy of the evaluation settings amp-api sends, when each monitor runs next, the runs and their totals (kept 400 days, or as long as the traces if that is longer), the scores, and the run reports amp-api has not confirmed. Its folder must be observability-query's to write and no other container's to read. Back it up. One observability-query only: several copies need query.database-url. |
+| `query.database-file` | `MODULE_OBSERVABILITY_QUERY_DATABASE_FILE` | `/amp/data/observability.db` | serve: observability-query's own database as a SQLite file, used unless query.database-url is set: made on the first start with its tables. It holds the copy of the evaluation settings amp-api sends, when each monitor runs next, the runs and their totals (kept 400 days, or as long as the traces if that is longer) and the run reports amp-api has not confirmed; the scores are in the trace store. Its folder must be observability-query's to write and no other container's to read. Back it up. One observability-query only: several copies need query.database-url. |
 | `query.database-url` | `MODULE_OBSERVABILITY_QUERY_DATABASE_URL` |  | serve: observability-query's own database as PostgreSQL, postgres://host[:port]/name?sslmode=verify-full with no login; unset, the SQLite file is used. The URL may carry only sslmode, sslrootcert, sslcert, sslkey, connect_timeout and application_name. A database of its own, never Agent Manager's: observability-query makes its tables there on its first start. Back it up. |
 | `query.database-user` | `MODULE_OBSERVABILITY_QUERY_DATABASE_USER` |  | serve: the PostgreSQL login of query.database-url; it owns the tables. |
 | `query.database-password` | `MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD` |  | serve: the password of query.database-user. **Secret.** |
@@ -445,7 +447,6 @@ observability-query keeps a database of its own. `amp-api` never opens it, and i
 |---|---|
 | The copy of the evaluation settings: custom evaluators, monitors with their evaluators and when each runs next, and judge connections | `mod_observability_copy_evaluators`, `mod_observability_copy_monitors`, `mod_observability_copy_judges`, `mod_observability_copy_state` |
 | The monitor runs of the last 400 days, or as long as the traces are kept if that is longer, and each run's totals for each evaluator, span label and hour ([Run totals](#run-totals)). An ended run is marked once `amp-api` confirmed its report | `mod_observability_runs`, `mod_observability_run_totals` |
-| Every score of a monitor run: the newest for each monitor, evaluator, trace and span ([Where a score is kept](#where-a-score-is-kept)) | `mod_observability_scores` |
 | The lock that lets one of several observability-query copies schedule at a time | `mod_observability_locks` |
 
 - **SQLite, the default.** The file `query.database-file` (`/amp/data/observability.db`), in the `observability-data` volume, which only observability-query mounts. Use it with one observability-query.
@@ -453,7 +454,7 @@ observability-query keeps a database of its own. `amp-api` never opens it, and i
 - **On Kubernetes.** [The data plane's chart](../../deployments/helm/amp-observability/README.md) keeps the SQLite file on a PersistentVolumeClaim, with one observability-query. For more copies, set its `query.database.url`, `query.database.user` and `query.database.existingSecret` to your PostgreSQL.
 - **Tables.** observability-query creates and updates its tables when it starts, with the same migration files and the same `schema_migrations` table as Agent Manager's modules use, rendered from `modules/observability/planedb/schema/` by `make schema`. It refuses a database that is newer than its build.
 - **The judge key.** The copy of a judge connection's key is stored encrypted with a key only observability-query holds: `query.encryption-key-file` (`/amp/signing/encryption-key`). With Compose it is made on the first start, mode 0600, in the `observability-signing` volume beside the signing key; on Kubernetes, see [the signing key](#how-the-key-is-checked). The key is never in a waiting message or a log line.
-- **Back it up.** Back up the database (the `observability-data` volume, or your PostgreSQL) and the encryption key (in the `observability-signing` volume, with the signing key), but not to the same place: whoever holds both can read the stored judge keys. The settings come back from `amp-api` with the next full copy, but the runs, their totals and the scores are only here. Without the encryption key the stored judge keys can't be read; they also come back with the next full copy. After a lost database, a past monitor runs once more and a future monitor starts again from now.
+- **Back it up.** Back up the database (the `observability-data` volume, or your PostgreSQL) and the encryption key (in the `observability-signing` volume, with the signing key), but not to the same place: whoever holds both can read the stored judge keys. The settings come back from `amp-api` with the next full copy, but the runs and their totals are only here. The scores are in ClickHouse, with the spans ([Where a score is kept](#where-a-score-is-kept)). Without the encryption key the stored judge keys can't be read; they also come back with the next full copy. After a lost database, a past monitor runs once more and a future monitor starts again from now.
 
 ## Monitor runs
 
@@ -522,54 +523,55 @@ A waiting run is scored by observability-query and the evaluation runners. A run
 1. **A runner asks.** Each runner calls `POST /runner/v1/jobs/request` on observability-query's runner port and waits up to 50 seconds for a batch. observability-query takes a waiting run only while a runner waits for work, at most 4 runs at once, and of them at most 2 of past monitors. A runner that sends `custom_code: false` gets no batch with a custom code evaluator while a runner that can run custom code asked for work or renewed a batch in the last 60 seconds; with no such runner it gets the batch, and answers those evaluators with an error.
 2. **Batches.** observability-query reads the run's traces from the trace store, keeps the traces the monitor's sampling rate picks (by trace ID, so a rerun picks the same ones), and hands them out in batches of at most `query.runner-batch-traces` traces and `query.runner-batch-mb` MiB. A batch holds the run's evaluators, the traces and, for an LLM judge, the judge connection with its key. More runners score more batches at once, also of one run: one observability-query has at most 2 batches of a run out at once, and 4 runs, so it keeps up to 8 runners busy. Because a future monitor's run stops scoring 29 minutes after its first start, and a past monitor's run 5 hours and 59 minutes after, those 2 batches limit its size: with batches of 20 traces that take a minute each, about 1,100 traces for a future monitor's run and about 14,000 for a past monitor's run. A past window with more sampled traces ends `failed` with what it scored; lower the sampling rate, or split the window into several past monitors.
 3. **The runner scores.** It runs the batch's evaluators and answers with `POST .../jobs/<job_id>/result`. While it scores it calls `.../jobs/<job_id>/renew` every 30 seconds. A batch that is not renewed for 60 seconds goes to the next runner that asks; after 3 tries its traces count as failed. A renew or a result for a batch that was given to another runner, has ended or was never handed out answers `409` and changes nothing.
-4. **Saving the scores.** observability-query checks the answer, drops every row it didn't ask for (an evaluator, trace or span that wasn't in the batch, a second row for the same span, a score outside 0 to 1), cuts long text, and saves the batch's scores in its own database in one transaction ([Where a score is kept](#where-a-score-is-kept)). A batch counts only once its scores are saved. When the save fails, it is tried again after 10 and after 30 seconds, and then the run fails.
-5. **The end.** observability-query saves the run's [totals](#run-totals) and its state, and sends `amp-api` the run report ([Monitor runs](#monitor-runs)). A run ends as `failed` when it had failures and no evaluator scored or skipped anything, when its scores could not be saved in observability-query's database, when it reached its time limit (30 minutes, or 6 hours for a past monitor's run) before its last batch, or when it stops for another reason with nothing scored or skipped. Its error says which, in observability-query's own words, with counts and evaluator names only.
+4. **Saving the scores.** observability-query checks the answer, drops every row it didn't ask for (an evaluator, trace or span that wasn't in the batch, a second row for the same span, a score outside 0 to 1), cuts long text, and saves the batch's scores in ClickHouse in one insert ([Where a score is kept](#where-a-score-is-kept)). A batch counts only once its scores are saved. When the save fails, it is tried again after 10 and after 30 seconds, and then the run fails.
+5. **The end.** observability-query saves the run's [totals](#run-totals) and its state, and sends `amp-api` the run report ([Monitor runs](#monitor-runs)). A run ends as `failed` when it had failures and no evaluator scored or skipped anything, when its scores could not be saved in ClickHouse, when it reached its time limit (30 minutes, or 6 hours for a past monitor's run) before its last batch, or when it stops for another reason with nothing scored or skipped. Its error says which, in observability-query's own words, with counts and evaluator names only.
 
 ### Where a score is kept
 
-Each score is a row of `mod_observability_scores` in [observability-query's own database](#observability-querys-own-database). No score is written to the trace store or sent through the collector. The trace store is only asked for traces, also by trace ID, so scores work the same with every trace store.
+Each score is a row of the `amp_scores` table in ClickHouse, in the same database as the spans. observability-query saves it as the scorer login, which may insert into that table and do nothing else. No score is a span, and none goes through the collector. The runners never reach ClickHouse.
 
 | Column | What it holds |
 |---|---|
-| `org_id`, `monitor_id`, `evaluator`, `trace_id`, `span_id` | The key: the organization, the monitor, the evaluator's name in the monitor, the scored trace, and the scored span (empty for the trace's own score) |
-| `project_id`, `agent_id` | The trace's project and agent, so every read is scoped as a trace read is |
-| `run_id` | The run that made the score |
+| `org_id`, `agent_id`, `monitor_id`, `evaluator`, `trace_id`, `span_id` | The key: the organization, the agent, the monitor, the evaluator's name in the monitor, the scored trace, and the scored span (empty for the trace's own score) |
+| `project_id` | The trace's project, so every read is scoped as a trace read is |
+| `run_id`, `run_created_at` | The run that made the score, and when that run was made |
 | `level` | `trace`, `agent` or `llm` |
-| `score_ppm` | The score from 0 to 1 in millionths; empty when the evaluator skipped or failed |
+| `score` | The score from 0 to 1; empty when the evaluator skipped or failed |
 | `explanation`, `skip_reason` | The evaluator's explanation, at most 10,000 characters, or why it skipped; `error: ...` when it failed on that trace or span |
 | `span_label` | The scored span's label, such as the agent's or the model's name |
-| `trace_start`, `trace_minute` | When the trace started, and the same time cut to the minute, for the chart's points per minute |
-| `scored_at` | When the score was made |
+| `trace_start` | When the trace started |
+| `scored_at` | When the score was saved |
 
-- **The newest wins.** A score whose key is already there replaces the row only when it was made later; an older one changes nothing. So a rerun replaces a run's scores, and a batch saved twice leaves the same rows.
-- **Deleted monitors.** Reads show only the scores of monitors in observability-query's copy, so a deleted monitor's scores are no longer shown. Its rows stay until they expire.
-- **Expiry.** Once an hour, the observability-query that holds the scheduler lock deletes the rows of traces that started longer ago than `clickhouse.ttl-days`, the setting that tells the trace store how long to keep spans. Scores and their traces go at about the same time.
-- **Deleted agents.** A deleted agent's rows are deleted with its spans ([Deleted agents](#deleted-agents)).
+- **The newer run wins.** The table is a `ReplacingMergeTree` whose version is `run_created_at`. Of two rows with one key, the one from the run made later is kept, whichever was saved last; of two from one run, the one saved last. So a rerun replaces a run's scores, and a batch saved twice leaves the same rows. ClickHouse merges such rows in the background, and every read uses `FINAL`, so no read sees both.
+- **How it is stored.** Rows are sorted by organization, agent, monitor, evaluator, trace and span, which every read narrows by, and stored in one part per day of the trace's start. A bloom filter on `trace_id` finds a trace's scores in the trace list and the trace's details.
+- **Deleted monitors.** Every read names the monitors in observability-query's copy, so a deleted monitor's scores are no longer shown. Its rows stay until they expire.
+- **Expiry.** The table's TTL deletes a row `clickhouse.ttl-days` after its trace started, the days the spans are kept. `amp-observability migrate` sets both TTLs.
+- **Deleted agents.** A deleted agent's rows are deleted with its spans, as the cleaner login ([Deleted agents](#deleted-agents)).
 - **The agent's spans stay the agent's.** Every span in the trace store is counted and listed as the agent sent it, whatever its name or scope. No score is ever read from a span.
 
 ### Run totals
 
 While it scores a run, observability-query counts per evaluator, span label and hour of the trace's start (UTC): how many were scored, skipped and failed, and the mean score. It saves these totals in [its own database](#observability-querys-own-database) when the run ends. A batch is counted once, after its scores are saved, also when two runners answered it.
 
-Every sum is read from run totals; nothing adds up the score rows. For one monitor and one window, only the newest run that ended as `success` counts, so a rerun's totals replace the first run's, and a rerun that fails changes nothing. For a past monitor only its newest run that ended as `success` counts, also after its window changed. Run totals are kept with the run, also after its scores expired, for 400 days, or as long as the traces (`clickhouse.ttl-days`) if that is longer. Once an hour, observability-query deletes the runs made longer ago that ended and whose report `amp-api` confirmed, with their totals; runs that wait, run or aren't confirmed stay. A window is never more than a day or one interval long, so the next run never needs a deleted one.
+The summary, the breakdown and the chart's points per hour, day and week are read from run totals. For one monitor and one window, only the newest run that ended as `success` counts, so a rerun's totals replace the first run's, and a rerun that fails changes nothing. For a past monitor only its newest run that ended as `success` counts, also after its window changed. Run totals are kept with the run, also after its scores expired, for 400 days, or as long as the traces (`clickhouse.ttl-days`) if that is longer. Once an hour, observability-query deletes the runs made longer ago that ended and whose report `amp-api` confirmed, with their totals; runs that wait, run or aren't confirmed stay. A window is never more than a day or one interval long, so the next run never needs a deleted one.
 
 ### Reading scores
 
-observability-query serves scores to the user's token, on the routes of its [API document](../../agent-manager-service/modules/observability/query/api/openapi.yaml). Each needs `observability:score:read` besides `observability:trace:read`, and answers 403 without it. The organization comes from the token alone.
+observability-query serves scores to the user's token, on the routes of its [API document](../../agent-manager-service/modules/observability/query/api/openapi.yaml). Each needs `observability:score:read` besides `observability:trace:read`, and answers 403 without it. The organization comes from the token alone. Every read of `amp_scores` is as the reader login and names the organization first, then the project, the agent and the monitors in observability-query's copy.
 
 | Read | Route | From |
 |---|---|---|
-| A trace's scores, under the span each scores | `GET <queryUrl>/traces/<traceId>/scores`, or `includeScores=true` on the span list | Score table |
-| The Score column of the trace list | `includeScores=true` on `GET <queryUrl>/traces` | Score table |
-| The trace filter by score | `minScore`, `maxScore`, `evaluator` and `scoreLevel` (`trace` or `span`) on the trace list and the export | Score table, then the trace store |
-| One run's scores | `GET <queryUrl>/monitors/<monitorId>/runs/<runId>/scores` | Score table |
+| A trace's scores, under the span each scores | `GET <queryUrl>/traces/<traceId>/scores`, or `includeScores=true` on the span list | `amp_scores` |
+| The Score column of the trace list | `includeScores=true` on `GET <queryUrl>/traces` | `amp_scores` |
+| The trace filter by score | `minScore`, `maxScore`, `evaluator` and `scoreLevel` (`trace` or `span`) on the trace list and the export | The trace list's query, narrowed by `amp_scores` |
+| One run's scores: those no later run replaced | `GET <queryUrl>/monitors/<monitorId>/runs/<runId>/scores` | `amp_scores` |
 | A monitor's summary | `GET <queryUrl>/monitors/<monitorId>/scores` | Run totals |
-| A monitor's chart | `GET .../scores/timeseries`, with points per `trace`, `minute`, `hour`, `day` or `week` | Run totals; points per trace and per minute from the score table |
+| A monitor's chart | `GET .../scores/timeseries`, with points per `trace`, `minute`, `hour`, `day` or `week` | Run totals; points per trace and per minute from `amp_scores` |
 | A monitor's breakdown by span label | `GET .../scores/breakdown` | Run totals |
 
 With no `granularity`, the chart has a point per trace while the window has at most 50 scored traces, else a point per minute for up to 3 hours, per hour for up to 7 days, per day for up to 28 days, and per week beyond. A window of up to 3 hours whose scores have expired is shown per hour, from the run totals.
 
-The filter by score works in two steps. observability-query reads the matching trace IDs from the score table, 500 at a time, in the list's order (trace start, then trace ID), and then asks the trace store for those traces by ID, with the list's other filters. It goes on until the page is full, the IDs run out, or it has read 10 such chunks (5,000 IDs) for the request. The next cursor is a place in the score table, so a page can hold fewer traces than asked for, even none, and still have a next cursor; no trace is listed twice or skipped. A list filtered by score has no total.
+The filter by score is part of the trace list's one ClickHouse query: a subquery on `amp_scores` keeps the traces that have a matching score. A list filtered by score pages like any other trace list: every page but the last is full, it has a total, and its cursor works only with the same filters.
 
 ### The evaluation runner
 
@@ -588,14 +590,14 @@ The runner is the `amp-evaluation-runner` image ([`evaluation-job/`](../../evalu
 |---|---|
 | Every runner | Runs wait, and fail 30 minutes after they were made. Health says no runner asked for work ([Health](#health)) |
 | A runner, during a batch | The batch goes to another runner after 60 seconds. Its scores are counted once |
-| observability-query's database | No run is made or scored. A batch whose scores can't be saved is tried three times in 40 seconds; then the run fails with an error that says so, and no totals double. Rerun it. Score reads, the Score column and the filter by score answer 500; traces are still read without scores |
-| The trace store | The run stops and is taken again, three times at most; then it fails |
+| observability-query's database | No run is made or scored. Score reads, the Score column and the filter by score answer 500; traces are still read without scores |
+| The trace store | The run stops and is taken again, three times at most; then it fails. A batch whose scores can't be saved is tried three times in 40 seconds; then the run fails with an error that names the store, and no totals double. Rerun it |
 | observability-query | No run is scored. A run it held goes back to waiting when it is back, three times at most, until its time limit from its first start |
 | `amp-api` | Runs are scheduled and scored as usual, with the judge key of the copy. Only the run report waits, and arrives when `amp-api` is back |
 
 ## Deleted agents
 
-Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)); once written, the message waits for the data plane however long it is away. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's monitors, runs, totals and scores from its own database and the agent's spans with the cleaner login, and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query still deletes the agent's monitors, runs and totals, but doesn't confirm the message: it waits in `amp-api` until a cleaner login is set, and a deleted agent's spans and scores stay until then or until they expire, with no score shown once its monitors are gone.
+Deleting an agent deletes its monitors in the same transaction, also while the module is off; if that step fails, the module deletes them when it handles `agent.deleted`. It also writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)); once written, the message waits for the data plane however long it is away. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's monitors, runs and totals from its own database and the agent's scores and spans with the cleaner login, and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query still deletes the agent's monitors, runs and totals, but doesn't confirm the message: it waits in `amp-api` until a cleaner login is set, and a deleted agent's spans and scores stay until then or until they expire, with no score shown once its monitors are gone.
 
 ## Health
 
@@ -637,7 +639,15 @@ The collector and observability-query listen on `127.0.0.1` only. Before agents 
 
 ## The trace store
 
-The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`](../../agent-manager-service/modules/observability/store/clickhouse/users.xml) and log in only from loopback or a private network. `amp-observability init` writes a copy for the bundled ClickHouse, and the setup SQL for your own, from that file: both grant on `clickhouse.database` and hold password hashes only. Each login is held by one container: the reader and the cleaner by observability-query, the writer by the collector and the migrator by the schema step.
+The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`](../../agent-manager-service/modules/observability/store/clickhouse/users.xml) and log in only from loopback or a private network. `amp-observability init` writes a copy for the bundled ClickHouse, and the setup SQL for your own, from that file: both grant on `clickhouse.database` and hold password hashes only. Each login is held by one container: the reader, the cleaner and the scorer by observability-query, the writer by the collector and the migrator by the schema step.
+
+| Login | May |
+|---|---|
+| `amp_migrator` | Create and change the tables |
+| `amp_writer` | Insert spans |
+| `amp_reader` | Read spans and scores, read-only |
+| `amp_scorer` | Insert scores, nothing else |
+| `amp_cleaner` | Delete spans and scores |
 
 ## Turn it off
 
@@ -645,4 +655,4 @@ Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and
 
 Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, taking it out of `COMPOSE_PROFILES` as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
 
-A data plane that keeps running, such as one on another host, refuses: `amp-api` refuses observability-query's channel while the module is off (the channel's address answers `404`, which observability-query logs, since a wrong `query.channel-url` gets the same answer), and after two refusals in a row, a few seconds after `amp-api` starts, observability-query's keys URL serves no key, so the collector answers 401 to every span key once its keys are 5 minutes old, or at once after `docker compose restart otel-collector`, and observability-query answers 503 to every read. Once `amp-api` opens the channel again, which observability-query tries at least every 10 seconds, both serve again with no restart. observability-query refuses the same way while `amp-api` doesn't accept its credential, such as after a database reset. The module's waiting messages and observability-query's credential stay while it is off. Spans stay in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).
+A data plane that keeps running, such as one on another host, refuses: `amp-api` refuses observability-query's channel while the module is off (the channel's address answers `404`, which observability-query logs, since a wrong `query.channel-url` gets the same answer), and after two refusals in a row, a few seconds after `amp-api` starts, observability-query's keys URL serves no key, so the collector answers 401 to every span key once its keys are 5 minutes old, or at once after `docker compose restart otel-collector`, and observability-query answers 503 to every read. Once `amp-api` opens the channel again, which observability-query tries at least every 10 seconds, both serve again with no restart. observability-query refuses the same way while `amp-api` doesn't accept its credential, such as after a database reset. The module's waiting messages and observability-query's credential stay while it is off. Spans and scores stay in ClickHouse until the TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).

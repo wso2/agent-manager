@@ -54,6 +54,7 @@ type Server struct {
 	module  moduleState
 	signer  *Signer
 	runs    *gorm.DB
+	scores  store.ScoreStore
 	mcp     *mcpSetup
 }
 
@@ -74,9 +75,9 @@ func (s *Server) ServeKeys(signer *Signer) *Server {
 	return s
 }
 
-// ServeRuns serves the runs of the monitors in db, the plane's own database.
-func (s *Server) ServeRuns(db *gorm.DB) *Server {
-	s.runs = db
+// ServeRuns serves the runs of the monitors in db, the plane's own database, and their scores in scores.
+func (s *Server) ServeRuns(db *gorm.DB, scores store.ScoreStore) *Server {
+	s.runs, s.scores = db, scores
 	return s
 }
 
@@ -94,7 +95,7 @@ func (s *Server) Handler() http.Handler {
 // needing a user token, /healthz, which needs none and says only that the
 // server answers, and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
-	h := handlers{traces: s.traces, db: s.runs, log: s.log}
+	h := handlers{traces: s.traces, db: s.runs, scores: s.scores, log: s.log}
 	for pattern, route := range h.routes() {
 		mux.HandleFunc("GET "+pattern, s.authorized(route.needs, route.handler))
 		mux.HandleFunc("OPTIONS "+pattern, s.preflight(http.MethodGet))
@@ -129,7 +130,7 @@ type getRoute struct {
 // routes are the trace and score routes by path, each a GET, as the OpenAPI
 // document describes them. A score route needs the permission to read scores
 // besides the one to read traces, and is served only with the plane's own
-// database, which says which monitors exist.
+// database, which says which monitors exist, and the score store.
 func (h handlers) routes() map[string]getRoute {
 	traces, scores := []permission{readTraces}, []permission{readTraces, readScores}
 	routes := map[string]getRoute{
@@ -138,7 +139,7 @@ func (h handlers) routes() map[string]getRoute {
 		"/traces/{traceId}/spans":          {traces, h.listSpans},
 		"/traces/{traceId}/spans/{spanId}": {traces, h.getSpan},
 	}
-	if h.db != nil {
+	if h.db != nil && h.scores != nil {
 		routes["/traces/{traceId}/scores"] = getRoute{scores, h.traceScores}
 		routes["/monitors/{monitorId}/runs/{runId}/scores"] = getRoute{scores, h.runScores}
 		routes["/monitors/{monitorId}/scores"] = getRoute{scores, h.monitorSummary}

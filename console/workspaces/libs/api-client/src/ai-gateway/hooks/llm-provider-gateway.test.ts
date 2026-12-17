@@ -34,6 +34,7 @@ vi.mock("../../acp-core/hooks/telemetry", () => ({
 vi.mock("../apis/llm-provider-gateway", () => ({
   createLLMProviderAPIKey: vi.fn(),
   getLLMProviderGatewayConfig: vi.fn(),
+  getLLMProviderTemplateGatewayConfig: vi.fn(),
   listLLMDeployments: vi.fn(),
   listLLMProviderAPIKeys: vi.fn(),
   listLLMProviderConsumers: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("../apis/llm-provider-gateway", () => ({
   revokeLLMProviderAPIKey: vi.fn(),
   rotateLLMProviderAPIKey: vi.fn(),
   updateLLMProviderGatewayConfig: vi.fn(),
+  updateLLMProviderTemplateGatewayConfig: vi.fn(),
 }));
 
 import * as api from "../apis/llm-provider-gateway";
@@ -50,6 +52,7 @@ import {
   llmProviderAPIKeyName,
   useCreateLLMProviderAPIKey,
   useGetLLMProviderGatewayConfig,
+  useGetLLMProviderTemplateGatewayConfig,
   useListLLMDeployments,
   useListLLMProviderAPIKeys,
   useListLLMProviderConsumers,
@@ -59,6 +62,7 @@ import {
   useRevokeLLMProviderAPIKey,
   useRotateLLMProviderAPIKey,
   useUpdateLLMProviderGatewayConfig,
+  useUpdateLLMProviderTemplateGatewayConfig,
 } from "./llm-provider-gateway";
 
 const setModulePresent = (present: boolean) => {
@@ -68,8 +72,16 @@ const setModulePresent = (present: boolean) => {
 
 const m = vi.mocked(api);
 const prov = { orgName: "o", providerId: "openai" };
+const tpl = { orgName: "o", templateId: "acme-llm" };
 
 describeQueryHooks("LLM provider gateway queries", [
+  {
+    name: "useGetLLMProviderTemplateGatewayConfig",
+    use: () => useGetLLMProviderTemplateGatewayConfig(tpl),
+    api: m.getLLMProviderTemplateGatewayConfig, args: [tpl],
+    key: ["llm-provider-template-gateway-config", tpl],
+    idle: [() => useGetLLMProviderTemplateGatewayConfig({ ...tpl, templateId: "" })],
+  },
   {
     name: "useGetLLMProviderGatewayConfig",
     use: () => useGetLLMProviderGatewayConfig(prov),
@@ -102,13 +114,21 @@ const SEEDED = {
   catalog: ["catalog", "llm-providers"],
   deployments: ["llm-deployments", prov],
   providerKeys: ["llm-provider-api-keys", "o", "openai"],
+  templateConfig: ["llm-provider-template-gateway-config", tpl],
 } as const;
 
 const keyBody = { name: "k" };
 const depQuery = { deploymentId: "d1", gatewayId: "gw" };
 const config = { context: "/openai", gateways: ["gw"] };
+const tokens = { promptTokens: { location: "payload" as const, identifier: "$.usage.in" } };
 
 describeMutationHooks("LLM provider gateway mutations", SEEDED, [
+  {
+    name: "useUpdateLLMProviderTemplateGatewayConfig", use: useUpdateLLMProviderTemplateGatewayConfig,
+    api: m.updateLLMProviderTemplateGatewayConfig,
+    variables: { params: tpl, body: tokens }, args: [tpl, tokens],
+    invalidates: ["templateConfig"],
+  },
   {
     name: "useUpdateLLMProviderGatewayConfig", use: useUpdateLLMProviderGatewayConfig,
     api: m.updateLLMProviderGatewayConfig,

@@ -23,173 +23,6 @@ import (
 // APIPortalsAPIService APIPortalsAPI service
 type APIPortalsAPIService service
 
-type ApiCheckAPIPortalConnectionRequest struct {
-	ctx          context.Context
-	ApiService   *APIPortalsAPIService
-	portalHandle string
-}
-
-func (r ApiCheckAPIPortalConnectionRequest) Execute() (*APIPortalConnectionCheckResponse, *http.Response, error) {
-	return r.ApiService.CheckAPIPortalConnectionExecute(r)
-}
-
-/*
-CheckAPIPortalConnection Check the connection to an API portal
-
-Calls the portal once with its access key and reports whether it
-answered and accepted it. Nothing is written to the portal; its events
-are set up by the portal's admin, with a webhook secret from
-/webhook-secrets.
-
-	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
-	@param portalHandle API portal handle
-	@return ApiCheckAPIPortalConnectionRequest
-*/
-func (a *APIPortalsAPIService) CheckAPIPortalConnection(ctx context.Context, portalHandle string) ApiCheckAPIPortalConnectionRequest {
-	return ApiCheckAPIPortalConnectionRequest{
-		ApiService:   a,
-		ctx:          ctx,
-		portalHandle: portalHandle,
-	}
-}
-
-// Execute executes the request
-//
-//	@return APIPortalConnectionCheckResponse
-func (a *APIPortalsAPIService) CheckAPIPortalConnectionExecute(r ApiCheckAPIPortalConnectionRequest) (*APIPortalConnectionCheckResponse, *http.Response, error) {
-	var (
-		localVarHTTPMethod  = http.MethodPost
-		localVarPostBody    interface{}
-		formFiles           []formFile
-		localVarReturnValue *APIPortalConnectionCheckResponse
-	)
-
-	localBasePath, err := a.client.cfg.ServerURLWithContext(r.ctx, "APIPortalsAPIService.CheckAPIPortalConnection")
-	if err != nil {
-		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
-	}
-
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/check-connection"
-	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
-
-	localVarHeaderParams := make(map[string]string)
-	localVarQueryParams := url.Values{}
-	localVarFormParams := url.Values{}
-	if strlen(r.portalHandle) < 3 {
-		return localVarReturnValue, nil, reportError("portalHandle must have at least 3 elements")
-	}
-	if strlen(r.portalHandle) > 40 {
-		return localVarReturnValue, nil, reportError("portalHandle must have less than 40 elements")
-	}
-
-	// to determine the Content-Type header
-	localVarHTTPContentTypes := []string{}
-
-	// set Content-Type header
-	localVarHTTPContentType := selectHeaderContentType(localVarHTTPContentTypes)
-	if localVarHTTPContentType != "" {
-		localVarHeaderParams["Content-Type"] = localVarHTTPContentType
-	}
-
-	// to determine the Accept header
-	localVarHTTPHeaderAccepts := []string{"application/json"}
-
-	// set Accept header
-	localVarHTTPHeaderAccept := selectHeaderAccept(localVarHTTPHeaderAccepts)
-	if localVarHTTPHeaderAccept != "" {
-		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
-	}
-	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
-	if err != nil {
-		return localVarReturnValue, nil, err
-	}
-
-	localVarHTTPResponse, err := a.client.callAPI(req)
-	if err != nil || localVarHTTPResponse == nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	localVarBody, err := io.ReadAll(localVarHTTPResponse.Body)
-	localVarHTTPResponse.Body.Close()
-	localVarHTTPResponse.Body = io.NopCloser(bytes.NewBuffer(localVarBody))
-	if err != nil {
-		return localVarReturnValue, localVarHTTPResponse, err
-	}
-
-	if localVarHTTPResponse.StatusCode >= 300 {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: localVarHTTPResponse.Status,
-		}
-		if localVarHTTPResponse.StatusCode == 400 {
-			var v PortalErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 404 {
-			var v PortalErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 409 {
-			var v PortalErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 500 {
-			var v PortalErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 501 {
-			var v ModuleDisabledResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	err = a.client.decode(&localVarReturnValue, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-	if err != nil {
-		newErr := &GenericOpenAPIError{
-			body:  localVarBody,
-			error: err.Error(),
-		}
-		return localVarReturnValue, localVarHTTPResponse, newErr
-	}
-
-	return localVarReturnValue, localVarHTTPResponse, nil
-}
-
 type ApiCreateAPIPortalRequest struct {
 	ctx               context.Context
 	ApiService        *APIPortalsAPIService
@@ -211,7 +44,7 @@ CreateAPIPortal Add an API portal
 Saves where an API portal is and the shared key it trusts this control
 plane by (spec.sharedKey, kept in the secret store and never returned).
 metadata.name is the new portal's handle. Registering does not contact
-the portal; check the connection to find a wrong URL or key.
+the portal; a wrong URL or key shows when a listing is published.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateAPIPortalRequest
@@ -239,7 +72,7 @@ func (a *APIPortalsAPIService) CreateAPIPortalExecute(r ApiCreateAPIPortalReques
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals"
+	localVarPath := localBasePath + "/ai-hubs"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -416,7 +249,7 @@ func (a *APIPortalsAPIService) DeleteAPIPortalExecute(r ApiDeleteAPIPortalReques
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -594,7 +427,7 @@ func (a *APIPortalsAPIService) DeleteAgentPublicationDraftLandingPageExecute(r A
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -763,7 +596,7 @@ func (a *APIPortalsAPIService) DeleteAgentPublicationDraftThumbnailExecute(r Api
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -925,7 +758,7 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftLandingPageExecute(
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -1083,7 +916,7 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftThumbnailExecute(r 
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -1255,7 +1088,7 @@ func (a *APIPortalsAPIService) DeprecateAgentExecute(r ApiDeprecateAgentRequest)
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/deprecate"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/deprecate"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -1455,7 +1288,7 @@ func (a *APIPortalsAPIService) DeprecateMCPProxyExecute(r ApiDeprecateMCPProxyRe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/deprecate"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/deprecate"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -1637,7 +1470,7 @@ func (a *APIPortalsAPIService) GetAPIPortalExecute(r ApiGetAPIPortalRequest) (*A
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 
 	localVarHeaderParams := make(map[string]string)
@@ -1798,7 +1631,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationExecute(r ApiGetAgentPublicati
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/publication"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/publication"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -1958,7 +1791,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationDefinitionExecute(r ApiGetAgen
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/publication/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/publication/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2118,7 +1951,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationDraftExecute(r ApiGetAgentPubl
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2278,7 +2111,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationDraftDefinitionExecute(r ApiGe
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2438,7 +2271,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationDraftLandingPageExecute(r ApiG
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2598,7 +2431,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationDraftThumbnailExecute(r ApiGet
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2758,7 +2591,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationLandingPageExecute(r ApiGetAge
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/publication/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/publication/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -2918,7 +2751,7 @@ func (a *APIPortalsAPIService) GetAgentPublicationThumbnailExecute(r ApiGetAgent
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/publication/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/publication/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -3071,7 +2904,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationExecute(r ApiGetMCPProxyPub
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3220,7 +3053,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDefinitionExecute(r ApiGetM
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3369,7 +3202,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDraftExecute(r ApiGetMCPPro
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3518,7 +3351,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDraftDefinitionExecute(r Ap
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3667,7 +3500,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDraftLandingPageExecute(r A
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3820,7 +3653,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDraftSyncedDefinitionExecut
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -3969,7 +3802,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationDraftThumbnailExecute(r Api
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -4118,7 +3951,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationLandingPageExecute(r ApiGet
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -4270,7 +4103,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationSyncedDefinitionExecute(r A
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -4419,7 +4252,7 @@ func (a *APIPortalsAPIService) GetMCPProxyPublicationThumbnailExecute(r ApiGetMC
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -4601,7 +4434,7 @@ func (a *APIPortalsAPIService) ListAPIPortalsExecute(r ApiListAPIPortalsRequest)
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals"
+	localVarPath := localBasePath + "/ai-hubs"
 
 	localVarHeaderParams := make(map[string]string)
 	localVarQueryParams := url.Values{}
@@ -5043,10 +4876,9 @@ PublishAgent Publish the draft listing of an agent to a portal
 
 Pushes the draft to the portal and makes it the published listing.
 The first publish creates the listing (201); a later one updates it
-(200). The listing's handle is the agent's name, with a short piece of
-its ID added when another agent's listing on this portal holds that
-name; it is fixed at the first draft. A listing the portal already has
-under that handle is updated, whoever made it.
+(200). The listing's handle is the agent's name, which is unique in
+the organization. A listing the portal already has under that handle
+is updated, whoever made it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param portalHandle API portal handle
@@ -5078,7 +4910,7 @@ func (a *APIPortalsAPIService) PublishAgentExecute(r ApiPublishAgentRequest) (*A
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/publish"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/publish"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -5279,7 +5111,7 @@ func (a *APIPortalsAPIService) PublishMCPProxyExecute(r ApiPublishMCPProxyReques
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/publish"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/publish"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -5485,7 +5317,7 @@ func (a *APIPortalsAPIService) ReplaceAgentPublicationDraftDefinitionExecute(r A
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -5683,7 +5515,7 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftDefinitionExecute(
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -5878,7 +5710,7 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftSyncedDefinitionEx
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -6097,7 +5929,7 @@ func (a *APIPortalsAPIService) SaveAgentPublicationDraftExecute(r ApiSaveAgentPu
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -6318,7 +6150,7 @@ func (a *APIPortalsAPIService) SaveAgentPublicationDraftLandingPageExecute(r Api
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -6515,7 +6347,7 @@ func (a *APIPortalsAPIService) SaveAgentPublicationDraftThumbnailExecute(r ApiSa
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -6733,7 +6565,7 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftExecute(r ApiSaveMCPP
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -6943,7 +6775,7 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftLandingPageExecute(r 
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -7129,7 +6961,7 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftThumbnailExecute(r Ap
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -7327,7 +7159,7 @@ func (a *APIPortalsAPIService) UnpublishAgentExecute(r ApiUnpublishAgentRequest)
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/agents/{agentName}/unpublish"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/agents/{agentName}/unpublish"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"agentName"+"}", url.PathEscape(parameterValueToString(r.agentName, "agentName")), -1)
 
@@ -7514,7 +7346,7 @@ func (a *APIPortalsAPIService) UnpublishMCPProxyExecute(r ApiUnpublishMCPProxyRe
 		return nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/unpublish"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 	localVarPath = strings.Replace(localVarPath, "{"+"proxyId"+"}", url.PathEscape(parameterValueToString(r.proxyId, "proxyId")), -1)
 
@@ -7697,7 +7529,7 @@ func (a *APIPortalsAPIService) UpdateAPIPortalExecute(r ApiUpdateAPIPortalReques
 		return localVarReturnValue, nil, &GenericOpenAPIError{error: err.Error()}
 	}
 
-	localVarPath := localBasePath + "/api-portals/{portalHandle}"
+	localVarPath := localBasePath + "/ai-hubs/{portalHandle}"
 	localVarPath = strings.Replace(localVarPath, "{"+"portalHandle"+"}", url.PathEscape(parameterValueToString(r.portalHandle, "portalHandle")), -1)
 
 	localVarHeaderParams := make(map[string]string)

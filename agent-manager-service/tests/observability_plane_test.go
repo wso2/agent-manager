@@ -438,7 +438,7 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	keys, err := query.ParseKeys(jwks)
 	require.NoError(t, err)
 	users := query.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
-	srv := query.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db).Handler()
+	srv := query.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db, memory.New()).Handler()
 	runsPath := func(o obsOrg, suffix string) string {
 		return "/monitors/" + made.ID + "/runs" + suffix + "?projectId=" + o.projectID + "&agentId=" + o.agentID
 	}

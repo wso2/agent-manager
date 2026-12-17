@@ -79,6 +79,7 @@ spec:
               take migrate migrator-password
               take query reader-password
               take query cleaner-password
+              take query scorer-password
               take collector writer-password
               rm -f /work/secret.json
               {{- end }}

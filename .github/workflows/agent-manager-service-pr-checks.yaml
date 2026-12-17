@@ -27,6 +27,11 @@ on:
       - ".github/scripts/build-amp-archives.sh"
       - ".github/scripts/test-build-amp-archives.sh"
 
+# A new push to the pull request supersedes the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
 permissions:
@@ -222,6 +227,7 @@ jobs:
             -e AMP_CLICKHOUSE_WRITER_PASSWORD=writer \
             -e AMP_CLICKHOUSE_READER_PASSWORD=reader \
             -e AMP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
+            -e AMP_CLICKHOUSE_SCORER_PASSWORD=scorer \
             -v "$PWD/agent-manager-service/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/amp-observability.xml:ro" \
             clickhouse/clickhouse-server:25.8.33.6
 
@@ -325,6 +331,7 @@ jobs:
           AMP_CLICKHOUSE_WRITER_PASSWORD: writer
           AMP_CLICKHOUSE_READER_PASSWORD: reader
           AMP_CLICKHOUSE_CLEANER_PASSWORD: cleaner
+          AMP_CLICKHOUSE_SCORER_PASSWORD: scorer
           OPENBAO_TOKEN: ci-root
           # The disposable dev-mode server above is plain HTTP on a bridge IP.
           OPENBAO_ALLOW_INSECURE_HTTP: "true"

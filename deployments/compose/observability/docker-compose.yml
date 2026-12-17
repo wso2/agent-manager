@@ -80,8 +80,8 @@ services:
   # keys, which check file login's user tokens. Signs agents' span keys with
   # its own key, made on the first start in its signing folder, and serves the
   # public key at /keys with no sign-in, for the collector. The only holder of
-  # the store's reader and cleaner logins, of the credential and of the
-  # signing key. Its root filesystem is
+  # the store's reader, cleaner and scorer logins, of the credential and of
+  # the signing key. Its root filesystem is
   # writable: Compose gives a secret from .env only to such a container.
   observability-query:
     <<: *observability
@@ -90,6 +90,7 @@ services:
     environment:
       MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
     ports:
       - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
     cap_drop: [ALL]

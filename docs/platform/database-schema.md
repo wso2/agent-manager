@@ -11,7 +11,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 ## Decisions that shape the schema
 
 - AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred; if they come back, they come as modules with their own tables. Evaluation's settings (evaluators, monitors and the judge connection) are the observability module's tables; its runs and scores are not kept in this database, and alerts are not part of AMP 2.x.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's six under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's seven under [AI Hub module tables](#ai-hub-module-tables) and the observability module's six under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -697,7 +697,7 @@ Organizations are not deleted in AMP 2.x.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its six tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
+The `ai-hub` module (`modules/aihub`) creates its seven tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscriptions**: subscriptions to an MCP proxy on a plan, copied in from the developer portal where the subscriber subscribed. One per subscriber and MCP proxy. The subscription key is not in this table: it is in the core's `secrets` table at `subscriptions/<id>/token`, encrypted with the core's key, and gateways get it to hash.
 
@@ -771,51 +771,59 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | kind | short text (20) | no | `mcp-proxy` or `agent` |
 | is_draft | boolean | no | |
 | status | short text (16) | yes | `PUBLISHED` or `DEPRECATED` on the live listing; null on a draft |
-| portal_ref | short text (255) | no | The listing's handle on the portal, also sent as its `referenceId` |
 | display_name | short text (255) | no | |
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
-| endpoint_url | short text (2048) | no | The gateway URL; for an agent, the URL it was reached on when the listing was saved (the gateway's, or its own when the gateway doesn't serve it), empty when neither was known |
 | production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
-| card_url | short text (2048) | yes | Agents: where A2A clients read the card, as the console saved it (it offers the gateway's); null for none |
-| definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
-| synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
 | agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |
 | tags, labels | JSON | yes | |
-| subscription_plans | JSON | yes | MCP proxies: the handles of the plans the listing offers |
 | business_owner, business_owner_email, technical_owner, technical_owner_email | short text (255) | yes | |
 | created_by, updated_by | short text (255) | yes | |
 | created_at, updated_at | time | no | |
 
 Unique (org_id, item_id, portal_id, is_draft) and (org_id, id).
 
-**mod_ai_hub_publication_contents**: a listing's thumbnail and landing page, at most one of each per draft or live listing.
+**mod_ai_hub_publication_contents**: what a listing holds, at most one of each type per draft or live listing. Saving one changes the draft's `updated_at`. Publishing moves the draft's to the live listing.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | id | ID | no | PK |
 | org_id | ID | no | |
 | publication_id | ID | no | FK (org_id, publication_id) → mod_ai_hub_publications(org_id, id) ON DELETE CASCADE |
-| kind | short text (20) | no | `THUMBNAIL` or `LANDING_PAGE` |
-| media_type | short text (64) | no | |
-| file_name | short text (255) | yes | |
+| type | short text (20) | no | `IMAGE` (the thumbnail), `MARKETING` (the landing page), `API_DEFINITION` (the MCP tools, resources and prompts it lists, or the Agent Card, as JSON), `SYNCED_DEFINITION` (MCP proxies: the proxy's definition when the listing was last synced with it) or `CARD_URL` (agents: where A2A clients read the card, as text). The last two are never in the content sent to the portal |
+| content_type | short text (64) | no | |
+| file_name | short text (255) | yes | The thumbnail's file name |
 | content | binary | no | |
-| updated_by | short text (255) | yes | |
-| updated_at | time | no | |
+| created_by, updated_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
 
-Unique (org_id, publication_id, kind).
+Unique (org_id, publication_id, type).
+
+**mod_ai_hub_publication_plan_mappings**: the subscription plans a listing offers (MCP proxies), read by name. Saving them changes the draft's `updated_at`. Publishing moves the draft's to the live listing.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| org_id | ID | no | |
+| publication_id | ID | no | FK (org_id, publication_id) → mod_ai_hub_publications(org_id, id) ON DELETE CASCADE |
+| subscription_plan_id | ID | no | The plan's id in the core (no foreign key) |
+| plan_handle | short text (40) | no | What the listing sends to the portal, also once the plan is gone |
+| display_name | short text (255) | no | The plan's name when the listing was last saved with it; orders the plans |
+| created_by | short text (255) | yes | |
+| created_at | time | no | |
+
+PK (org_id, publication_id, subscription_plan_id).
 
 ### Observability module tables
 
 The `observability` module (`modules/observability`) creates its nine tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content and no score: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)). Monitor runs are in [observability-query's own database](observability.md#observability-querys-own-database); here is only each monitor's last run report.
 
-Scores are kept in observability-query's own database too, never here or in the trace store ([where a score is kept](observability.md#where-a-score-is-kept)):
+Scores are kept in ClickHouse beside the spans, never here or in observability-query's own database ([where a score is kept](observability.md#where-a-score-is-kept)):
 
-- **Where.** One row per monitor, evaluator, trace and span in `mod_observability_scores`; a newer score of the same key replaces the row.
-- **The filter by score.** It reads the matching trace IDs from that table, 500 at a time and at most 5,000 a request, then asks the trace store for those traces by ID with the list's other filters.
-- **Expiry.** A row is deleted once its trace started longer ago than `clickhouse.ttl-days`, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl-days` if that is longer, once it ended and `amp-api` confirmed its report. The last run report here stays.
-- **When that database is down.** No run is made or scored, and score reads answer 500. This database, and trace reads without scores, go on as usual.
+- **Where.** One row per organization, agent, monitor, evaluator, trace and span in the `amp_scores` table; the row of the run made later wins.
+- **The filter by score.** It is a subquery on that table inside the trace list's one ClickHouse query, so a filtered list pages like any other.
+- **Expiry.** The table's TTL deletes a row `clickhouse.ttl-days` after its trace started, as the trace's spans are. Run totals stay with their run, which is deleted 400 days after it was made, or after `clickhouse.ttl-days` if that is longer, once it ended and `amp-api` confirmed its report. The last run report here stays.
+- **When ClickHouse is down.** No run is scored, and trace and score reads answer 500. This database goes on as usual.
 
 - `mod_observability_key_requests`: one row per call that waits for an agent's span key. id (PK, the `key.sign` message's ID), org_id, slot, plane_id, sealed_key (nullable: the signed key, sealed to a one-time key only the waiting call holds), created_at. Unique (org_id, slot), which caps an organization's waiting calls at 20; index (created_at). The waiting call deletes its row and its message when the key is read or the wait ends, and a new call first deletes rows older than a minute.
 - `mod_observability_plane_messages`: one row per message that waits for the data plane to confirm it on [the channel](observability.md#the-channel-to-amp-api). id (PK, the message's ID), plane_id, seq, kind, body JSON, expires_at (nullable), created_at. Index (plane_id, seq). A message is written in the transaction of the change it tells of, or by the handler of the change's event: the `agent.deleted` handler writes one per deleted agent, and the core, which records the event in the delete's transaction, redelivers it up to 10 times and drops a delivery still pending or failed after 7 days ([events](modules.md#events)). Once written, an `agent.deleted` message waits here however long the data plane is away; a `key.sign` message has an expires_at and is dropped unsent after it. The `amp-api` copy the data plane is connected to sends the rows in seq order; a confirmation deletes the row.

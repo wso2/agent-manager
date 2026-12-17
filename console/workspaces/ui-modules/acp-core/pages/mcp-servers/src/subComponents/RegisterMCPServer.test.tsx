@@ -22,6 +22,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   fetchInfo: { mutateAsync: vi.fn(), isPending: false, reset: vi.fn() },
   create: { mutateAsync: vi.fn(), isPending: false },
+  panels: [] as unknown[],
+}));
+
+vi.mock("@agent-management-platform/views", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useExternalComponentModulesByMountPoint: () => hoisted.panels,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -31,6 +37,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useCreateMCPServer: () => hoisted.create,
 }));
 
+import type { MCPServerRegisterPanelProps } from "@agent-management-platform/types";
 import { renderWithProviders } from "../__test__/renderWithProviders";
 import { RegisterMCPServer, SAMPLE_MCP_SERVER_URL } from "./RegisterMCPServer";
 
@@ -51,6 +58,7 @@ const info = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  hoisted.panels = [];
   hoisted.fetchInfo.mutateAsync.mockResolvedValue(info);
   hoisted.create.mutateAsync.mockResolvedValue({ id: "orders", name: "Orders" });
 });
@@ -183,6 +191,57 @@ describe("RegisterMCPServer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
     expect(await screen.findByText("the MCP server refused the credential")).toBeInTheDocument();
     expect(hoisted.create.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("waits for a module's step and runs it once the server is registered", async () => {
+    const afterRegister = vi.fn().mockResolvedValue(undefined);
+    const Panel = ({ onChange }: MCPServerRegisterPanelProps) => (
+      <>
+        <button onClick={() => onChange({ ready: false, afterRegister })}>Turn on</button>
+        <button onClick={() => onChange({ ready: true, afterRegister })}>Complete</button>
+      </>
+    );
+    hoisted.panels = [{ moduleName: "gateway", component: Panel }];
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+
+    const register = screen.getByRole("button", { name: "Register" });
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    expect(register).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    expect(register).toBeEnabled();
+
+    fireEvent.click(register);
+    await waitFor(() =>
+      expect(afterRegister).toHaveBeenCalledWith({ id: "orders", name: "orders", version: "v1.2.0" }),
+    );
+    expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
+  });
+
+  it("still opens the server when a module's step fails", async () => {
+    const Panel = ({ onChange }: MCPServerRegisterPanelProps) => (
+      <button
+        onClick={() =>
+          onChange({ ready: true, afterRegister: () => Promise.reject(new Error("no gateway")) })
+        }
+      >
+        Complete
+      </button>
+    );
+    hoisted.panels = [{ moduleName: "gateway", component: Panel }];
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
 
   it("sends users without write access back to the list", () => {

@@ -160,16 +160,16 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 	}
 	// Publishing: a portal registration holds its portal access key, and each
 	// publishing operation is recorded under its own action.
-	create := byPattern["POST /api-portals"]
+	create := byPattern["POST /ai-hubs"]
 	assert.Equal(t, audit.Action("ai_hub:api_portal:create"), create.Action)
 	assert.Equal(t, audit.ClassCredential, create.Action.Class())
 	assert.Equal(t, audit.Action("ai_hub:publication:unpublish"),
-		byPattern["POST /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish"].Action)
+		byPattern["POST /ai-hubs/{portalHandle}/mcp-proxies/{proxyId}/unpublish"].Action)
 	// Agents are recorded under the same publishing actions, and gated by their own publish permission.
 	assert.Equal(t, audit.Action("ai_hub:publication:publish"),
-		byPattern["POST /api-portals/{portalHandle}/agents/{agentName}/publish"].Action)
+		byPattern["POST /ai-hubs/{portalHandle}/agents/{agentName}/publish"].Action)
 	assert.Equal(t, audit.Action("ai_hub:publication:replace_definition"),
-		byPattern["PUT /api-portals/{portalHandle}/agents/{agentName}/draft/definition"].Action)
+		byPattern["PUT /ai-hubs/{portalHandle}/agents/{agentName}/draft/definition"].Action)
 	assert.Contains(t, byPattern, "GET /agents/{agentName}/publications")
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.

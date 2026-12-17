@@ -51,6 +51,7 @@ func (a *auditRecorder) AuditDetail(key string, value any) {
 
 func (a *auditRecorder) AuditResource(_, id, _ string)                              { a.resource = id }
 func (a *auditRecorder) AuditEnvironment(string)                                    {}
+func (a *auditRecorder) AuditProject(string)                                        {}
 func (a *auditRecorder) AuditInternalCaller(context.Context, modkit.InternalCaller) {}
 
 func auditedCtx() (context.Context, *auditRecorder) {

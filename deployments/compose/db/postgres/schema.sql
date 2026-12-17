@@ -1166,20 +1166,14 @@ CREATE TABLE mod_ai_hub_publications (
     kind VARCHAR(20) NOT NULL,
     is_draft BOOLEAN NOT NULL,
     status VARCHAR(16),
-    portal_ref VARCHAR(255) NOT NULL,
     display_name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     description VARCHAR(1023),
-    endpoint_url VARCHAR(2048) NOT NULL,
     production_url VARCHAR(255),
     sandbox_url VARCHAR(255),
-    card_url VARCHAR(2048),
-    definition TEXT,
-    synced_definition TEXT,
     agent_visibility VARCHAR(10) NOT NULL,
     tags JSONB,
     labels JSONB,
-    subscription_plans JSONB,
     business_owner VARCHAR(255),
     business_owner_email VARCHAR(255),
     technical_owner VARCHAR(255),
@@ -1202,16 +1196,29 @@ CREATE TABLE mod_ai_hub_publication_contents (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     publication_id UUID NOT NULL,
-    kind VARCHAR(20) NOT NULL,
-    media_type VARCHAR(64) NOT NULL,
+    type VARCHAR(20) NOT NULL,
+    content_type VARCHAR(64) NOT NULL,
     file_name VARCHAR(255),
     content BYTEA NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
     updated_by VARCHAR(255),
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_hub_publication_contents PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_kind UNIQUE (org_id, publication_id, kind),
+    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_type UNIQUE (org_id, publication_id, type),
     CONSTRAINT fk_mod_ai_hub_publication_contents_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (kind IN ('THUMBNAIL', 'LANDING_PAGE'))
+    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (type IN ('IMAGE', 'MARKETING', 'API_DEFINITION', 'SYNCED_DEFINITION', 'CARD_URL'))
+);
+CREATE TABLE mod_ai_hub_publication_plan_mappings (
+    org_id UUID NOT NULL,
+    publication_id UUID NOT NULL,
+    subscription_plan_id UUID NOT NULL,
+    plan_handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publication_plan_mappings PRIMARY KEY (org_id, publication_id, subscription_plan_id),
+    CONSTRAINT fk_mod_ai_hub_publication_plan_mappings_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE
 );
 
 -- module observability 001_init
@@ -1355,7 +1362,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '7c0f614c737e8892be56978f45c8c7ed35d17a392387dde05263a04eeb70f1b2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_mcp_proxy_issuers', '2cf8708d8210a38ddf342b53c859a137afe03d170e98fe19a139127a3d180f17', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '06be71c33aa58324bac8b5e078a2b781fb0f1eb560d789542e18122537df0220', CURRENT_TIMESTAMP);
 
 COMMIT;

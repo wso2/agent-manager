@@ -101,7 +101,7 @@ With Agent Manager in another cluster, `config.query\.core-host` stands for both
 | `agentManager.credential.key` | `credential` | Its key. |
 | `config` | | The data plane's settings, as in [`observability.yaml`](../../compose/observability.yaml): `query.keys-url`, `query.allowed-origins`, `query.core-host`, `clickhouse.url`, `clickhouse.database`, `clickhouse.ttl-days` and the identity provider's keys ([Data-plane settings](../../../docs/platform/observability.md#data-plane-settings)). No password goes here. The chart sets the keys only it knows, and refuses them here. |
 | `clickhouse.bundled` | `true` | Run the bundled ClickHouse. `false`: your own, at `config`'s `clickhouse.url`. |
-| `clickhouse.existingSecret` | | Your own ClickHouse's four passwords ([Your own ClickHouse](#your-own-clickhouse)). |
+| `clickhouse.existingSecret` | | Your own ClickHouse's five passwords ([Your own ClickHouse](#your-own-clickhouse)). |
 | `clickhouse.persistence.size`, `.storageClass` | `10Gi` | The bundled ClickHouse's volume. |
 | `migrate.timeoutSeconds` | `900` | How long the schema Job tries to reach the store. |
 | `query.replicas`, `collector.replicas` | `1` | Copies of each. Every copy of observability-query signs with the same key. More than one observability-query needs `query.database.url`. |
@@ -143,12 +143,13 @@ config:
   clickhouse.url: https://clickhouse.example.com:8443
 ```
 
-The data plane uses four logins: `amp_migrator` (the schema), `amp_reader` and `amp_cleaner` (observability-query) and `amp_writer` (the collector). Choose their passwords and put them in a Secret in the release namespace:
+The data plane uses five logins: `amp_migrator` (the schema), `amp_reader`, `amp_cleaner` and `amp_scorer` (observability-query) and `amp_writer` (the collector). Choose their passwords and put them in a Secret in the release namespace:
 
 ```bash
 kubectl -n observability create secret generic clickhouse-logins \
   --from-literal=migrator-password=<password> --from-literal=reader-password=<password> \
-  --from-literal=cleaner-password=<password> --from-literal=writer-password=<password>
+  --from-literal=cleaner-password=<password> --from-literal=scorer-password=<password> \
+  --from-literal=writer-password=<password>
 ```
 
 Install the chart without `--wait`: observability-query starts only once the schema is in place, and the schema Job needs the logins. Then print the setup SQL the init Job wrote (password hashes only), apply it once as your ClickHouse's admin, and wait for the pods. The schema Job tries again until the logins work, for `migrate.timeoutSeconds`; after that, `helm upgrade` runs it again.

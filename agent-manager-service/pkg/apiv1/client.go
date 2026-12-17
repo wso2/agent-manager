@@ -48,7 +48,7 @@ type APIClient struct {
 
 	// API Services
 
-	A2AProxyAPI *A2AProxyAPIService
+	A2AProxiesAPI *A2AProxiesAPIService
 
 	APIPortalsAPI *APIPortalsAPIService
 
@@ -139,7 +139,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.common.client = c
 
 	// API Services
-	c.A2AProxyAPI = (*A2AProxyAPIService)(&c.common)
+	c.A2AProxiesAPI = (*A2AProxiesAPIService)(&c.common)
 	c.APIPortalsAPI = (*APIPortalsAPIService)(&c.common)
 	c.AgentAPIKeysAPI = (*AgentAPIKeysAPIService)(&c.common)
 	c.AgentCardAPI = (*AgentCardAPIService)(&c.common)
