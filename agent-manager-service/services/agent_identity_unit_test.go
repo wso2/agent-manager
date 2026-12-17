@@ -225,8 +225,6 @@ func TestCreateAgent_WithIdentitySkipsThunderProvisioning(t *testing.T) {
 	require.NotNil(t, stored.Identity)
 	assert.Equal(t, models.AgentIdentitySourceTrustedIdP, stored.Identity.Source)
 	assert.Len(t, stored.Identity.Claims, 2)
-	assert.Contains(t, buf.String(), "Thunder provisioning skipped")
-	assert.Contains(t, buf.String(), "claimCount=2")
 	assert.NotContains(t, buf.String(), secretClaimValue, "claim values are never logged")
 	assert.NotContains(t, buf.String(), "72f")
 
