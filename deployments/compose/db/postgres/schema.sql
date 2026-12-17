@@ -1254,8 +1254,6 @@ CREATE TABLE mod_observability_reports (
     reported_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );
-
--- module observability 002_evaluation
 CREATE TABLE mod_observability_evaluators (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1321,8 +1319,6 @@ CREATE TABLE mod_observability_judge_connections (
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id)
 );
-
--- module observability 003_last_runs
 CREATE TABLE mod_observability_last_runs (
     org_id UUID NOT NULL,
     monitor_id UUID NOT NULL,
@@ -1355,8 +1351,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', '7c0f614c737e8892be56978f45c8c7ed35d17a392387dde05263a04eeb70f1b2', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_mcp_proxy_issuers', '2cf8708d8210a38ddf342b53c859a137afe03d170e98fe19a139127a3d180f17', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '6b6df32757e89dc0549a6bfde33870a0d0cd59a5dd6f81f75843f4eaea1961c0', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '003_last_runs', 'acd9ce871e64be47b032a300d927527c539f735017aa329e3336f5f00de0a679', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);
 
 COMMIT;
