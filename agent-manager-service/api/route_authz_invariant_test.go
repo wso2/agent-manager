@@ -155,7 +155,6 @@ var unguardedRouteAllowlist = map[routeKey]string{
 
 var gatewayInternalRoutes = []string{
 	"GET /llm-providers/api-keys",
-	"GET /model-endpoints/api-keys",
 	"GET /llm-proxies/api-keys",
 	"GET /apis/api-keys",
 	"GET /apis/{apiId}",
@@ -174,8 +173,6 @@ var gatewayInternalRoutes = []string{
 	"GET /llm-proxies/{proxyId}",
 	"GET /mcp-proxies/{proxyId}",
 	"GET /agents/{agentId}",
-	"GET /models/{modelId}",
-	"GET /model-endpoints/{endpointId}",
 	// Authenticated by the gateway's api-key inside the handler, and scoped to the secrets the calling gateway's
 	// own deployed artifacts refer to.
 	"GET /secrets",
@@ -257,9 +254,6 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"gwperm.MCPProxyConfigureGuardrail":           "NOT ENFORCED: no route consults it",
 	"gwperm.MCPProxyConnect":                      "NOT ENFORCED: no route consults it since probing an MCP server moved to the core's fetch-server-info",
 	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
-
-	"gwperm.ModelGatewayDeploy": "ENFORCED IN THE CONTROLLER: a gateway-config PUT whose gateways list differs from the " +
-		"placement needs it on top of ModelGatewayUpdate; the route alone cannot tell whether the placement changes.",
 
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +

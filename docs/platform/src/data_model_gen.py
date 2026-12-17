@@ -418,10 +418,6 @@ card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
      "What LLM traffic cost per month and combination, as gateways report it. Kept 3 months.",
      [("month", ""), ("cost_key", "the combination"), ("source", "a gateway's counter"),
       ("dimensions", "JSON: project, user, model"), ("cost", "USD, as text")])
-card("gmodel", "gateway", 1255, UY, TW, "Model gateway config", "models, model_endpoints, model_teardowns",
-     "How gateways serve a core Model or model endpoint: policies, security, transformers and placement.",
-     [("model_id, endpoint_id", "the core row's id"), ("configuration", "JSON")],
-     rel="A teardown holds a deleted one until its gateways drop it.")
 card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
      "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
      [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
@@ -597,7 +593,7 @@ t_b = bbox(["project", "org", "env"])
 area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
-             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices", "gmodel"])
+             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
 p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan", "cmodel"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
