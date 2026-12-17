@@ -69,6 +69,10 @@ describe("routingProblem", () => {
     [routing({ strategy: "weighted", targets: [{ providerName: "openai", model: "a", weight: 0 }] }), "weight"],
     [routing({ strategy: "weighted", targets: [{ providerName: "openai", model: "a", weight: 1001 }] }), "1 to 1000"],
     [routing({ suspendDuration: -1 }), "Suspend duration"],
+    [
+      routing({ targets: Array.from({ length: 21 }, (_, i) => ({ providerName: "openai", model: `m${i}` })) }),
+      "at most 20 targets",
+    ],
   ])("refuses %j", (r, message) => {
     expect(routingProblem(r)).toContain(message);
   });

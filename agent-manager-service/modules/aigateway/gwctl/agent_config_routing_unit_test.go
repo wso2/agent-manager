@@ -92,3 +92,10 @@ func TestAgentMcpConfigDocumentRefusesRouting(t *testing.T) {
 	require.ErrorIs(t, err, gwconv.ErrDocument)
 	assert.Contains(t, err.Error(), "spec.routing")
 }
+
+// A binding with no default-environment proxy renders without routing.
+func TestAgentModelConfigDocumentWithoutAProxyHasNoRouting(t *testing.T) {
+	stored := &gwmodels.AgentModelConfigResponse{Name: "chat", EnvModelConfig: map[string]gwmodels.EnvModelConfigResponse{}}
+
+	assert.Nil(t, agentModelConfigDocument(stored).Spec.Routing)
+}
