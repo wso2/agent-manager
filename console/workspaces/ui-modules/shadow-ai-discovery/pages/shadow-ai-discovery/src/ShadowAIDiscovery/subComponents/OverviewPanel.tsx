@@ -291,7 +291,7 @@ export function OverviewPanel({
         <StateNotice
           icon={PlugZap}
           title="Add a source to start"
-          description="Shadow AI Discovery finds agents that run outside Agent Manager."
+          description="Agent Discovery finds agents that run outside Agent Manager."
           actions={
             access.canCreate ? (
               <Button variant="contained" onClick={onConnect}>

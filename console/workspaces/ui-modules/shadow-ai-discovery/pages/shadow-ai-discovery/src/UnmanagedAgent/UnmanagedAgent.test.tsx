@@ -763,7 +763,7 @@ describe("OnboardFinding", () => {
       provisioning: { type: "external" },
       agentType: { type: "external-agent-api" },
     });
-    expect(req.body.description).toContain("Discovered by Shadow AI Discovery");
+    expect(req.body.description).toContain("Discovered by Agent Discovery");
     opts.onSuccess();
     expect(hoisted.onboard).toHaveBeenCalledWith(
       { projectName: "default", agentName: "support-bot" },

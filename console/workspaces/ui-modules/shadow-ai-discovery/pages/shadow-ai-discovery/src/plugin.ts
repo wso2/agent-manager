@@ -58,7 +58,7 @@ export const shadowAIDiscoveryPlugin: PluginManifest = {
       level: "org",
       section: "main",
       order: 8,
-      label: "Shadow AI Discovery",
+      label: "Agent discovery",
       icon: ScanSearch,
       route: orgNav.shadowAiDiscovery,
       useActivation: useFindingReadAccess,

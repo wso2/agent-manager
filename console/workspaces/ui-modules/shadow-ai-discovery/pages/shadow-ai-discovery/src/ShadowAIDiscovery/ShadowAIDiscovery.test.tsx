@@ -509,12 +509,12 @@ describe("ShadowAIDiscovery page", () => {
   it("explains the access needed instead of showing the page", () => {
     hoisted.scopes = new Set();
     page();
-    expect(screen.getByText("You don't have access to Shadow AI Discovery")).toBeInTheDocument();
+    expect(screen.getByText("You don't have access to Agent Discovery")).toBeInTheDocument();
   });
 
   it("has the Overview, Scans and Platforms tabs: the unmanaged agents are in the registry", () => {
     page();
-    expect(screen.getByRole("heading", { name: "Shadow AI Discovery" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Agent Discovery" })).toBeInTheDocument();
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
     expect(tabs).toEqual(["Overview", "Sources", "Scans"]);
     expect(screen.queryByRole("tab", { name: "Connections" })).not.toBeInTheDocument();
@@ -2470,7 +2470,7 @@ describe("ConnectionEditor (source code repositories)", () => {
         <ShowLocation />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: /Back to Shadow AI Discovery/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Back to Agent Discovery/ })).toHaveAttribute(
       "href",
       "/list?tab=platforms&type=code",
     );
@@ -2481,7 +2481,7 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(screen.getByTestId("location")).toHaveTextContent(/^\/new$/);
     expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeInTheDocument();
     // The state came along: the picker's back link still returns to the filtered list.
-    expect(screen.getByRole("link", { name: /Back to Shadow AI Discovery/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Back to Agent Discovery/ })).toHaveAttribute(
       "href",
       "/list?tab=platforms&type=code",
     );
@@ -2588,7 +2588,7 @@ describe("ConnectionEditor (source code repositories)", () => {
         <ShowLocation />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: /Back to Shadow AI Discovery/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Back to Agent Discovery/ })).toHaveAttribute(
       "href",
       "/list?tab=platforms",
     );

@@ -165,7 +165,7 @@ describe("UnmanagedAgents", () => {
     expect(screen.getByText("No agents match")).toBeInTheDocument();
   });
 
-  it("points to Shadow AI Discovery when there are no unmanaged agents", () => {
+  it("points to Agent Discovery when there are no unmanaged agents", () => {
     hoisted.findings = [finding({ onboarded: true })];
     renderTab();
     expect(screen.getByText("No unmanaged agents")).toBeInTheDocument();

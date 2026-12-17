@@ -64,7 +64,7 @@ export const INSTRUMENTATION_SHELL = [
 
 /** The description a managed agent starts with: where it was found. */
 export function discoveredDescription(f: ShadowFindingDetail): string {
-  return `Discovered by Shadow AI Discovery: ${providerInSentence(f.provider)} ${kindLabel(
+  return `Discovered by Agent Discovery: ${providerInSentence(f.provider)} ${kindLabel(
     f.kind,
     f.provider,
   ).toLowerCase()} ${f.externalId}`.slice(0, INPUT_LIMITS.DESCRIPTION);

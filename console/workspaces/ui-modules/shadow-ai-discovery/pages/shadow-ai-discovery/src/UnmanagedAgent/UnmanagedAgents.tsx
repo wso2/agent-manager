@@ -114,7 +114,7 @@ export function UnmanagedAgents({ orgName }: CatalogAgentsTabProps) {
         illustration: <ScanSearch size={64} />,
         title: "No unmanaged agents",
         description:
-          "Agents that Shadow AI Discovery finds on your AI platforms, in your code and in " +
+          "Agents that Agent Discovery finds on your AI platforms, in your code and in " +
           "your own inventory appear here until they are onboarded.",
         action: (
           <Button component={RouterLink} to={discoveryPath} variant="outlined">

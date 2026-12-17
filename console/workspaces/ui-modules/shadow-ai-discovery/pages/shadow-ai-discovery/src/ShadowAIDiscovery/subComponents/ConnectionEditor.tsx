@@ -959,7 +959,7 @@ export function ConnectionEditor({
   // The create form's back link returns to the picker; through the unsaved-changes guard.
   const back = chosen
     ? { backHref: location.pathname, backState: location.state, backLabel: "Back to Add a source" }
-    : { backHref: returnTo, backLabel: "Back to Shadow AI Discovery" };
+    : { backHref: returnTo, backLabel: "Back to Agent Discovery" };
 
   // An old link to add or edit a Bring your own inventory source opens the Inventory tab.
   const inventoryLink = isEdit

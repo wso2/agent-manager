@@ -43,7 +43,7 @@ import { unmanagedAgentsPath } from "./shadowUi";
 export type ShadowTab = "overview" | "scans" | "platforms";
 const TABS: ShadowTab[] = ["overview", "platforms", "scans"];
 
-const PAGE_TITLE = "Shadow AI Discovery";
+const PAGE_TITLE = "Agent Discovery";
 const PAGE_DESCRIPTION =
   "Find the agents your organization runs outside Agent Manager, on AI platforms, in source code and in your own inventory: the unmanaged agents.";
 
@@ -170,7 +170,7 @@ export function ShadowAIDiscovery() {
       <PageLayout title={PAGE_TITLE} disableIcon>
         <StateNotice
           icon={Lock}
-          title="You don't have access to Shadow AI Discovery"
+          title="You don't have access to Agent Discovery"
           description="It holds platform credentials and shows the agents they reach, so it is available to organization administrators."
         />
       </PageLayout>

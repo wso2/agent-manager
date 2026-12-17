@@ -63,7 +63,7 @@ describe("shadowAIDiscoveryPlugin", () => {
       route: unknown;
       useActivation: () => boolean;
     };
-    expect(nav).toMatchObject({ level: "org", section: "main", order: 8, label: "Shadow AI Discovery" });
+    expect(nav).toMatchObject({ level: "org", section: "main", order: 8, label: "Agent discovery" });
     expect(nav.route).toBe(absoluteRouteMap.children.org.children.shadowAiDiscovery);
     expect(nav.useActivation()).toBe(true);
     expect(access.keys).toEqual(["shadow_ai_discovery_finding_read"]);

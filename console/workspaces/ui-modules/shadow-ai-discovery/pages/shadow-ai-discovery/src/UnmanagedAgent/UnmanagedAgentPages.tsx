@@ -46,7 +46,7 @@ function ShadowAccessGate({ onboard, children }: { onboard?: boolean; children: 
         <StateNotice
           icon={Lock}
           title="You don't have access to this agent"
-          description="Unmanaged agents are found by Shadow AI Discovery, which is available to organization administrators."
+          description="Unmanaged agents are found by Agent Discovery, which is available to organization administrators."
         />
       </PageLayout>
     );

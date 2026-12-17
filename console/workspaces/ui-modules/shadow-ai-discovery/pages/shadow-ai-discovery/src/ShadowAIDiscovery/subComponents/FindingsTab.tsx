@@ -196,7 +196,8 @@ export function FindingsTab({
     <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
       <Box sx={{ width: { xs: "100%", md: 400 } }}>
         <SearchBar
-          placeholder="Search by name, platform ID or scope"
+          // The search also matches an agent's platform ID and scope (such as a repository).
+          placeholder="Search agents"
           size="small"
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
