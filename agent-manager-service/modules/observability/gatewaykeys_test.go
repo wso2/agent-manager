@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,27 @@ func TestGatewayKeyComesBackNamedAfterItsRequest(t *testing.T) {
 			assert.NotContains(t, out, part, "a part of the gateway key is logged")
 		}
 	}
+}
+
+// TestGatewayKeyFromAPlaneTheOrganizationLeftIsCancelledThere: a key signed by the shared plane after the organization
+// moved to its own plane is refused, and its cancel goes to the shared plane, which holds its public half.
+func TestGatewayKeyFromAPlaneTheOrganizationLeftIsCancelledThere(t *testing.T) {
+	db := queueDB(t)
+	core := &fakeCore{}
+	k, h := keysOn(t, db, core, 5*time.Second, slog.New(slog.DiscardHandler))
+	own, _ := addPlane(t, db, core, orgA)
+	plane := newFakePlane(t)
+	plane.gatewayClaims = func(jwt.MapClaims) {
+		assert.NoError(t, db.Create(&planeOrg{OrgID: orgA, PlaneID: own, JoinedAt: dbx.Now()}).Error)
+	}
+	plane.serve(t, h, core.newCredential(QueryWorkload, ""))
+
+	_, err := k.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: orgA, GatewayID: gateway1})
+	require.Error(t, err)
+	require.Len(t, plane.requests(), 1)
+	want := obsproto.KeyCancel{OrgID: orgA, GatewayID: gateway1, KeyID: plane.requests()[0]}
+	require.Eventually(t, func() bool { return slices.Contains(plane.cancelled(), want) }, 5*time.Second, 10*time.Millisecond)
+	assert.Empty(t, cancelsWaiting(t, db, own), "the plane the organization is on now never had the key")
 }
 
 // TestGatewayKeyThatNamesAnythingElseIsRefusedAndCancelled: a key with another gateway, organization, issuer, audience or ID is refused, and the plane gets a cancel of the key the request named, since it kept its public half.
