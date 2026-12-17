@@ -16,26 +16,34 @@
  * under the License.
  */
 
-import type { User, UserManager } from "oidc-client-ts";
+import { ErrorResponse, type User, type UserManager } from "oidc-client-ts";
 import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { isLocalPath } from "../thunderid/backendSession";
 import type { AuthProviderProps } from "../types";
 import { createUserManager } from "./userManager";
 
-export type OIDCState = {
-  manager: UserManager;
+type Session = {
   user: User | null;
-  isLoading: boolean;
   /** The page a completed redirect sign-in asked to return to, a same-origin path. */
   returnPath?: string;
-  /** Why the last redirect sign-in failed. */
+  /** Why the last redirect sign-in failed, or could not start. */
   signInError?: string;
+};
+
+export type OIDCState = Session & {
+  manager: UserManager;
+  isLoading: boolean;
   /**
-   * Renews the tokens with the refresh token. Callers that find the token
-   * expired together share one renewal, as a provider that rotates refresh
-   * tokens refuses a reused one. A failed renewal signs the user out.
+   * Renews the tokens with the refresh token. staleToken is the access token
+   * the caller found expiring: if another tab has replaced it meanwhile, that
+   * tab's tokens are used. Callers share one renewal, in this tab and across
+   * tabs, as a provider that rotates refresh tokens refuses a reused one. A
+   * refusal by the provider signs the user out; a failure that may pass, such
+   * as a network error, keeps the session.
    */
-  renew: () => Promise<User | null>;
+  renew: (staleToken?: string) => Promise<User | null>;
+  /** Records why sign-in could not start. */
+  fail: (error: unknown) => void;
 };
 
 export const OIDCContext = createContext<OIDCState | null>(null);
@@ -48,8 +56,37 @@ const savedReturnPath = (user: User): string | undefined => {
   return isLocalPath(returnTo) ? returnTo : undefined;
 };
 
-const messageOf = (error: unknown): string =>
+export const messageOf = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : "Sign-in could not be completed.";
+
+/** Picks up the session: the provider's redirect back, the error it sent, or the session kept. */
+function startSession(manager: UserManager): Promise<Session> {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("error")) {
+    clearQuery();
+    const signInError = params.get("error_description") || params.get("error") || undefined;
+    return Promise.resolve({ user: null, signInError });
+  }
+  if (params.has("code") && params.has("state")) {
+    return manager
+      .signinRedirectCallback()
+      .then((user) => ({ user, returnPath: savedReturnPath(user) }))
+      .catch((error: unknown) => {
+        clearQuery();
+        return { user: null, signInError: messageOf(error) };
+      });
+  }
+  return manager
+    .getUser()
+    .then((user) => ({ user }))
+    .catch(() => ({ user: null }));
+}
+
+/** Runs fn while holding the tabs' shared renewal lock, where the browser has one. */
+function acrossTabs<T>(fn: () => Promise<T>): Promise<T> {
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+  return locks ? (locks.request("amp-oidc-renew", fn) as Promise<T>) : fn();
+}
 
 /**
  * Signs the console in through any OpenID Connect provider. On the provider's
@@ -60,55 +97,50 @@ const messageOf = (error: unknown): string =>
  */
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [manager] = useState(createUserManager);
-  const [state, setState] = useState<Omit<OIDCState, "manager" | "renew">>({
+  const [state, setState] = useState<Session & { isLoading: boolean }>({
     user: null,
     isLoading: true,
   });
+  // A code can be redeemed once: StrictMode runs the effect twice, so both
+  // runs share this start.
+  const started = useRef<Promise<Session> | null>(null);
   const renewing = useRef<Promise<User | null> | null>(null);
 
-  const renew = useCallback((): Promise<User | null> => {
-    renewing.current ??= manager
-      .signinSilent()
-      .catch(async () => {
-        await manager.removeUser();
-        return null;
+  const renew = useCallback(
+    (staleToken?: string): Promise<User | null> => {
+      renewing.current ??= acrossTabs(async () => {
+        const stored = await manager.getUser();
+        if (stored && !stored.expired && stored.access_token !== staleToken) return stored;
+        return manager.signinSilent();
       })
-      .finally(() => {
-        renewing.current = null;
-      });
-    return renewing.current;
-  }, [manager]);
+        .catch(async (error: unknown) => {
+          if (error instanceof ErrorResponse) await manager.removeUser();
+          return null;
+        })
+        .finally(() => {
+          renewing.current = null;
+        });
+      return renewing.current;
+    },
+    [manager],
+  );
+
+  const fail = useCallback((error: unknown) => {
+    setState((current) => ({ ...current, isLoading: false, signInError: messageOf(error) }));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    const settle = (next: Omit<OIDCState, "manager" | "renew" | "isLoading">) => {
-      if (!cancelled) setState({ ...next, isLoading: false });
-    };
-    const params = new URLSearchParams(window.location.search);
-    if (params.has("error")) {
-      clearQuery();
-      const signInError = params.get("error_description") || params.get("error") || undefined;
-      settle({ user: null, signInError });
-    } else if (params.has("code") && params.has("state")) {
-      manager
-        .signinRedirectCallback()
-        .then((user) => settle({ user, returnPath: savedReturnPath(user) }))
-        .catch((error: unknown) => {
-          clearQuery();
-          settle({ user: null, signInError: messageOf(error) });
-        });
-    } else {
-      manager
-        .getUser()
-        .then((user) => settle({ user }))
-        .catch(() => settle({ user: null }));
-    }
+    started.current ??= startSession(manager);
+    void started.current.then((session) => {
+      if (!cancelled) setState({ ...session, isLoading: false });
+    });
 
     const loaded = (user: User) => setState((current) => ({ ...current, user }));
     const unloaded = () => setState((current) => ({ ...current, user: null }));
     const expiring = () => {
       void manager.getUser().then((user) => {
-        if (user?.refresh_token) void renew();
+        if (user?.refresh_token) void renew(user.access_token);
       });
     };
     // Without a refresh token the session is over: signing out sends the user
@@ -132,6 +164,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   }, [manager, renew]);
 
   return (
-    <OIDCContext.Provider value={{ manager, renew, ...state }}>{children}</OIDCContext.Provider>
+    <OIDCContext.Provider value={{ manager, renew, fail, ...state }}>
+      {children}
+    </OIDCContext.Provider>
   );
 };

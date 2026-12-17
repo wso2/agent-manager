@@ -219,6 +219,9 @@ func loadSettings(strict bool) {
 	if err := idpProviderError(config.AuthMode, idpProvider, idpIssuer); err != nil {
 		r.errors = append(r.errors, err)
 	}
+	if err := consoleAuthProviderError(strings.TrimSpace(r.readOptionalString("CONSOLE_AUTH_PROVIDER", ""))); err != nil {
+		r.errors = append(r.errors, err)
+	}
 	if identityProviderMissing(config.AuthMode, d.idpIssuer, config.KeyManagerConfigurations.JWKSUrl) {
 		slog.Warn("AUTH_MODE is idp but none of IDP_ISSUER, THUNDER_BASE_URL or KEY_MANAGER_JWKS_URL is set: there is no key set to check sign-in tokens against, so every one will be refused; set idp.issuer, or use AUTH_MODE=file")
 	}
@@ -553,6 +556,17 @@ func idpProviderError(authMode, provider, issuer string) error {
 		return nil
 	}
 	return fmt.Errorf("IDP_PROVIDER must be %q or %q, got %q", IdentityProviderThunderID, IdentityProviderOIDC, provider)
+}
+
+// consoleAuthProviderError checks CONSOLE_AUTH_PROVIDER, which overrides the
+// client the console signs in with: empty follows idp.provider, and anything
+// else must name a client, as the console treats an unknown one as ThunderID.
+func consoleAuthProviderError(provider string) error {
+	switch provider {
+	case "", IdentityProviderThunderID, IdentityProviderOIDC:
+		return nil
+	}
+	return fmt.Errorf("CONSOLE_AUTH_PROVIDER must be %q or %q, got %q", IdentityProviderThunderID, IdentityProviderOIDC, provider)
 }
 
 // identityProviderMissing reports idp sign-in with no key set to check tokens

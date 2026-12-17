@@ -233,6 +233,14 @@ func TestIDPProviderDefaultsToThunderID(t *testing.T) {
 	assert.False(t, GetConfig().ThunderIDAdmin())
 }
 
+func TestConsoleAuthProviderError(t *testing.T) {
+	assert.NoError(t, consoleAuthProviderError(""), "empty follows idp.provider")
+	assert.NoError(t, consoleAuthProviderError(IdentityProviderThunderID))
+	assert.NoError(t, consoleAuthProviderError(IdentityProviderOIDC))
+	assert.EqualError(t, consoleAuthProviderError("odic"),
+		`CONSOLE_AUTH_PROVIDER must be "thunderid" or "oidc", got "odic"`)
+}
+
 func TestIDPProviderErrors(t *testing.T) {
 	assert.EqualError(t, idpProviderError(AuthModeIDP, "keycloak", "https://idp.example.com"),
 		`IDP_PROVIDER must be "thunderid" or "oidc", got "keycloak"`)

@@ -20,7 +20,9 @@ const decodeJWTPart = (part: string): Record<string, unknown> | null => {
   try {
     const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
     const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-    return JSON.parse(window.atob(padded)) as Record<string, unknown>;
+    // atob gives one character per byte; the claims are UTF-8.
+    const bytes = Uint8Array.from(window.atob(padded), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   } catch {
     return null;
   }

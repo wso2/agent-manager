@@ -25,10 +25,30 @@ import { OIDCContext } from "../AuthProvider";
 /** Set by a sign-out that only ended the console's session. */
 const REAUTHENTICATE = "amp.oidc.reauthenticate";
 
+/** Takes the sign-out marker, if this tab has one. Storage may refuse; then there is none. */
+const readMarker = (): boolean => {
+  try {
+    const marked = window.sessionStorage.getItem(REAUTHENTICATE) !== null;
+    if (marked) window.sessionStorage.removeItem(REAUTHENTICATE);
+    return marked;
+  } catch {
+    return false;
+  }
+};
+
+/** Leaves the sign-out marker. A full or blocked storage only loses the hint, not the sign-out. */
+const writeMarker = () => {
+  try {
+    window.sessionStorage.setItem(REAUTHENTICATE, "1");
+  } catch {
+    // The next sign-in may then pass through the provider's live session.
+  }
+};
+
 export const useAuthHooks = (): AuthHooks => {
   const context = useContext(OIDCContext);
   if (!context) throw new Error("useAuthHooks needs the OIDC AuthProvider");
-  const { manager, user, isLoading, returnPath, signInError, renew } = context;
+  const { manager, user, isLoading, returnPath, signInError, renew, fail } = context;
 
   // An expired token with a refresh token is renewed; without one the session is over.
   const isAuthenticated = !!user && (!user.expired || !!user.refresh_token);
@@ -39,7 +59,7 @@ export const useAuthHooks = (): AuthHooks => {
     if (!current) return "";
     if (!current.expired) return current.access_token;
     if (!current.refresh_token) return "";
-    const renewed = await renew();
+    const renewed = await renew(current.access_token);
     return renewed?.access_token ?? "";
   }, [manager, renew]);
 
@@ -47,14 +67,13 @@ export const useAuthHooks = (): AuthHooks => {
     (returnTo?: string) => {
       // After a sign-out the provider could not end, its session would sign
       // the user straight back in; ask it for the sign-in form instead.
-      if (window.sessionStorage.getItem(REAUTHENTICATE) !== null) {
-        window.sessionStorage.removeItem(REAUTHENTICATE);
-        void manager.signinRedirect({ state: { returnTo }, prompt: "login" });
-        return;
-      }
-      void manager.signinRedirect({ state: { returnTo } });
+      const reauthenticate = readMarker();
+      const request = reauthenticate ? { state: { returnTo }, prompt: "login" } : { state: { returnTo } };
+      // Discovery or the redirect can fail before the user leaves; the Login
+      // page shows why, with Try again.
+      manager.signinRedirect(request).catch(fail);
     },
-    [manager],
+    [manager, fail],
   );
 
   const logout = useCallback(async () => {
@@ -64,7 +83,7 @@ export const useAuthHooks = (): AuthHooks => {
       return;
     }
     await manager.removeUser();
-    window.sessionStorage.setItem(REAUTHENTICATE, "1");
+    writeMarker();
     window.location.assign(globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login"));
   }, [manager]);
 

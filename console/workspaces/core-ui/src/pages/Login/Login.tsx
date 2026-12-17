@@ -17,6 +17,7 @@
  */
 
 import {
+  authMode,
   isFileAuthMode,
   LoginForm,
   useAuthHooks,
@@ -40,7 +41,10 @@ export function Login() {
   } = useAuthHooks();
 
   const { state } = useLocation();
-  const from = state?.from?.pathname || "/";
+  // The whole location Protected passed on, so a query or fragment survives sign-in too.
+  const from = state?.from?.pathname
+    ? `${state.from.pathname}${state.from.search ?? ""}${state.from.hash ?? ""}`
+    : "/";
 
   const isOAuthCallback = useMemo(
     () => new URLSearchParams(window.location.search).has("code"),
@@ -71,7 +75,9 @@ export function Login() {
       return;
     }
 
-    if (isAuthenticated || userInfo?.sub) {
+    // The OIDC client keeps an expired session's profile, so only its
+    // isAuthenticated says whether the user is signed in.
+    if (isAuthenticated || (authMode !== "oidc" && userInfo?.sub)) {
       // `from` is router-relative; a hard navigation bypasses the basename.
       // After a redirect sign-in the router state is gone; a client that kept
       // the page to come back to says so.

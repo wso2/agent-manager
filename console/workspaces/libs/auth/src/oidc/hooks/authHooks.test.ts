@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { act, createElement } from "react";
+import { ErrorResponse } from "oidc-client-ts";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthHooks } from "../../types";
@@ -53,7 +54,7 @@ const SIGN_OUT_URL = "http://localhost:3000/login";
 let root: Root | undefined;
 let latest: AuthHooks | undefined;
 
-async function mount(search = "") {
+async function mount(search = "", strict = false) {
   window.history.replaceState(null, "", `/login${search}`);
   (window as unknown as { __RUNTIME_CONFIG__: unknown }).__RUNTIME_CONFIG__ = {
     authMode: "oidc",
@@ -69,7 +70,8 @@ async function mount(search = "") {
   const host = document.createElement("div");
   root = createRoot(host);
   await act(async () => {
-    root!.render(createElement(AuthProvider, null, createElement(Probe)));
+    const tree = createElement(AuthProvider, null, createElement(Probe));
+    root!.render(strict ? createElement(StrictMode, null, tree) : tree);
   });
   await act(async () => {});
 }
@@ -213,9 +215,9 @@ describe("OIDC auth hooks", () => {
     expect(oidc.manager.signinSilent).toHaveBeenCalledTimes(1);
   });
 
-  it("signs out when renewing fails", async () => {
+  it("signs out when the provider refuses the refresh token", async () => {
     oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
-    oidc.manager.signinSilent.mockRejectedValue(new Error("invalid_grant"));
+    oidc.manager.signinSilent.mockRejectedValue(new ErrorResponse({ error: "invalid_grant" }));
     await mount();
 
     await expect(latest!.getToken()).resolves.toBe("");
@@ -240,14 +242,83 @@ describe("OIDC auth hooks", () => {
     oidc.manager.getUser.mockResolvedValue(signedIn());
     oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
     const assign = vi.fn();
-    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
+    const location = vi
+      .spyOn(window, "location", "get")
+      .mockReturnValue({ ...window.location, assign } as Location);
     await mount();
     await latest!.logout();
-    vi.restoreAllMocks();
+    location.mockRestore();
 
     latest!.login("/");
     expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" }, prompt: "login" });
     latest!.login("/");
     expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" } });
+  });
+
+  it("keeps the session when renewing fails for a reason that may pass", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
+    oidc.manager.signinSilent.mockRejectedValue(new TypeError("Failed to fetch"));
+    await mount();
+
+    await expect(latest!.getToken()).resolves.toBe("");
+    expect(oidc.manager.removeUser).not.toHaveBeenCalled();
+  });
+
+  it("uses the token another tab renewed instead of renewing again", async () => {
+    const locks = { request: vi.fn((_name: string, run: () => Promise<unknown>) => run()) };
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    oidc.manager.getUser
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValueOnce(signedIn({ expired: true }))
+      .mockResolvedValue(signedIn({ access_token: "from-other-tab" }));
+    await mount();
+
+    await expect(latest!.getToken()).resolves.toBe("from-other-tab");
+    expect(locks.request).toHaveBeenCalledWith("amp-oidc-renew", expect.any(Function));
+    expect(oidc.manager.signinSilent).not.toHaveBeenCalled();
+    Reflect.deleteProperty(navigator, "locks");
+  });
+
+  it("completes the callback once under StrictMode and keeps the return page", async () => {
+    oidc.manager.signinRedirectCallback.mockResolvedValue(
+      signedIn({ state: { returnTo: "/org/default/projects" } }),
+    );
+
+    await mount("?code=c&state=s", true);
+
+    expect(oidc.manager.signinRedirectCallback).toHaveBeenCalledTimes(1);
+    expect(latest!.returnPath).toBe("/org/default/projects");
+    expect(latest!.signInError).toBeUndefined();
+  });
+
+  it("keeps the provider's error under StrictMode", async () => {
+    await mount("?error=access_denied&error_description=Not%20assigned&state=s", true);
+
+    expect(latest!.signInError).toBe("Not assigned");
+  });
+
+  it("shows why sign-in could not start", async () => {
+    oidc.manager.signinRedirect.mockRejectedValue(new Error("discovery failed"));
+    await mount();
+
+    await act(async () => latest!.login("/"));
+
+    expect(latest!.signInError).toBe("discovery failed");
+  });
+
+  it("still leaves when the browser refuses to store the sign-out marker", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await mount();
+
+    await latest!.logout();
+
+    expect(assign).toHaveBeenCalledWith(SIGN_OUT_URL);
+    vi.restoreAllMocks();
   });
 });

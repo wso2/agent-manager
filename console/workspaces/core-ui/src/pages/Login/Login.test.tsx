@@ -25,6 +25,7 @@ import { Login } from "./Login";
 const mocks = vi.hoisted(() => ({
   auth: {} as Record<string, unknown>,
   fileMode: false,
+  mode: "thunder",
 }));
 
 vi.mock("@agent-management-platform/auth", async (importOriginal) => {
@@ -34,6 +35,9 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => {
     useAuthHooks: () => mocks.auth,
     get isFileAuthMode() {
       return mocks.fileMode;
+    },
+    get authMode() {
+      return mocks.mode;
     },
     LoginForm: () => <div>credential form</div>,
   };
@@ -63,6 +67,7 @@ beforeEach(() => {
   login.mockReset();
   assign.mockReset();
   mocks.fileMode = false;
+  mocks.mode = "thunder";
   mocks.auth = {
     isAuthenticated: false,
     isLoadingIsAuthenticated: false,
@@ -117,6 +122,33 @@ describe("Login", () => {
     expect(login).not.toHaveBeenCalled();
     expect(screen.getByText("Not assigned")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
+  });
+
+  it("keeps the query and fragment of where the user was going", () => {
+    window.history.replaceState({}, "", "/login");
+    render(
+      <OxygenUIThemeProvider>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: "/login",
+              state: { from: { pathname: "/org/acme/projects", search: "?tab=x", hash: "#item" } },
+            },
+          ]}
+        >
+          <Login />
+        </MemoryRouter>
+      </OxygenUIThemeProvider>,
+    );
+    expect(login).toHaveBeenCalledWith("/org/acme/projects?tab=x#item");
+  });
+
+  it("starts OIDC sign-in for an expired session that still has a profile", () => {
+    mocks.mode = "oidc";
+    mocks.auth = { ...mocks.auth, isAuthenticated: false, userInfo: { sub: "admin" } };
+    renderLogin("/org/default/projects");
+    expect(assign).not.toHaveBeenCalled();
     expect(login).toHaveBeenCalledWith("/org/default/projects");
   });
 

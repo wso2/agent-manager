@@ -4,7 +4,7 @@ import { OrgOverviewPage } from '../pages/OrgOverviewPage';
 import { Shell } from '../pages/Shell';
 import { MockOidcSignInPage } from '../pages/MockOidcSignInPage';
 import { ThunderSignInPage } from '../pages/ThunderSignInPage';
-import { adminPassword, adminUser, authMode, orgName } from '../support/env';
+import { adminPassword, adminUser, authMode, oidcURL, orgName } from '../support/env';
 
 // Signs in through the console's form, so it starts signed out (no stored
 // session). The form is file sign-in's; with an identity provider the console
@@ -104,9 +104,11 @@ test.describe('sign-in through another OpenID Connect provider', () => {
 
     // The user menu shows the name from the ID token ("Admin User").
     await page.getByText('AU', { exact: true }).first().click();
+    const endSession = page.waitForRequest((request) => request.url().startsWith(`${oidcURL}/endsession`));
     await page.getByText('Sign out', { exact: true }).click();
 
-    // Signed out, the console starts sign-in again.
+    // The provider ends its session, then the console starts sign-in again.
+    await endSession;
     await provider.waitFor();
   });
 });
