@@ -39,6 +39,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/catalog"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -650,6 +651,38 @@ func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 		rows[planeMessage{}.TableName()]++
 		assert.Equal(t, rows, counts(), "%s added or removed a row besides its message for the plane", step.path)
 	}
+}
+
+// TestRerunAsksThePlane: a rerun queues one run.rerun message for the organization's plane and answers 202 with no
+// body; it needs monitor:execute, a run's ID and a monitor of the caller's organization.
+func TestRerunAsksThePlane(t *testing.T) {
+	w := newEvalWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	run := uuid.NewString()
+	rerun := func(monitor, runID string) string { return monitorURL(monitor, "/runs/"+runID+"/rerun") }
+	reruns := func() []planeMessage {
+		var rows []planeMessage
+		require.NoError(t, w.db.Where("kind = ?", obsproto.KindRunRerun).Find(&rows).Error)
+		return rows
+	}
+	noExecute := grants(slices.DeleteFunc(slices.Clone(evaluationGrants["Developer"]), func(p string) bool { return p == PermMonitorExecute })...)
+
+	assert.Equal(t, http.StatusForbidden, w.call(t, orgA, noExecute, http.MethodPost, rerun("quality", run), nil, nil))
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, dev, http.MethodPost, rerun("quality", "latest"), nil, nil))
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, dev, http.MethodPost, rerun("nosuch", run), nil, nil))
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgB, admin, http.MethodPost, rerun("quality", run), nil, nil), "another organization's monitor")
+	assert.Empty(t, reruns())
+
+	rec := w.raw(t, orgA, dev, http.MethodPost, rerun("quality", run), nil)
+	require.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Body.String())
+	sent := reruns()
+	require.Len(t, sent, 1)
+	assert.Equal(t, planeFor(orgA), sent[0].PlaneID)
+	var body obsproto.RunRerun
+	require.NoError(t, json.Unmarshal([]byte(sent[0].Body), &body))
+	assert.Equal(t, obsproto.RunRerun{OrgID: orgA, MonitorID: m.ID, RunID: run}, body)
 }
 
 // TestPastMonitorChange: a past monitor's change never starts or stops it, and its window is checked only when it changes.

@@ -135,15 +135,6 @@ var readTraces = permission{obsproto.UserTracesScope, "read traces"}
 // scopeKey carries a request's scope.
 type scopeKey struct{}
 
-// userKey carries the user of a request's verified token.
-type userKey struct{}
-
-// userFrom is the user of the request's verified token.
-func userFrom(ctx context.Context) string {
-	u, _ := ctx.Value(userKey{}).(string)
-	return u
-}
-
 // scopeFrom is the request's scope, its organization from its verified token.
 func scopeFrom(ctx context.Context) store.Scope {
 	s, _ := ctx.Value(scopeKey{}).(store.Scope)
@@ -156,7 +147,7 @@ func scopeFrom(ctx context.Context) store.Scope {
 // is missing.
 func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		orgID, user, err := s.signIn(r, needs.scope)
+		orgID, err := s.signIn(r, needs.scope)
 		if err != nil {
 			refuse(w, err, needs, "")
 			return
@@ -174,20 +165,19 @@ func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFu
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {
 			e.org, e.agent = sc.OrgID, sc.AgentID
 		}
-		ctx := context.WithValue(r.Context(), scopeKey{}, sc)
-		h(w, r.WithContext(context.WithValue(ctx, userKey{}, user)))
+		h(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, sc)))
 	}
 }
 
 // errOff is any request while the module is off.
 var errOff = errors.New("the observability module is off")
 
-// signIn is the organization and user of the request's user token, which
+// signIn is the organization of the request's user token, which
 // must grant scope. It fails with errOff while the module is off, and as
 // verify fails.
-func (s *Server) signIn(r *http.Request, scope string) (orgID, user string, err error) {
+func (s *Server) signIn(r *http.Request, scope string) (string, error) {
 	if s.module != nil && s.module.Off() {
-		return "", "", errOff
+		return "", errOff
 	}
 	return s.users.verify(bearer(r), s.now(), scope)
 }

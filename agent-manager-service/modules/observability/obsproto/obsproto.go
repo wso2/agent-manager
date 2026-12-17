@@ -37,12 +37,9 @@ const ProtocolRefused = "unsupported_protocol"
 // UserTracesScope is the scope a user token needs to read traces.
 const UserTracesScope = "amp:" + Module + ":trace:read"
 
-// UserMonitorReadScope and UserMonitorExecuteScope are the scopes a user token needs to read a monitor's runs and to
-// run one again: the monitor permissions amp-api checks on its monitor routes.
-const (
-	UserMonitorReadScope    = "amp:" + Module + ":monitor:read"
-	UserMonitorExecuteScope = "amp:" + Module + ":monitor:execute"
-)
+// UserMonitorReadScope is the scope a user token needs to read a monitor's runs: the permission amp-api checks to
+// read monitors.
+const UserMonitorReadScope = "amp:" + Module + ":monitor:read"
 
 // ScopeChannel is observability-query's one scope: it opens the channel.
 const ScopeChannel = "channel"

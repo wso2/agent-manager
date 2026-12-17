@@ -204,7 +204,8 @@ func continueWindow(tx *gorm.DB, m monitorCopy, start, end time.Time) (time.Time
 
 // runWindow is the window of a due monitor's run and its next run time: a past monitor's window once, then no next
 // run; a future monitor's window from one interval before it was due to just before now, and the next run one
-// interval after that. false: a monitor without its interval or window.
+// interval after the time it was due, or the first such step after now, so it keeps its time of day. false: a
+// monitor without its interval or window.
 func runWindow(m monitorCopy, now time.Time) (start, end time.Time, next *time.Time, ok bool) {
 	if m.Kind == monitorPast {
 		if m.TraceStart == nil || m.TraceEnd == nil {
@@ -217,8 +218,13 @@ func runWindow(m monitorCopy, now time.Time) (start, end time.Time, next *time.T
 	}
 	interval := time.Duration(*m.IntervalMinutes) * time.Minute
 	safety := time.Duration(float64(interval) * safetyShare)
-	start = m.NextRunAt.Add(-interval).UTC()
+	due := m.NextRunAt.UTC()
+	start = due.Add(-interval)
 	end = now.Add(-safety).UTC().Truncate(time.Microsecond)
-	n := end.Add(interval)
+	n := due.Add(interval)
+	if !n.After(now) {
+		steps := int64(now.Sub(due)/interval) + 1
+		n = due.Add(time.Duration(steps) * interval)
+	}
 	return start, end, &n, true
 }

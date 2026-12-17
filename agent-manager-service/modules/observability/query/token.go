@@ -161,17 +161,17 @@ type userClaims struct {
 // parser checks the header and signature; userClaims.valid checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}), jwt.WithoutClaimsValidation())
 
-// verify checks a user token and returns its organization's ID and its user.
+// verify checks a user token and returns its organization's ID.
 // It fails with errPermission for a good token without scope, with errNoKeys
 // before the first keys arrive, and with errToken for any other.
-func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user string, err error) {
+func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID string, err error) {
 	if raw == "" || len(raw) > maxTokenBytes {
-		return "", "", errToken
+		return "", errToken
 	}
 	select {
 	case <-u.Keys.Ready():
 	default:
-		return "", "", errNoKeys
+		return "", errNoKeys
 	}
 	var c userClaims
 	_, err = parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
@@ -183,12 +183,12 @@ func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user
 		return pub, nil
 	})
 	if err != nil || !u.valid(c, now) {
-		return "", "", errToken
+		return "", errToken
 	}
 	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), scope) {
-		return "", "", errPermission
+		return "", errPermission
 	}
-	return c.OrgID, c.Subject, nil
+	return c.OrgID, nil
 }
 
 // audienceAllowed matches aud, trimmed, exactly or by prefix to an entry ending in *, as the core does.

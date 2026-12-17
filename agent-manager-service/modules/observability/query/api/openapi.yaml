@@ -10,7 +10,7 @@ info:
 
     The run routes serve the runs of a monitor: observability-query makes them on the
     monitor's schedule and keeps them in its own database. Monitors themselves are
-    created and changed in Agent Manager.
+    created and changed in Agent Manager, and a run is rerun there too.
 
     Every route needs a user token, the one a user gets by signing in, sent as
     `Authorization: Bearer`, with the permission the route names. The organization comes
@@ -298,42 +298,6 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
-  /monitors/{monitorId}/runs/{runId}/rerun:
-    post:
-      tags: [runs]
-      summary: Run a monitor again over one of its runs' window
-      description: |
-        Adds a pending run over the named run's time window, with its evaluators and their
-        settings. Needs the scope `amp:observability:monitor:execute`. A monitor has at most
-        5 runs waiting to start; a rerun beyond that answers 409.
-      operationId: rerunMonitorRun
-      parameters:
-        - $ref: "#/components/parameters/monitorId"
-        - $ref: "#/components/parameters/runId"
-        - $ref: "#/components/parameters/projectId"
-        - $ref: "#/components/parameters/agentId"
-      responses:
-        "201":
-          description: The new run
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RunResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "503":
-          $ref: "#/components/responses/Unavailable"
-
 components:
   securitySchemes:
     bearerAuth:
@@ -516,12 +480,6 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
       description: The agent has no such span, monitor or run
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    Conflict:
-      description: The monitor already has 5 runs waiting to start
       content:
         application/json:
           schema:

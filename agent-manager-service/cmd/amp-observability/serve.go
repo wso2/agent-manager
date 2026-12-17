@@ -183,6 +183,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
+	channel.Handle(obsproto.KindRunRerun, query.Reruns(db, log))
 	channel.Handle(obsproto.KindNamesFound, names.Found)
 	go channel.Run(ctx)
 	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
