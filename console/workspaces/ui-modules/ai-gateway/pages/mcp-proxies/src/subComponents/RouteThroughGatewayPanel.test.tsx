@@ -82,7 +82,7 @@ beforeEach(() => {
     data: { list: hoisted.proxies },
     isSuccess: true,
     isError: false,
-    refetch: vi.fn(),
+    refetch: vi.fn().mockResolvedValue({ data: undefined }),
   };
   hoisted.create.mutateAsync.mockResolvedValue({});
 });
@@ -219,5 +219,26 @@ describe("RouteThroughGatewayPanel", () => {
         body: expect.objectContaining({ endpoints: [{ id: "dev", name: "Dev" }] }),
       }),
     );
+  });
+
+  it("checks the latest proxy names when it creates the proxy", async () => {
+    const onChange = renderPanel();
+    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    // Someone took "orders" after the page loaded its list.
+    hoisted.list.refetch.mockResolvedValue({ data: { list: [{ id: "orders" }] } });
+    await onChange.mock.lastCall?.[0]?.afterRegister({ id: "orders", name: "Orders" });
+    expect(hoisted.list.refetch).toHaveBeenCalled();
+    expect(hoisted.create.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ id: "orders-proxy" }) }),
+    );
+  });
+
+  it("names the lookup spinner", () => {
+    hoisted.list = { ...hoisted.list, isSuccess: false };
+    renderPanel();
+    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
+    expect(screen.getByRole("progressbar", { name: "Checking existing MCP proxies" }))
+      .toBeInTheDocument();
   });
 });

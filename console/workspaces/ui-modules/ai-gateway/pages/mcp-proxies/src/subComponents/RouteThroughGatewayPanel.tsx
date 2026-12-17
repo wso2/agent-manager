@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useCreateMCPProxy,
   useListAllMCPProxies,
@@ -105,6 +105,9 @@ export function RouteThroughGatewayPanel({
   } = useListAllMCPProxies({ orgName: enabled ? orgId : "" });
   // mutateAsync is stable across renders, unlike the mutation object.
   const { mutateAsync: createProxy } = useCreateMCPProxy();
+  // Names taken by now, read when the proxy is created: the list may change while it waits.
+  const latestProxies = useRef({ proxies, refetchProxies });
+  latestProxies.current = { proxies, refetchProxies };
 
   const proxyName = (customName ?? serverName).trim();
   const proxyHandle = toHandle(proxyName);
@@ -123,9 +126,11 @@ export function RouteThroughGatewayPanel({
     }
     onChange({
       ready,
-      // Captures this configuration: the page keeps the one offered when Register was clicked.
+      // Captures the name and endpoints: the page keeps those offered when Register was clicked.
       afterRegister: async (server) => {
-        const taken = new Set((proxies?.list ?? []).flatMap((p) => (p.id ? [p.id] : [])));
+        const { refetchProxies: refetch, proxies: cached } = latestProxies.current;
+        const list = (await refetch()).data ?? cached;
+        const taken = new Set((list?.list ?? []).flatMap((p) => (p.id ? [p.id] : [])));
         const { name, id } = proxyIdentity(proxyName || server.name, taken);
         const usedHandles = new Set<string>();
         const body: MCPProxy = {
@@ -139,7 +144,7 @@ export function RouteThroughGatewayPanel({
         await createProxy({ params: { orgName: orgId }, body });
       },
     });
-  }, [enabled, ready, onChange, proxies, proxyName, endpoints, createProxy, orgId]);
+  }, [enabled, ready, onChange, proxyName, endpoints, createProxy, orgId]);
 
   useEffect(() => () => onChange(null), [onChange]);
 
@@ -287,7 +292,7 @@ export function RouteThroughGatewayPanel({
                   ) : (
                     !proxiesLoaded && (
                       <Stack direction="row" spacing={1} alignItems="center">
-                        <CircularProgress size={12} />
+                        <CircularProgress size={12} aria-label="Checking existing MCP proxies" />
                         <Typography variant="caption" color="text.secondary">
                           Checking existing MCP proxies…
                         </Typography>

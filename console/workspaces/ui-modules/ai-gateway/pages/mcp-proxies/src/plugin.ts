@@ -35,8 +35,11 @@ const orgNav = absoluteRouteMap.children.org.children;
 /** MCP proxies are shown to users who can read them. */
 const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
 
-/** Offering to create a proxy needs proxy write access. */
-const useMCPProxiesWrite = () => useFeatureManagement().hasAccess("mcp_proxy_write");
+/** Offering to create a proxy needs write access, and read to check which names are taken. */
+const useMCPProxiesReadWrite = () => {
+  const { hasAccess } = useFeatureManagement();
+  return hasAccess("mcp_proxy_read") && hasAccess("mcp_proxy_write");
+};
 
 export const mcpProxiesPlugin: PluginManifest = {
   id: "mcp-proxies",
@@ -65,7 +68,7 @@ export const mcpProxiesPlugin: PluginManifest = {
       type: "panel",
       id: "route-through-gateway",
       mountPoint: PLUGIN_MOUNT_POINTS.mcpServerRegister,
-      useActivation: useMCPProxiesWrite,
+      useActivation: useMCPProxiesReadWrite,
       load: () =>
         import("./index").then((m) => ({ default: m.RouteThroughGatewayPanel as ComponentType })),
     },
