@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -66,6 +67,8 @@ type fakeCore struct {
 	mu    sync.Mutex
 	creds map[string]modkit.Workload
 	err   error
+	// checkIns counts the check-ins asked for.
+	checkIns int
 }
 
 // newCredential adds a credential of workload, bound to org when it is set, and returns it.
@@ -97,6 +100,7 @@ func (f *fakeCore) fail(err error) {
 func (f *fakeCore) checkIn(_ context.Context, in modkit.CheckIn) (modkit.Workload, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.checkIns++
 	wl, ok := f.creds[in.Credential]
 	switch {
 	case f.err != nil:
@@ -718,26 +722,41 @@ func TestChannelKeepsAPlaneWhoseFullCopyIsSlow(t *testing.T) {
 	assert.Zero(t, p.closed)
 }
 
-// TestChannelLimitsHowOftenAPlaneConnects: over connectsPerMinute in a minute a plane is refused before any upgrade.
+// TestChannelLimitsHowOftenAPlaneConnects: over connectsPerMinute in a minute a credential is refused before its
+// check-in, which would record the instance, and before any upgrade.
 func TestChannelLimitsHowOftenAPlaneConnects(t *testing.T) {
 	core := &fakeCore{}
 	credential := core.newCredential(QueryWorkload, "")
 	h := startHub(t, queueDB(t), core, nil)
+	key := credentialKey(credential)
 	for range connectsPerMinute {
-		require.True(t, h.mayConnect(obsproto.SharedPlane))
+		require.True(t, h.mayConnect(key))
 	}
-	assert.False(t, h.mayConnect(obsproto.SharedPlane))
-	assert.True(t, h.mayConnect(orgA), "another plane has its own count")
-	status, code, _ := refusal(t, h.url, planeHeaders(credential, "q-0"))
+	assert.False(t, h.mayConnect(key))
+	assert.True(t, h.mayConnect(credentialKey("another")), "another credential has its own count")
+	status, code, _ := refusal(t, h.url, planeHeaders(credential, "q-new"))
 	assert.Equal(t, http.StatusTooManyRequests, status)
 	assert.Equal(t, "rate_limited", code)
+	core.mu.Lock()
+	assert.Zero(t, core.checkIns, "refused before its check-in")
+	core.mu.Unlock()
 
 	h.mu.Lock()
-	for i := range h.tries[obsproto.SharedPlane] {
-		h.tries[obsproto.SharedPlane][i] = time.Now().Add(-2 * time.Minute)
+	for i := range h.tries[key] {
+		h.tries[key][i] = time.Now().Add(-2 * time.Minute)
 	}
 	h.mu.Unlock()
-	assert.True(t, h.mayConnect(obsproto.SharedPlane), "a minute later")
+	assert.True(t, h.mayConnect(key), "a minute later")
+
+	h.mu.Lock()
+	for i := range maxCountedCredentials {
+		h.tries[strconv.Itoa(i)] = []time.Time{time.Now().Add(-2 * time.Minute)}
+	}
+	h.mu.Unlock()
+	require.True(t, h.mayConnect(credentialKey("one more")))
+	h.mu.Lock()
+	assert.Len(t, h.tries, 3, "only the credentials used in the last minute are kept")
+	h.mu.Unlock()
 }
 
 // TestChannelHandlesWhatAPlaneSends: a plane's message goes to its kind's handler and is confirmed when it asks and the handler succeeds.
