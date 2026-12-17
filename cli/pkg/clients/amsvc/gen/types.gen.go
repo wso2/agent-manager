@@ -1632,6 +1632,24 @@ func (e LLMProviderConsumerItemConsumerType) Valid() bool {
 	}
 }
 
+// Defines values for LLMRoutingConfigStrategy.
+const (
+	RoundRobin LLMRoutingConfigStrategy = "roundRobin"
+	Weighted   LLMRoutingConfigStrategy = "weighted"
+)
+
+// Valid indicates whether the value is a known member of the LLMRoutingConfigStrategy enum.
+func (e LLMRoutingConfigStrategy) Valid() bool {
+	switch e {
+	case RoundRobin:
+		return true
+	case Weighted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LlmProviderDocumentApiVersion.
 const (
 	LlmProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 LlmProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -3268,8 +3286,11 @@ type AgentModelConfigSpec struct {
 	// EnvironmentVariables Names of the environment variables the agent reads the binding from. If omitted on create, names are generated from the configuration name. On update, entries are merged by key. Duplicate keys are rejected with 400.
 	EnvironmentVariables *AgentConfigEnvironmentVariables `json:"environmentVariables,omitempty"`
 
-	// ProviderName Handle of the LLM provider this configuration binds to.
+	// ProviderName Handle of the LLM provider this configuration binds to. With routing, this is the primary provider: the agent calls it through its API, and it must be OpenAI-compatible.
 	ProviderName string `json:"providerName"`
+
+	// Routing Spreads the agent's chat completion requests across models of several providers. Omit it to send every request to providerName. A target that fails with 429 or 5xx is skipped for suspendDuration seconds; the failed request itself is not retried.
+	Routing *LLMRoutingConfig `json:"routing,omitempty"`
 }
 
 // AgentProvisioning How the agent runs. Fixed at creation.
@@ -5939,6 +5960,31 @@ type LLMProxyResponse struct {
 type LLMRateLimitingConfig struct {
 	ConsumerLevel *RateLimitingScopeConfig `json:"consumerLevel,omitempty"`
 	ProviderLevel *RateLimitingScopeConfig `json:"providerLevel,omitempty"`
+}
+
+// LLMRoutingConfig Spreads the agent's chat completion requests across models of several providers. Omit it to send every request to providerName. A target that fails with 429 or 5xx is skipped for suspendDuration seconds; the failed request itself is not retried.
+type LLMRoutingConfig struct {
+	// Strategy roundRobin cycles through the targets in order; weighted cycles in proportion to their weights.
+	Strategy LLMRoutingConfigStrategy `json:"strategy"`
+
+	// SuspendDuration Seconds a failed target is skipped. 0 turns suspension off.
+	SuspendDuration *int               `json:"suspendDuration,omitempty"`
+	Targets         []LLMRoutingTarget `json:"targets"`
+}
+
+// LLMRoutingConfigStrategy roundRobin cycles through the targets in order; weighted cycles in proportion to their weights.
+type LLMRoutingConfigStrategy string
+
+// LLMRoutingTarget defines model for LLMRoutingTarget.
+type LLMRoutingTarget struct {
+	// Model Model the request is sent with.
+	Model string `json:"model"`
+
+	// ProviderName Handle of the LLM provider that serves this target; may be the primary provider.
+	ProviderName string `json:"providerName"`
+
+	// Weight Relative share of requests. Used only by the weighted strategy.
+	Weight *int `json:"weight,omitempty"`
 }
 
 // Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.

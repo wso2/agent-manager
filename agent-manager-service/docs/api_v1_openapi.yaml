@@ -16189,12 +16189,66 @@ components:
           description: Description of the configuration.
         providerName:
           type: string
-          description: Handle of the LLM provider this configuration binds to.
+          description: >-
+            Handle of the LLM provider this configuration binds to. With routing, this is
+            the primary provider: the agent calls it through its API, and it must be
+            OpenAI-compatible.
           example: openai-gpt4
+        routing:
+          $ref: "#/components/schemas/LLMRoutingConfig"
         configuration:
           $ref: "#/components/schemas/EnvProviderConfiguration"
         environmentVariables:
           $ref: "#/components/schemas/AgentConfigEnvironmentVariables"
+    LLMRoutingConfig:
+      type: object
+      description: >-
+        Spreads the agent's chat completion requests across models of several providers.
+        Omit it to send every request to providerName. A target that fails with 429 or 5xx
+        is skipped for suspendDuration seconds; the failed request itself is not retried.
+      required:
+        - strategy
+        - targets
+      properties:
+        strategy:
+          type: string
+          description: roundRobin cycles through the targets in order; weighted cycles in proportion to their weights.
+          enum:
+            - roundRobin
+            - weighted
+        suspendDuration:
+          type: integer
+          minimum: 0
+          maximum: 86400
+          default: 30
+          description: Seconds a failed target is skipped. 0 turns suspension off.
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/LLMRoutingTarget"
+    LLMRoutingTarget:
+      type: object
+      required:
+        - providerName
+        - model
+      properties:
+        providerName:
+          type: string
+          description: Handle of the LLM provider that serves this target; may be the primary provider.
+          example: anthropic-claude
+        model:
+          type: string
+          minLength: 1
+          description: Model the request is sent with.
+          example: claude-sonnet-4-5
+        weight:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+          description: Relative share of requests. Used only by the weighted strategy.
     AgentMcpConfigDocument:
       type: object
       description: >-
