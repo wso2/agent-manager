@@ -784,6 +784,53 @@ func TestEventDestinationService_HandleIsMadeFromTheName(t *testing.T) {
 	assert.Equal(t, "ops-channel", create("ou-2", "Ops channel").Handle, "handles are unique per organization")
 }
 
+// A handle made from the name can be taken by a create that lands after the list was read: the service reads
+// the list again and takes the next free handle. A handle the caller chose is refused, and the retries stop.
+func TestEventDestinationService_HandleTakenAfterTheListWasRead(t *testing.T) {
+	svc, store, repo := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	rival := func(handle, name string) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		id := uuid.New()
+		store.destinations[id] = models.EventDestination{ID: id, OUID: "ou-1", Handle: handle, Name: name}
+	}
+	list := repo.ListDestinationsFunc
+	reads := 0
+	repo.ListDestinationsFunc = func(c context.Context, ouID string) ([]models.EventDestination, error) {
+		out, err := list(c, ouID)
+		if reads++; reads == 1 {
+			rival("ops-a", "Ops A") // lands after the first read
+		}
+		return out, err
+	}
+
+	in := validDestinationInput()
+	in.Name = "Ops_A"
+	d, _, err := svc.Create(ctx, "ou-1", in)
+	require.NoError(t, err)
+	assert.Equal(t, "ops-a-2", d.Handle, "the next free handle, not a refusal the caller did not cause")
+	assert.Len(t, repo.CreateDestinationCalls(), 2)
+	assert.Equal(t, 2, reads, "the list is read again")
+
+	chosen := validDestinationInput()
+	chosen.Name = "Chosen"
+	chosen.Handle = "ops-a"
+	before := len(repo.CreateDestinationCalls())
+	_, _, err = svc.Create(ctx, "ou-1", chosen)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationHandleTaken, "a handle the caller chose is refused")
+	assert.Len(t, repo.CreateDestinationCalls(), before+1, "and not tried again")
+
+	repo.CreateDestinationFunc = func(context.Context, *models.EventDestination) error {
+		return utils.ErrEventDestinationHandleTaken
+	}
+	before = len(repo.CreateDestinationCalls())
+	in.Name = "Never free"
+	_, _, err = svc.Create(ctx, "ou-1", in)
+	assert.ErrorIs(t, err, utils.ErrEventDestinationHandleTaken)
+	assert.Len(t, repo.CreateDestinationCalls(), before+maxHandleAttempts, "the retries are bounded")
+}
+
 // An explicit handle is checked, kept as given and unique per organization.
 func TestEventDestinationService_ExplicitHandle(t *testing.T) {
 	svc, _, repo := newTestDestinationService(&fakeDestinationDriver{})

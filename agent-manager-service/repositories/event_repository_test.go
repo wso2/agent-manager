@@ -30,7 +30,10 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 func TestEventDestinationMetadataAndEditsSurviveUnreadableCredential(t *testing.T) {
@@ -249,4 +252,35 @@ func TestEventDeliveryFailStaleDeliveries(t *testing.T) {
 			assert.Equal(t, "job lost", saved.LastError)
 		}
 	}
+}
+
+// Two creates can each pass the handle and name checks, then one insert meets the other's row. The refusal
+// names the key that insert hit, not always the name.
+func TestEventDestinationRefusedInsertNamesTheKeyItHit(t *testing.T) {
+	ctx := context.Background()
+	gdb := db.GetDB()
+	repo := NewEventRepository(gdb, testSecrets(t)).(*eventRepository)
+	ou := newOrg(t)
+	first := &models.EventDestination{
+		ID: uuid.New(), OUID: ou, Handle: "ops", Name: "Ops",
+		Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://hooks.example.com"}`),
+		Secret: "s", Availability: models.DestinationAvailableAll, Projects: []string{},
+	}
+	require.NoError(t, repo.CreateDestination(ctx, first))
+	t.Cleanup(func() { _, err := repo.DeleteDestination(ctx, ou, first.ID); assert.NoError(t, err) })
+
+	insert := func(handle, name string) *models.EventDestination {
+		now := dbx.Now()
+		d := &models.EventDestination{
+			ID: uuid.New(), OUID: ou, Handle: handle, Name: name,
+			Kind: models.DestinationKindWebhook, Config: json.RawMessage(`{"url":"https://hooks.example.com"}`),
+			Availability: models.DestinationAvailableAll, CreatedAt: now, UpdatedAt: now,
+		}
+		require.True(t, dberr.IsDuplicateKey(gdb.Create(d).Error), "the database refuses the insert")
+		return d
+	}
+	assert.ErrorIs(t, repo.destinationConflict(ctx, insert("ops", "Other")), utils.ErrEventDestinationHandleTaken,
+		"the handle is taken, the name is free")
+	assert.ErrorIs(t, repo.destinationConflict(ctx, insert("other", "Ops")), utils.ErrEventDestinationNameTaken,
+		"the name is taken, the handle is free")
 }

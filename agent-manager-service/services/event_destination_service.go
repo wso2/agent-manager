@@ -52,6 +52,9 @@ const (
 	destinationTestMessage     = "Test event from Choreo Agent Manager. No action is needed."
 	// maxNamedSubscriptions bounds how many subscriptions an error names.
 	maxNamedSubscriptions = 5
+	// maxHandleAttempts is how many times a create tries to take a handle made from the name when other creates
+	// take it first.
+	maxHandleAttempts = 5
 )
 
 // eventHandlePattern is a destination handle: lowercase letters, digits and hyphens, starting and ending with
@@ -301,7 +304,18 @@ func (s *eventDestinationService) Create(
 	if err != nil {
 		return nil, "", err
 	}
-	if err := s.repo.CreateDestination(ctx, d); err != nil {
+	err = s.repo.CreateDestination(ctx, d)
+	// A handle made from the name can be taken by a create that landed after the list was read: read the list again
+	// and take the next free handle. A handle the caller chose is refused.
+	for try := 1; in.Handle == "" && errors.Is(err, utils.ErrEventDestinationHandleTaken) && try < maxHandleAttempts; try++ {
+		if existing, err = s.repo.ListDestinations(ctx, ouID); err != nil {
+			err = fmt.Errorf("failed to list event destinations: %w", err)
+			break
+		}
+		d.Handle = freeDestinationHandle(destinationHandleFromName(in.Name), existing)
+		err = s.repo.CreateDestination(ctx, d)
+	}
+	if err != nil {
 		if !errors.Is(err, utils.ErrEventDestinationNameTaken) && !errors.Is(err, utils.ErrEventDestinationHandleTaken) {
 			err = fmt.Errorf("failed to create event destination: %w", err)
 		}

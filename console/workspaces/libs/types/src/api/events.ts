@@ -106,6 +106,8 @@ export interface EventSubscriptionRef {
 
 export interface EventDestinationResponse {
   id: string;
+  /** Does not change when the destination is renamed: what a budget names it by. */
+  handle: string;
   name: string;
   description: string;
   kind: DestinationKind;
