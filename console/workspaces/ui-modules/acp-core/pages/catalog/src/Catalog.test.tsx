@@ -79,10 +79,10 @@ beforeEach(() => {
 });
 
 describe("the Catalog list", () => {
-  it("shows every agent of the org as a card on the Managed tab", () => {
+  it("shows every agent of the org as a card, with no tab bar when Managed is the only tab", () => {
     renderAt(<Catalog />, PAGE);
     expect(screen.getByRole("heading", { name: "Catalog" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Managed" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(api.useListAllCatalogItems).toHaveBeenCalledWith({ orgName: "acme" });
     expect(screen.getByText("Support Bot")).toBeInTheDocument();
     expect(screen.getByText("Writer")).toBeInTheDocument();
@@ -172,7 +172,8 @@ describe("the Catalog list", () => {
 
   it("falls back to Managed for a tab that isn't there, and sends unknown paths to the list", () => {
     const { unmount } = renderAt(<Catalog />, `${PAGE}?tab=unmanaged`);
-    expect(screen.getByRole("tab", { name: "Managed" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByText("Support Bot")).toBeInTheDocument();
     unmount();
     renderAt(<Catalog />, `${PAGE}/nowhere`);
     expect(screen.getByRole("heading", { name: "Catalog" })).toBeInTheDocument();

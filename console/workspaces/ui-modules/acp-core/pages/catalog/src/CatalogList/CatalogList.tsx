@@ -50,18 +50,21 @@ export function CatalogList() {
       disableIcon
     >
       <Stack spacing={3}>
-        <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
-          <Tabs
-            value={tab}
-            // A tab starts unfiltered: each tab's filters are its own.
-            onChange={(_, v: string) => setSearchParams({ [TAB_PARAM]: v }, { replace: true })}
-            aria-label="Agents"
-          >
-            {tabs.map((t) => (
-              <Tab key={t.key} value={t.key} label={t.label} />
-            ))}
-          </Tabs>
-        </Box>
+        {/* One tab alone (Managed, when no module adds one) needs no tab bar. */}
+        {tabs.length > 1 && (
+          <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
+            <Tabs
+              value={tab}
+              // A tab starts unfiltered: each tab's filters are its own.
+              onChange={(_, v: string) => setSearchParams({ [TAB_PARAM]: v }, { replace: true })}
+              aria-label="Agents"
+            >
+              {tabs.map((t) => (
+                <Tab key={t.key} value={t.key} label={t.label} />
+              ))}
+            </Tabs>
+          </Box>
+        )}
         <Box>
           {tab === MANAGED_TAB ? (
             <ManagedAgents orgId={orgId} />
