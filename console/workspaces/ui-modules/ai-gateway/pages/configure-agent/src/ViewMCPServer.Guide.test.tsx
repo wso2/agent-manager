@@ -68,7 +68,11 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useThunderInstanceForEnv: () => state.thunder,
   useConfirmIfUnsaved: () => (fn: () => void) => fn(),
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
-  CommandBlock: ({ display }: { display: string }) => <pre data-testid="code">{display}</pre>,
+  CommandBlock: ({ display, analyticsId }: { display: string; analyticsId?: string }) => (
+    <pre data-testid={analyticsId && analyticsId !== "mcp-curl" && !analyticsId.endsWith("-snippet") ? `code-${analyticsId}` : "code"}>
+      {display}
+    </pre>
+  ),
   copyToClipboard: (text: string) => state.copy(text),
   MCPLogo: () => null,
 }));
@@ -274,7 +278,8 @@ describe("ViewMCPServerComponent page", () => {
     it("shows the endpoint, header and the key handed over after creation", () => {
       renderPage({ authInfoByEnv: { dev: { type: "apikey", in: "header", name: "ignored", value: "mcp-secret" } } });
       expect(screen.getByText(/copy your API key now/)).toBeInTheDocument();
-      expect(screen.getByDisplayValue("X-MCP-Key")).toBeInTheDocument();
+      expect(screen.getByTestId("code-mcp-url")).toHaveTextContent("https://gw.example/weather/mcp");
+      expect(screen.getByTestId("code-mcp-header-name")).toHaveTextContent("X-MCP-Key");
       expect(screen.getByTestId("code").textContent).toBe(
         'curl -N https://gw.example/weather/mcp \\\n  --header "X-MCP-Key: mcp-secret"',
       );
@@ -330,9 +335,12 @@ describe("ViewMCPServerComponent page", () => {
     it("hands over client credentials, IdP endpoints and scopes for an OAuth proxy", async () => {
       setSecurity(identitySecurity);
       renderPage({ openEnvPanel: true });
-      expect(screen.getByDisplayValue("client-123")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("https://idp/token")).toBeInTheDocument();
-      expect(screen.getByDisplayValue("https://idp/jwks")).toBeInTheDocument();
+      expect(screen.getByTestId("code-mcp-url")).toHaveTextContent("https://gw.example/weather/mcp");
+      expect(screen.getByTestId("code-mcp-client-id")).toHaveTextContent("client-123");
+      expect(screen.getByDisplayValue("••••••••")).toBeInTheDocument();
+      expect(screen.getByTestId("code-mcp-issuer-url")).toHaveTextContent("https://idp/iss");
+      expect(screen.getByTestId("code-mcp-token-endpoint")).toHaveTextContent("https://idp/token");
+      expect(screen.getByTestId("code-mcp-jwks-endpoint")).toHaveTextContent("https://idp/jwks");
       fireEvent.click(screen.getByRole("button", { name: "Regenerate secret" }));
       expect(state.credentials.regenerate).toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Copy scopes" }));
@@ -352,7 +360,7 @@ describe("ViewMCPServerComponent page", () => {
       setSecurity(identitySecurity);
       renderPage({ openEnvPanel: true }, { "agent-identity": "not-installed" });
       expect(screen.getByText(/The Agent Identity module is off/)).toBeInTheDocument();
-      expect(screen.queryByDisplayValue("client-123")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("code-mcp-client-id")).not.toBeInTheDocument();
     });
 
     it("warns when the proxy's security could not be loaded", () => {

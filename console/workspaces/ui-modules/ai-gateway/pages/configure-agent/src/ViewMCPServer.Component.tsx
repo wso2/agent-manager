@@ -105,6 +105,17 @@ type AuthInfoEntry = {
   value?: string;
 };
 
+const CopyableConnectionDetail: React.FC<{
+  label: string;
+  value: string;
+  analyticsId: string;
+}> = ({ label, value, analyticsId }) => (
+  <Stack spacing={0.5}>
+    <Typography variant="caption" color="text.secondary">{label}</Typography>
+    <CommandBlock display={value} language="text" copyLabel={label} analyticsId={analyticsId} />
+  </Stack>
+);
+
 // Mirrors how buildMCPPythonSnippet resolves the (possibly renamed) URL var,
 // so both guides stay consistent if that name changes.
 function buildAgentIDPythonSnippet(urlEnvVar: string): string {
@@ -218,14 +229,10 @@ const ConnectIdentityCredentials: React.FC<{
 
   return (
     <Stack spacing={1.5}>
-      <TextInput
+      <CopyableConnectionDetail
         label="Client ID"
         value={revealed?.clientId ?? binding?.clientId ?? ""}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-        sx={monospaceInputSx}
+        analyticsId="mcp-client-id"
       />
       <TextInput
         label="Client Secret"
@@ -289,30 +296,9 @@ const ConnectIdentityEndpoints: React.FC<{ orgId: string; envId: string }> = ({
 
   return (
     <Stack spacing={1.5}>
-      <TextInput
-        label="Issuer URL"
-        value={thunderInstance.issuerUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
-      <TextInput
-        label="Token Endpoint"
-        value={thunderInstance.tokenUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
-      <TextInput
-        label="JWKS Endpoint"
-        value={thunderInstance.jwksUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
+      <CopyableConnectionDetail label="Issuer URL" value={thunderInstance.issuerUrl} analyticsId="mcp-issuer-url" />
+      <CopyableConnectionDetail label="Token Endpoint" value={thunderInstance.tokenUrl} analyticsId="mcp-token-endpoint" />
+      <CopyableConnectionDetail label="JWKS Endpoint" value={thunderInstance.jwksUrl} analyticsId="mcp-jwks-endpoint" />
     </Stack>
   );
 };
@@ -728,13 +714,10 @@ export const ViewMCPServerComponent = () => {
                 <Form.Section>
                   <Form.Subheader>Connection</Form.Subheader>
                   {Boolean(providerConfig.url) && (
-                    <TextInput
+                    <CopyableConnectionDetail
                       label="MCP URL"
                       value={providerConfig.url ?? ""}
-                      copyable
-                      copyTooltipText="Copy MCP URL"
-                      slotProps={{ input: { readOnly: true } }}
-                      size="small"
+                      analyticsId="mcp-url"
                     />
                   )}
                   {subscriptionHeaderField}
@@ -840,22 +823,16 @@ export const ViewMCPServerComponent = () => {
                 <Form.Section>
                   <Form.Subheader>Connection</Form.Subheader>
                   {Boolean(providerConfig.url) && (
-                    <TextInput
+                    <CopyableConnectionDetail
                       label="Endpoint URL"
                       value={providerConfig.url ?? ""}
-                      copyable
-                      copyTooltipText="Copy Endpoint URL"
-                      slotProps={{ input: { readOnly: true } }}
-                      size="small"
+                      analyticsId="mcp-url"
                     />
                   )}
-                  <TextInput
+                  <CopyableConnectionDetail
                     label="Header Name"
                     value={headerName}
-                    copyable
-                    copyTooltipText="Copy Header Name"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
+                    analyticsId="mcp-header-name"
                   />
                   {authEntry?.value && (
                     <TextInput
@@ -897,13 +874,10 @@ export const ViewMCPServerComponent = () => {
               <Form.Section>
                 <Form.Subheader>Connection</Form.Subheader>
                 {Boolean(providerConfig.url) && (
-                  <TextInput
+                  <CopyableConnectionDetail
                     label="Endpoint URL"
                     value={providerConfig.url ?? ""}
-                    copyable
-                    copyTooltipText="Copy Endpoint URL"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
+                    analyticsId="mcp-url"
                   />
                 )}
                 {subscriptionHeaderField}
