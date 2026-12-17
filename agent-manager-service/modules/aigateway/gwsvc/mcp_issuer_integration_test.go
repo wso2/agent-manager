@@ -126,9 +126,10 @@ func TestIssuerRenderFailureWithdrawsOnlyForAuthorizationInputs(t *testing.T) {
 	core.ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
 		return []*modkit.Environment{{ID: f.env.String(), Name: "default"}}, nil
 	}
+	unavailable := errors.New("database unavailable")
 	f.svc.kind.directory = &identitymocks.DirectoryMock{
 		ListProvisionedAgentsFunc: func(context.Context, string, string) ([]identityv1.ProvisionedAgent, error) {
-			return nil, errors.New("database unavailable")
+			return nil, unavailable
 		},
 	}
 	_ = f.svc.RedeployMCPProxy(ctx, f.proxy, f.sync.ouID)
@@ -139,6 +140,11 @@ func TestIssuerRenderFailureWithdrawsOnlyForAuthorizationInputs(t *testing.T) {
 	pulled, err := f.sync.repo.GetPullable(ctx, f.sync.ouID, f.artifact, gateway.String())
 	require.NoError(t, err)
 	require.NotNil(t, pulled)
+	// The redeploy only queues this proxy's render; the render itself is where the read fails, as a retryable error.
+	ref := gwmodels.ArtifactRef{OUID: f.sync.ouID, ArtifactUUID: f.artifact, Kind: gwmodels.KindMCPMapping}
+	rendered, err := f.svc.kind.RenderOn(ctx, ref, gateway)
+	require.ErrorIs(t, err, unavailable)
+	assert.Empty(t, rendered.Content)
 
 	f.svc.kind.directory, core.ListEnvironmentsFunc = nil, nil
 	setTrustedIssuers(f, "https://idp.example", "https://second.example")

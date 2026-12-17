@@ -42,6 +42,7 @@ func (s *MCPProxyService) UseIdentityDirectory(d identityv1.Directory) {
 func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactRef, a *mcpArtifact, target uuid.UUID) ([]mcpRenderIssuer, error) {
 	gateways, deployments := k.gatewayRepo, k.deploymentRepo
 	deployments, gateways = placementReposIn(ctx, deployments, gateways)
+	gateways = gateways.WithContext(ctx)
 	var gateway *gwmodels.Gateway
 	var err error
 	if target != uuid.Nil {
@@ -52,6 +53,10 @@ func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactR
 		if err == nil {
 			gateway, err = resolveEgressGatewayForArtifact(gateways, ref.OUID, a.environment, anchors, nil)
 		}
+		// As for other proxies, a binding in an environment with no gateway yet is saved and placed later.
+		if errors.Is(err, errNoGatewayForEnvironment) {
+			return nil, reconcile.InputNotReady("no gateway is mapped to the MCP proxy's environment yet")
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("resolve MCP authorization gateway: %w", err)
@@ -59,7 +64,11 @@ func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactR
 	if gateway.OUID != ref.OUID {
 		return nil, fmt.Errorf("MCP authorization gateway organization mismatch")
 	}
-	if !gatewayHasPerIssuerPolicies(gateway) {
+	supported, err := gatewayHasPerIssuerPolicies(ctx, gateway)
+	if err != nil {
+		return nil, err
+	}
+	if !supported {
 		return nil, reconcile.InputNotReady("MCP issuer authorization requires reported mcp-auth >=1.4.0 and mcp-authz >=1.3.0 policies")
 	}
 	// The gateway trusts an issuer through the key manager in its configuration with that issuer, so issuers
@@ -87,6 +96,11 @@ func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactR
 	for _, configured := range a.issuers {
 		if _, ok := trusted[configured.Issuer]; !ok {
 			continue // its identity provider was deleted: never rendered, so its tokens get 401
+		}
+		if _, err := issuerCondition(configured.Issuer); err != nil {
+			// An issuer the gateway cannot match on is left out like an untrusted one, so it never takes the
+			// proxy's other issuers down with it.
+			continue
 		}
 		audience := defaultAudience
 		if configured.Audience != nil {
@@ -123,10 +137,18 @@ func (k *MCPProxyKind) renderIssuers(ctx context.Context, ref gwmodels.ArtifactR
 }
 
 // gatewayHasPerIssuerPolicies requires full release versions; a major alias or prerelease proves no features.
-func gatewayHasPerIssuerPolicies(gateway *gwmodels.Gateway) bool {
-	manifest, reported := gatewayManifest(gateway)
-	if !reported {
-		return false
+// A failed manifest cache read is returned, so it is retried instead of withdrawing a live proxy as unsupported.
+func gatewayHasPerIssuerPolicies(ctx context.Context, gateway *gwmodels.Gateway) (bool, error) {
+	manifest := gateway.Manifest
+	cached, ok, err := gatewayManifestCache.Get(ctx, gateway.UUID.String())
+	if err != nil {
+		return false, fmt.Errorf("read gateway policy manifest: %w", err)
+	}
+	if ok {
+		manifest = cached
+	}
+	if len(manifest) == 0 {
+		return false, nil
 	}
 	have := map[string]bool{}
 	for _, p := range extractGatewayPolicyManifestItems(manifest) {
@@ -145,7 +167,7 @@ func gatewayHasPerIssuerPolicies(gateway *gwmodels.Gateway) bool {
 			have[p.Name] = true
 		}
 	}
-	return have[mcpAuthPolicyName] && have[mcpAuthzPolicyName]
+	return have[mcpAuthPolicyName] && have[mcpAuthzPolicyName], nil
 }
 
 func (k *MCPProxyKind) hasConnectedThunderAgent(ctx context.Context, ref gwmodels.ArtifactRef, a *mcpArtifact) (bool, error) {
@@ -203,8 +225,9 @@ func (k *MCPProxyKind) hasConnectedThunderAgent(ctx context.Context, ref gwmodel
 	return false, nil
 }
 
-// configuredIssuersTrustedOn reports whether every configured issuer is still one of the organization's identity
-// providers and the gateway reports the policies that enforce them; used by self-hosted placement and connect checks.
+// configuredIssuersTrustedOn reports whether at least one configured issuer is still one of the organization's
+// identity providers, as the renderer serves those and skips the rest, and the gateway reports the policies that
+// enforce them; used by self-hosted placement and connect checks.
 func configuredIssuersTrustedOn(ctx context.Context, repo gwrepo.MCPProxyIssuerRepository, core modkit.CoreAPI, org string, proxy uuid.UUID, gateway *gwmodels.Gateway) (bool, error) {
 	issuers, err := repo.ListByProxy(ctx, org, proxy)
 	if err != nil {
@@ -224,11 +247,11 @@ func configuredIssuersTrustedOn(ctx context.Context, repo gwrepo.MCPProxyIssuerR
 		}
 	}
 	for _, issuer := range issuers {
-		if _, ok := trusted[issuer.Issuer]; !ok {
-			return false, nil
+		if _, ok := trusted[issuer.Issuer]; ok {
+			return gatewayHasPerIssuerPolicies(ctx, gateway)
 		}
 	}
-	return gatewayHasPerIssuerPolicies(gateway), nil
+	return false, nil
 }
 
 // RedeployAgentMCPProxies handles the core's durable identity-change event without importing core tables.

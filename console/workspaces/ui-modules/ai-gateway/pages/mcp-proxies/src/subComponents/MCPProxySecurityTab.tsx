@@ -32,6 +32,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   computeScopeToolUpdates,
+  managedLockReason,
   type ScopeToolUpdate,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -42,6 +43,7 @@ import {
 import {
   type APIKeyLocation,
   type Environment,
+  type ManagedStatus,
   type MCPEndpointConfig,
   type MCPProxy,
   type MCPProxyScopeResponse,
@@ -160,6 +162,8 @@ export type MCPProxySecurityTabProps = {
   isUpdating: boolean;
   /** Reports unsaved edits so the parent can guard tab, endpoint and page switches. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 export function MCPProxySecurityTab({
@@ -175,8 +179,11 @@ export function MCPProxySecurityTab({
   onUpdate,
   isUpdating,
   onDirtyChange,
+  managed,
 }: MCPProxySecurityTabProps) {
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   // External issuer trust is independent of the optional Thunder identity module.
   const identityInstalled = useIsUIModuleInstalled("agent-identity") === true;
   const issuerController = useRef<MCPExternalIssuerController | null>(null);
@@ -645,6 +652,7 @@ export function MCPProxySecurityTab({
 
   return (
     <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       <Typography variant="h6">Authentication</Typography>
 
       <Grid container spacing={2}>

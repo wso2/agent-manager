@@ -503,6 +503,8 @@ func identityAgentService(t *testing.T, identity *modkit.AgentIdentity, configur
 		},
 		mcpIssuerRepo: &gwrepomocks.MCPProxyIssuerRepositoryMock{
 			IssuerConfiguredFunc: func(context.Context, string, uuid.UUID, string) (bool, error) { return configured, nil },
+			// A proxy is marked external from its first issuer on.
+			UsesExternalIssuersFunc: func(context.Context, string, uuid.UUID) (bool, error) { return configured, nil },
 			ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 				if configured {
 					return []gwmodels.MCPProxyIssuer{{Issuer: testIssuer}}, nil
@@ -542,10 +544,12 @@ func TestConnectTimeIdentityChecks(t *testing.T) {
 		security   *gwmodels.SecurityConfig
 		bad        string
 		conflict   bool
+		marked     bool // external issuers were set up and have since all been removed
 	}{
 		{name: "agent without identity on a proxy without issuers", identity: nil, configured: false, security: nil},
 		{name: "other identity source on a proxy without issuers", identity: &modkit.AgentIdentity{Source: "acp_managed", Issuer: testIssuer}, security: nil},
 		{name: "agent without identity on a proxy with external issuers", identity: nil, configured: true, security: oauthSecurity(true), bad: "platform identity cannot connect", conflict: true},
+		{name: "agent without identity on a proxy whose last issuer was removed", identity: nil, configured: false, marked: true, security: oauthSecurity(true), bad: "platform identity cannot connect", conflict: true},
 		{name: "configured issuer on an OAuth endpoint", identity: trusted, configured: true, security: oauthSecurity(true)},
 		{name: "issuer not configured", identity: trusted, configured: false, security: oauthSecurity(true), bad: "ask its owner to add it"},
 		{name: "endpoint without OAuth", identity: trusted, configured: true, security: oauthSecurity(false), bad: "does not use OAuth"},
@@ -554,6 +558,10 @@ func TestConnectTimeIdentityChecks(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := identityAgentService(t, tc.identity, tc.configured)
+			if tc.marked {
+				repo := svc.mcpIssuerRepo.(*gwrepomocks.MCPProxyIssuerRepositoryMock)
+				repo.UsesExternalIssuersFunc = func(context.Context, string, uuid.UUID) (bool, error) { return true, nil }
+			}
 			_, err := svc.requireProxiesAcceptAgentIdentity(ctx, testOrg, "finance", "invoicer",
 				map[string]*gwmodels.MCPProxy{"default": proxyWithSecurity(tc.security)})
 			if tc.bad == "" {
@@ -569,6 +577,23 @@ func TestConnectTimeIdentityChecks(t *testing.T) {
 			assert.NotContains(t, err.Error(), testIssuer, "the refusal never names the issuer")
 			assert.NotContains(t, err.Error(), testClaimSecret, "nor claim values")
 		})
+	}
+}
+
+// An environment the proxy has no endpoint in yet is connected unbound, as before external issuers: only the issuer
+// check applies to it.
+func TestConnectTimeIdentityAllowsAnEnvironmentWithoutEndpoint(t *testing.T) {
+	trusted := &modkit.AgentIdentity{Source: "trusted_idp", Issuer: testIssuer}
+	proxy := &gwmodels.MCPProxy{UUID: uuid.New(), Artifact: &gwmodels.Artifact{Handle: "ledger"}}
+	for configured, want := range map[bool]error{true: nil, false: httpx.ErrInvalidInput} {
+		svc := identityAgentService(t, trusted, configured)
+		_, err := svc.requireProxiesAcceptAgentIdentity(context.Background(), testOrg, "finance", "invoicer",
+			map[string]*gwmodels.MCPProxy{"default": proxy})
+		if want == nil {
+			require.NoError(t, err)
+		} else {
+			require.ErrorIs(t, err, want)
+		}
 	}
 }
 

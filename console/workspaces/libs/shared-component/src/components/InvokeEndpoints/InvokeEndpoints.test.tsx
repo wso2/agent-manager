@@ -82,6 +82,7 @@ describe("InvokeEndpoints", () => {
 
   it("copies an invoke URL", async () => {
     setup();
+    expect(screen.getByDisplayValue("https://prod/x")).toBeEnabled();
     await act(async () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Copy Invoke URL" })[0]);
     });
@@ -124,6 +125,17 @@ describe("InvokeEndpoints", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClearApiKeyError).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Generating..." })).toBeDisabled();
+  });
+
+  it("disables the invoke URLs when locked, keeping copy and key generation", async () => {
+    const { onGenerateApiKey } = setup({ locked: true });
+    expect(screen.getByDisplayValue("https://prod/x")).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Copy Invoke URL" })[0]);
+    });
+    expect(writeText).toHaveBeenCalledWith("https://prod/x");
+    fireEvent.click(screen.getByRole("button", { name: "Generate API key" }));
+    expect(onGenerateApiKey).toHaveBeenCalled();
   });
 
   it("hides key generation when read-only", () => {

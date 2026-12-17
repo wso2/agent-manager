@@ -37,26 +37,26 @@ func (k *MCPProxyKind) WithdrawOnRenderFailure(ctx context.Context, tx *gorm.DB,
 	args := []any{claim.OUID, claim.ArtifactUUID, claim.GatewayUUID, claim.Token.UTC()}
 	held, err := dbx.LockRows(tx.WithContext(ctx), gwmodels.DeploymentStatusRecord{}.TableName(), "status", key, args...)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("lock the MCP render status to withdraw: %w", err)
 	}
 	if held == 0 {
 		return false, gwrepo.ErrRenderSuperseded
 	}
 	var status gwmodels.DeploymentStatusRecord
 	if err := tx.WithContext(ctx).Where(key, args...).Take(&status).Error; err != nil {
-		return false, err
+		return false, fmt.Errorf("read the MCP render status to withdraw: %w", err)
 	}
 	if status.DeploymentID == nil {
 		return false, nil
 	}
 	var deployment gwmodels.Deployment
 	if err := tx.WithContext(ctx).Where("org_id=? AND artifact_id=? AND id=?", claim.OUID, claim.ArtifactUUID, *status.DeploymentID).Take(&deployment).Error; err != nil {
-		return false, err
+		return false, fmt.Errorf("read the MCP deployment to withdraw: %w", err)
 	}
 	if !bytes.Contains(deployment.Content, []byte(mcpSystemIssuerAuthz)) {
 		a, err := loadMCPArtifact(ctx, tx, claim.ArtifactRef)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("load the MCP artifact to withdraw: %w", err)
 		}
 		if !a.externalAuth && len(a.issuers) == 0 {
 			return false, nil
@@ -78,7 +78,7 @@ func (k *MCPProxyKind) WithdrawOnRenderFailure(ctx context.Context, tx *gorm.DB,
 func (k *MCPProxyKind) ValidateRestore(ctx context.Context, ref gwmodels.ArtifactRef, gateway uuid.UUID, content []byte) error {
 	a, err := k.load(ctx, ref)
 	if err != nil {
-		return err
+		return fmt.Errorf("load the MCP artifact to restore: %w", err)
 	}
 	if !a.externalAuth && len(a.issuers) == 0 && !bytes.Contains(content, []byte(mcpSystemIssuerAuthz)) {
 		return nil

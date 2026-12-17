@@ -337,7 +337,16 @@ func gatewayOrderKey(gateway *uuid.UUID) string {
 // changed (its scopes). Inline: the gateways get the new policies before the request returns. Every artifact is
 // rendered first, so a configuration that doesn't render is returned before any redeploy is queued.
 func (s *MCPProxyService) RedeployMCPProxy(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error {
-	artifacts := mcpProxyArtifacts(proxy, ouID)
+	// Reread the proxy: a save that added an environment and committed after the caller read it was rendered with
+	// the inputs before this change, and must be re-rendered too. Saves lock the proxy row, as issuer writes do.
+	fresh, err := s.repo.GetByUUID(ctx, proxy.UUID.String(), ouID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil // deleted since: its artifacts went with it
+	}
+	if err != nil {
+		return fmt.Errorf("reread the MCP proxy to redeploy: %w", err)
+	}
+	artifacts := mcpProxyArtifacts(fresh, ouID)
 	// Legacy callers retain validation before queueing. External authorization failures must
 	// reach the durable render queue so the failure hook can withdraw an older grant.
 	for _, artifact := range artifacts {

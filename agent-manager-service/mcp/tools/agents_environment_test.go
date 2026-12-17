@@ -43,49 +43,36 @@ func callCreateExternalAgent(t *testing.T, session *gomcp.ClientSession, args ma
 	return result
 }
 
-// lastGenerateTokenEnv returns the environment argument of the most recent
-// GenerateToken call recorded on the mock.
-func lastGenerateTokenEnv(t *testing.T, mock *MockToolsetHandler) string {
-	t.Helper()
-	calls := mock.calls["GenerateToken"]
-	if len(calls) == 0 {
-		t.Fatal("GenerateToken was not called")
+func TestCreateExternalAgentRecordsTheKeyForTheEnvironment(t *testing.T) {
+	withIssuer(t, &fakeIssuer{})
+	log := &auditLog{}
+	out, err := runCreateExternalAgent(t, keyContext(log), NewMockToolsetHandler(), testEnvName)
+	if err != nil {
+		t.Fatalf("create_external_agent: %v", err)
 	}
-	args, ok := calls[len(calls)-1].([]interface{})
-	if !ok {
-		t.Fatalf("recorded args have unexpected type %T", calls[len(calls)-1])
+	if out.TokenDetails == nil {
+		t.Fatalf("no span key: %+v", out)
 	}
-	env, ok := args[3].(string)
-	if !ok {
-		t.Fatalf("environment arg has unexpected type %T", args[3])
-	}
-	return env
-}
-
-func TestCreateExternalAgentPassesEnvironmentToTokenGeneration(t *testing.T) {
-	session, mock := setupTestServer(t)
-	result := callCreateExternalAgent(t, session, map[string]any{"environment": testEnvName})
-	if result.IsError {
-		t.Fatalf("expected success, got error result: %+v", result.Content)
-	}
-	if got := lastGenerateTokenEnv(t, mock); got != testEnvName {
-		t.Errorf("GenerateToken environment: got %q, want %q", got, testEnvName)
+	if got := log.only(t).Environment; got != testEnvName {
+		t.Errorf("audited environment: got %q, want %q", got, testEnvName)
 	}
 }
 
 func TestCreateExternalAgentDefaultsToOnlyEnvironment(t *testing.T) {
-	session, mock := setupTestServer(t)
-	result := callCreateExternalAgent(t, session, nil)
-	if result.IsError {
-		t.Fatalf("expected success, got error result: %+v", result.Content)
+	withIssuer(t, &fakeIssuer{})
+	log := &auditLog{}
+	if _, err := runCreateExternalAgent(t, keyContext(log), NewMockToolsetHandler(), ""); err != nil {
+		t.Fatalf("create_external_agent: %v", err)
 	}
 	// the mock exposes a single environment, so the omitted input must resolve to it
-	if got := lastGenerateTokenEnv(t, mock); got != testEnvName {
-		t.Errorf("GenerateToken environment: got %q, want %q", got, testEnvName)
+	if got := log.only(t).Environment; got != testEnvName {
+		t.Errorf("audited environment: got %q, want %q", got, testEnvName)
 	}
 }
 
 func TestCreateExternalAgentRejectsUnknownEnvironmentBeforeCreation(t *testing.T) {
+	issuer := &fakeIssuer{}
+	withIssuer(t, issuer)
 	session, mock := setupTestServer(t)
 	result := callCreateExternalAgent(t, session, map[string]any{"environment": "no-such-env"})
 	if !result.IsError {
@@ -94,7 +81,7 @@ func TestCreateExternalAgentRejectsUnknownEnvironmentBeforeCreation(t *testing.T
 	if calls := mock.calls["CreateAgent"]; len(calls) != 0 {
 		t.Fatalf("CreateAgent was invoked %d times despite invalid environment", len(calls))
 	}
-	if calls := mock.calls["GenerateToken"]; len(calls) != 0 {
-		t.Fatalf("GenerateToken was invoked %d times despite invalid environment", len(calls))
+	if len(issuer.got) != 0 {
+		t.Fatalf("a span key was asked for %d times despite invalid environment", len(issuer.got))
 	}
 }

@@ -478,10 +478,12 @@ func (s *planService) Deprecate(ctx context.Context, orgID, handle, actor string
 	return s.deprecateAt(ctx, orgID, handle, actor, nil)
 }
 
-// deprecateAt deprecates a plan; at, when set, is when its source deprecated it, by the source's clock.
+// deprecateAt deprecates a plan; at, when set, is when its source deprecated it, by the source's clock. A
+// deprecation from the source older than the plan's last change there is out of date: the plan is left as it is.
+// That is checked under the plan's lock, so a change that lands meanwhile is never undone.
 func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor string, at *time.Time) (*models.SubscriptionPlan, error) {
 	var deprecated *models.SubscriptionPlan
-	changed := false
+	changed, stale := false, false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPlan(tx, orgID, handle); err != nil {
 			return err
@@ -492,6 +494,10 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		}
 		if existing.Deprecated() {
 			deprecated = existing
+			return nil
+		}
+		if at != nil && existing.SourceChangedAt != nil && at.Before(*existing.SourceChangedAt) {
+			deprecated, stale = existing, true
 			return nil
 		}
 		now := s.now().UTC()
@@ -523,6 +529,10 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 	}
 	if err != nil {
 		return nil, err
+	}
+	if stale {
+		s.log.InfoContext(ctx, "ignoring an out-of-date deprecation of a subscription plan from its source",
+			"orgId", orgID, "plan", handle)
 	}
 	if changed {
 		s.log.InfoContext(ctx, "subscription plan deprecated", "orgId", orgID, "plan", handle, "planId", deprecated.UUID,

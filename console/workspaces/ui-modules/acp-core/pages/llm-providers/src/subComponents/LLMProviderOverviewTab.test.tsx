@@ -129,7 +129,7 @@ describe("LLMProviderOverviewTab", () => {
       } }), {
         openapiSpecUrl: "https://specs.example.com/openai.yaml",
       });
-      expect(screen.getByText(/Managed by AI Gateway from prod-eu/)).toBeInTheDocument();
+      expect(screen.getByText(/Managed by the gateway "prod-eu"/)).toBeInTheDocument();
       expect(screen.getByPlaceholderText("https://example.com/openapi.json")).toBeDisabled();
       expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     });

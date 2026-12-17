@@ -27,12 +27,14 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   EnvironmentGatewaySelector,
+  managedLockReason,
   useConfirmationDialog,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { Alert, Button, Collapse, Skeleton, Stack } from "@wso2/oxygen-ui";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { requestedGatewayStatuses } from "./gatewayDeploymentStatus";
+import { GatewayPlacementList } from "./GatewayPlacementList";
 
 export type LLMProviderDeploymentTabProps = {
   providerData: LLMProviderWithGatewayConfig | null | undefined;
@@ -57,7 +59,9 @@ export function LLMProviderDeploymentTab({
   onUpdate,
   isUpdating,
 }: LLMProviderDeploymentTabProps) {
-  const canWrite = useFeatureAccess("llm_provider_gateway_deploy");
+  const hasDeployAccess = useFeatureAccess("llm_provider_gateway_deploy");
+  // A provider an AI Gateway manages is deployed by the gateway, not here.
+  const canWrite = hasDeployAccess && !providerData?.managed;
   const seededRef = useRef<{ uuid: string; gateways: string[] } | null>(null);
   // Gateway handles (metadata.name), the form spec.gateways takes.
   const [selectedGatewayIds, setSelectedGatewayIds] = useState<string[]>([]);
@@ -165,7 +169,7 @@ export function LLMProviderDeploymentTab({
     }
   }, [onUpdate, selectedGatewayIds]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(canWrite && isDirty);
 
   const handleSave = useCallback(() => {
     if (!providerData) return;
@@ -204,15 +208,28 @@ export function LLMProviderDeploymentTab({
 
   return (
     <Stack spacing={2}>
-      <EnvironmentGatewaySelector
-        orgId={orgName ?? ""}
-        value={selectedGatewayIds}
-        onChange={setSelectedGatewayIds}
-        lockedGatewayIds={lockedGatewayIds}
-        gatewayStatuses={gatewayStatuses}
-        onValidityChange={setIsSelectionValid}
-        disabled={isUpdating || !canWrite}
-      />
+      {providerData.managed && (
+        <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+      )}
+      {providerData.managed ? (
+        // Gateways can place an import on several gateways of one environment,
+        // which the selector's one-gateway-per-environment rows can't show.
+        <GatewayPlacementList
+          gatewayHandles={requestedGatewayIds}
+          gateways={gatewaysData?.gateways ?? []}
+          gatewayStatuses={gatewayStatuses}
+        />
+      ) : (
+        <EnvironmentGatewaySelector
+          orgId={orgName ?? ""}
+          value={selectedGatewayIds}
+          onChange={setSelectedGatewayIds}
+          lockedGatewayIds={lockedGatewayIds}
+          gatewayStatuses={gatewayStatuses}
+          onValidityChange={setIsSelectionValid}
+          disabled={isUpdating || !canWrite}
+        />
+      )}
       <Stack spacing={1.5} width="100%">
         <Collapse in={!!status} timeout={300}>
           {status && (

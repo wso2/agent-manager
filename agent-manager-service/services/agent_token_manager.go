@@ -23,58 +23,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
-	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
-
-	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
-	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
-// AgentTokenManagerService defines the interface for agent token operations
+// AgentTokenManagerService serves the public keys of amp-api's signing key.
 type AgentTokenManagerService interface {
-	// GenerateToken creates a signed JWT token for an agent
-	GenerateToken(ctx context.Context, req GenerateTokenRequest) (*apiv1.TokenResponse, error)
 	// GetJWKS returns the JSON Web Key Set for token verification
 	GetJWKS(ctx context.Context) (*apiv1.JWKS, error)
-}
-
-// GenerateTokenRequest contains the parameters for token generation
-type GenerateTokenRequest struct {
-	OrgName     string
-	ProjectName string
-	AgentName   string
-	Environment string // Optional, defaults to config default if not provided
-	ExpiresIn   string // Optional, Go duration format (e.g., "720h")
-	OrgId       string // Organization UID from the caller's JWT claims
-}
-
-// AgentTokenClaims represents the custom claims for agent tokens
-type AgentTokenClaims struct {
-	jwt.RegisteredClaims
-	ComponentUid   string `json:"component_uid"`
-	EnvironmentUid string `json:"environment_uid"`
-	ProjectUid     string `json:"project_uid,omitempty"`
-	OrgId          string `json:"org_id"`
-	// Organization, Project and Agent name the agent the token belongs to, so
-	// whatever accepts the token knows which agent is calling without a
-	// lookup.
-	Organization string `json:"organization,omitempty"`
-	Project      string `json:"project,omitempty"`
-	Agent        string `json:"agent,omitempty"`
 }
 
 // KeyPair holds a private/public RSA key pair with its metadata
@@ -86,9 +49,8 @@ type KeyPair struct {
 }
 
 type agentTokenManagerService struct {
-	ocClient repositories.PlatformRepository
-	config   config.JWTSigningConfig
-	logger   *slog.Logger
+	config config.JWTSigningConfig
+	logger *slog.Logger
 
 	// Key management
 	keyPairs     map[string]*KeyPair
@@ -98,12 +60,10 @@ type agentTokenManagerService struct {
 
 // NewAgentTokenManagerService creates a new AgentTokenManagerService instance
 func NewAgentTokenManagerService(
-	ocClient repositories.PlatformRepository,
 	cfg config.JWTSigningConfig,
 	logger *slog.Logger,
 ) (AgentTokenManagerService, error) {
 	service := &agentTokenManagerService{
-		ocClient:    ocClient,
 		config:      cfg,
 		logger:      logger,
 		keyPairs:    make(map[string]*KeyPair),
@@ -248,172 +208,6 @@ func (s *agentTokenManagerService) loadPublicKey(path string) (*rsa.PublicKey, e
 	}
 
 	return publicKey, nil
-}
-
-// GenerateToken creates a signed JWT token for an agent
-func (s *agentTokenManagerService) GenerateToken(ctx context.Context, req GenerateTokenRequest) (*apiv1.TokenResponse, error) {
-	s.logger.Info(
-		"Generating token for agent",
-		"agentName", req.AgentName,
-		"ouID", req.OrgName,
-		"projectName", req.ProjectName,
-	)
-
-	if req.OrgId == "" {
-		return nil, fmt.Errorf("org id is required: %w", httpx.ErrInvalidInput)
-	}
-
-	// Fetch the agent. Agent names are unique organization-wide,
-	// not per-project, so this resolves by name alone regardless of req.ProjectName.
-	component, err := s.ocClient.GetAgent(ctx, req.OrgName, req.ProjectName, req.AgentName)
-	if err != nil {
-		s.logger.Error("Failed to get agent component", "agentName", req.AgentName, "error", err)
-		return nil, err
-	}
-
-	// The request path names both a project and an agent; reject the request if
-	// they don't actually belong together rather than silently using the agent's
-	// real project. This isn't an access-control check — org membership already
-	// grants access to every project and every agent in it — it's input validation:
-	// a path that names an agent under a project it doesn't belong to is malformed.
-	if !strings.EqualFold(component.ProjectName, req.ProjectName) {
-		return nil, fmt.Errorf("agent %q does not belong to project %q: %w", req.AgentName, req.ProjectName, httpx.ErrInvalidInput)
-	}
-
-	// There is only the default environment; the requested name is ignored.
-	environment, err := s.ocClient.GetEnvironment(ctx, req.OrgName, models.DefaultEnvironmentName)
-	if err != nil {
-		s.logger.Error("Failed to get environment", "error", err)
-		return nil, fmt.Errorf("failed to get environment: %w", err)
-	}
-
-	// Fetch project UID
-	project, err := s.ocClient.GetProject(ctx, req.OrgName, req.ProjectName)
-	if err != nil {
-		s.logger.Error("Failed to get project", "projectName", req.ProjectName, "error", err)
-		return nil, fmt.Errorf("failed to get project: %w", err)
-	}
-
-	// The organization claim names the agent's organization, so a token
-	// without one cannot be attributed to it.
-	org, err := s.ocClient.GetOrganization(ctx, req.OrgName)
-	if err != nil {
-		s.logger.Error("Failed to get organization", "ouID", req.OrgName, "error", err)
-		return nil, fmt.Errorf("failed to get organization: %w", err)
-	}
-	if org == nil || org.Handle == "" {
-		return nil, fmt.Errorf("organization %q has no handle to put in the token", req.OrgName)
-	}
-
-	// Determine expiry duration
-	expiryDuration, err := s.parseExpiryDuration(req.ExpiresIn)
-	if err != nil {
-		return nil, errors.Join(httpx.ErrInvalidInput, err)
-	}
-
-	now := time.Now()
-	expiresAt := now.Add(expiryDuration)
-
-	// Create claims
-	claims := AgentTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    s.config.Issuer,
-			Subject:   req.AgentName,
-			ID:        uuid.NewString(),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(expiresAt),
-			NotBefore: jwt.NewNumericDate(now),
-		},
-		ComponentUid:   component.UUID,
-		EnvironmentUid: environment.UUID,
-		ProjectUid:     project.UUID,
-		OrgId:          req.OrgId,
-		Organization:   org.Handle,
-		Project:        project.Name,
-		Agent:          component.Name,
-	}
-
-	// Get the active signing key
-	s.keyPairMutex.RLock()
-	keyPair, exists := s.keyPairs[s.activeKeyID]
-	s.keyPairMutex.RUnlock()
-
-	if !exists {
-		return nil, fmt.Errorf("active signing key not found: %s", s.activeKeyID)
-	}
-
-	// Create and sign the token
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	token.Header["kid"] = keyPair.KeyID
-
-	signedToken, err := token.SignedString(keyPair.PrivateKey)
-	if err != nil {
-		s.logger.Error("Failed to sign token", "error", err)
-		return nil, fmt.Errorf("failed to sign token: %w", err)
-	}
-
-	s.logger.Info(
-		"Token generated successfully",
-		"agentName", req.AgentName,
-		"expiresAt", expiresAt,
-		"keyID", keyPair.KeyID,
-	)
-
-	// Recorded before the token is handed back. Minting is local and stateless,
-	// so a token that is never returned was never usable — refusing here leaves
-	// no credential in circulation, which makes this genuinely fail-closed
-	// rather than merely best-effort. The signed token is never passed to the
-	// recorder; the jti identifies it.
-	if err := audit.RecordSync(
-		ctx, audit.ActionAgentTokenMint,
-		audit.Org(req.OrgId),
-		audit.ResourceNamed(audit.ResourceAgent, component.UUID, req.AgentName),
-		audit.Project(req.ProjectName),
-		audit.Environment(environment.Name),
-		audit.Detail("agentName", req.AgentName),
-		audit.Detail("expiresIn", int64(expiryDuration.Seconds())),
-	); err != nil {
-		s.logger.Error("Refusing to issue agent token: audit record could not be written",
-			"agentName", req.AgentName, "error", err)
-		return nil, err
-	}
-
-	return &apiv1.TokenResponse{
-		Token:     signedToken,
-		ExpiresAt: expiresAt.Unix(),
-		IssuedAt:  now.Unix(),
-		TokenType: "Bearer",
-	}, nil
-}
-
-// parseExpiryDuration parses the expiry duration string and validates it
-func (s *agentTokenManagerService) parseExpiryDuration(expiresIn string) (time.Duration, error) {
-	if expiresIn == "" {
-		// Use default expiry duration from config
-		duration, err := time.ParseDuration(s.config.DefaultExpiryDuration)
-		if err != nil {
-			return 0, fmt.Errorf("invalid default expiry duration in config: %w", err)
-		}
-		return duration, nil
-	}
-
-	duration, err := time.ParseDuration(expiresIn)
-	if err != nil {
-		return 0, fmt.Errorf("invalid duration format: %w", err)
-	}
-
-	// Validate duration is positive and not zero
-	if duration <= 0 {
-		return 0, fmt.Errorf("expiry duration must be positive")
-	}
-
-	// Set a maximum expiry (e.g., 10 years)
-	maxExpiry := 10 * 365 * 24 * time.Hour
-	if duration > maxExpiry {
-		return 0, fmt.Errorf("expiry duration cannot exceed 10 years")
-	}
-
-	return duration, nil
 }
 
 // GetJWKS returns the JSON Web Key Set containing all public keys

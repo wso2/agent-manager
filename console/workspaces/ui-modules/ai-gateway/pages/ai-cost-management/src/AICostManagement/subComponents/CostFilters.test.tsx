@@ -164,6 +164,32 @@ describe("CostFilterBar", () => {
     );
   });
 
+  it("lists the keys the viewer cannot see after the named keys", () => {
+    hoisted.state.data = {
+      costByGroup: [
+        group("team-shared"),
+        group("Other keys"),
+        group("org-finance-key"),
+        group(null),
+      ],
+    };
+    renderBar("/?groupBy=apiKey");
+    fireEvent.mouseDown(screen.getByLabelText("API keys to show"));
+    const options = within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toEqual([
+      "org-finance-key",
+      "team-shared",
+      "Unattributed",
+      "Other keys",
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "Other keys" }));
+    expect(screen.getByTestId("pickFilter").textContent).toBe(
+      "apiKey:Other keys",
+    );
+  });
+
   it("builds agent options as project/agent", () => {
     hoisted.state.data = {
       costByGroup: [group("refund-bot", "payments"), group(null, "")],

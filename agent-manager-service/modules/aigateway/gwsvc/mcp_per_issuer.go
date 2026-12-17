@@ -72,7 +72,8 @@ func appendMCPPerIssuerPolicies(policies []gwmodels.MCPPolicy, handle string, sc
 	out := make([]gwmodels.MCPPolicy, 0, len(policies)+len(issuers)+2)
 	// A user authenticator must not anchor the generated authenticator before later header transforms.
 	for _, p := range policies {
-		if p.Name != mcpAuthPolicyName {
+		// Trimmed, as the policy merge keys names: a padded name would otherwise take the generated entry's slot.
+		if strings.TrimSpace(p.Name) != mcpAuthPolicyName {
 			out = append(out, p)
 		}
 	}

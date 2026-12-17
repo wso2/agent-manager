@@ -23,7 +23,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -50,20 +49,6 @@ func (s *agentSvcStub) CreateAgent(_ context.Context, ouID, proj string, req *ap
 	return s.createFn(ouID, proj, req)
 }
 
-type tokenSvcStub struct {
-	services.AgentTokenManagerService
-	got services.GenerateTokenRequest
-	err error
-}
-
-func (s *tokenSvcStub) GenerateToken(_ context.Context, req services.GenerateTokenRequest) (*apiv1.TokenResponse, error) {
-	s.got = req
-	if s.err != nil {
-		return nil, s.err
-	}
-	return &apiv1.TokenResponse{Token: "signed"}, nil
-}
-
 func TestAgentHandlerForwardsToService(t *testing.T) {
 	errBoom := errors.New("boom")
 	svc := &agentSvcStub{
@@ -86,7 +71,7 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 			return errBoom
 		},
 	}
-	h := NewAgentHandler(svc, nil)
+	h := NewAgentHandler(svc)
 	ctx := context.Background()
 
 	agents, total, err := h.ListAgents(ctx, "org", "proj", 5, 10)
@@ -103,44 +88,6 @@ func TestAgentHandlerForwardsToService(t *testing.T) {
 	require.ErrorIs(t, err, errBoom)
 
 	require.ErrorIs(t, h.CreateAgent(ctx, "org", "proj", &apiv1.CreateAgentRequest{Name: "new"}), errBoom)
-}
-
-func TestAgentHandlerGenerateToken(t *testing.T) {
-	withClaims := jwtassertion.ContextWithTokenClaims(context.Background(), &jwtassertion.TokenClaims{OuId: "ou-uuid"})
-
-	t.Run("no token service", func(t *testing.T) {
-		_, err := NewAgentHandler(&agentSvcStub{}, nil).GenerateToken(withClaims, "org", "p", "a", "dev", "1h")
-		require.ErrorContains(t, err, "token service not configured")
-	})
-
-	t.Run("caller without organization", func(t *testing.T) {
-		tok := &tokenSvcStub{}
-		h := NewAgentHandler(&agentSvcStub{}, tok)
-		for name, ctx := range map[string]context.Context{
-			"no claims":   context.Background(),
-			"empty ou id": jwtassertion.ContextWithTokenClaims(context.Background(), &jwtassertion.TokenClaims{Sub: "u"}),
-		} {
-			_, err := h.GenerateToken(ctx, "org", "p", "a", "dev", "1h")
-			require.ErrorContains(t, err, "organization identity missing", name)
-		}
-		assert.Empty(t, tok.got.OrgName, "token service must not be called")
-	})
-
-	t.Run("builds the request from args and caller", func(t *testing.T) {
-		tok := &tokenSvcStub{}
-		resp, err := NewAgentHandler(&agentSvcStub{}, tok).GenerateToken(withClaims, "org", "p", "a", "dev", "1h")
-		require.NoError(t, err)
-		assert.Equal(t, "signed", resp.Token)
-		assert.Equal(t, services.GenerateTokenRequest{
-			OrgName: "org", ProjectName: "p", AgentName: "a", Environment: "dev", ExpiresIn: "1h", OrgId: "ou-uuid",
-		}, tok.got)
-	})
-
-	t.Run("service error is returned", func(t *testing.T) {
-		errDenied := errors.New("denied")
-		_, err := NewAgentHandler(&agentSvcStub{}, &tokenSvcStub{err: errDenied}).GenerateToken(withClaims, "org", "p", "a", "", "")
-		require.ErrorIs(t, err, errDenied)
-	})
 }
 
 type envSvcStub struct {

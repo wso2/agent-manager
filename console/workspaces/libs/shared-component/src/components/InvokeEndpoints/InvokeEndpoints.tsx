@@ -73,6 +73,8 @@ export interface InvokeEndpointsProps {
   emptyMessage?: string;
   /** Hides API key generation, for users who can't write the resource. */
   readOnly?: boolean;
+  /** Greys out the invoke URLs of a resource managed elsewhere; copying them still works. */
+  locked?: boolean;
 }
 
 interface EndpointGroup {
@@ -101,6 +103,7 @@ export function InvokeEndpoints({
   onClearApiKeyError,
   emptyMessage = "No invoke URLs available. Deploy to an AI gateway to see invoke URLs and generate API keys.",
   readOnly = false,
+  locked = false,
 }: InvokeEndpointsProps) {
   const theme = useTheme();
   const [copiedUrlId, setCopiedUrlId] = useState<string | null>(null);
@@ -214,6 +217,7 @@ export function InvokeEndpoints({
                           size="small"
                           fullWidth
                           value={endpoint.url}
+                          disabled={locked}
                           slotProps={{
                             input: {
                               readOnly: true,

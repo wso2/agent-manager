@@ -19,78 +19,43 @@
 package tests
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// TestObservabilityModuleSwitchesOffAndOn: disabled, the module's routes are
-// gone (its public routes answer 404, its internal routes and
-// observability-query's heartbeats 401, so the query service stands by);
-// enabled again, the same requests give the same results, and a delete
-// queued before is still there.
+// TestObservabilityModuleSwitchesOffAndOn: disabled, the module's routes are gone (its public routes answer 501 and its channel 404, so observability-query stands by); enabled again, the same requests give the same results, and a message that waited before is still there.
 func TestObservabilityModuleSwitchesOffAndOn(t *testing.T) {
 	w := newObsWorld(t)
-	ctx := context.Background()
 	w = w.restart(observability.Name)
 	w.withAgents(t)
-	cred, err := w.host.IssueCredential(audit.WithRecorder(ctx, audit.NewNoopRecorder()),
-		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
-	require.NoError(t, err)
+	credential := w.credential(t)
 	code, body := w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
-	eventually(t, "the span delete queued", func() bool {
-		var n int64
-		require.NoError(t, w.db.Table("mod_observability_span_deletes").Where("org_id = ?", w.b.id).Count(&n).Error)
-		return n == 1
-	})
+	waiting := map[string]string{w.b.id: w.b.agentID}
+	eventually(t, "the agent's message waiting", func() bool { return len(w.waitingDeletes(t)) == 1 })
 
-	var token string
 	results := func() map[string]any {
-		out := map[string]any{}
-		code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
-			map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
-		out["heartbeat"] = code
-		if code == http.StatusOK {
-			var beat struct {
-				Token string `json:"token"`
-			}
-			require.NoError(t, json.Unmarshal(body, &beat))
-			token = beat.Token
-		}
-		code, body = w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
+		out := map[string]any{"channel": w.channelStatus(t, "Bearer "+credential), "waiting": w.waitingDeletes(t)}
+		code, body := w.call(t, w.a.full, http.MethodGet, "/api/v1/observability/setup", nil)
 		out["setup"] = []any{code, string(body)}
-		code, body = w.call(t, w.internal, http.MethodPost, "/m/observability/internal/deletes/lease",
-			obsproto.LeaseRequest{Max: 10}, "Authorization", "Bearer "+token)
-		var lease obsproto.LeaseResponse
-		if code == http.StatusOK {
-			require.NoError(t, json.Unmarshal(body, &lease))
-			// Released, so the next run leases it again.
-			require.NoError(t, w.db.Table("mod_observability_span_deletes").Where("org_id = ?", w.b.id).
-				Updates(map[string]any{"claimed_by": nil, "claimed_until": nil}).Error)
-		}
-		out["lease"] = []any{code, len(lease.Tasks)}
 		return out
 	}
 
 	active := results()
-	assert.Equal(t, http.StatusOK, active["heartbeat"])
+	assert.Equal(t, http.StatusSwitchingProtocols, active["channel"])
 	assert.Equal(t, http.StatusOK, active["setup"].([]any)[0])
-	assert.Equal(t, []any{http.StatusOK, 1}, active["lease"])
+	assert.Equal(t, waiting, active["waiting"], "a message nobody confirmed still waits")
 
 	w = w.restart()
 	off := results()
-	assert.Equal(t, http.StatusUnauthorized, off["heartbeat"])
+	assert.Equal(t, http.StatusNotFound, off["channel"])
 	assert.Equal(t, http.StatusNotImplemented, off["setup"].([]any)[0])
-	assert.Equal(t, []any{http.StatusUnauthorized, 0}, off["lease"])
+	assert.Equal(t, waiting, off["waiting"])
 
 	w = w.restart(observability.Name)
 	assert.Equal(t, active, results(), "on again after a restart, the same results")

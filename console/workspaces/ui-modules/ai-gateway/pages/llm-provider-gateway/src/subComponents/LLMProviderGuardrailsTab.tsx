@@ -49,6 +49,7 @@ import { ChevronDown, Plus, Search, ShieldAlert } from "@wso2/oxygen-ui-icons-re
 import {
   PolicySelectorDrawer,
   type ParameterValues,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
@@ -124,7 +125,9 @@ export function LLMProviderGuardrailsTab({
   onUpdate,
   isUpdating,
 }: LLMProviderGuardrailsTabProps) {
-  const canWrite = useFeatureAccess("llm_provider_gateway_guardrail_write");
+  const hasWriteAccess = useFeatureAccess("llm_provider_gateway_guardrail_write");
+  // A provider an AI Gateway manages is read only here.
+  const canWrite = hasWriteAccess && !providerData?.managed;
   const { orgId } = useParams<{ orgId: string }>();
   const { data: catalogData } = useLLMPoliciesCatalog(
     orgId,
@@ -231,7 +234,7 @@ export function LLMProviderGuardrailsTab({
     return JSON.stringify(localPolicies) !== lastSavedRef.current;
   }, [localPolicies]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(canWrite && isDirty);
 
   const handleSave = useCallback(async () => {
     const result = PoliciesPayloadSchema.safeParse({
@@ -452,6 +455,9 @@ export function LLMProviderGuardrailsTab({
     <Box sx={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <Box sx={{ flex: 1, overflowY: "auto", pb: 2 }}>
         <Stack spacing={3}>
+          {providerData?.managed && (
+            <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+          )}
           {providerError && (
             <Alert severity="error" sx={{ width: "100%" }}>
               {providerError instanceof Error
