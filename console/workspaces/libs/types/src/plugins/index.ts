@@ -236,6 +236,9 @@ export interface PluginAgentTabContribution extends PluginContributionBase {
   order?: number;
 }
 
+/** How much of an overview row a panel takes; see PluginPanelContribution.width. */
+export type PanelWidth = "full" | "half" | "main" | "side";
+
 /**
  * A component rendered at a mount point: one of the shell's layout slots
  * (MountPoints) or a page's (PLUGIN_MOUNT_POINTS). The page decides what props
@@ -248,12 +251,30 @@ export interface PluginPanelContribution extends PluginContributionBase {
   /** Sort key at the mount point; lower comes first. Defaults to 0. */
   order?: number;
   /**
-   * "half" asks for half a row on wide screens, beside the next half-width
-   * panel; one without a partner takes the full row. Defaults to "full".
-   * Only mount points that lay panels out in rows (the overview sections)
-   * honour it.
+   * Where the panel sits, at mount points that lay panels out in rows (the
+   * overview sections); others ignore it. Defaults to "full".
+   * - "half": half a row on wide screens, beside the next half-width panel;
+   *   one without a partner takes the full row.
+   * - "main" and "side": the two columns of a row, two thirds and one third.
+   *   Panels with the same `row` share a row: its "main" panels stack in the
+   *   main column and its "side" panels in the side column. The side column is
+   *   one card, its panels sections of it split by dividers, so a "side" panel
+   *   draws no card of its own. A column with nothing to show gives its width
+   *   to the other.
    */
-  width?: "full" | "half";
+  width?: PanelWidth;
+  /**
+   * The row a "main" or "side" panel belongs to, e.g. "summary". Panels of a row
+   * should have neighbouring `order`s. Without it, a run of "main" panels and the
+   * run of "side" panels after it share a row.
+   */
+  row?: string;
+  /**
+   * For a "side" panel: side panels that name the same card share one card, as
+   * sections divided by a line, and should have neighbouring `order`s. Without it, the
+   * panel has a card of its own.
+   */
+  card?: string;
 }
 
 /** What a resource-summary card shows, from its `useSummary` hook. */

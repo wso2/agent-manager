@@ -20,8 +20,6 @@ import { useGetAgent } from "@agent-management-platform/api-client";
 import type { Environment } from "@agent-management-platform/types";
 import {
   Box,
-  Card,
-  CardContent,
   Skeleton,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -48,6 +46,11 @@ export interface EnvironmentCardProps {
   hideEnvTitle?: boolean;
 }
 
+/**
+ * An environment's part of the agent overview: the environment's name (or tabs
+ * switching between environments) and actions, over its sections. No card of its own:
+ * the sections are cards, laid straight on the page.
+ */
 export const EnvironmentCard = (props: EnvironmentCardProps) => {
   const {
     environment,
@@ -71,10 +74,21 @@ export const EnvironmentCard = (props: EnvironmentCardProps) => {
     return <Skeleton variant="rounded" height={100} />;
   }
 
+  // A single environment with no actions has no header row: the sections start at the top.
+  const hasHeader = !hideEnvTitle || !!actions;
+
   return (
-    <Card variant="outlined">
-      <CardContent>
-        <Box display="flex" flexDirection="row" gap={1} justifyContent="space-between" alignItems="center">
+    <Box data-testid="environment-sections">
+      {hasHeader && (
+        <Box
+          display="flex"
+          flexDirection="row"
+          gap={1}
+          justifyContent="space-between"
+          alignItems="center"
+          // Tabs carry their own divider below them (EnvironmentSectionsContent).
+          mb={tabsHeader && !hideEnvTitle ? 0 : 1.5}
+        >
           <Box display="flex" flexDirection="row" gap={1} alignItems="center">
             {!hideEnvTitle && (tabsHeader ?? <Typography variant="h6">{envTitle}</Typography>)}
           </Box>
@@ -82,8 +96,8 @@ export const EnvironmentCard = (props: EnvironmentCardProps) => {
             {actions}
           </Box>
         </Box>
-        {bottomContent}
-      </CardContent>
-    </Card>
+      )}
+      {bottomContent}
+    </Box>
   );
 };

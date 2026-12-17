@@ -32,12 +32,21 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   DonutIcon: () => null,
   getDonutColorForPercent: () => "success",
   useAgentSetupState: vi.fn(() => ({ status: "done", isA2A: false })),
-  SectionHeader: ({ title, viewAllHref }: { title?: string; viewAllHref?: string }) => (
+  OverviewCardHeader: ({
+    title,
+    actionHref,
+    actionLabel = "View",
+  }: {
+    title: string;
+    actionHref?: string;
+    actionLabel?: string;
+  }) => (
     <div>
-      {title && <h2>{title}</h2>}
-      {viewAllHref && <a href={viewAllHref}>View all</a>}
+      <h3>{title}</h3>
+      {actionHref && <a href={actionHref}>{actionLabel}</a>}
     </div>
   ),
+  OverviewCardLoading: (p: { label: string }) => <div role="progressbar" aria-label={p.label} />,
 }));
 vi.mock("@wso2/oxygen-ui-charts-react", () => ({ AreaChart: () => null }));
 
@@ -67,7 +76,7 @@ function successRate(traces: TraceOverview[]) {
       <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
     </ThemeProvider>,
   );
-  return screen.getByText("Success rate").nextElementSibling?.textContent;
+  return screen.getByText("Success", { exact: true }).nextElementSibling?.textContent;
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -84,7 +93,24 @@ describe("EnvObservabilitySection success rate", () => {
         trace("t2", { status: { errorCount: 2 } }),
         trace("t3"),
       ]),
-    ).toBe("50.0%");
+    ).toBe("50%");
+  });
+});
+
+describe("EnvObservabilitySection while loading", () => {
+  it("shows a spinner, and no link yet, instead of metrics", () => {
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: undefined,
+      isLoading: true,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("progressbar", { name: "Loading traces" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByText("Success", { exact: true })).not.toBeInTheDocument();
   });
 });
 
@@ -100,8 +126,8 @@ describe("EnvObservabilitySection without traces", () => {
       </ThemeProvider>,
     );
     expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View all" })).toBeInTheDocument();
-    expect(screen.queryByText("Success rate")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View" })).toBeInTheDocument();
+    expect(screen.queryByText("Success", { exact: true })).not.toBeInTheDocument();
   });
 
   it("shows a load error, not an empty window, when the traces fail to load", () => {
@@ -136,41 +162,19 @@ describe("EnvObservabilitySection without traces", () => {
     expect(screen.getByText("No traces in the last 24 hours")).toBeInTheDocument();
   });
 
-  describe("layout around the setup checklist", () => {
-    const renderWithTraces = (status: "loading" | "needed" | "done", isLoading = false) => {
-      vi.mocked(useAgentSetupState).mockReturnValue({ status, isA2A: false });
-      vi.mocked(useTraceList).mockReturnValue({
-        traceList: isLoading ? undefined : { traces: [trace("t1")], totalCount: 1 },
-        isLoading,
-      } as unknown as ReturnType<typeof useTraceList>);
-      const theme = createTheme();
-      const { container } = render(
-        <ThemeProvider theme={theme}>
-          <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
-        </ThemeProvider>,
-      );
-      const card = screen.getByRole("heading", { name: "Traces" }).closest(".MuiCard-root");
-      return { container, card, gap: theme.spacing(1.5) };
-    };
-
-    it("keeps its gap to the agent map's placeholder while the setup state loads", () => {
-      const { container, card, gap } = renderWithTraces("loading", true);
-      // No divider under a checklist that isn't there yet.
-      expect(container.firstElementChild?.tagName).not.toBe("HR");
-      expect(card).toHaveStyle({ marginBottom: gap });
-    });
-
-    it("sits under a divider, flush, once the checklist shows", () => {
-      const { container, card } = renderWithTraces("needed");
-      expect(container.firstElementChild?.tagName).toBe("HR");
-      expect(card).toHaveStyle({ marginBottom: "0px" });
-    });
-
-    it("keeps its gap when there is no checklist", () => {
-      const { container, card, gap } = renderWithTraces("done");
-      expect(container.firstElementChild?.tagName).not.toBe("HR");
-      expect(card).toHaveStyle({ marginBottom: gap });
-    });
+  it("shows its metrics beside the setup checklist once the agent has traces", () => {
+    vi.mocked(useAgentSetupState).mockReturnValueOnce({ status: "needed", isA2A: false });
+    vi.mocked(useTraceList).mockReturnValue({
+      traceList: { traces: [trace("t1")], totalCount: 1 },
+      isLoading: false,
+    } as unknown as ReturnType<typeof useTraceList>);
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <EnvObservabilitySection orgId="o" projectId="p" agentId="a" envId="dev" external />
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole("heading", { name: "Traces" })).toBeInTheDocument();
+    expect(screen.getByText("Avg latency").nextElementSibling).toHaveTextContent("1.0s");
   });
 
   it("holds back the empty notice while the checklist may still show", () => {

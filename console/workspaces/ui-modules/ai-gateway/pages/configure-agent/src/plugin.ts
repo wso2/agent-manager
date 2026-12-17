@@ -46,6 +46,9 @@ export const configureAgentPlugin: PluginManifest = {
       id: "overview-setup-checklist",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 10,
+      // Main column, beside the Evaluations and Traces card.
+      width: "main",
+      row: "activity",
       load: () => import("./index").then((m) => ({ default: m.AgentSetupChecklist as ComponentType })),
     },
     {
@@ -55,6 +58,8 @@ export const configureAgentPlugin: PluginManifest = {
       id: "overview-agent-map",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 20,
+      width: "main",
+      row: "activity",
       load: () => import("./index").then((m) => ({ default: m.EnvAgentMap as ComponentType })),
     },
     {

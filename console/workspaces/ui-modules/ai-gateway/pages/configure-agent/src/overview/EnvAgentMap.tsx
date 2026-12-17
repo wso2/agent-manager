@@ -79,6 +79,10 @@ function getMCPProxyName(config?: ProviderConfig): string | undefined {
 const bindingOf = (config: AgentModelConfigListItem) =>
   Object.values(config.envMappings ?? {})[0];
 
+// Shorter than the map's own default, so it lines up with the Evaluations and Traces
+// card beside it on the overview.
+const MAP_HEIGHT = 440;
+
 /** The configs that are bound to something. */
 const bound = (configs: AgentModelConfigListItem[]) =>
   configs.filter((config) => !!bindingOf(config));
@@ -196,7 +200,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   // card: show the map's shape instead. Once it settles, either the setup checklist shows
   // ("needed", and this panel steps aside) or the map does.
   if (status === "loading") {
-    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
+    return <AgentMapSkeleton height={MAP_HEIGHT} sx={NESTED_CARD_SX} />;
   }
   if (status !== "done") {
     return null;
@@ -215,7 +219,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   ].filter(Boolean);
 
   if (modelsLoading || mcpLoading || cardLoading) {
-    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
+    return <AgentMapSkeleton height={MAP_HEIGHT} sx={NESTED_CARD_SX} />;
   }
 
   return (
@@ -235,6 +239,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
         onAddMcpServer={canWrite && !mcpFailed ? onAddMcpServer : undefined}
         onAddInterface={canAddInterface ? onAddInterface : undefined}
         actions={actions ?? undefined}
+        height={MAP_HEIGHT}
         sx={NESTED_CARD_SX}
       />
     </Stack>
