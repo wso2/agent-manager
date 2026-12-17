@@ -32,7 +32,8 @@ import (
 // Sealer encrypts the secrets observability-query keeps in its database, with a key of its own that never leaves its file and this process.
 type Sealer struct{ key []byte }
 
-// LoadSealer reads the encryption key at path, or, when there is none, makes one and saves it there, mode 0600. A file others may read is refused.
+// LoadSealer reads the encryption key at path, or, when there is none, makes one and saves it there, mode 0600. A file
+// others may read, or its group may change, is refused.
 func LoadSealer(path string) (*Sealer, error) {
 	key, err := readSealKey(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -50,8 +51,8 @@ func readSealKey(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("the encryption key file %s may be read by others than its owner: make it mode 0600", path)
+	if info.Mode().Perm()&0o037 != 0 {
+		return nil, fmt.Errorf("the encryption key file %s may be read by others or changed by its group: make it mode 0600, or 0440", path)
 	}
 	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
 	if err != nil {

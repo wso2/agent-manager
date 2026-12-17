@@ -166,12 +166,18 @@ func (s settingsCopy) full(ctx context.Context, plane string, send func(piece an
 		case errors.Is(err, errJudgeKeyUnread):
 			s.judgeUnread(ctx, orgID, err)
 			piece.JudgesUnread = append(piece.JudgesUnread, orgID)
+			size += len(orgID) + 3
 		case err != nil:
 			return err
 		case judge != nil:
+			if err := room(*judge); err != nil {
+				return err
+			}
 			piece.Judges = append(piece.Judges, *judge)
 		}
+		// Each ID adds a quoted list entry to the piece.
 		piece.Complete = append(piece.Complete, orgID)
+		size += len(orgID) + 3
 	}
 	// The last piece is sent even when it is empty, so the plane knows the settings arrived.
 	return send(piece)

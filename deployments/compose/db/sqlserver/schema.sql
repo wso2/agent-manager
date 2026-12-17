@@ -1640,6 +1640,7 @@ CREATE TABLE mod_observability_last_runs (
     error NVARCHAR(2048) COLLATE Latin1_General_100_BIN2 NULL,
     totals NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     received_at DATETIMEOFFSET(6) NOT NULL,
+    next_run_at DATETIMEOFFSET(6) NULL,
     CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
     CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (LEN(CONCAT(CAST(state AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 16),
@@ -1663,6 +1664,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'd0727ba3d436bad07f0c122998db1a83cac738b541cc56ba972201df20226d4d', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'003_last_runs', N'2740dea35e489f9068591992e013507e7c4204cd6b7b4045d5a1261030f66b2f', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'003_last_runs', N'cd897133f0612b3139bfbef10b1a0454ca6fcb4581c83e018ee8f8c2489e93f3', SYSUTCDATETIME());
 
 COMMIT TRANSACTION;

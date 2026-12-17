@@ -59,6 +59,20 @@ func NewDeleter(cleaner store.Cleaner, db *gorm.DB, log *slog.Logger) *Deleter {
 	return &Deleter{cleaner: cleaner, db: db, log: log}
 }
 
+// AgentDeletes handles agent.deleted: settings drops the agent's monitors, then deleter, when there is a cleaner login,
+// deletes its scores and spans. With none the message stays waiting in amp-api, unconfirmed, until a cleaner login is set.
+func AgentDeletes(settings *Settings, deleter *Deleter) Handler {
+	return func(ctx context.Context, msg obsproto.Message) error {
+		if err := settings.AgentDeleted(ctx, msg); err != nil {
+			return err
+		}
+		if deleter == nil {
+			return errLeaveWaiting
+		}
+		return deleter.AgentDeleted(ctx, msg)
+	}
+}
+
 // AgentDeleted handles an agent.deleted message: it deletes the agent's scores, then its spans, and fails so the
 // delete is tried again; a second delete finds nothing and succeeds.
 func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error {

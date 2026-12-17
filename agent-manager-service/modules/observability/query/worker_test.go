@@ -835,10 +835,11 @@ func TestRunCutOffByItsDeadlineFails(t *testing.T) {
 	for n := range 4 {
 		s.addTrace(m, n, testNow.Add(time.Duration(n)*time.Minute))
 	}
-	// Made so long ago that its scoring stops in 3 seconds.
+	// Back to waiting after a lost lease, and first started so long ago that its scoring stops in 3 seconds.
+	first := dbx.Now().Add(reportMargin - runDeadline + 3*time.Second)
 	run := runRow{
 		ID: uuid.NewString(), OrgID: m.OrgID, MonitorID: m.ID, TraceStart: testNow.Add(-time.Hour), TraceEnd: testNow.Add(time.Hour),
-		Evaluators: m.Evaluators, State: runPending, CreatedAt: dbx.Now().Add(reportMargin - runDeadline + 3*time.Second),
+		Evaluators: m.Evaluators, State: runPending, Attempts: 1, StartedAt: &first, CreatedAt: first.Add(-20 * time.Minute),
 	}
 	require.NoError(t, db.Create(&run).Error)
 	j := s.ask(t, "runner-1", 10*time.Second)

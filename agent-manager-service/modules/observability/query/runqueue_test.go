@@ -152,13 +152,14 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 }
 
 // TestRunIsTakenThreeTimesThenFails: a run its holder stops asking for returns to pending under a new lease, and
-// fails when its third lease ends. Asking again keeps it. A run older than 30 minutes fails, running or not.
+// fails when its third lease ends. Asking again keeps it. A run fails 30 minutes after its start, or after it was made
+// when it never started.
 func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 	eachDB(t, func(t *testing.T, db *gorm.DB) {
 		ctx := context.Background()
 		clock := &testClock{t: dbx.Now()}
 		q := runQueue{db: db, now: clock.now}
-		m := addMonitor(t, db, orgOne, monitorFuture, nil, clock.now())
+		m := addMonitor(t, db, orgOne, monitorFuture, at(clock.now().Add(24*time.Hour)), clock.now())
 		id := addRun(t, db, m, clock.now())
 
 		var leases []string
@@ -199,7 +200,7 @@ func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 		assert.Nil(t, none)
 
 		// The deadline: a running run and a pending one both fail at 30 minutes.
-		other := addMonitor(t, db, orgOne, monitorFuture, nil, clock.now())
+		other := addMonitor(t, db, orgOne, monitorFuture, at(clock.now().Add(24*time.Hour)), clock.now())
 		taken, neverTaken := addRun(t, db, m, clock.now()), addRun(t, db, other, clock.now().Add(time.Second))
 		run, err := q.claim(ctx)
 		require.NoError(t, err)
@@ -236,4 +237,94 @@ func TestRunTotalsAddUpPerEvaluator(t *testing.T) {
 		{DisplayName: "Tone", Identifier: "tone", Level: "agent", Total: 11, Skipped: 3, Failed: 2},
 		{DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
 	}, got)
+}
+
+// TestRunHasThirtyMinutesFromItsFirstStart: waiting is not running. A run that waited 20 minutes and then started is
+// still running 35 minutes after it was made, is taken again after a lost lease, and fails 30 minutes after its first
+// start. A run that never started fails 30 minutes after it was made.
+func TestRunHasThirtyMinutesFromItsFirstStart(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		ctx := context.Background()
+		made := dbx.Now()
+		clock := &testClock{t: made}
+		q := runQueue{db: db, now: clock.now}
+		next := at(made.Add(24 * time.Hour))
+		waited := addRun(t, db, addMonitor(t, db, orgOne, monitorFuture, next, made), made)
+		never := addRun(t, db, addMonitor(t, db, orgTwo, monitorFuture, next, made), made.Add(time.Second))
+		expire := func(d time.Duration) {
+			t.Helper()
+			clock.t = made.Add(d)
+			require.NoError(t, q.expire(ctx, clock.now()))
+		}
+
+		clock.t = made.Add(20 * time.Minute)
+		run, err := q.claim(ctx)
+		require.NoError(t, err)
+		require.Equal(t, waited, run.ID)
+		expire(23 * time.Minute)
+		require.Equal(t, runPending, runNow(t, db, waited).State, "its lease ended: it waits again")
+
+		expire(30 * time.Minute)
+		require.Equal(t, runPending, runNow(t, db, never).State, "30 minutes after it was made, less a second")
+		expire(31 * time.Minute)
+		require.Equal(t, []any{runFailed, errNotStarted}, []any{runNow(t, db, never).State, deref(runNow(t, db, never).Error)})
+
+		clock.t = made.Add(35 * time.Minute)
+		run, err = q.claim(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, run, "taken again 35 minutes after it was made, 15 after its start")
+		require.Equal(t, waited, run.ID)
+		require.True(t, run.StartedAt.Equal(made.Add(20*time.Minute)), "it keeps its first start: %s", run.StartedAt)
+		expire(35 * time.Minute)
+		require.Equal(t, runRunning, runNow(t, db, waited).State)
+
+		clock.t = made.Add(49 * time.Minute)
+		_, err = q.extend(ctx, waited, deref(run.ClaimedBy))
+		require.NoError(t, err)
+		expire(50 * time.Minute)
+		require.Equal(t, runRunning, runNow(t, db, waited).State, "30 minutes after its start, not more")
+		expire(50*time.Minute + time.Second)
+		require.Equal(t, []any{runFailed, errTooLong}, []any{runNow(t, db, waited).State, deref(runNow(t, db, waited).Error)})
+	})
+}
+
+// TestClaimLeavesARunAStopFailedMeanwhile: a stop that fails a run after claim read it, while claim waits for the
+// monitor's lock, leaves it failed, and claim takes no run. Only PostgreSQL lets another transaction write between
+// claim's read and its lock: SQLite takes the write lock when a transaction begins.
+func TestClaimLeavesARunAStopFailedMeanwhile(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		if db.Name() != "postgres" {
+			t.Skip("only PostgreSQL lets a write in between")
+		}
+		ctx := context.Background()
+		clock := &testClock{t: dbx.Now()}
+		q := runQueue{db: db, now: clock.now}
+		m := addMonitor(t, db, orgOne, monitorFuture, at(clock.now().Add(time.Hour)), clock.now())
+		id := addRun(t, db, m, clock.now())
+
+		stop := db.Begin()
+		require.NoError(t, stop.Error)
+		require.NoError(t, lockMonitor(stop, orgOne, m.ID))
+		type claimed struct {
+			run *runRow
+			err error
+		}
+		done := make(chan claimed, 1)
+		go func() {
+			run, err := q.claim(ctx)
+			done <- claimed{run, err}
+		}()
+		require.Eventually(t, func() bool {
+			var waiting int64
+			err := db.Raw("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting).Error
+			return err == nil && waiting > 0
+		}, 10*time.Second, 10*time.Millisecond, "claim read the run and waits for the monitor's lock")
+		require.NoError(t, failWaitingRuns(stop, orgOne, m.ID, errMonitorStopped, clock.now()))
+		require.NoError(t, stop.Commit().Error)
+
+		got := <-done
+		require.NoError(t, got.err)
+		assert.Nil(t, got.run, "no run is taken")
+		assert.Equal(t, []any{runFailed, errMonitorStopped}, []any{runNow(t, db, id).State, deref(runNow(t, db, id).Error)})
+	})
 }

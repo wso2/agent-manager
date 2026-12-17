@@ -414,6 +414,7 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 				ErrorMessage string    `json:"errorMessage"`
 				TraceEnd     time.Time `json:"traceEnd"`
 			} `json:"latestRun"`
+			NextRunTime *time.Time `json:"nextRunTime"`
 		} `json:"monitors"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &list))
@@ -422,6 +423,9 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	assert.Equal(t, []any{run, "failed", "Active"}, []any{last.ID, last.Status, list.Monitors[0].Status})
 	assert.Contains(t, last.ErrorMessage, "no runner started the run")
 	assert.False(t, last.TraceEnd.IsZero(), "the report holds the run's window")
+	if next := list.Monitors[0].NextRunTime; assert.NotNil(t, next) {
+		assert.True(t, next.Equal(last.TraceEnd.Add(time.Hour)), "the next run the report carried, one interval after the window: %s", next)
+	}
 
 	// The plane serves the monitor's runs to its organization's sign-in token.
 	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
