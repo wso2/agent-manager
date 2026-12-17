@@ -194,17 +194,60 @@ func TestRunReportFitsOneMessage(t *testing.T) {
 		return len(msg)
 	}
 
-	largest := run.report(totals(50))
+	largest := run.report(totals(50), nil)
 	require.Len(t, largest.Totals, 50, "the most evaluators a monitor has fit")
 	require.Equal(t, failed, largest.Error)
 	require.LessOrEqual(t, size(largest), obsproto.MaxPlaneMessageBytes)
 
-	over := run.report(totals(500))
+	over := run.report(totals(500), nil)
 	require.Empty(t, over.Totals, "totals that don't fit are left out")
 	require.True(t, strings.HasPrefix(over.Error, errTotalsTooLarge+"; <"), "the error says so, before the run's own")
 	require.Len(t, []rune(over.Error), maxRunError)
 	require.LessOrEqual(t, size(over), obsproto.MaxPlaneMessageBytes)
 
 	run.State, run.Error = runSuccess, nil
-	require.Equal(t, errTotalsTooLarge, run.report(totals(500)).Error)
+	require.Equal(t, errTotalsTooLarge, run.report(totals(500), nil).Error)
+}
+
+// TestRunReportSaysWhenTheMonitorRunsNext: the report of a started future monitor's run carries when the monitor runs
+// next, as the plane has it when the report is sent; a stopped or past monitor's carries none.
+func TestRunReportSaysWhenTheMonitorRunsNext(t *testing.T) { eachDB(t, runReportNextRun) }
+
+func runReportNextRun(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	now := dbx.Now()
+	next := now.Add(time.Hour)
+	started := addMonitor(t, db, orgOne, monitorFuture, &next, now)
+	stopped := addMonitor(t, db, orgOne, monitorFuture, nil, now)
+	past := addMonitor(t, db, orgOne, monitorPast, nil, now)
+	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", past.ID).Update("next_run_at", next).Error)
+	for _, m := range []monitorCopy{started, stopped, past} {
+		id := addRun(t, db, m, now.Add(-time.Minute))
+		require.NoError(t, db.Model(&runRow{}).Where("id = ?", id).Updates(map[string]any{"state": runFailed, "completed_at": now}).Error)
+	}
+	api := &ampAPI{}
+	reports := NewRunReports(db, api.send, nil)
+	sent := func() map[string]*time.Time {
+		t.Helper()
+		api.got = nil
+		require.NoError(t, reports.Send(ctx))
+		require.Len(t, api.got, 3)
+		out := map[string]*time.Time{}
+		for _, rep := range api.got {
+			out[rep.MonitorID] = rep.NextRunAt
+		}
+		return out
+	}
+
+	got := sent()
+	require.NotNil(t, got[started.ID])
+	require.True(t, got[started.ID].Equal(next), "the started monitor's next run: %s", got[started.ID])
+	require.Nil(t, got[stopped.ID], "a stopped monitor")
+	require.Nil(t, got[past.ID], "a past monitor")
+
+	later := next.Add(time.Hour)
+	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", started.ID).Update("next_run_at", later).Error)
+	got = sent()
+	require.NotNil(t, got[started.ID])
+	require.True(t, got[started.ID].Equal(later), "a report sent again carries the time as it is now: %s", got[started.ID])
 }

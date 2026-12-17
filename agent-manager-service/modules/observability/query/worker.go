@@ -328,7 +328,8 @@ func (w *RunWorker) work(ctx context.Context, run runRow) {
 	go w.keep(runCtx, run.ID, lease, stop, log)
 
 	tally := newRunTally(rw)
-	workCtx, cancel := context.WithDeadline(runCtx, run.CreatedAt.Add(runDeadline-reportMargin))
+	// The deadline counts from the run's first start, which claim sets.
+	workCtx, cancel := context.WithDeadline(runCtx, run.StartedAt.Add(runDeadline-reportMargin))
 	err = w.score(workCtx, rw, tally, started, log)
 	if err != nil && workCtx.Err() != nil {
 		switch {

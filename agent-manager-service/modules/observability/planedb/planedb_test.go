@@ -112,7 +112,8 @@ func TestMigrateRefusesADatabaseThatIsNotItsOwn(t *testing.T) {
 	}
 }
 
-// TestConfigNamesOneDatabase: no URL means the SQLite file; a PostgreSQL URL carries no login, and no error holds the password.
+// TestConfigNamesOneDatabase: no URL means the SQLite file; a PostgreSQL URL carries no login, and in its query only
+// TLS, timeout and application name settings. No error holds the password.
 func TestConfigNamesOneDatabase(t *testing.T) {
 	password := "database-password-" + t.Name()
 	assert.Equal(t, SQLite, Config{File: "/amp/data/observability.db"}.Driver())
@@ -120,6 +121,15 @@ func TestConfigNamesOneDatabase(t *testing.T) {
 	dsn, err := Config{URL: "postgres://db:5432/plane?sslmode=verify-full", User: "plane", Password: password}.dsn()
 	require.NoError(t, err)
 	assert.Equal(t, "postgres://plane:"+password+"@db:5432/plane?sslmode=verify-full", dsn)
+	dsn, err = Config{URL: "postgres://db:5432/plane?sslmode=verify-full&sslrootcert=/x", User: "plane", Password: password}.dsn()
+	require.NoError(t, err)
+	assert.Equal(t, "postgres://plane:"+password+"@db:5432/plane?sslmode=verify-full&sslrootcert=/x", dsn)
+	for _, query := range []string{"password=" + password, "user=admin", "host=elsewhere", "passfile=/x", "service=other", "sslmode=require&options=-csearch_path%3Dcore"} {
+		_, err := Config{URL: "postgres://db:5432/plane?" + query, User: "plane", Password: password}.dsn()
+		require.Error(t, err, query)
+		assert.Contains(t, err.Error(), "sslmode, sslrootcert, sslcert, sslkey, connect_timeout, application_name", query)
+		assert.NotContains(t, err.Error(), password, query)
+	}
 	for name, c := range map[string]Config{
 		"no file":         {},
 		"a login in URL":  {URL: "postgres://plane:" + password + "@db:5432/plane", User: "plane", Password: password},

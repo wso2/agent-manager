@@ -6,8 +6,8 @@ tables:
 
   # The newest run report observability-query sent for a monitor: the run,
   # how it ended, its time window, and its totals for each evaluator (how many
-  # traces or spans it scored, skipped and failed, and the mean score). The
-  # monitor list shows it. Never a single score.
+  # traces or spans it scored, skipped and failed, and the mean score), and
+  # when the monitor runs next. The monitor list shows it. Never a single score.
   - name: mod_observability_last_runs
     columns:
       - {name: org_id, type: id}
@@ -22,6 +22,8 @@ tables:
       - {name: error, type: text, size: 1024, nullable: true}
       - {name: totals, type: json}
       - {name: received_at, type: time}
+      # When the monitor runs next, as the report said; cleared when it is started, stopped or given a new interval.
+      - {name: next_run_at, type: time, nullable: true}
     primary_key: [monitor_id]
     foreign_keys:
       - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}

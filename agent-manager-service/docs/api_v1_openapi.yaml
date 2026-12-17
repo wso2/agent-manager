@@ -20021,6 +20021,10 @@ components:
             is Failed once the run over its window failed, and Active otherwise.
         latestRun:
           $ref: "#/components/schemas/MonitorLatestRun"
+        nextRunTime:
+          type: string
+          format: date-time
+          description: When a future monitor next runs; left out while it is stopped.
         createdAt:
           type: string
           format: date-time

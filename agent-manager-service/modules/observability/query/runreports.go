@@ -87,9 +87,13 @@ func (r *RunReports) Send(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	next, err := nextRuns(db, runs)
+	if err != nil {
+		return err
+	}
 	var failed error
 	for _, run := range runs {
-		err := r.send(run.ID, obsproto.KindRunReport, run.report(byRun[run.ID]))
+		err := r.send(run.ID, obsproto.KindRunReport, run.report(byRun[run.ID], next[run.MonitorID]))
 		if errors.Is(err, errNotConnected) {
 			return err
 		}
@@ -108,12 +112,34 @@ func (r *RunReports) Confirmed(ctx context.Context, msg obsproto.Message) error 
 	return r.db.WithContext(ctx).Model(&runRow{}).Where("id = ? AND reported = ?", msg.ID, false).Update("reported", true).Error
 }
 
-// report is the ended run's report, with its totals. Totals that would make it larger than maxRunReportBytes are left
-// out and its error says so, so a report always fits one message to amp-api.
-func (row runRow) report(totals []runTotalRow) obsproto.RunReport {
+// nextRuns is when each started future monitor of runs runs next, by monitor.
+func nextRuns(db *gorm.DB, runs []runRow) (map[string]*time.Time, error) {
+	out := map[string]*time.Time{}
+	if len(runs) == 0 {
+		return out, nil
+	}
+	ids := make([]string, len(runs))
+	for i, run := range runs {
+		ids[i] = run.MonitorID
+	}
+	var monitors []monitorCopy
+	if err := db.Select("id", "next_run_at").Where("id IN ? AND kind = ? AND started = ? AND next_run_at IS NOT NULL", ids, monitorFuture, true).
+		Find(&monitors).Error; err != nil {
+		return nil, err
+	}
+	for _, m := range monitors {
+		at := m.NextRunAt.UTC()
+		out[m.ID] = &at
+	}
+	return out, nil
+}
+
+// report is the ended run's report, with its totals and when its monitor runs next. Totals that would make it larger
+// than maxRunReportBytes are left out and its error says so, so a report always fits one message to amp-api.
+func (row runRow) report(totals []runTotalRow, next *time.Time) obsproto.RunReport {
 	out := obsproto.RunReport{
 		RunID: row.ID, OrgID: row.OrgID, MonitorID: row.MonitorID, State: row.State, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),
-		StartedAt: row.StartedAt, Totals: []obsproto.RunTotal{},
+		StartedAt: row.StartedAt, Totals: []obsproto.RunTotal{}, NextRunAt: next,
 	}
 	if row.CompletedAt != nil {
 		out.CompletedAt = row.CompletedAt.UTC()

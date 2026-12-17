@@ -358,8 +358,8 @@ func olderFullCopy(t *testing.T, db *gorm.DB) {
 	assert.NotNil(t, ts.monitor(t, m.ID))
 }
 
-// TestMonitorChangeSetsWhenItRunsNext: a stop clears the next run, a start sets it to now, a past monitor runs again
-// only when what it scores changed, and any other change keeps the time.
+// TestMonitorChangeSetsWhenItRunsNext: a stop clears the next run, a start and a shorter interval set it to now, a
+// past monitor runs again only when what it scores changed, and any other change keeps the time.
 func TestMonitorChangeSetsWhenItRunsNext(t *testing.T) { eachDB(t, monitorChangeSetsNextRun) }
 
 func monitorChangeSetsNextRun(t *testing.T, db *gorm.DB) {
@@ -378,8 +378,15 @@ func monitorChangeSetsNextRun(t *testing.T, db *gorm.DB) {
 	assert.Nil(t, ts.monitor(t, future.ID).StartedAt, "a new monitor was never stopped")
 	ts.clock = at(time.Minute)
 	future.Name, future.SamplingPPM = "renamed", 500_000
+	*future.IntervalMinutes = 90
+	assert.True(t, put(future).Equal(at(0)), "a change, and a longer interval, keep the time")
+	ts.clock = at(2 * time.Minute)
 	*future.IntervalMinutes = 15
-	assert.True(t, put(future).Equal(at(0)), "a change keeps the time")
+	assert.True(t, put(future).Equal(at(2*time.Minute)), "a shorter interval runs it now")
+	assert.Nil(t, ts.monitor(t, future.ID).StartedAt, "and no start time comes with it")
+	ts.clock = at(3 * time.Minute)
+	*future.IntervalMinutes = 20
+	assert.True(t, put(future).Equal(at(2*time.Minute)), "a longer interval keeps the time")
 	future.Started = false
 	assert.Nil(t, put(future), "stopped")
 	future.Name = "renamed-again"
@@ -480,4 +487,65 @@ func TestPlaneTablesAreMadeFromAnEmptyDatabase(t *testing.T) {
 		require.NoError(t, err)
 		assert.Zero(t, applied)
 	})
+}
+
+// TestTwoPlanesOnOneDatabaseKeepEachOthersChanges: with two observability-query copies on one database, a full copy
+// one takes never undoes a change the other kept meanwhile. The copy's number is stored only when the copy ends, a
+// copy during which the other kept a change writes nothing more and is asked for again, and a change at or before a
+// copy being taken is left to that copy.
+func TestTwoPlanesOnOneDatabaseKeepEachOthersChanges(t *testing.T) { eachDB(t, twoPlanesOnOneDatabase) }
+
+func twoPlanesOnOneDatabase(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	a, b := newTestSettings(t, db), newTestSettings(t, db)
+	piece := func(s obsproto.Settings) json.RawMessage {
+		t.Helper()
+		raw, err := json.Marshal(s)
+		require.NoError(t, err)
+		return raw
+	}
+	stored := func() int64 {
+		t.Helper()
+		var state copyStateRow
+		require.NoError(t, db.Take(&state).Error)
+		return state.Seq
+	}
+	m := futureMonitor(orgOne, 60)
+	stopped := m
+	stopped.Started = false
+	require.NoError(t, a.copy(t, 1, obsproto.Settings{Monitors: []obsproto.Monitor{m}}))
+
+	// B's copy, read at 5, breaks after A kept a stop numbered 3: the stop holds.
+	require.NoError(t, b.BeginCopy(ctx, 5))
+	require.NoError(t, a.change(t, 3, monitorChange(stopped)))
+	assert.False(t, a.monitor(t, m.ID).Started, "A keeps the stop: B's copy number is not stored before it ends")
+	assert.Equal(t, int64(3), stored())
+	require.NoError(t, b.BeginCopy(ctx, 6), "B's broken copy is forgotten when the channel opens again")
+	assert.False(t, a.monitor(t, m.ID).Started, "the stop held after B's copy broke")
+
+	// A copy read before a change can't put the monitor back after A kept the change.
+	require.NoError(t, a.change(t, 7, monitorChange(m)))
+	require.NoError(t, a.change(t, 8, monitorChange(stopped)))
+	require.ErrorIs(t, b.CopyPiece(ctx, piece(obsproto.Settings{Monitors: []obsproto.Monitor{m}, Complete: []string{orgOne}})), errCopyOvertaken)
+	assert.False(t, a.monitor(t, m.ID).Started, "the copy read at 6 did not start it again")
+	require.Error(t, b.EndCopy(ctx), "the copy was stopped")
+	assert.Equal(t, int64(8), stored())
+
+	// An organization a change added during the copy is not dropped when the copy ends.
+	require.NoError(t, b.BeginCopy(ctx, 9))
+	require.NoError(t, b.CopyPiece(ctx, piece(obsproto.Settings{Monitors: []obsproto.Monitor{stopped}, Complete: []string{orgOne}})))
+	other := futureMonitor(orgTwo, 30)
+	require.NoError(t, a.change(t, 10, monitorChange(other)))
+	require.ErrorIs(t, b.EndCopy(ctx), errCopyOvertaken)
+	assert.NotNil(t, a.monitor(t, other.ID), "the other organization's monitor stays")
+	assert.Equal(t, int64(10), stored())
+
+	// A copy no change overtakes is kept and stores its number; a change at or before it that arrives meanwhile is left to it.
+	require.NoError(t, b.BeginCopy(ctx, 12))
+	require.NoError(t, b.change(t, 11, monitorChange(m)), "an older change on B's earlier connection")
+	assert.False(t, a.monitor(t, m.ID).Started, "left to the copy")
+	require.NoError(t, b.CopyPiece(ctx, piece(obsproto.Settings{Monitors: []obsproto.Monitor{stopped, other}, Complete: []string{orgOne, orgTwo}})))
+	require.NoError(t, b.EndCopy(ctx))
+	assert.Equal(t, int64(12), stored())
+	assert.Zero(t, a.resyncs.Load()+b.resyncs.Load(), "no change failed")
 }

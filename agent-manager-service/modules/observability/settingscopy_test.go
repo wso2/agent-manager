@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -260,6 +261,40 @@ func TestFullCopyLargerThanOnePiece(t *testing.T) {
 	for i := 0; i < many+1; i++ {
 		assert.Equal(t, obsproto.KindSettingChanged, p.next().Kind, "the changes follow the copy")
 	}
+}
+
+// TestJudgeConnectionsFillPiecesLikeTheOtherSettings: organizations that have only a judge connection, too many for
+// one piece, arrive in pieces of about copyPieceBytes, each judge connection in the piece that completes its organization.
+func TestJudgeConnectionsFillPiecesLikeTheOtherSettings(t *testing.T) {
+	w := newEvalWorld(t)
+	h, core := servedCopy(t, w)
+	const orgs = 1000
+	rows := make([]judgeConnectionRow, orgs)
+	for i := range rows {
+		rows[i] = judgeConnectionRow{
+			OrgID: uuid.NewString(), BaseURL: "https://judge.example/" + strings.Repeat("v", maxJudgeURL-22), Model: strings.Repeat("m", maxJudgeModel),
+			UpdatedBy: "admin", UpdatedAt: time.Now().UTC(),
+		}
+	}
+	require.NoError(t, w.db.CreateInBatches(&rows, 100).Error)
+
+	pieces := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true).fullCopy().pieces[obsproto.CopySettings]
+	require.Greater(t, len(pieces), 2)
+	judged, complete := map[string]bool{}, map[string]bool{}
+	for i, raw := range pieces {
+		assert.Less(t, len(raw), copyPieceBytes+4096, "piece %d", i)
+		var piece obsproto.Settings
+		require.NoError(t, json.Unmarshal(raw, &piece))
+		for _, orgID := range piece.Complete {
+			complete[orgID] = true
+		}
+		for _, j := range piece.Judges {
+			judged[j.OrgID] = true
+			assert.Contains(t, piece.Complete, j.OrgID, "piece %d: the judge connection comes with its organization's end", i)
+		}
+	}
+	assert.Len(t, judged, orgs, "every judge connection arrives")
+	assert.Len(t, complete, orgs, "and every organization is whole")
 }
 
 // TestSettingsChangedWhileThePlaneIsAway: the full copy on connect is the settings as they are, without what was

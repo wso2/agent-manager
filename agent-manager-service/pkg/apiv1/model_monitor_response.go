@@ -39,7 +39,9 @@ type MonitorResponse struct {
 	// A future monitor is Active while started and Suspended while stopped. A past monitor is Failed once the run over its window failed, and Active otherwise.
 	Status    string            `json:"status"`
 	LatestRun *MonitorLatestRun `json:"latestRun,omitempty"`
-	CreatedAt time.Time         `json:"createdAt"`
+	// When a future monitor next runs; left out while it is stopped.
+	NextRunTime *time.Time `json:"nextRunTime,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
 }
 
 // NewMonitorResponse instantiates a new MonitorResponse object
@@ -488,6 +490,38 @@ func (o *MonitorResponse) SetLatestRun(v MonitorLatestRun) {
 	o.LatestRun = &v
 }
 
+// GetNextRunTime returns the NextRunTime field value if set, zero value otherwise.
+func (o *MonitorResponse) GetNextRunTime() time.Time {
+	if o == nil || IsNil(o.NextRunTime) {
+		var ret time.Time
+		return ret
+	}
+	return *o.NextRunTime
+}
+
+// GetNextRunTimeOk returns a tuple with the NextRunTime field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *MonitorResponse) GetNextRunTimeOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.NextRunTime) {
+		return nil, false
+	}
+	return o.NextRunTime, true
+}
+
+// HasNextRunTime returns a boolean if a field has been set.
+func (o *MonitorResponse) HasNextRunTime() bool {
+	if o != nil && !IsNil(o.NextRunTime) {
+		return true
+	}
+
+	return false
+}
+
+// SetNextRunTime gets a reference to the given time.Time and assigns it to the NextRunTime field.
+func (o *MonitorResponse) SetNextRunTime(v time.Time) {
+	o.NextRunTime = &v
+}
+
 // GetCreatedAt returns the CreatedAt field value
 func (o *MonitorResponse) GetCreatedAt() time.Time {
 	if o == nil {
@@ -545,6 +579,9 @@ func (o MonitorResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["status"] = o.Status
 	if !IsNil(o.LatestRun) {
 		toSerialize["latestRun"] = o.LatestRun
+	}
+	if !IsNil(o.NextRunTime) {
+		toSerialize["nextRunTime"] = o.NextRunTime
 	}
 	toSerialize["createdAt"] = o.CreatedAt
 	return toSerialize, nil
