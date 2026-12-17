@@ -427,6 +427,34 @@ func (unimplementedCore) ListMCPServers(context.Context, string) ([]modkit.MCPSe
 	return nil, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetModel(context.Context, string, string) (modkit.Model, error) {
+	return modkit.Model{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetModelByID(context.Context, string, string) (modkit.Model, error) {
+	return modkit.Model{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListModels(context.Context, string) ([]modkit.Model, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListModelsTargeting(context.Context, string, string) ([]modkit.Model, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetModelEndpoint(context.Context, string, string) (modkit.ModelEndpoint, error) {
+	return modkit.ModelEndpoint{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetModelEndpointByID(context.Context, string, string) (modkit.ModelEndpoint, error) {
+	return modkit.ModelEndpoint{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListModelEndpoints(context.Context, string) ([]modkit.ModelEndpoint, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) ListTrustedIssuers(context.Context, string) ([]modkit.TrustedIssuer, error) {
 	return nil, modkit.ErrNotImplemented
 }

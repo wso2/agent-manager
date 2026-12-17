@@ -55,6 +55,7 @@ type fixture struct {
 		templates repositories.LLMProviderTemplateRepository
 		providers repositories.LLMProviderRepository
 		servers   repositories.MCPServerRepository
+		endpoints repositories.ModelEndpointRepository
 	}
 }
 
@@ -67,9 +68,12 @@ func newFixture(t *testing.T) *fixture {
 	f.repos.templates = repositories.NewLLMProviderTemplateRepo(gdb)
 	f.repos.providers = repositories.NewLLMProviderRepo(gdb, secrets)
 	f.repos.servers = repositories.NewMCPServerRepo(gdb, secrets)
+	f.repos.endpoints = repositories.NewModelEndpointRepo(gdb)
 	templates := services.NewLLMProviderTemplateService(f.repos.templates)
 	f.svc = NewService(gdb, templates, services.NewLLMProviderService(f.repos.providers, templates),
-		services.NewMCPServerService(f.repos.servers, nil), f.repos.templates, f.repos.providers, f.repos.servers)
+		services.NewMCPServerService(f.repos.servers, nil), f.repos.templates, f.repos.providers, f.repos.servers,
+		services.NewModelService(repositories.NewModelRepo(gdb), f.repos.endpoints), f.repos.endpoints,
+		repositories.NewModelRepo(gdb))
 	return f
 }
 
@@ -120,7 +124,10 @@ func (c *counting) Emit(context.Context, *gorm.DB, modkit.Event) error { c.event
 func TestKindsMatchTheContract(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		string(managedv1.LLMProviderTemplate), string(managedv1.LLMProvider), string(managedv1.MCPServer),
+		string(managedv1.ModelEndpoint), string(managedv1.Model),
 	}, newFixture(t).svc.Kinds())
+	assert.Equal(t, models.ManagedKindModel, string(managedv1.Model))
+	assert.Equal(t, models.ManagedKindModelEndpoint, string(managedv1.ModelEndpoint))
 	assert.Equal(t, models.ManagedKindLLMProviderTemplate, string(managedv1.LLMProviderTemplate))
 	assert.Equal(t, models.ManagedKindLLMProvider, string(managedv1.LLMProvider))
 	assert.Equal(t, models.ManagedKindMCPServer, string(managedv1.MCPServer))
@@ -433,4 +440,125 @@ func TestLookupReportsAModuleAsOffBeforeTheHostExists(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.Equal(t, "ai-gateway", got[res.ID].ManagerDisplayName)
 	assert.False(t, got[res.ID].ManagerActive)
+}
+
+func modelEndpoint(handle, context string) managedv1.ModelEndpointSpec {
+	return managedv1.ModelEndpointSpec{
+		Handle: handle, DisplayName: handle, Version: "v1.0", Context: context, InboundFormat: models.ModelInboundOpenAI,
+	}
+}
+
+// A gateway pushes the built-in endpoint it provisions: the row then stands for it, read-only to users.
+func TestApplyImportsTheBuiltInModelEndpoint(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	res, err := f.apply("ai-gateway", models.ManagedKindModelEndpoint, modelEndpoint("openai", "/openai/v1"), 10)
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeCreated, res.Outcome)
+
+	got, err := f.repos.endpoints.Get(ctx, f.ou, "openai")
+	require.NoError(t, err)
+	assert.Equal(t, res.ID, got.UUID, "the imported row replaces the synthetic built-in")
+	assert.True(t, got.BuiltIn)
+	all, err := f.repos.endpoints.List(ctx, f.ou)
+	require.NoError(t, err)
+	require.Len(t, all, 1, "the built-in endpoint is listed once")
+	assert.Equal(t, res.ID, all[0].UUID)
+
+	// A second gateway serves it at its own context; the newer push wins the row.
+	res, err = f.apply("ai-gateway", models.ManagedKindModelEndpoint, modelEndpoint("openai", "/edge/openai/v1"), 20)
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeUpdated, res.Outcome)
+	got, err = f.repos.endpoints.Get(ctx, f.ou, "openai")
+	require.NoError(t, err)
+	assert.Equal(t, "/edge/openai/v1", got.Context)
+
+	_, err = f.repos.endpoints.Update(ctx, f.ou, repositories.ModelEndpointInput{Handle: "openai", DisplayName: "x", Version: "v1.0"})
+	assert.ErrorIs(t, err, utils.ErrModelEndpointBuiltIn)
+	assert.ErrorIs(t, f.repos.endpoints.Delete(ctx, f.ou, "openai"), utils.ErrModelEndpointBuiltIn)
+	actx := audit.WithRecorder(ctx, audit.NewNoopRecorder())
+	assert.ErrorIs(t, f.svc.AdminDetach(actx, f.ou, models.ManagedKindModelEndpoint, "openai"), utils.ErrModelEndpointBuiltIn)
+}
+
+// A gateway's own endpoint is locked like any managed row: users may change its description only, and delete it
+// only once detached.
+func TestManagedModelEndpointIsLocked(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.apply("ai-gateway", models.ManagedKindModelEndpoint, modelEndpoint("partners", "/partners/v1"), 1)
+	require.NoError(t, err)
+
+	in := repositories.ModelEndpointInput{
+		Handle: "partners", DisplayName: "partners", Version: "v1.0", Context: "/moved/v1", InboundFormat: models.ModelInboundOpenAI,
+	}
+	_, err = f.repos.endpoints.Update(ctx, f.ou, in)
+	var locked *utils.ManagedFieldLockedError
+	require.ErrorAs(t, err, &locked)
+	assert.Equal(t, []string{"context"}, locked.Fields)
+
+	in.Context, in.Description = "/partners/v1", "Our partners' endpoint"
+	_, err = f.repos.endpoints.Update(ctx, f.ou, in)
+	require.NoError(t, err, "the description stays editable")
+	assert.ErrorIs(t, f.repos.endpoints.Delete(ctx, f.ou, "partners"), utils.ErrManagedByModule)
+
+	// A newer push keeps the user's description.
+	newer := modelEndpoint("partners", "/partners/v2")
+	_, err = f.apply("ai-gateway", models.ManagedKindModelEndpoint, newer, 2)
+	require.NoError(t, err)
+	got, err := f.repos.endpoints.Get(ctx, f.ou, "partners")
+	require.NoError(t, err)
+	assert.Equal(t, "/partners/v2", got.Context)
+	assert.Equal(t, "Our partners' endpoint", got.Description)
+
+	require.NoError(t, f.svc.AdminDetach(audit.WithRecorder(ctx, audit.NewNoopRecorder()), f.ou, models.ManagedKindModelEndpoint, "partners"))
+	require.NoError(t, f.repos.endpoints.Delete(ctx, f.ou, "partners"), "a detached endpoint can be deleted")
+}
+
+func managedModel(handle, modelName, provider string) managedv1.ModelSpec {
+	return managedv1.ModelSpec{
+		Handle: handle, DisplayName: handle, Version: "v1.0", ModelName: modelName,
+		Targets: []managedv1.ModelTarget{{Provider: provider, Name: "gpt-4o"}},
+	}
+}
+
+// A gateway's Model is locked like any managed row, and a modelName another Model serves is a refusal the gateway
+// can read.
+func TestManagedModelIsLocked(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	_, err := f.apply("ai-gateway", models.ManagedKindLLMProvider, provider("p", "sk"), 1)
+	require.NoError(t, err)
+	res, err := f.apply("ai-gateway", models.ManagedKindModel, managedModel("gpt", "gpt-4o", "p"), 1)
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeCreated, res.Outcome)
+
+	repo := repositories.NewModelRepo(db.GetDB())
+	in := repositories.ModelInput{
+		Handle: "gpt", DisplayName: "gpt", Version: "v1.0", ModelName: "renamed",
+		Targets: []repositories.ModelTargetInput{{Provider: "p", Name: "gpt-4o"}},
+	}
+	_, err = repo.Update(ctx, f.ou, in)
+	var locked *utils.ManagedFieldLockedError
+	require.ErrorAs(t, err, &locked)
+	assert.Equal(t, []string{"modelName"}, locked.Fields)
+	in.ModelName, in.Description = "gpt-4o", "Served by the edge gateway"
+	_, err = repo.Update(ctx, f.ou, in)
+	require.NoError(t, err, "the description stays editable")
+	assert.ErrorIs(t, repo.Delete(ctx, f.ou, "gpt"), utils.ErrManagedByModule)
+
+	// A newer push keeps the user's description.
+	res, err = f.apply("ai-gateway", models.ManagedKindModel, managedModel("gpt", "gpt-4o", "p"), 2)
+	require.NoError(t, err)
+	assert.Equal(t, modkit.OutcomeUpdated, res.Outcome)
+	got, err := repo.Get(ctx, f.ou, "gpt")
+	require.NoError(t, err)
+	assert.Equal(t, "Served by the edge gateway", got.Description)
+
+	_, err = f.apply("ai-gateway", models.ManagedKindModel, managedModel("other", "gpt-4o", "p"), 1)
+	ve := httpx.IsValidationError(err)
+	require.NotNil(t, ve, "%v", err)
+	assert.Contains(t, ve.Error(), `already serves the model name "gpt-4o"`)
+
+	require.NoError(t, f.svc.AdminDetach(audit.WithRecorder(ctx, audit.NewNoopRecorder()), f.ou, models.ManagedKindModel, "gpt"))
+	require.NoError(t, repo.Delete(ctx, f.ou, "gpt"), "a detached Model can be deleted")
 }

@@ -52,6 +52,10 @@ const (
 	ActionLLMProviderTemplateUpdate Action = "llm_provider_template:update"
 	ActionLLMProviderCreate         Action = "llm_provider:create"
 	ActionLLMProviderUpdate         Action = "llm_provider:update"
+	ActionModelEndpointCreate       Action = "model_endpoint:create"
+	ActionModelCreate               Action = "model:create"
+	ActionModelUpdate               Action = "model:update"
+	ActionModelEndpointUpdate       Action = "model_endpoint:update"
 	ActionMCPServerCreate           Action = "mcp_server:create"
 	ActionMCPServerUpdate           Action = "mcp_server:update"
 	// A module, or an administrator, ended a module's management of a core resource; the row stays.
@@ -168,6 +172,8 @@ const (
 	ResourceEventSubscription   = "event-subscription"
 	ResourceLLMProvider         = "llm-provider"
 	ResourceMCPServer           = "mcp-server"
+	ResourceModelEndpoint       = "model-endpoint"
+	ResourceModel               = "model"
 	ResourceLLMProviderTemplate = "llm-provider-template"
 	ResourceSubscriptionPlan    = "subscription-plan"
 )
@@ -182,7 +188,8 @@ func init() {
 	managed := map[string]FieldKind{"module": KindName, "managed": KindFlag, "sourceLabel": KindName}
 	for _, a := range []Action{
 		ActionLLMProviderTemplateCreate, ActionLLMProviderTemplateUpdate, ActionLLMProviderCreate,
-		ActionLLMProviderUpdate, ActionMCPServerCreate, ActionMCPServerUpdate,
+		ActionLLMProviderUpdate, ActionMCPServerCreate, ActionMCPServerUpdate, ActionModelEndpointCreate,
+		ActionModelEndpointUpdate, ActionModelCreate, ActionModelUpdate,
 	} {
 		RegisterDetailSchema(a, managed)
 	}
