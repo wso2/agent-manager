@@ -500,3 +500,56 @@ func TestAgentExternalIdentityNeedsDistinctValuesForTheSameClaims(t *testing.T) 
 	require.NoError(t, err)
 	assert.Equal(t, "obj-2", got.Identity.Claims[0].Value)
 }
+
+// Registering an agent writes a Thunder binding per environment before any identity can be set. Bindings that
+// were never provisioned must not stop the first identity; one that is, or may be, provisioned must.
+func TestFirstIdentityReleasesUnprovisionedBindingsOnly(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	bindings := NewAgentThunderClientRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "p"})
+	require.NoError(t, err)
+
+	bind := func(name string) {
+		_, err := repo.CreateAgent(ctx, ou, "p", CreateAgentInput{Name: name, ProvisioningType: "external"})
+		require.NoError(t, err)
+		require.NoError(t, bindings.Upsert(ctx, &models.AgentThunderClient{
+			OUID: ou, ProjectName: "p", AgentName: name,
+			EnvironmentName: models.DefaultEnvironmentName, Status: models.AgentThunderStatusPending,
+		}))
+	}
+	setIdentity := func(name string) error {
+		_, err := repo.UpdateAgentBasicInfo(ctx, ou, "p", name,
+			UpdateAgentInput{DisplayName: name, SetIdentity: true, Identity: extID(testIssuer, "sub", name)})
+		return err
+	}
+	rows := func(name string) int {
+		found, err := bindings.FindByAgent(ctx, ou, "p", name)
+		require.NoError(t, err)
+		return len(found)
+	}
+
+	bind("pending")
+	require.NoError(t, setIdentity("pending"))
+	assert.Zero(t, rows("pending"), "the never-provisioned binding is released with the first identity")
+
+	for name, status := range map[string]models.AgentThunderStatus{
+		"in-progress": models.AgentThunderStatusInProgress, "completed": models.AgentThunderStatusCompleted,
+	} {
+		bind(name)
+		require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
+			Where("org_id = ? AND agent_id IN (?)", ou,
+				db.GetDB().Model(&models.Agent{}).Select("id").Where("org_id = ? AND name = ?", ou, name)).
+			Update("status", status).Error)
+		require.ErrorIs(t, setIdentity(name), utils.ErrAgentHasAMPCredentials, name)
+		assert.Equal(t, 1, rows(name), "a binding that is or may be provisioned is kept")
+	}
+
+	bind("provisioned")
+	require.NoError(t, db.GetDB().Model(&models.AgentThunderClient{}).
+		Where("org_id = ? AND agent_id IN (?)", ou,
+			db.GetDB().Model(&models.Agent{}).Select("id").Where("org_id = ? AND name = ?", ou, "provisioned")).
+		Updates(map[string]any{"status": models.AgentThunderStatusFailed, "thunder_agent_id": "t-1"}).Error)
+	require.ErrorIs(t, setIdentity("provisioned"), utils.ErrAgentHasAMPCredentials, "a failed binding with a Thunder identity")
+}
