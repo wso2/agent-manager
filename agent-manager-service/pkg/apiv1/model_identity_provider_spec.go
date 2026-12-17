@@ -33,6 +33,7 @@ type IdentityProviderSpec struct {
 	JwksUri *string `json:"jwksUri,omitempty"`
 	// Whether a gateway skips TLS certificate verification when it fetches `jwksUri`.
 	JwksSkipTlsVerify *bool                         `json:"jwksSkipTlsVerify,omitempty"`
+	AgentId           *IdentityProviderAgentID      `json:"agentId,omitempty"`
 	Provisioning      *IdentityProviderProvisioning `json:"provisioning,omitempty"`
 }
 
@@ -292,6 +293,38 @@ func (o *IdentityProviderSpec) SetJwksSkipTlsVerify(v bool) {
 	o.JwksSkipTlsVerify = &v
 }
 
+// GetAgentId returns the AgentId field value if set, zero value otherwise.
+func (o *IdentityProviderSpec) GetAgentId() IdentityProviderAgentID {
+	if o == nil || IsNil(o.AgentId) {
+		var ret IdentityProviderAgentID
+		return ret
+	}
+	return *o.AgentId
+}
+
+// GetAgentIdOk returns a tuple with the AgentId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *IdentityProviderSpec) GetAgentIdOk() (*IdentityProviderAgentID, bool) {
+	if o == nil || IsNil(o.AgentId) {
+		return nil, false
+	}
+	return o.AgentId, true
+}
+
+// HasAgentId returns a boolean if a field has been set.
+func (o *IdentityProviderSpec) HasAgentId() bool {
+	if o != nil && !IsNil(o.AgentId) {
+		return true
+	}
+
+	return false
+}
+
+// SetAgentId gets a reference to the given IdentityProviderAgentID and assigns it to the AgentId field.
+func (o *IdentityProviderSpec) SetAgentId(v IdentityProviderAgentID) {
+	o.AgentId = &v
+}
+
 // GetProvisioning returns the Provisioning field value if set, zero value otherwise.
 func (o *IdentityProviderSpec) GetProvisioning() IdentityProviderProvisioning {
 	if o == nil || IsNil(o.Provisioning) {
@@ -351,6 +384,9 @@ func (o IdentityProviderSpec) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.JwksSkipTlsVerify) {
 		toSerialize["jwksSkipTlsVerify"] = o.JwksSkipTlsVerify
+	}
+	if !IsNil(o.AgentId) {
+		toSerialize["agentId"] = o.AgentId
 	}
 	if !IsNil(o.Provisioning) {
 		toSerialize["provisioning"] = o.Provisioning

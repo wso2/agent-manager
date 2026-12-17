@@ -46,6 +46,19 @@ describe("the identity providers list", () => {
     expect(within(row("Partner")).getByText("Identity server managed")).toBeInTheDocument();
   });
 
+  it("marks the identity providers agents take their identity from", () => {
+    api.list.data = {
+      count: 2,
+      list: [
+        { ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid", "tid"] } },
+        provisionIdentityProvider,
+      ],
+    };
+    renderAt(<IdentityProvidersOrganization />, LIST);
+    expect(within(row("Production")).getByText("AgentID")).toBeInTheDocument();
+    expect(within(row("Partner")).queryByText("AgentID")).not.toBeInTheDocument();
+  });
+
   it("searches by name, endpoint and type", () => {
     renderAt(<IdentityProvidersOrganization />, LIST);
     const search = screen.getByPlaceholderText("Search identity providers");
@@ -106,6 +119,19 @@ describe("the identity providers list", () => {
     expect(screen.getByText("Production")).toBeInTheDocument();
   });
 
+  it("warns, before deleting, that an identity provider configured for AgentID is locked while agents use it", async () => {
+    api.list.data = {
+      count: 1,
+      list: [{ ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid"] } }],
+    };
+    renderAt(<IdentityProvidersOrganization />, LIST);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Production" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/configured for AgentID, so it cannot be deleted while agents/),
+    ).toBeInTheDocument();
+  });
+
   it("offers no delete without delete access", () => {
     renderAt(<IdentityProvidersOrganization />, LIST, { identity_provider_delete: false });
     expect(screen.queryByRole("button", { name: "Delete Partner" })).not.toBeInTheDocument();
@@ -125,6 +151,15 @@ describe("an identity provider's page", () => {
     expect(screen.getByText("Client credentials · amp-provisioner")).toBeInTheDocument();
     expect(screen.getByText("dcr")).toBeInTheDocument();
     expect(screen.getByText("https://idp.example.com/api")).toBeInTheDocument();
+  });
+
+  it("shows the claims that identify an agent when used for agent identity", () => {
+    renderAt(<IdentityProvidersOrganization />, VIEW);
+    expect(screen.queryByText("Claims That Identify an Agent")).not.toBeInTheDocument();
+    api.get.data = { ...registeringIdentityProvider, agentId: { enabled: true, claims: ["oid", "tid"] } };
+    renderAt(<IdentityProvidersOrganization />, VIEW);
+    expect(screen.getByText("Claims That Identify an Agent")).toBeInTheDocument();
+    expect(screen.getByText("oid, tid")).toBeInTheDocument();
   });
 
   it("shows the description when there is one", () => {

@@ -399,9 +399,9 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
-| `identity_provider:create` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
-| `identity_provider:delete` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
-| `identity_provider:update` | credential | 4 critical | `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:create` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:delete` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
+| `identity_provider:update` | credential | 4 critical | `agentId`, `agentIdClaims`, `authMethod`, `displayName`, `identityProviderHandle`, `issuer`, `jwksSkipTlsVerify`, `jwksUri`, `registrationEndpoint`, `secretChanged`, `tokenEndpoint`, `type` |
 | `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |

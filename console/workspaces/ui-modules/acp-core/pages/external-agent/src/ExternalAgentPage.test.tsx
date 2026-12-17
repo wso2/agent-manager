@@ -33,7 +33,15 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useListIdentityProviders: () => ({
-    data: { list: [{ displayName: "Example", issuer: "https://idp.example.com" }] },
+    data: {
+      list: [
+        {
+          displayName: "Example",
+          issuer: "https://idp.example.com",
+          agentId: { enabled: true, claims: ["oid", "tid"] },
+        },
+      ],
+    },
     isLoading: false,
     error: null,
     refetch: vi.fn(),
@@ -197,33 +205,18 @@ describe("ExternalAgentPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("registers identifying claims with the selected trusted provider", async () => {
+  it("offers no agent identity when registering: it is set up on the agent's Agent ID page", async () => {
     hoisted.gateway = true;
     renderPage();
     fireEvent.change(nameInput(), { target: { value: "Support Bot" } });
     await waitFor(() => expect(handleInput()).toHaveValue("support-bot"));
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Agent identity (optional)" }),
-    );
-    expect(registerButton()).toBeDisabled();
-    fireEvent.mouseDown(
-      screen.getByRole("combobox", { name: "Identity provider" }),
-    );
-    fireEvent.click(
-      await screen.findByRole("option", {
-        name: "Example",
-      }),
-    );
-    fireEvent.change(screen.getByRole("textbox", { name: "Value 1" }), {
-      target: { value: " agent-one " },
-    });
+    expect(
+      screen.queryByRole("switch", { name: "Agent identity (optional)" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Identity provider/)).not.toBeInTheDocument();
     await waitFor(() => expect(registerButton()).toBeEnabled());
     fireEvent.click(registerButton());
-    expect(hoisted.create.mutate.mock.calls[0][0].body.identity).toEqual({
-      source: "trusted_idp",
-      issuer: "https://idp.example.com",
-      claims: [{ claim: "sub", value: "agent-one" }],
-    });
+    expect(hoisted.create.mutate.mock.calls[0][0].body.identity).toBeUndefined();
   });
 
   it("stays on the form when registering fails", async () => {
