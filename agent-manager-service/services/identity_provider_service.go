@@ -1034,8 +1034,7 @@ func (s *identityProviderService) keepAgentIDWhileInUse(ctx context.Context, ouI
 		return err
 	}
 	if inUse {
-		return refuseIdentityProviderChange("Agents have an identity from this identity provider, so its issuer and " +
-			"agent identity claims cannot change or be removed, and it cannot be deleted. Delete those agents first.")
+		return refuseIdentityProviderChange(utils.AgentIDInUseMessage)
 	}
 	return nil
 }
@@ -1054,9 +1053,7 @@ func (s *identityProviderService) requireSoleAgentIDProvider(ctx context.Context
 	}
 	for i := range idps {
 		if _, other := idps[i].Config.AgentIDClaims(); other && idps[i].Handle != idp.Handle {
-			return refuseIdentityProviderChange(fmt.Sprintf(
-				"%s is already configured to use for AgentID. Only one identity provider can be used for AgentID.",
-				idps[i].DisplayName))
+			return refuseIdentityProviderChange(utils.AgentIDProviderTakenMessage(idps[i].DisplayName))
 		}
 	}
 	return nil

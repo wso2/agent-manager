@@ -138,6 +138,9 @@ func HandleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"This agent's access is decided by its identity provider; the control plane issues no credentials for it",
 			err.Error(), httpx.ErrCodeConflict)
+	case errors.Is(err, utils.ErrAgentIDProviderChanged):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"The identity provider for AgentID changed; check it and try again", err.Error(), httpx.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentHasAMPCredentials):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"This agent has a control-plane identity; create a new agent with a trusted identity provider instead", err.Error(), httpx.ErrCodeConflict)

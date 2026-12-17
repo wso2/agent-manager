@@ -287,6 +287,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 			return err
 		}
 		in.Identity = identity
+		in.IdentityGuard = repositories.AgentIDProviderGuard
 	}
 	if _, err := s.platform.CreateAgent(ctx, ouID, projectName, in); err != nil {
 		return err
@@ -372,6 +373,7 @@ func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID str
 			return nil, err
 		}
 		in.Identity = validated
+		in.IdentityGuard = repositories.AgentIDProviderGuard
 	}
 	identityChanged, err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, in)
 	if err != nil {

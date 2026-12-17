@@ -173,10 +173,17 @@ func (r *identityProviderRepository) Create(ctx context.Context, idp *models.Ide
 			return err
 		}
 		idp.CredentialRef = secretID
+		if err := guardSoleAgentIDProvider(tx, idp); err != nil {
+			return err
+		}
 		return tx.Create(idp).Error
 	})
 	if dberr.IsDuplicateKey(err) {
 		return utils.ErrIdentityProviderHandleTaken
+	}
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
 	}
 	if err != nil {
 		return fmt.Errorf("failed to create identity provider %q: %w", idp.Handle, err)
@@ -218,6 +225,13 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 				return utils.ErrIdentityProviderRegistrationInUse
 			}
 		}
+		// Under the row lock, against what is stored now: the service checked an earlier read.
+		if err := guardAgentIDSettings(tx, idp.OUID, locked.Config, &idp.Config); err != nil {
+			return err
+		}
+		if err := guardSoleAgentIDProvider(tx, idp); err != nil {
+			return err
+		}
 		idp.CredentialRef = locked.CredentialRef
 		if idp.Credential != "" {
 			secretID, err := r.secrets.putCredential(tx, credentialSlot{org: idp.OUID, kind: identityProviderSecretOwner, handle: idp.ID.String()}, idp.ID, locked.CredentialRef, idp.Credential)
@@ -236,6 +250,10 @@ func (r *identityProviderRepository) Update(ctx context.Context, original *model
 			Select("display_name", "description", "config", "credential_ref", "updated_by", "updated_at").
 			UpdateColumns(idp).Error
 	})
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
+	}
 	if err != nil {
 		return fmt.Errorf("failed to update identity provider %q: %w", original.Handle, err)
 	}
@@ -253,6 +271,9 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 		if err != nil {
 			return err
 		}
+		if err := guardAgentIDSettings(tx, ouID, idp.Config, nil); err != nil {
+			return err
+		}
 		deleted := tx.Where("org_id = ? AND id = ?", ouID, id).Delete(&models.IdentityProvider{})
 		if err := deleted.Error; err != nil {
 			if dberr.IsForeignKeyViolation(err) {
@@ -267,6 +288,10 @@ func (r *identityProviderRepository) Delete(ctx context.Context, ouID string, id
 		// After the row: the identity provider's foreign key refers to the secret.
 		return ReleaseSecret(tx, idp.CredentialRef)
 	})
+	var refusal *utils.RefusalError
+	if errors.As(err, &refusal) {
+		return refusal
+	}
 	if err != nil {
 		return fmt.Errorf("failed to delete identity provider %s: %w", id, err)
 	}
