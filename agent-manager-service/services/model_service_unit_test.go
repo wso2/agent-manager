@@ -96,6 +96,9 @@ func TestCreateModelChecksTheModel(t *testing.T) {
 		{"handle over 63 characters", func(in *repositories.ModelInput) { in.Handle = strings.Repeat("a", 64) }, "metadata.name"},
 		{"display name with a slash", func(in *repositories.ModelInput) { in.DisplayName = "a/b" }, "spec.displayName"},
 		{"version", func(in *repositories.ModelInput) { in.Version = "1.0" }, "spec.version"},
+		{"version over 30 characters", func(in *repositories.ModelInput) {
+			in.Version = "v" + strings.Repeat("1", 28) + ".0"
+		}, "at most 30 characters"},
 		{"no model name", func(in *repositories.ModelInput) { in.ModelName = "" }, "spec.modelName"},
 		{"model name too long", func(in *repositories.ModelInput) { in.ModelName = long }, "spec.modelName"},
 		{"description too long", func(in *repositories.ModelInput) { in.Description = strings.Repeat("d", 1001) }, "spec.description"},
@@ -260,6 +263,9 @@ func TestCreateModelEndpointChecksTheEndpoint(t *testing.T) {
 		}, "spec.description"},
 		{"handle with an underscore", func(in *repositories.ModelEndpointInput) { in.Handle = "a_b" }, "metadata.name"},
 		{"version", func(in *repositories.ModelEndpointInput) { in.Version = "v1" }, "spec.version"},
+		{"version over 30 characters", func(in *repositories.ModelEndpointInput) {
+			in.Version = "v" + strings.Repeat("1", 28) + ".0"
+		}, "at most 30 characters"},
 		{"root context", func(in *repositories.ModelEndpointInput) { in.Context = "/" }, "spec.context"},
 		{"context without a leading slash", func(in *repositories.ModelEndpointInput) { in.Context = "partners" }, "spec.context"},
 		{"context over 200 characters", func(in *repositories.ModelEndpointInput) {

@@ -20460,6 +20460,7 @@ components:
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
           example: v1.0
         modelName:
           type: string
@@ -20615,6 +20616,7 @@ components:
         version:
           type: string
           pattern: "^v\\d+\\.\\d+$"
+          maxLength: 30
           example: v1.0
         context:
           type: string

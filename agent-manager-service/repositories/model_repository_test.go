@@ -119,6 +119,11 @@ func TestModelRepositoryRefusals(t *testing.T) {
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, `spec.targets[0].provider: no LLM provider "missing"`)
 
+	_, err = repo.Create(ctx, ou, modelInput("x", "x", nil, "openai-prod "))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "only the exact handle names a provider")
+	_, err = repo.Create(ctx, ou, modelInput("y", "y", []string{"partners "}, "openai-prod"))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput, "only the exact handle names an endpoint")
+
 	_, err = repo.Create(ctx, ou, modelInput("y", "y", []string{"nowhere"}, "openai-prod"))
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.ErrorContains(t, err, `spec.endpoints: no model endpoint "nowhere"`)

@@ -16,16 +16,10 @@
 
 package api
 
-// [model-split] The Model API arrives in parts: this part (the spec, generated types and CLI) merges
-// before the parts that register the Model routes and declare their permissions. Until they do, the invariant tests
-// skip exactly these Model entries and keep checking everything else. Delete this file, and the two
-// [model-split] skips, when the Model routes and permissions are registered.
-
-// pendingModelEventRoutes are the spec's Model event routes the core registers in a later part.
-var pendingModelEventRoutes = map[string]bool{
-	"POST /models": true, "PUT /models/{}": true, "DELETE /models/{}": true,
-	"POST /model-endpoints": true, "PUT /model-endpoints/{}": true, "DELETE /model-endpoints/{}": true,
-}
+// [model-split] The Model API arrives in parts: the AI Gateway part mounts the
+// Model gateway operations after the API and core parts. Until they do, the invariant tests
+// skip exactly these Model entries and keep checking everything else. Delete this file, and the
+// [model-split] skip, when the Model routes and permissions are registered.
 
 // pendingModelGatewayOperations are the spec's AI Gateway Model operations the module mounts in a later part.
 var pendingModelGatewayOperations = map[string]bool{

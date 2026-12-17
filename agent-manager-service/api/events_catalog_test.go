@@ -36,9 +36,6 @@ func TestEventCatalogRoutesAreRegistered(t *testing.T) {
 		registered[unnamed.ReplaceAllString(meta.Pattern, "{}")] = true
 	}
 	for _, pattern := range events.RoutePatterns() {
-		if pendingModelEventRoutes[pattern] { // [model-split]
-			continue
-		}
 		if !registered[pattern] {
 			t.Errorf("the spec declares an event on %q, which is not a registered route", pattern)
 		}

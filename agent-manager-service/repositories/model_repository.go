@@ -360,9 +360,9 @@ func resolve(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelInput, l
 		id, ok := providers[t.Provider]
 		if !ok {
 			var p models.LLMProvider
-			err := tx.Select("id").Where("org_id = ? AND handle = ?", orgID, t.Provider).First(&p).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, unknownProvider(i, t.Provider)
+			err := tx.Select("id", "handle").Where("org_id = ? AND handle = ?", orgID, t.Provider).First(&p).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && p.Handle != t.Provider) {
+				return nil, unknownProvider(i, t.Provider) // SQL Server pads strings it compares: only an exact handle is one
 			}
 			if err != nil {
 				return nil, err
@@ -378,8 +378,8 @@ func resolve(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelInput, l
 			continue
 		}
 		var e models.ModelEndpoint
-		err := tx.Select("id").Where("org_id = ? AND handle = ?", orgID, handle).First(&e).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		err := tx.Select("id", "handle").Where("org_id = ? AND handle = ?", orgID, handle).First(&e).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && e.Handle != handle) {
 			return nil, unknownEndpoint(handle)
 		}
 		if err != nil {
@@ -422,12 +422,10 @@ func byID(ids map[string]uuid.UUID) []string {
 }
 
 // LockModelParents locks the providers and endpoints in names, in the order a write of the Model locks them, for a
-// writer that must lock them before the Model's row. One that is unknown is left for the write to report.
+// writer that must lock them before the Model's row. One that is unknown is the 400 the write would answer, returned
+// before the Model is locked.
 func LockModelParents(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, in ModelInput) error {
 	_, err := resolve(ctx, tx, orgID, in, true)
-	if httpx.IsValidationError(err) != nil {
-		return nil
-	}
 	return err
 }
 
@@ -705,7 +703,12 @@ func (r *modelRepo) Delete(ctx context.Context, ouID, handle string) error {
 	if err != nil {
 		return err
 	}
-	stored, err := r.one(ctx, r.db, orgID, handle)
+	// Validate gets the Model read from one snapshot, as a GET reads it.
+	var stored *models.ModelResponse
+	err = dbx.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		stored, err = r.one(ctx, tx, orgID, handle)
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -808,11 +811,16 @@ func (r *modelEndpointRepo) List(ctx context.Context, ouID string) ([]*models.Mo
 	if err != nil {
 		return nil, err
 	}
+	// The rows and their counts are read from one snapshot, so each count is its endpoint's.
 	var rows []models.ModelEndpoint
-	if err := r.db.WithContext(ctx).Where("org_id = ?", orgID).Order("created_at, id").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	counts, err := modelCounts(ctx, r.db, orgID)
+	var counts map[string][]string
+	err = dbx.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if err := tx.Where("org_id = ?", orgID).Order("created_at, id").Find(&rows).Error; err != nil {
+			return err
+		}
+		counts, err = modelCounts(ctx, tx, orgID)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -849,18 +857,29 @@ func (r *modelEndpointRepo) Get(ctx context.Context, ouID, handle string) (*mode
 	if err != nil {
 		return nil, err
 	}
-	counts, err := modelCounts(ctx, r.db, orgID)
+	// The row, or the built-in stand-in when there is none, and its count are read from one snapshot.
+	var counts map[string][]string
+	var e *models.ModelEndpoint
+	err = dbx.ReadSnapshot(r.db.WithContext(ctx), func(tx *gorm.DB) error {
+		if counts, err = modelCounts(ctx, tx, orgID); err != nil {
+			return err
+		}
+		e, err = r.row(ctx, tx, orgID, handle)
+		if errors.Is(err, utils.ErrModelEndpointNotFound) {
+			return nil // decided below, from this snapshot's answer
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	e, err := r.row(ctx, r.db, orgID, handle)
-	if errors.Is(err, utils.ErrModelEndpointNotFound) && handle == models.BuiltInModelEndpointHandle {
+	if e == nil && handle == models.BuiltInModelEndpointHandle {
 		builtIn := models.BuiltInModelEndpoint(orgID.String())
 		builtIn.ModelCount = len(counts[handle])
 		return &builtIn, nil
 	}
-	if err != nil {
-		return nil, err
+	if e == nil {
+		return nil, utils.ErrModelEndpointNotFound
 	}
 	out := modelEndpointResponse(e)
 	out.ModelCount = len(counts[handle])

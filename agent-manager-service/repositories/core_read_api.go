@@ -686,7 +686,13 @@ func (c *coreReadAPI) models(ctx context.Context, orgID, where string, args ...a
 	if !ok || foreign(ctx, orgID) {
 		return nil, nil
 	}
-	rows, err := (&modelRepo{db: c.db}).rows(ctx, c.db, org, ModelFilter{}, where, args...)
+	// One snapshot, as a GET reads Models: each Model with its own targets and endpoints.
+	var rows []*models.ModelResponse
+	err := dbx.ReadSnapshot(c.db.WithContext(ctx), func(tx *gorm.DB) error {
+		var err error
+		rows, err = (&modelRepo{db: c.db}).rows(ctx, tx, org, ModelFilter{}, where, args...)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}

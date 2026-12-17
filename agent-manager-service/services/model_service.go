@@ -88,6 +88,7 @@ var (
 
 const (
 	maxModelDescription     = 512
+	maxModelVersion         = 30
 	maxModelEndpoints       = 64
 	maxModelName            = 256
 	maxModelEndpointContext = 200
@@ -113,8 +114,8 @@ func checkModel(in *repositories.ModelInput) error {
 		return invalidModel("metadata.name must be lowercase letters, digits and hyphens, at most 63 characters")
 	case !modelNamePattern.MatchString(in.DisplayName):
 		return invalidModel("spec.displayName must be 1-100 letters, digits, spaces, hyphens, underscores or dots")
-	case !modelVersionPattern.MatchString(in.Version):
-		return invalidModel("spec.version must look like v1.0")
+	case !modelVersionPattern.MatchString(in.Version) || len(in.Version) > maxModelVersion:
+		return invalidModel("spec.version must look like v1.0, at most %d characters", maxModelVersion)
 	case in.ModelName == "" || len(in.ModelName) > maxModelName:
 		return invalidModel("spec.modelName must be 1-%d characters", maxModelName)
 	case utf8.RuneCountInString(in.Description) > maxModelDescription:
@@ -233,8 +234,8 @@ func checkModelEndpointSpec(in *repositories.ModelEndpointInput) error {
 		return invalidEndpoint("metadata.name must be lowercase letters, digits and hyphens, at most 63 characters")
 	case !modelNamePattern.MatchString(in.DisplayName):
 		return invalidEndpoint("spec.displayName must be 1-100 letters, digits, spaces, hyphens, underscores or dots")
-	case !modelVersionPattern.MatchString(in.Version):
-		return invalidEndpoint("spec.version must look like v1.0")
+	case !modelVersionPattern.MatchString(in.Version) || len(in.Version) > maxModelVersion:
+		return invalidEndpoint("spec.version must look like v1.0, at most %d characters", maxModelVersion)
 	case utf8.RuneCountInString(in.Description) > maxModelDescription:
 		return invalidEndpoint("spec.description is at most %d characters", maxModelDescription)
 	case len(in.Context) > maxModelEndpointContext || !modelContextPattern.MatchString(in.Context) || in.Context == "/":
