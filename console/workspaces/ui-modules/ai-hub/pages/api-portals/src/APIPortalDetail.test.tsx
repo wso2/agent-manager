@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { APIPortal, APIPortalConnectionCheck } from "@agent-management-platform/types";
+import type { APIPortal } from "@agent-management-platform/types";
 import { APIPortalDetail } from "./APIPortalDetail";
 
 const state = vi.hoisted(() => ({
@@ -32,11 +32,6 @@ const state = vi.hoisted(() => ({
   removePending: false,
   remove: vi.fn(),
   addConfirmation: vi.fn(),
-  check: undefined as APIPortalConnectionCheck | undefined,
-  checkLoading: false,
-  checkFetching: false,
-  refetch: vi.fn(),
-  checkError: null as unknown,
   eventsProps: [] as unknown[],
 }));
 
@@ -45,14 +40,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
     e?.body?.code === "API_PORTAL_EXISTS" ? "An AI Hub with this handle already exists." : undefined,
   useGetAPIPortal: () => ({ data: state.portal, isLoading: state.isLoading, error: state.error }),
   useDeleteAPIPortal: () => ({ mutate: state.remove, isPending: state.removePending }),
-  useAPIPortalConnection: () => ({
-    data: state.check,
-    isLoading: state.checkLoading,
-    isFetching: state.checkFetching,
-    isError: !!state.checkError,
-    error: state.checkError,
-    refetch: state.refetch,
-  }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   // canWrite grants every portal action; denied takes single ones away (a custom role).
@@ -112,9 +99,9 @@ function Where() {
 
 const renderDetail = () =>
   render(
-    <MemoryRouter initialEntries={["/org/acme/api-portals/partners"]}>
+    <MemoryRouter initialEntries={["/org/acme/ai-hubs/partners"]}>
       <Routes>
-        <Route path="/org/:orgId/api-portals/:portalHandle" element={<APIPortalDetail />} />
+        <Route path="/org/:orgId/ai-hubs/:portalHandle" element={<APIPortalDetail />} />
         <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
@@ -129,23 +116,18 @@ beforeEach(() => {
     canWrite: true,
     denied: [],
     removePending: false,
-    check: { ok: true, message: "ok" },
-    checkLoading: false,
-    checkFetching: false,
-    checkError: null,
     eventsProps: [],
   });
 });
 
 describe("APIPortalDetail", () => {
-  it("shows the portal's details, its connection, and the portal events card", () => {
+  it("shows the portal's details and the portal events card", () => {
     renderDetail();
     expect(screen.getByRole("heading", { name: "Partners" })).toBeInTheDocument();
     expect(screen.getByText("Added at 2026-12-01")).toBeInTheDocument();
     expect(screen.getByText("https://p.example.com")).toBeInTheDocument();
     expect(screen.getByText("https://p.example.com/api-portal/default")).toBeInTheDocument();
     expect(screen.queryByText("Portal organization")).not.toBeInTheDocument();
-    expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.getByText("Portal events steps")).toBeInTheDocument();
     expect(state.eventsProps[0]).toMatchObject({
       orgId: "acme",
@@ -153,37 +135,6 @@ describe("APIPortalDetail", () => {
       portalHandle: "partners",
       portalName: "Partners",
     });
-  });
-
-  it("says what is wrong when the portal refuses the connection", () => {
-    state.check = { ok: false, failure: "unauthorized", message: "The portal refused the key." };
-    renderDetail();
-    expect(screen.getByText("Not connected")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("The portal refused the key.");
-  });
-
-  it("tells a failed check apart from a refusal, with its reason", () => {
-    state.check = undefined;
-    state.checkError = new Error("Failed to read the key");
-    renderDetail();
-    expect(screen.getByText("Couldn't check")).toBeInTheDocument();
-    expect(screen.queryByText("Not connected")).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check the connection: Failed to read the key");
-  });
-
-  it("checks the connection again on refresh, and not while a check runs", () => {
-    renderDetail();
-    fireEvent.click(screen.getByRole("button", { name: "Check the connection again" }));
-    expect(state.refetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a checking badge while the first check runs", () => {
-    state.check = undefined;
-    state.checkLoading = true;
-    state.checkFetching = true;
-    renderDetail();
-    expect(screen.getByText("Checking…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Check the connection again" })).toBeDisabled();
   });
 
   it("deletes the portal after confirming, then goes back to the list", () => {
@@ -195,7 +146,7 @@ describe("APIPortalDetail", () => {
     expect(confirm.confirmationText).toBe("Partners");
     act(() => confirm.onConfirm());
     expect(state.remove.mock.calls[0][0]).toEqual({ orgName: "acme", portalHandle: "partners" });
-    expect(screen.getByText("At /org/acme/api-portals")).toBeInTheDocument();
+    expect(screen.getByText("At /org/acme/ai-hubs")).toBeInTheDocument();
   });
 
   it("shows a delete in progress", () => {

@@ -26,7 +26,6 @@ type MCPProxyPublicationResponse struct {
 	DisplayName  string `json:"displayName"`
 	Version      string `json:"version"`
 	Description  string `json:"description"`
-	EndpointUrl  string `json:"endpointUrl"`
 	// The production URL the listing shows, as saved; empty for none.
 	ProductionUrl string `json:"productionUrl"`
 	// The sandbox URL the listing shows; empty for none.
@@ -57,7 +56,7 @@ type MCPProxyPublicationResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMCPProxyPublicationResponse(portalHandle string, portalName string, proxyId string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, status string, definition MCPDefinitionSummary, subscriptionPlans []ListingPlan, viewUrl string, updatedBy string, updatedAt time.Time) *MCPProxyPublicationResponse {
+func NewMCPProxyPublicationResponse(portalHandle string, portalName string, proxyId string, displayName string, version string, description string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, status string, definition MCPDefinitionSummary, subscriptionPlans []ListingPlan, viewUrl string, updatedBy string, updatedAt time.Time) *MCPProxyPublicationResponse {
 	this := MCPProxyPublicationResponse{}
 	this.PortalHandle = portalHandle
 	this.PortalName = portalName
@@ -65,7 +64,6 @@ func NewMCPProxyPublicationResponse(portalHandle string, portalName string, prox
 	this.DisplayName = displayName
 	this.Version = version
 	this.Description = description
-	this.EndpointUrl = endpointUrl
 	this.ProductionUrl = productionUrl
 	this.SandboxUrl = sandboxUrl
 	this.AgentVisibility = agentVisibility
@@ -231,30 +229,6 @@ func (o *MCPProxyPublicationResponse) GetDescriptionOk() (*string, bool) {
 // SetDescription sets field value
 func (o *MCPProxyPublicationResponse) SetDescription(v string) {
 	o.Description = v
-}
-
-// GetEndpointUrl returns the EndpointUrl field value
-func (o *MCPProxyPublicationResponse) GetEndpointUrl() string {
-	if o == nil {
-		var ret string
-		return ret
-	}
-
-	return o.EndpointUrl
-}
-
-// GetEndpointUrlOk returns a tuple with the EndpointUrl field value
-// and a boolean to check if the value has been set.
-func (o *MCPProxyPublicationResponse) GetEndpointUrlOk() (*string, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.EndpointUrl, true
-}
-
-// SetEndpointUrl sets field value
-func (o *MCPProxyPublicationResponse) SetEndpointUrl(v string) {
-	o.EndpointUrl = v
 }
 
 // GetProductionUrl returns the ProductionUrl field value
@@ -625,7 +599,6 @@ func (o MCPProxyPublicationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["displayName"] = o.DisplayName
 	toSerialize["version"] = o.Version
 	toSerialize["description"] = o.Description
-	toSerialize["endpointUrl"] = o.EndpointUrl
 	toSerialize["productionUrl"] = o.ProductionUrl
 	toSerialize["sandboxUrl"] = o.SandboxUrl
 	toSerialize["agentVisibility"] = o.AgentVisibility

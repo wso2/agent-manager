@@ -39,6 +39,8 @@ import (
 
 // ListingPlan is a subscription plan as a listing offers it.
 type ListingPlan struct {
+	// ID is the plan's id in the core.
+	ID     string
 	Handle string
 	Name   string
 	// Usable: active and not deprecated, so it can be published.
@@ -73,7 +75,7 @@ func (c corePlans) listingPlans(ctx context.Context, orgID string, handles []str
 			return nil, fmt.Errorf("failed to read subscription plan %s: %w", h, err)
 		}
 		out[h] = ListingPlan{
-			Handle: p.Handle, Name: p.DisplayName,
+			ID: p.ID, Handle: p.Handle, Name: p.DisplayName,
 			Usable:     planUsable(p),
 			Deprecated: p.DeprecatedAt != nil,
 			Expired:    planExpired(p, time.Now()),
@@ -151,8 +153,8 @@ func cleanPlanHandles(handles []string) ([]string, error) {
 // offers and, once it is published, those the draft selects; a first draft keeps none). Publishing then
 // decides (publishPlans).
 func (s *publishingService) draftPlans(
-	ctx context.Context, orgID string, offered, current, kept, requested []string, keep bool,
-) ([]string, error) {
+	ctx context.Context, orgID string, offered []string, current []PublicationPlan, kept, requested []string, keep bool,
+) ([]PublicationPlan, error) {
 	if keep {
 		return current, nil
 	}
@@ -188,7 +190,12 @@ func (s *publishingService) draftPlans(
 	if err := planProblems(notOffered, unusable, deprecated); err != nil {
 		return nil, err
 	}
-	return handles, nil
+	out := make([]PublicationPlan, 0, len(handles))
+	for _, h := range handles {
+		p := plans[h]
+		out = append(out, PublicationPlan{SubscriptionPlanID: p.ID, PlanHandle: h, DisplayName: p.Name})
+	}
+	return out, nil
 }
 
 // planProblems names the plans a listing can't offer. Deprecated ones alone are their own conflict
