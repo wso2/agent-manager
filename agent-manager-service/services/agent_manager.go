@@ -62,6 +62,7 @@ type agentManagerService struct {
 	tokenManagerService      AgentTokenManagerService
 	agentThunderProvisioning AgentThunderProvisioningService
 	identityClient           thundersvc.IdentityClient
+	idps                     repositories.IdentityProviderRepository
 	logger                   *slog.Logger
 }
 
@@ -74,6 +75,7 @@ func NewAgentManagerService(
 	tokenManagerService AgentTokenManagerService,
 	agentThunderProvisioning AgentThunderProvisioningService,
 	identityClient thundersvc.IdentityClient,
+	idps repositories.IdentityProviderRepository,
 	logger *slog.Logger,
 ) AgentManagerService {
 	return &agentManagerService{
@@ -82,6 +84,7 @@ func NewAgentManagerService(
 		tokenManagerService:      tokenManagerService,
 		agentThunderProvisioning: agentThunderProvisioning,
 		identityClient:           identityClient,
+		idps:                     idps,
 		logger:                   logger,
 	}
 }
@@ -276,6 +279,9 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	}
 	if requested := req.Identity.Get(); requested != nil {
 		identity, err := validateAgentIdentity(requested)
+		if err == nil {
+			err = s.requireAgentIDProvider(ctx, ouID, identity)
+		}
 		if err != nil {
 			s.logger.Debug("CreateAgent: invalid agent identity", "agentName", req.Name, "field", identityFieldOf(err))
 			return err
@@ -358,6 +364,9 @@ func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID str
 	in := repositories.UpdateAgentInput{DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels, SetIdentity: identity.Set}
 	if identity.Set && identity.Identity != nil {
 		validated, err := validateAgentIdentity(identity.Identity)
+		if err == nil {
+			err = s.requireAgentIDProvider(ctx, ouID, validated)
+		}
 		if err != nil {
 			s.logger.Debug("UpdateAgent: invalid agent identity", "agentName", agentName, "field", identityFieldOf(err))
 			return nil, err

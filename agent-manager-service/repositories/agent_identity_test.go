@@ -450,3 +450,53 @@ func TestAgentExternalIdentityClaimValuesStayOutOfSQLLogs(t *testing.T) {
 	assert.NotContains(t, logs.String(), replaced)
 	assert.NotContains(t, logs.String(), testIssuer)
 }
+
+// An identity provider's agent identity settings are locked while an agent has an identity from its issuer.
+func TestIdentityProviderIssuerInUse(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	idps := NewIdentityProviderRepository(db.GetDB(), nil)
+	ou, otherOU := newOrg(t), newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "p"})
+	require.NoError(t, err)
+
+	inUse, err := idps.IssuerInUse(ctx, ou, testIssuer)
+	require.NoError(t, err)
+	assert.False(t, inUse, "no agent has an identity yet")
+
+	require.NoError(t, createWithIdentity(ctx, repo, ou, "p", "a1", extID(testIssuer, "oid", "1", "tid", "t")))
+	inUse, err = idps.IssuerInUse(ctx, ou, testIssuer)
+	require.NoError(t, err)
+	assert.True(t, inUse)
+
+	inUse, err = idps.IssuerInUse(ctx, ou, "https://idp.example.com")
+	require.NoError(t, err)
+	assert.False(t, inUse, "the issuer is compared exactly, trailing slash included")
+	inUse, err = idps.IssuerInUse(ctx, otherOU, testIssuer)
+	require.NoError(t, err)
+	assert.False(t, inUse, "another organization's agents do not count")
+}
+
+// With an identity provider's fixed claims (oid and tid), agents share the tenant and differ by object:
+// the same values on both claims are refused, the same tenant with another object is not.
+func TestAgentExternalIdentityNeedsDistinctValuesForTheSameClaims(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "p"})
+	require.NoError(t, err)
+	require.NoError(t, createWithIdentity(ctx, repo, ou, "p", "first", extID(testIssuer, "oid", "obj-1", "tid", "tenant")))
+
+	err = createWithIdentity(ctx, repo, ou, "p", "same", extID(testIssuer, "oid", "obj-1", "tid", "tenant"))
+	require.ErrorIs(t, err, utils.ErrAgentIdentityConflict)
+	require.NoError(t, createWithIdentity(ctx, repo, ou, "p", "same-tenant", extID(testIssuer, "oid", "obj-2", "tid", "tenant")))
+
+	// Giving an existing agent the values another has is refused too, and changes nothing.
+	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "same-tenant", UpdateAgentInput{
+		SetIdentity: true, Identity: extID(testIssuer, "oid", "obj-1", "tid", "tenant"),
+	})
+	require.ErrorIs(t, err, utils.ErrAgentIdentityConflict)
+	got, err := repo.GetAgent(ctx, ou, "p", "same-tenant")
+	require.NoError(t, err)
+	assert.Equal(t, "obj-2", got.Identity.Claims[0].Value)
+}
