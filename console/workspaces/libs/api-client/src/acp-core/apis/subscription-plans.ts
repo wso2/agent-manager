@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
+import { httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import {
   SUBSCRIPTION_PLAN_API_VERSION,
   SUBSCRIPTION_PLAN_KIND,
@@ -135,15 +135,16 @@ export async function updateSubscriptionPlan(
 }
 
 /**
- * Deprecates a plan (DELETE is a soft delete): it stays, read only, for the subscriptions on
- * it. Returns the deprecated plan.
+ * Deprecates a plan (POST /subscription-plans/deprecate, with the plan's id, its handle, in the
+ * body): it stays, read only, for the subscriptions on it. Returns the deprecated plan. The console
+ * never deletes a plan: DELETE is for the REST API, and only for a plan nothing uses.
  */
 export async function deprecateSubscriptionPlan(
   params: SubscriptionPlanPathParams,
   getToken?: () => Promise<string>,
 ): Promise<SubscriptionPlan> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpDELETE(`${PLANS_BASE}/${encodeURIComponent(params.planId)}`, { token });
+  const res = await httpPOST(`${PLANS_BASE}/deprecate`, { id: params.planId }, { token });
   if (!res.ok) await throwHttpError(res);
   return planFromDocument(await res.json());
 }

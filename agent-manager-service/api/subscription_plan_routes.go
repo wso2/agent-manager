@@ -22,12 +22,13 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// registerSubscriptionPlanRoutes registers the subscription plan routes. A plan is never removed: DELETE
-// deprecates it, under subscription_plan:delete.
+// registerSubscriptionPlanRoutes registers the subscription plan routes. DELETE deletes a plan nothing uses, and
+// POST /subscription-plans/deprecate (the plan's id in the body) deprecates one; both under subscription_plan:delete.
 func registerSubscriptionPlanRoutes(rr *middleware.RouteRegistrar, ctrl controllers.SubscriptionPlanController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /subscription-plans", rbac.SubscriptionPlanRead, ctrl.ListSubscriptionPlans)
 	rr.HandleFuncWithValidationAndAuthz("POST /subscription-plans", rbac.SubscriptionPlanCreate, ctrl.CreateSubscriptionPlan)
 	rr.HandleFuncWithValidationAndAuthz("GET /subscription-plans/{subscriptionPlanId}", rbac.SubscriptionPlanRead, ctrl.GetSubscriptionPlan)
 	rr.HandleFuncWithValidationAndAuthz("PUT /subscription-plans/{subscriptionPlanId}", rbac.SubscriptionPlanUpdate, ctrl.UpdateSubscriptionPlan)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /subscription-plans/{subscriptionPlanId}", rbac.SubscriptionPlanDelete, ctrl.DeprecateSubscriptionPlan)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /subscription-plans/{subscriptionPlanId}", rbac.SubscriptionPlanDelete, ctrl.DeleteSubscriptionPlan)
+	rr.HandleFuncWithValidationAndAuthz("POST /subscription-plans/deprecate", rbac.SubscriptionPlanDelete, ctrl.DeprecateSubscriptionPlan)
 }

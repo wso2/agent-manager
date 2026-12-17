@@ -806,3 +806,52 @@ func TestPublicationRepositoryPlansKeepTheirOrigin(t *testing.T) {
 	assert.Equal(t, "alice", valueOrEmpty(got.Plans[0].CreatedBy))
 	assert.Equal(t, "bob", valueOrEmpty(got.Plans[1].CreatedBy))
 }
+
+// A draft locks each subscription plan it starts to offer, in id order, and the listings that offer a plan, draft
+// or published, are counted for the core, so a plan a listing offers isn't deleted.
+func TestPublicationRepositoryLocksAddedPlansAndCountsListings(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portal := newTestPortal(t, NewPortalRepository(db.GetDB()), orgID, "lock-portal")
+	var locked []string
+	refuse := ""
+	repo := NewPublicationRepository(db.GetDB(), withPlanLock(func(_ context.Context, _ *gorm.DB, _ string, planID string) error {
+		if planID == refuse {
+			return errors.New("plan gone")
+		}
+		locked = append(locked, planID)
+		return nil
+	}))
+	count := countListingsOnPlan(db.GetDB())
+	listings := func(p PublicationPlan) int {
+		t.Helper()
+		n, err := count(ctx, nil, orgID, p.SubscriptionPlanID)
+		require.NoError(t, err)
+		return n
+	}
+	gold := PublicationPlan{SubscriptionPlanID: "00000000-0000-0000-0000-00000000000b", PlanHandle: "gold", DisplayName: "Gold"}
+	silver := PublicationPlan{SubscriptionPlanID: "00000000-0000-0000-0000-00000000000a", PlanHandle: "silver", DisplayName: "Silver"}
+	bronze := PublicationPlan{SubscriptionPlanID: newID().String(), PlanHandle: "bronze", DisplayName: "Bronze"}
+
+	draft := newTestDraft(t, repo, orgID, portal.ID, newID(), "v1")
+	draft.Plans = []PublicationPlan{gold, silver}
+	require.NoError(t, repo.UpdateDraft(ctx, draft, draft.UpdatedAt))
+	assert.Equal(t, []string{silver.SubscriptionPlanID, gold.SubscriptionPlanID}, locked, "the added plans, in id order")
+	assert.Equal(t, 1, listings(gold), "a draft offering the plan counts")
+
+	locked = nil
+	draft.Plans = []PublicationPlan{gold}
+	require.NoError(t, repo.UpdateDraft(ctx, draft, draft.UpdatedAt))
+	assert.Empty(t, locked, "a plan the draft offers already isn't locked again")
+	assert.Equal(t, 0, listings(silver), "a plan the draft no longer offers isn't counted")
+
+	_, _, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, 1, listings(gold), "a published listing offering the plan counts")
+
+	refuse = bronze.SubscriptionPlanID
+	next := newTestDraft(t, repo, orgID, portal.ID, newID(), "v1")
+	next.Plans = []PublicationPlan{bronze}
+	require.Error(t, repo.UpdateDraft(ctx, next, next.UpdatedAt), "a plan that can't be locked (deleted) isn't added")
+	assert.Equal(t, 0, listings(bronze))
+}

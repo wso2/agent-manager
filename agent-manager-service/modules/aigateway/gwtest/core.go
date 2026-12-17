@@ -314,8 +314,20 @@ func (c *Core) ApplySubscriptionPlanSourceChange(context.Context, modkit.Subscri
 	panic("gwtest.Core: ApplySubscriptionPlanSourceChange")
 }
 
-func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
 	panic("gwtest.Core: DeprecateSubscriptionPlanFromSource")
+}
+
+func (c *Core) DeleteSubscriptionPlanFromSource(context.Context, string, string, string, time.Time) error {
+	panic("gwtest.Core: DeleteSubscriptionPlanFromSource")
+}
+
+func (c *Core) LockSubscriptionPlan(context.Context, *gorm.DB, string, string) (modkit.SubscriptionPlan, error) {
+	panic("gwtest.Core: LockSubscriptionPlan")
+}
+
+func (c *Core) LockSubscriptionPlanByID(context.Context, *gorm.DB, string, string) (modkit.SubscriptionPlan, error) {
+	panic("gwtest.Core: LockSubscriptionPlanByID")
 }
 
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {

@@ -82,6 +82,7 @@ func (module) Manifest() modkit.Manifest {
 			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
 			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+			modkit.EventSubscriptionPlanDeleted,
 			subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
@@ -183,6 +184,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangeHandler(planeKeys, gwrepo.NewGatewayRepo(rt.DB()), tracingChanged))
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
+	// The same count in the caller's transaction, for a plan being deleted under its lock.
+	modkit.Provide(rt, subplanv1.OffersInTx, gwsvc.NewPlanOffers(rt.DB()).ProxiesOfferingInTx)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
 	// plan, while the AI Hub (which keeps the subscriptions) is on; gateways also pull when they reconnect. A plan made or changed here is
 	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its
@@ -192,6 +195,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribePlanDeletions(rt, broadcaster)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
 	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),

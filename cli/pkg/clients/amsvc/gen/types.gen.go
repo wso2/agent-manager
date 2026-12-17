@@ -4470,6 +4470,12 @@ type DeploymentSummary struct {
 // DeploymentSummaryStatus The status a user is shown for the provider on the gateway. In the catalog, which lists live deployments only, DEPLOYING means the provider is live and a redeploy is queued.
 type DeploymentSummaryStatus string
 
+// DeprecateSubscriptionPlanRequest The plan to deprecate.
+type DeprecateSubscriptionPlanRequest struct {
+	// Id The plan's id (handle), as in GET and DELETE /subscription-plans/{subscriptionPlanId}.
+	Id string `json:"id"`
+}
+
 // DockerBuild defines model for DockerBuild.
 type DockerBuild struct {
 	Docker DockerConfig `json:"docker"`
@@ -9342,6 +9348,9 @@ type UpdateProjectEventSubscriptionJSONRequestBody = EventSubscriptionRequest
 
 // CreateSubscriptionPlanJSONRequestBody defines body for CreateSubscriptionPlan for application/json ContentType.
 type CreateSubscriptionPlanJSONRequestBody = SubscriptionPlanDocument
+
+// DeprecateSubscriptionPlanJSONRequestBody defines body for DeprecateSubscriptionPlan for application/json ContentType.
+type DeprecateSubscriptionPlanJSONRequestBody = DeprecateSubscriptionPlanRequest
 
 // UpdateSubscriptionPlanJSONRequestBody defines body for UpdateSubscriptionPlan for application/json ContentType.
 type UpdateSubscriptionPlanJSONRequestBody = SubscriptionPlanDocument

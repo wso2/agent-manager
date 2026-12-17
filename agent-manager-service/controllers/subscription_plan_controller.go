@@ -70,6 +70,7 @@ type SubscriptionPlanController interface {
 	GetSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 	UpdateSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 	DeprecateSubscriptionPlan(w http.ResponseWriter, r *http.Request)
+	DeleteSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 }
 
 type planController struct {
@@ -341,20 +342,55 @@ func (a *planController) UpdateSubscriptionPlan(w http.ResponseWriter, r *http.R
 	a.writeDocument(w, r, http.StatusOK, planDocumentFor(updated, nil))
 }
 
-// DeprecateSubscriptionPlan handles DELETE /subscription-plans/{subscriptionPlanId}: a plan is never removed, only deprecated
-// (a soft delete). It stays, read only, for the subscriptions on it, and the response is the deprecated plan.
-// Deprecating a deprecated plan changes nothing.
+// deprecatePlanRequest is the body of POST /subscription-plans/deprecate.
+type deprecatePlanRequest struct {
+	// ID is the plan's id (its handle), as in GET and DELETE /subscription-plans/{subscriptionPlanId}.
+	ID string `json:"id"`
+}
+
+// DeprecateSubscriptionPlan handles POST /subscription-plans/deprecate, with the plan's id in the body. The plan
+// stays, read only, for the subscriptions on it, and the response is the deprecated plan. Deprecating a deprecated
+// plan changes nothing.
 func (a *planController) DeprecateSubscriptionPlan(w http.ResponseWriter, r *http.Request) {
 	org, actor, ok := a.caller(w, r)
 	if !ok {
 		return
 	}
-	p, err := a.plans.Deprecate(r.Context(), org, r.PathValue("subscriptionPlanId"), actor)
+	body, ok := a.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req deprecatePlanRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		a.writeError(w, http.StatusBadRequest, planCodeValidationFailed, "Invalid request body")
+		return
+	}
+	handle := strings.TrimSpace(req.ID)
+	if handle == "" {
+		a.writeError(w, http.StatusBadRequest, planCodeValidationFailed, "id is required: the id of the plan to deprecate")
+		return
+	}
+	p, err := a.plans.Deprecate(r.Context(), org, handle, actor)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
 	a.writeDocument(w, r, http.StatusOK, planDocumentFor(p, nil))
+}
+
+// DeleteSubscriptionPlan handles DELETE /subscription-plans/{subscriptionPlanId}: the plan is deleted, only while
+// nothing uses it (409 SUBSCRIPTION_PLAN_IN_USE otherwise; deprecate such a plan instead). It answers 204 with no
+// body.
+func (a *planController) DeleteSubscriptionPlan(w http.ResponseWriter, r *http.Request) {
+	org, actor, ok := a.caller(w, r)
+	if !ok {
+		return
+	}
+	if _, err := a.plans.Delete(r.Context(), org, r.PathValue("subscriptionPlanId"), actor); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // decodePlanConditions reads the "conditions" field. null or a non-array is refused.
