@@ -18,6 +18,7 @@ package traces
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -156,5 +157,15 @@ func runExportTraces(ctx context.Context, o *ExportTracesOptions) error {
 		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
 	}
 
-	return render.JSONSuccess(o.IO, o.Scope, resp)
+	if err := render.JSONSuccess(o.IO, o.Scope, resp); err != nil {
+		return err
+	}
+	// stdout stays pure JSON; skipped traces are noted on stderr so an empty or
+	// short export is not mistaken for a complete one.
+	if n := len(resp.FailedTraceIDs); n == 1 {
+		fmt.Fprintln(o.IO.ErrOut, "1 trace couldn't be read, so the export is missing it (see failedTraceIds).")
+	} else if n > 1 {
+		fmt.Fprintf(o.IO.ErrOut, "%d traces couldn't be read, so the export is missing them (see failedTraceIds).\n", n)
+	}
+	return nil
 }
