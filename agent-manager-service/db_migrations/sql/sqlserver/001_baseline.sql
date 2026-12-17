@@ -245,6 +245,14 @@ CREATE TABLE subscription_plan_conditions (
     CONSTRAINT ck_subscription_plan_conditions_2 CHECK (LEN(CONCAT(CAST(condition_type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)
 );
 
+CREATE TABLE subscription_plan_source_deletions (
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    handle NVARCHAR(80) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    deleted_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_subscription_plan_source_deletions PRIMARY KEY (org_id, handle),
+    CONSTRAINT ck_subscription_plan_source_deletions_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)
+);
+
 CREATE TABLE managed_resources (
     kind NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     resource_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,

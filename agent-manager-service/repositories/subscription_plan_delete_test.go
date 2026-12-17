@@ -125,6 +125,40 @@ func TestSubscriptionPlanDelete(t *testing.T) {
 		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)), "a plan that is gone stays gone")
 	})
 
+	t.Run("a late delivery doesn't make a plan the source deleted again; a newer plan with the handle does", func(t *testing.T) {
+		ou, own := withGold(t)
+		plans := countingPlans(&zero, &zero)
+		require.NoError(t, plans.DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))
+		for _, late := range []modkit.SubscriptionPlanSourceChange{
+			{Created: true, OccurredAt: at},                // the creation, delivered again
+			{OccurredAt: at.Add(30 * time.Minute)},         // an update made before the deletion
+			{Created: true, OccurredAt: at.Add(time.Hour)}, // as old as the deletion
+		} {
+			late.OrgID, late.Origin, late.Handle, late.DisplayName, late.Conditions = ou, "developer-portal", "portal-gold", "Gold", &requests
+			require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, late))
+			gone(t, own, ou)
+		}
+		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, modkit.SubscriptionPlanSourceChange{
+			OrgID: ou, Origin: "developer-portal", Handle: "portal-gold", DisplayName: "Gold Again", Created: true,
+			Conditions: &requests, OccurredAt: at.Add(2 * time.Hour),
+		}))
+		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err, "a plan made at the source after the deletion is copied in")
+		assert.Equal(t, "Gold Again", p.DisplayName)
+		assert.Nil(t, p.DeprecatedAt)
+
+		// A plan deleted through the API leaves no such record: the portal still has it.
+		ou, own = withGold(t)
+		_, err = plans.Delete(own, ou, "portal-gold", "admin")
+		require.NoError(t, err)
+		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, modkit.SubscriptionPlanSourceChange{
+			OrgID: ou, Origin: "developer-portal", Handle: "portal-gold", DisplayName: "Gold", Conditions: &requests,
+			OccurredAt: at.Add(time.Minute),
+		}))
+		_, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
+		require.NoError(t, err)
+	})
+
 	t.Run("a deletion at the source of a plan in use, or that can't be checked, deprecates it", func(t *testing.T) {
 		ou, own := withGold(t)
 		require.NoError(t, countingPlans(&zero, &one).DeleteFromSource(own, ou, "portal-gold", at.Add(time.Hour)))

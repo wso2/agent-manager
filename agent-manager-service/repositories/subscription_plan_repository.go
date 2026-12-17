@@ -655,6 +655,11 @@ func (s *planService) deleteUnused(ctx context.Context, orgID, handle, actor, pl
 		if err := tx.Exec(`DELETE FROM subscription_plans WHERE org_id = ? AND id = ?`, orgID, existing.UUID).Error; err != nil {
 			return fmt.Errorf("delete plan %s: %w", handle, err)
 		}
+		if at != nil {
+			if err := recordSourceDeletionTx(tx, orgID, handle, *at); err != nil {
+				return err
+			}
+		}
 		deleted = existing
 		return emitPlan(ctx, tx, modkit.EventSubscriptionPlanDeleted, existing)
 	})

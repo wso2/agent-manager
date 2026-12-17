@@ -188,6 +188,12 @@ CREATE TABLE subscription_plan_conditions (
     CONSTRAINT pk_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
     CONSTRAINT fk_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES subscription_plans (org_id, id) ON DELETE CASCADE
 );
+CREATE TABLE subscription_plan_source_deletions (
+    org_id UUID NOT NULL,
+    handle VARCHAR(40) NOT NULL,
+    deleted_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_subscription_plan_source_deletions PRIMARY KEY (org_id, handle)
+);
 CREATE TABLE managed_resources (
     kind VARCHAR(64) NOT NULL,
     resource_id UUID NOT NULL,
@@ -1346,7 +1352,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '9ee022d1fa36f82462c1ce9d63609fc6cf6e6c211b699b3254bc6c36b42e6362', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'da856be183ae6bbed046a765265122eb83d7f870960f6d244a770999d1e2a07f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '6556ddffaf3a39cbe9bc5559f8ba3e8d56ae85491341ca324d61c5fbfb5fbc19', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '4d0801047d165b2546d7237bb9f147c326435e79bde0661bb5c2e416eda7c5ef', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '8e2fff6478d84ed55744a7be961c6dd8233a5c4cfa2686c03bedf3629c296f36', CURRENT_TIMESTAMP);

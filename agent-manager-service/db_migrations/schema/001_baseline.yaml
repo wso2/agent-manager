@@ -194,8 +194,9 @@ tables:
   # --- Subscription plans ------------------------------------------------------------------
 
   # Subscription plans, one row per plan of an organization: the conditions MCP proxies offer and subscriptions are
-  # on. The handle is the plan's id in the API, unique in its organization. A plan is never deleted, only deprecated,
-  # so the subscriptions on it (the AI Hub's) always find it.
+  # on. The handle is the plan's id in the API, unique in its organization. Only a plan nothing uses (no
+  # subscriptions, no MCP proxy offering it) is deleted; one in use is deprecated instead, so the subscriptions on it
+  # (the AI Hub's) always find it.
   - name: subscription_plans
     columns:
       - {name: id, type: id}
@@ -234,6 +235,17 @@ tables:
     primary_key: [plan_id, condition_id]
     foreign_keys:
       - {columns: [org_id, plan_id], references: subscription_plans, ref_columns: [org_id, id], on_delete: cascade}
+
+  # The plans a developer portal deleted that were deleted here too, by organization and handle: when the portal
+  # deleted each, by its clock. A webhook delivery for a plan that is gone and that happened no later than its
+  # deletion is out of date and doesn't make the plan again; one that happened later (a new plan with the handle)
+  # does. Kept when the plan is gone, so it has no foreign key.
+  - name: subscription_plan_source_deletions
+    columns:
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 40}
+      - {name: deleted_at, type: time}
+    primary_key: [org_id, handle]
 
   # --- Managed resources -------------------------------------------------------------------
 

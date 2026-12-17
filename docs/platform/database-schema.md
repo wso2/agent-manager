@@ -221,6 +221,18 @@ The plan's conditions, in order.
 
 PK (plan_id, condition_id).
 
+### subscription_plan_source_deletions
+
+The plans a developer portal deleted that were deleted here too, so a late or repeated webhook delivery doesn't make one again. Written in the deletion's transaction; kept once the plan is gone, so no foreign key. A plan deleted through the API leaves no row.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| org_id | ID | no | The organization's id (no foreign key) |
+| handle | short text (40) | no | The deleted plan's handle |
+| deleted_at | time | no | When the portal deleted it, by the portal's clock. A delivery for a plan that is gone that happened no later than this changes nothing; a later one (a new plan with the handle) is copied in. A later deletion replaces the row. |
+
+PK (org_id, handle).
+
 ## Managed resources
 
 ### managed_resources
