@@ -87,6 +87,10 @@ func identityProviderTestRepo(stored *models.IdentityProvider) (*repomocks.Ident
 			return &c, nil
 		},
 		DeleteFunc: func(context.Context, string, uuid.UUID) error { return nil },
+		// No other identity provider, unless a test serves some.
+		ListFunc: func(context.Context, string, repositories.Page) ([]models.IdentityProvider, int64, error) {
+			return nil, 0, nil
+		},
 	}
 	return repo, &writes
 }
@@ -985,4 +989,265 @@ func TestIdentityProviderAuditRecordsTrustFields(t *testing.T) {
 	e = audit.BuildEvent(context.Background(), audit.ActionIdentityProviderUpdate, identityProviderAuditOptions(idp, false)...)
 	assert.NotContains(t, e.Details, "issuer")
 	assert.NotContains(t, e.Details, "jwksSkipTlsVerify")
+}
+
+// agentIDSpec is a provision spec with an issuer, enabled for agent identity with the given claim names.
+func agentIDSpec(issuer string, claims ...string) *apiv1.IdentityProviderSpec {
+	spec := provisionSpec("https://idp.example.com/oauth2/token")
+	spec.Issuer = strPtr(issuer)
+	spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: claims}
+	return spec
+}
+
+func TestIdentityProviderStoresAgentIDClaimsSorted(t *testing.T) {
+	repo, writes := identityProviderTestRepo(nil)
+	svc := newIdentityProviderTestService(repo, true)
+
+	resp, err := svc.Create(auditableCtx(t), identityProviderTestOU, "entra", agentIDSpec("https://login.example.com/t/v2.0", "tid", "oid"))
+	require.NoError(t, err)
+	require.NotNil(t, (*writes)[0].Config.AgentID)
+	assert.Equal(t, models.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "tid"}}, *(*writes)[0].Config.AgentID)
+	require.NotNil(t, resp.Spec.AgentId)
+	assert.True(t, resp.Spec.AgentId.Enabled)
+	assert.Equal(t, []string{"oid", "tid"}, resp.Spec.AgentId.Claims)
+
+	// Not enabled, or left out, stores nothing and reads back as absent.
+	for _, block := range []*apiv1.IdentityProviderAgentID{nil, {Enabled: false}} {
+		spec := agentIDSpec("https://login.example.com/t/v2.0", "oid")
+		spec.AgentId = block
+		resp, err = svc.Create(auditableCtx(t), identityProviderTestOU, "plain", spec)
+		require.NoError(t, err)
+		assert.Nil(t, (*writes)[len(*writes)-1].Config.AgentID)
+		assert.Nil(t, resp.Spec.AgentId)
+	}
+}
+
+func TestIdentityProviderRefusesInvalidAgentID(t *testing.T) {
+	const issuer = "https://login.example.com/t/v2.0"
+	repo, writes := identityProviderTestRepo(nil)
+	svc := NewIdentityProviderService(repo, config.Config{
+		IdentityProviderAllowPrivateEndpoints: true, IdentityProviderAllowHTTPEndpoints: true,
+		Thunder: config.ThunderConfig{BaseURL: "https://thunder.example.com/"},
+	}, discardLogger())
+
+	noIssuer := agentIDSpec(issuer, "oid")
+	noIssuer.Issuer = nil
+	disabledWithClaims := agentIDSpec(issuer, "oid")
+	disabledWithClaims.AgentId.Enabled = false
+	tooMany := make([]string, maxIdentityClaims+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("c%d", i)
+	}
+	cases := map[string]*apiv1.IdentityProviderSpec{
+		"an http issuer":             agentIDSpec("http://login.example.com/t/v2.0", "oid"),
+		"an issuer with a query":     agentIDSpec(issuer+"?tenant=a", "oid"),
+		"an issuer with a fragment":  agentIDSpec(issuer+"#x", "oid"),
+		"an issuer with user info":   agentIDSpec("https://user@login.example.com", "oid"),
+		"an issuer with a space":     agentIDSpec("https://login.example.com/a b", "oid"),
+		"an issuer over 512 bytes":   agentIDSpec("https://login.example.com/"+strings.Repeat("a", 500), "oid"),
+		"no issuer":                  noIssuer,
+		"no claims":                  agentIDSpec(issuer),
+		"too many claims":            agentIDSpec(issuer, tooMany...),
+		"an access claim":            agentIDSpec(issuer, "oid", "Scope"),
+		"a time claim":               agentIDSpec(issuer, "exp"),
+		"a duplicate":                agentIDSpec(issuer, "oid", "oid"),
+		"a malformed name":           agentIDSpec(issuer, "oid tid"),
+		"an empty name":              agentIDSpec(issuer, ""),
+		"claims when not enabled":    disabledWithClaims,
+		"the platform's own issuer":  agentIDSpec("https://thunder.example.com", "sub"),
+		"its issuer with a trailing": agentIDSpec("https://thunder.example.com/", "sub"),
+	}
+	for name, spec := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "entra", spec)
+			require.ErrorIs(t, err, httpx.ErrInvalidInput)
+			assert.Empty(t, *writes)
+		})
+	}
+}
+
+func TestIdentityProviderAgentIDStaysWhileAgentsUseIt(t *testing.T) {
+	const issuer = "https://login.example.com/t/v2.0"
+	stored := func() *models.IdentityProvider {
+		idp := storedCC("thunderid")
+		idp.Config.Issuer = issuer
+		idp.Config.AgentID = &models.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "tid"}}
+		return idp
+	}
+	update := func(mutate func(*apiv1.IdentityProviderSpec)) *apiv1.IdentityProviderSpec {
+		spec := storedSpec(ccProvisioning())
+		spec.Issuer = strPtr(issuer)
+		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"tid", "oid"}}
+		mutate(spec)
+		return spec
+	}
+	changes := map[string]func(*apiv1.IdentityProviderSpec){
+		"another issuer": func(s *apiv1.IdentityProviderSpec) { s.Issuer = strPtr("https://other.example.com") },
+		"other claims":   func(s *apiv1.IdentityProviderSpec) { s.AgentId.Claims = []string{"oid"} },
+		"turned off":     func(s *apiv1.IdentityProviderSpec) { s.AgentId = &apiv1.IdentityProviderAgentID{Enabled: false} },
+		"block left out": func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil },
+		"issuer removed": func(s *apiv1.IdentityProviderSpec) { s.Issuer, s.AgentId = nil, nil },
+	}
+	for name, mutate := range changes {
+		t.Run(name+" is refused while agents use the issuer", func(t *testing.T) {
+			repo, writes := identityProviderTestRepo(stored())
+			repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return true, nil }
+			_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", update(mutate))
+			require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
+			assert.Empty(t, *writes)
+			require.Len(t, repo.IssuerInUseCalls(), 1)
+			assert.Equal(t, issuer, repo.IssuerInUseCalls()[0].Issuer)
+		})
+		t.Run(name+" is allowed when no agent uses the issuer", func(t *testing.T) {
+			repo, writes := identityProviderTestRepo(stored())
+			repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, nil }
+			_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", update(mutate))
+			require.NoError(t, err)
+			assert.Len(t, *writes, 1)
+		})
+	}
+
+	t.Run("an unchanged block never checks the agents", func(t *testing.T) {
+		repo, _ := identityProviderTestRepo(stored())
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod", update(func(*apiv1.IdentityProviderSpec) {}))
+		require.NoError(t, err)
+		assert.Empty(t, repo.IssuerInUseCalls())
+	})
+
+	t.Run("a provider not enabled never checks the agents", func(t *testing.T) {
+		idp := stored()
+		idp.Config.AgentID = nil
+		repo, _ := identityProviderTestRepo(idp)
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod",
+			update(func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil }))
+		require.NoError(t, err)
+		assert.Empty(t, repo.IssuerInUseCalls())
+	})
+
+	t.Run("delete is refused while agents use the issuer", func(t *testing.T) {
+		repo, _ := identityProviderTestRepo(stored())
+		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return true, nil }
+		err := newIdentityProviderTestService(repo, true).Delete(auditableCtx(t), identityProviderTestOU, "prod")
+		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
+		assert.Empty(t, repo.DeleteCalls())
+
+		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, nil }
+		require.NoError(t, newIdentityProviderTestService(repo, true).Delete(auditableCtx(t), identityProviderTestOU, "prod"))
+		assert.Len(t, repo.DeleteCalls(), 1)
+	})
+
+	t.Run("a failed check refuses rather than allows", func(t *testing.T) {
+		boom := errors.New("db down")
+		repo, writes := identityProviderTestRepo(stored())
+		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, boom }
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "prod",
+			update(func(s *apiv1.IdentityProviderSpec) { s.AgentId = nil }))
+		require.ErrorIs(t, err, boom)
+		assert.Empty(t, *writes)
+	})
+}
+
+func TestIdentityProviderAuditRecordsAgentID(t *testing.T) {
+	idp := storedCC("thunderid")
+	e := audit.BuildEvent(context.Background(), audit.ActionIdentityProviderUpdate, identityProviderAuditOptions(idp, false)...)
+	assert.NotContains(t, e.Details, "agentId")
+
+	idp.Config.AgentID = &models.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "tid"}}
+	e = audit.BuildEvent(context.Background(), audit.ActionIdentityProviderUpdate, identityProviderAuditOptions(idp, false)...)
+	assert.Equal(t, true, e.Details["agentId"])
+	assert.Equal(t, []string{"oid", "tid"}, e.Details["agentIdClaims"])
+}
+
+// Agents are identified through one identity provider of the organization.
+func TestIdentityProviderAgentIDIsOnOnlyOneProvider(t *testing.T) {
+	const issuer = "https://login.example.com/t/v2.0"
+	entra := storedCC("thunderid")
+	entra.DisplayName, entra.Handle = "Entra", "entra"
+	entra.Config.Issuer = issuer
+	entra.Config.AgentID = &models.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "tid"}}
+	plain := storedCC("thunderid")
+	plain.DisplayName, plain.Handle = "Plain", "plain"
+	plain.Config.Issuer = "https://plain.example.com"
+
+	serving := func(idps ...models.IdentityProvider) *repomocks.IdentityProviderRepositoryMock {
+		repo, _ := identityProviderTestRepo(&idps[0])
+		repo.ListFunc = func(context.Context, string, repositories.Page) ([]models.IdentityProvider, int64, error) {
+			return idps, int64(len(idps)), nil
+		}
+		return repo
+	}
+
+	t.Run("a second provider is refused, naming the first", func(t *testing.T) {
+		repo := serving(*entra, *plain)
+		repo.GetByHandleFunc = func(_ context.Context, _, handle string) (*models.IdentityProvider, error) {
+			c := *plain
+			return &c, nil
+		}
+		spec := storedSpec(ccProvisioning())
+		spec.Issuer = strPtr("https://plain.example.com")
+		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"sub"}}
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "plain", spec)
+		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
+		assert.Contains(t, err.Error(), "Entra is already used for AgentID")
+		assert.Empty(t, repo.UpdateCalls())
+
+		// Creating one is refused the same way.
+		repo = serving(*entra)
+		created := agentIDSpec("https://other.example.com", "sub")
+		_, err = newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "second", created)
+		require.ErrorIs(t, err, utils.ErrIdentityProviderImmutable)
+		assert.Contains(t, err.Error(), "Entra is already used for AgentID")
+		assert.Empty(t, repo.CreateCalls())
+	})
+
+	t.Run("the provider that has it can be saved again", func(t *testing.T) {
+		repo := serving(*entra, *plain)
+		repo.IssuerInUseFunc = func(context.Context, string, string) (bool, error) { return false, nil }
+		spec := storedSpec(ccProvisioning())
+		spec.Issuer = strPtr(issuer)
+		spec.AgentId = &apiv1.IdentityProviderAgentID{Enabled: true, Claims: []string{"oid", "sub"}}
+		_, err := newIdentityProviderTestService(repo, true).Update(auditableCtx(t), identityProviderTestOU, "entra", spec)
+		require.NoError(t, err)
+		assert.Len(t, repo.UpdateCalls(), 1)
+	})
+
+	t.Run("providers not used for agent identity never count", func(t *testing.T) {
+		repo := serving(*plain)
+		_, err := newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "first",
+			agentIDSpec("https://other.example.com", "sub"))
+		require.NoError(t, err)
+		// Saving one without agent identity is never refused because another has it.
+		repo = serving(*entra)
+		_, err = newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "plain2",
+			provisionSpec("https://idp.example.com/oauth2/token"))
+		require.NoError(t, err)
+	})
+
+	t.Run("a failed read refuses rather than allows", func(t *testing.T) {
+		boom := errors.New("db down")
+		repo := serving(*plain)
+		repo.ListFunc = func(context.Context, string, repositories.Page) ([]models.IdentityProvider, int64, error) {
+			return nil, 0, boom
+		}
+		_, err := newIdentityProviderTestService(repo, true).Create(auditableCtx(t), identityProviderTestOU, "first",
+			agentIDSpec("https://other.example.com", "sub"))
+		require.ErrorIs(t, err, boom)
+		assert.Empty(t, repo.CreateCalls())
+	})
+}
+
+// The limit on an issuer counts bytes, as agent identities do; characters within 2048 are not enough.
+func TestIdentityProviderAgentIDIssuerLimitIsInBytes(t *testing.T) {
+	repo, writes := identityProviderTestRepo(nil)
+	svc := newIdentityProviderTestService(repo, true)
+	long := "https://login.example.com/" + strings.Repeat("é", 300)
+	_, err := svc.Create(auditableCtx(t), identityProviderTestOU, "long", agentIDSpec(long, "oid"))
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Empty(t, *writes)
+
+	// Not used for agent identity, the same issuer keeps the looser rule.
+	spec := agentIDSpec(long, "oid")
+	spec.AgentId = nil
+	_, err = svc.Create(auditableCtx(t), identityProviderTestOU, "long", spec)
+	require.NoError(t, err)
 }

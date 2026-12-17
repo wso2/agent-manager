@@ -30,6 +30,7 @@
 import type { ComponentType } from "react";
 import type { LLMProviderTemplateResponse } from "../api/llm-providers";
 import type { MCPProxy } from "../api/mcp-proxies";
+import type { MCPServer } from "../api/mcp-servers";
 import type { IconType } from "../page-metadata";
 
 /** Version of this contract. The shell rejects manifests built for another one. */
@@ -236,6 +237,9 @@ export interface PluginAgentTabContribution extends PluginContributionBase {
   order?: number;
 }
 
+/** How much of an overview row a panel takes; see PluginPanelContribution.width. */
+export type PanelWidth = "full" | "half" | "main" | "side";
+
 /**
  * A component rendered at a mount point: one of the shell's layout slots
  * (MountPoints) or a page's (PLUGIN_MOUNT_POINTS). The page decides what props
@@ -248,12 +252,30 @@ export interface PluginPanelContribution extends PluginContributionBase {
   /** Sort key at the mount point; lower comes first. Defaults to 0. */
   order?: number;
   /**
-   * "half" asks for half a row on wide screens, beside the next half-width
-   * panel; one without a partner takes the full row. Defaults to "full".
-   * Only mount points that lay panels out in rows (the overview sections)
-   * honour it.
+   * Where the panel sits, at mount points that lay panels out in rows (the
+   * overview sections); others ignore it. Defaults to "full".
+   * - "half": half a row on wide screens, beside the next half-width panel;
+   *   one without a partner takes the full row.
+   * - "main" and "side": the two columns of a row, two thirds and one third.
+   *   Panels with the same `row` share a row: its "main" panels stack in the
+   *   main column and its "side" panels in the side column. The page gives each
+   *   "side" panel its card (see `card`), so it draws none of its own. A "main"
+   *   panel can grow (`flex: 1`) to the side column's height. A column with
+   *   nothing to show gives its width to the other.
    */
-  width?: "full" | "half";
+  width?: PanelWidth;
+  /**
+   * The row a "main" or "side" panel belongs to, e.g. "summary". Panels of a row
+   * should have neighbouring `order`s. Without it, a run of "main" panels and the
+   * run of "side" panels after it share a row.
+   */
+  row?: string;
+  /**
+   * For a "side" panel: side panels that name the same card share one card, as
+   * sections divided by a line, and should have neighbouring `order`s. Without it, the
+   * panel has a card of its own.
+   */
+  card?: string;
 }
 
 /** What a resource-summary card shows, from its `useSummary` hook. */
@@ -349,8 +371,15 @@ export const PLUGIN_PAGE_TABS = {
   model: "model",
   /** A model endpoint's page. Props: ModelEndpointTabProps. */
   modelEndpoint: "model-endpoint",
+  /**
+   * The Catalog's agents, after its own Managed tab, such as the unmanaged agents a
+   * discovery module finds. Props: CatalogAgentsTabProps.
+   */
+  catalogAgents: "catalog-agents",
   /** An LLM provider template's page in Settings. Props: LLMProviderTemplateTabProps. */
   llmProviderTemplate: "llm-provider-template",
+  /** An MCP server's page. Props: MCPServerTabProps. */
+  mcpServer: "mcp-server",
 } as const;
 
 /** What a Model's contributed tabs and Overview panels receive. */
@@ -367,12 +396,23 @@ export interface ModelEndpointTabProps {
   endpointId: string;
 }
 
+/** What the Catalog's contributed agent tabs receive. */
+export interface CatalogAgentsTabProps {
+  orgName: string;
+}
+
 /** What an LLM provider template's contributed tabs receive. */
 export interface LLMProviderTemplateTabProps {
   orgName: string;
   template: LLMProviderTemplateResponse;
   /** Why the template can't be changed (a built-in, or one a module manages); unset when it can. */
   lockReason?: string;
+}
+
+/** What an MCP server's contributed tabs receive. */
+export interface MCPServerTabProps {
+  orgName: string;
+  server: MCPServer;
 }
 
 /** What an organization MCP proxy's contributed tabs receive. */
@@ -409,6 +449,8 @@ export interface MCPServerRegisterExtension {
 /** Props for panels at PLUGIN_MOUNT_POINTS.mcpServerRegister. */
 export interface MCPServerRegisterPanelProps {
   orgId: string;
+  /** The project the server is registered in; absent at organization level. */
+  projectId?: string;
   /** The server's name as entered on the page. */
   serverName: string;
   /** Called with the panel's step, or null when it has nothing to run. */
@@ -429,10 +471,12 @@ export const PLUGIN_MOUNT_POINTS = {
    * `width: "half"` panels pair up. Props: AgentOverviewPanelProps.
    */
   agentOverviewEnvironment: "agent-overview-environment",
+  /** Agent identity access contributions. No props; use route-scoped agent hooks. */
+  agentIdentityAccess: "agent-identity-access",
   /**
-   * Buttons in the headers of an externally hosted agent's overview (the agent map's and
-   * the first-run checklist's), in `order`: an action a module offers on the agent, such
-   * as setting up its traces. With none, the headers show no action.
+   * Buttons in the header of an externally hosted agent's map, on its overview, in
+   * `order`: an action a module offers on the agent, such as setting up its traces. With
+   * none, the header shows no action.
    * Props: AgentOverviewActionProps.
    */
   agentOverviewActions: "agent-overview-actions",

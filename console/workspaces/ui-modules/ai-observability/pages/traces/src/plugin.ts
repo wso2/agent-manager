@@ -20,7 +20,7 @@
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in their own chunk.
 import type { ComponentType } from "react";
-import { Activity, Workflow } from "@wso2/oxygen-ui-icons-react";
+import { ServerCog, Workflow } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -28,8 +28,7 @@ import {
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
-import { useRuntimeConfig } from "@agent-management-platform/api-client";
-import { comingSoon } from "@agent-management-platform/views";
+import { useAgentSetup, useRuntimeConfig } from "@agent-management-platform/api-client";
 
 const orgNav = absoluteRouteMap.children.org.children;
 const observability =
@@ -47,40 +46,34 @@ export function useObservabilityModule(): PluginActivationState {
   return data?.modules?.includes("observability") ?? false;
 }
 
+/**
+ * Whether a plane serves the organization, with the module active: the trace pages and the setup
+ * drawer's trace steps show only then. A setup that fails to load leaves them to show their error.
+ */
+export function useObservabilityPlaneServes(): PluginActivationState {
+  const on = useObservabilityModule();
+  const { data, isError } = useAgentSetup(on === true);
+  if (on !== true) return on;
+  if (isError) return true;
+  if (!data) return undefined;
+  return data.plane !== "none";
+}
+
 export const tracesPlugin: PluginManifest = {
   id: "traces",
   name: "Traces",
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
-      // No org-wide Traces page yet: a "Coming soon" page behind a locked menu item.
-      // While this plugin is off, the item instead says what to turn on.
-      type: "route",
-      id: "org-coming-soon-page",
-      level: "org",
-      path: orgNav.traces.path,
-      // Imported statically: the shell already loads the views library, and a dynamic
-      // import() of that whole library splits it into chunks that load in a cycle.
-      load: () => Promise.resolve({ default: comingSoon("Traces") }),
-    },
-    {
-      type: "nav-item",
-      id: "org-coming-soon-nav",
-      level: "org",
-      section: "observability",
-      order: 20,
-      label: "Traces",
-      icon: Activity,
-      route: orgNav.traces,
-      locked: true,
-    },
-    {
-      // Agent overview, per environment: recent traces and latency, above the agent map (20).
+      // Agent overview, per environment: recent traces and latency, in the side column
+      // beside the agent map, in a card of its own below Evaluations (2), above Cost (5).
       type: "panel",
       id: "overview-observability",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
-      order: 15,
-      useActivation: useObservabilityModule,
+      order: 3,
+      width: "side",
+      row: "activity",
+      useActivation: useObservabilityPlaneServes,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
     },
     {
@@ -89,7 +82,7 @@ export const tracesPlugin: PluginManifest = {
       id: "setup-agent-steps",
       mountPoint: PLUGIN_MOUNT_POINTS.setupAgentSteps,
       order: 10,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () => import("./index").then((m) => ({ default: m.SetupAgentStepsPanel as ComponentType })),
     },
     {
@@ -98,7 +91,7 @@ export const tracesPlugin: PluginManifest = {
       id: "overview-setup-instrumentation",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
       order: 10,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () =>
         import("./index").then((m) => ({
           default: m.ConfigureInstrumentationButton as ComponentType,
@@ -109,7 +102,7 @@ export const tracesPlugin: PluginManifest = {
       id: "page",
       level: "agent",
       path: observability.children.traces.path,
-      useActivation: useObservabilityModule,
+      useActivation: useObservabilityPlaneServes,
       load: () =>
         import("./Traces.Component").then((m) => ({ default: m.TracesComponent })),
     },
@@ -121,6 +114,35 @@ export const tracesPlugin: PluginManifest = {
       label: "Traces",
       icon: Workflow,
       route: observability.children.traces,
+      useActivation: useObservabilityPlaneServes,
+    },
+  ],
+};
+
+export const observabilityPlanePlugin: PluginManifest = {
+  id: "observability-plane",
+  name: "Observability plane",
+  apiVersion: PLUGIN_API_VERSION,
+  contributions: [
+    {
+      // Every user sees which plane the organization uses; only an admin changes it.
+      type: "route",
+      id: "page",
+      level: "org",
+      path: orgNav.observabilityPlane.path + "/*",
+      useActivation: useObservabilityModule,
+      load: () =>
+        import("./index").then((m) => ({ default: m.ObservabilityPlane as ComponentType })),
+    },
+    {
+      type: "nav-item",
+      id: "nav",
+      level: "org",
+      section: "infrastructure",
+      order: 20,
+      label: "Observability plane",
+      icon: ServerCog,
+      route: orgNav.observabilityPlane,
       useActivation: useObservabilityModule,
     },
   ],

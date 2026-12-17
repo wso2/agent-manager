@@ -17,7 +17,7 @@ import (
 // checks if the McpProxyDocument type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &McpProxyDocument{}
 
-// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and status.gateways reports each placement with the endpoint it carries.
+// McpProxyDocument An MCP proxy as a document; metadata.name is its handle, spec.displayName its label. The proxy is placed on the gateways in spec.gateways, and status.gateways reports each placement.
 type McpProxyDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.

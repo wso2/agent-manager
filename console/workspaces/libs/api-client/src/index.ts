@@ -26,5 +26,6 @@ export * from "./ai-gateway";
 export * from "./ai-observability";
 export * from "./agent-identity";
 export * from "./api-portal";
+export * from "./shadow-ai-discovery";
 export * from "./shared";
 export * from "./ClientProvider";

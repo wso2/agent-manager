@@ -401,4 +401,61 @@ describe("SpanTreeTable", () => {
       screen.getByRole("columnheader", { name: /Timeline/ }),
     ).toBeInTheDocument();
   });
+
+  const spanScores = {
+    evaluators: ["Relevance", "Safety"],
+    bySpan: new Map([
+      [
+        "ChatOpenAI.chat",
+        {
+          average: 0.755,
+          scoredCount: 1,
+          evaluators: new Map([
+            ["Relevance", { score: 0.755 }],
+            ["Safety", { skipReason: "nothing configured" }],
+          ]),
+        },
+      ],
+    ]),
+  };
+
+  it("shows each span's average score in its own column, and a dash where none", () => {
+    setup({ spanScores });
+    expect(screen.getByRole("columnheader", { name: "Avg score" })).toBeInTheDocument();
+    const scored = screen.getByRole("row", { name: /ChatOpenAI\.chat/ });
+    expect(within(scored).getByText("76%")).toBeInTheDocument();
+    const other = screen.getByRole("row", { name: /search_tool/ });
+    expect(within(other).queryByText(/%$/)).toBeNull();
+  });
+
+  it("shows no score columns, nor offers them, without scores", () => {
+    setup();
+    expect(screen.queryByRole("columnheader", { name: "Avg score" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(
+      screen.queryByRole("menuitemcheckbox", { name: "Average evaluator score" }),
+    ).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
+  });
+
+  it("offers a column per evaluator, and remembers it apart from the other columns", () => {
+    setup({ spanScores });
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    // The score columns come after a divider, each evaluator's named as one.
+    const menu = screen.getByRole("menu");
+    const separator = within(menu).getByRole("separator");
+    const average = within(menu).getByRole("menuitemcheckbox", { name: "Average evaluator score" });
+    expect(separator.nextElementSibling).toBe(average);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Eval: Safety" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.getByRole("columnheader", { name: "Safety" })).toBeInTheDocument();
+    const scored = screen.getByRole("row", { name: /ChatOpenAI\.chat/ });
+    expect(within(scored).getByText("Skipped")).toBeInTheDocument();
+    expect(
+      JSON.parse(localStorage.getItem("amp.traces.spanScoreColumns") ?? "[]"),
+    ).toEqual(["average", "evaluator:Safety"]);
+    expect(
+      JSON.parse(localStorage.getItem("amp.traces.spanColumns") ?? "[]"),
+    ).toEqual(["tokens", "time"]);
+  });
 });

@@ -40,7 +40,7 @@ func (r ApiCreateMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, 
 /*
 CreateMCPProxy Create an MCP proxy
 
-Creates an MCP proxy and optionally deploys its endpoints to the environments they declare.
+Creates an MCP proxy that fronts an MCP server (spec.mcpServer) or a public URL (spec.upstream), and places it on the gateways in spec.gateways. The project-id annotation makes it a project proxy; an unknown project is refused with 404 PROJECT_NOT_FOUND. A URL proxy's tools, prompts and resources are fetched from the URL before anything is stored; a URL that is not publicly reachable, or that does not answer as an MCP server, is refused with 400.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiCreateMCPProxyRequest
@@ -298,6 +298,17 @@ func (a *MCPProxiesAPIService) CreateMCPProxyIssuerExecute(r ApiCreateMCPProxyIs
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -369,7 +380,7 @@ func (r ApiDeleteMCPProxyRequest) Execute() (*http.Response, error) {
 /*
 DeleteMCPProxy Delete MCP proxy
 
-Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it exposes is gone, whether or not its project still exists; its project cannot be deleted while it has one.
+Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its gateways. A proxy that fronts an MCP server, is named after it and has one endpoint is deleted with its server and can't be deleted on its own (409 MCP_SERVER_OWNED). Every other proxy of a server is deleted on its own: one created before that rule (named differently from its server, or with more than one endpoint, whatever its name), one whose server is gone, and one a gateway created. A proxy published from a project's agent is deleted once that agent is gone, whether or not its project still exists. A project can't be deleted while it has MCP proxies.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -518,6 +529,13 @@ type ApiDeleteMCPProxyIssuerRequest struct {
 	ApiService *MCPProxiesAPIService
 	proxyId    string
 	issuerId   string
+	ifMatch    *string
+}
+
+// Revision returned in status.revision; a changed issuer returns 409.
+func (r ApiDeleteMCPProxyIssuerRequest) IfMatch(ifMatch string) ApiDeleteMCPProxyIssuerRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiDeleteMCPProxyIssuerRequest) Execute() (*http.Response, error) {
@@ -581,6 +599,9 @@ func (a *MCPProxiesAPIService) DeleteMCPProxyIssuerExecute(r ApiDeleteMCPProxyIs
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return nil, err
@@ -602,6 +623,17 @@ func (a *MCPProxiesAPIService) DeleteMCPProxyIssuerExecute(r ApiDeleteMCPProxyIs
 		newErr := &GenericOpenAPIError{
 			body:  localVarBody,
 			error: localVarHTTPResponse.Status,
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
 			var v ErrorResponse
@@ -665,7 +697,7 @@ func (r ApiGetMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, err
 /*
 GetMCPProxy Get MCP proxy details
 
-Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be read or deleted but not changed, with spec.projectName set and no endpoints.
+Retrieve detailed information about an MCP proxy, org-level or of a project; a project proxy carries its project-id annotation.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -1124,16 +1156,23 @@ func (a *MCPProxiesAPIService) ListAvailableMCPPoliciesExecute(r ApiListAvailabl
 }
 
 type ApiListMCPProxiesRequest struct {
-	ctx        context.Context
-	ApiService *MCPProxiesAPIService
-	project    *string
-	limit      *int32
-	offset     *int32
+	ctx         context.Context
+	ApiService  *MCPProxiesAPIService
+	project     *string
+	allProjects *bool
+	limit       *int32
+	offset      *int32
 }
 
-// Also include this project&#39;s proxies, read only. Without it only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent&#39;s project.
+// Also include this project&#39;s proxies. Without it, and without allProjects, only org-level proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the agent&#39;s project.
 func (r ApiListMCPProxiesRequest) Project(project string) ApiListMCPProxiesRequest {
 	r.project = &project
+	return r
+}
+
+// Return the org-level proxies and those of every project. Sending it with project is refused with 400.
+func (r ApiListMCPProxiesRequest) AllProjects(allProjects bool) ApiListMCPProxiesRequest {
+	r.allProjects = &allProjects
 	return r
 }
 
@@ -1158,7 +1197,7 @@ ListMCPProxies List MCP proxies
 
 Retrieve a paginated list of MCP proxies in an organization.
 
-Each item is an McpProxy document, populated for list use: every required field is present, but heavy optional blocks - spec.endpoints above all - are omitted. A list item is a valid document, not necessarily a complete one; read the item itself for the full spec.
+Each item is an McpProxy document, populated for list use: every required field is present, but heavy optional blocks - spec.gateways, the gateway settings and a URL proxy's tools - are omitted. A list item is a valid document, not necessarily a complete one; read the item itself for the full spec. Each project proxy carries its project-id annotation. Items are oldest first.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiListMCPProxiesRequest
@@ -1194,6 +1233,9 @@ func (a *MCPProxiesAPIService) ListMCPProxiesExecute(r ApiListMCPProxiesRequest)
 
 	if r.project != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "project", r.project, "")
+	}
+	if r.allProjects != nil {
+		parameterAddToHeaderOrQuery(localVarQueryParams, "allProjects", r.allProjects, "")
 	}
 	if r.limit != nil {
 		parameterAddToHeaderOrQuery(localVarQueryParams, "limit", r.limit, "")
@@ -1453,7 +1495,7 @@ func (r ApiUpdateMCPProxyRequest) Execute() (*McpProxyDocument, *http.Response, 
 /*
 UpdateMCPProxy Update MCP proxy
 
-Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must name the proxy in the path. The spec replaces the stored one, so it must carry every field to keep, including spec.mcpServer and at least one endpoint.
+Updates an MCP proxy and redeploys it where it is placed. metadata.name must name the proxy in the path. The spec replaces the stored one, so it must carry every field to keep, apart from spec.gateways (absent keeps the placement; an empty list undeploys), spec.subscriptionPlans (absent keeps the offered plans; an empty list offers none) and spec.upstream.auth.value (absent keeps the stored credential). The source kind, the MCP server and the project annotation can't change (400). A URL proxy whose upstream.url changes fetches its tools again, and refuses to send the stored credential to a different origin: a new URL on another scheme, host or port needs a new credential or auth type none.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param proxyId MCP proxy UUID or handle
@@ -1631,10 +1673,17 @@ type ApiUpdateMCPProxyIssuerRequest struct {
 	proxyId                string
 	issuerId               string
 	mcpProxyIssuerDocument *McpProxyIssuerDocument
+	ifMatch                *string
 }
 
 func (r ApiUpdateMCPProxyIssuerRequest) McpProxyIssuerDocument(mcpProxyIssuerDocument McpProxyIssuerDocument) ApiUpdateMCPProxyIssuerRequest {
 	r.mcpProxyIssuerDocument = &mcpProxyIssuerDocument
+	return r
+}
+
+// Revision returned in status.revision; a changed issuer returns 409.
+func (r ApiUpdateMCPProxyIssuerRequest) IfMatch(ifMatch string) ApiUpdateMCPProxyIssuerRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -1705,6 +1754,9 @@ func (a *MCPProxiesAPIService) UpdateMCPProxyIssuerExecute(r ApiUpdateMCPProxyIs
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	// body params
 	localVarPostBody = r.mcpProxyIssuerDocument
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
@@ -1730,6 +1782,17 @@ func (a *MCPProxiesAPIService) UpdateMCPProxyIssuerExecute(r ApiUpdateMCPProxyIs
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 400 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 403 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

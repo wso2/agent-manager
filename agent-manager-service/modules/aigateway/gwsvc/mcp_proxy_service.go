@@ -89,7 +89,9 @@ type MCPProxyService struct {
 	// publishDeleted publishes mcpcatalogv1.ProxyDeleted in a delete's transaction
 	// (UseDeletePublisher); nil publishes nothing.
 	publishDeleted func(ctx context.Context, tx *gorm.DB, d mcpcatalogv1.ProxyDeletion) error
-	guard          *ImportGuard
+	// prober reads a URL proxy's upstream (mcp.probe/v1, from the core); nil reads nothing.
+	prober *MCPProbe
+	guard  *ImportGuard
 	// policyHub supplies the public policy catalog merged into the MCP policy listing; nil disables it.
 	policyHub PolicyHubClient
 }
@@ -107,6 +109,24 @@ func (s *MCPProxyService) imported(ctx context.Context, orgUUID string, proxyID 
 		return false, nil
 	}
 	return s.guard.Imported(ctx, orgUUID, proxyID)
+}
+
+// RequireIssuersEditable refuses issuer writes to a proxy a gateway created and still manages, at either level:
+// the gateway owns its settings, as it does a scope's. A project proxy keeps the refusal it always had
+// (gwerr.ErrMCPProxyProjectOwned), from when a gateway owned every project proxy; an org proxy is read-only
+// (gwerr.ErrArtifactReadOnly) until it is detached.
+func (s *MCPProxyService) RequireIssuersEditable(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) error {
+	imported, err := s.imported(ctx, orgUUID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	if !imported {
+		return nil
+	}
+	if proxy.ProjectUUID != nil {
+		return gwerr.ErrMCPProxyProjectOwned
+	}
+	return gwerr.ErrArtifactReadOnly
 }
 
 // importMarks are the marks of the proxies that a gateway created and still manages, found with one lookup.
@@ -224,12 +244,12 @@ func (s *MCPProxyService) deploySavedMCPProxy(
 	return s.deployMCPProxyEndpoints(ctx, tx, saved, orgUUID)
 }
 
-// Create creates a new MCP proxy and its endpoints.
+// Create creates a new MCP proxy. It fronts an MCP server (spec.mcpServer) or a URL (spec.upstream), lives in the
+// organization or, with the project-id annotation, in a project, and is placed on the gateways spec.gateways names.
 //
-// Each endpoint is the deployable proxy definition; one endpoint deploys to 1..N
-// environments. Within the proxy an environment maps to at most one endpoint
-// (uq_proxy_env_single), so the (endpoint, env) rows carry the stable per-deployment
-// gateway artifact identity that agents later reuse.
+// The proxy keeps one internal endpoint, which carries its gateway settings and deploys one gateway artifact per
+// environment of its gateways (uq_proxy_env_single): those (endpoint, environment) rows carry the stable
+// per-deployment artifact identity that agents later reuse.
 func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string, req *gwmodels.MCPProxyDTO) (*gwmodels.MCPProxyDTO, error) {
 	if req == nil {
 		return nil, httpx.ErrInvalidInput
@@ -246,31 +266,43 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		return nil, fmt.Errorf("%w: proxy id must be kebab-case (lowercase letters, digits, single hyphens) and at most 100 characters", httpx.ErrInvalidInput)
 	}
 
-	if len(req.Endpoints) == 0 {
-		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
-	}
-	server, err := s.frontedServer(ctx, orgUUID, req.McpServer)
+	project, err := s.requestProject(ctx, orgUUID, req.ProjectName)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, false); err != nil {
-		return nil, err
-	}
-	if err := validateMCPEndpoints(req.Endpoints, false); err != nil {
-		return nil, err
-	}
-	if err := validateMCPProxyDeploymentHandleLengths(handle, req.Endpoints); err != nil {
-		return nil, err
-	}
-	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, req.Endpoints, nil); err != nil {
-		return nil, err
-	}
-	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, uuid.Nil, server.Upstream.URL, req.Endpoints, nil)
+	src, err := s.resolveMCPProxySource(ctx, orgUUID, handle, project, req, nil)
 	if err != nil {
 		return nil, err
 	}
-	deployEndpoints := pinExemptGateways(req.Endpoints, exempt)
-	endpoints := buildMCPEndpointsForStorage(req.Endpoints, nil)
+	if src.server != nil {
+		if taken, err := s.repo.ExistsForServer(ctx, orgUUID, src.server.ID); err != nil {
+			return nil, fmt.Errorf("failed to check the MCP server's proxy: %w", err)
+		} else if taken {
+			return nil, fmt.Errorf("%w: MCP server %q already has a proxy", gwerr.ErrMCPProxyExists, src.server.Handle)
+		}
+	}
+
+	requested := singleMCPEndpoint(req, defaultMCPEndpointHandle, req.Gateways)
+	// A proxy may be created on no gateway: it is deployed when an update names some.
+	if err := s.resolveMCPEndpointGateways(orgUUID, requested, true); err != nil {
+		return nil, err
+	}
+	if err := validateMCPEndpoints(requested, true); err != nil {
+		return nil, err
+	}
+	if err := validateMCPProxyDeploymentHandleLengths(handle, requested); err != nil {
+		return nil, err
+	}
+	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, requested, nil); err != nil {
+		return nil, err
+	}
+	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, uuid.Nil, src.url(), requested, nil)
+	if err != nil {
+		return nil, err
+	}
+	deployEndpoints := pinExemptGateways(requested, exempt)
+	endpoints := buildMCPEndpointsForStorage(requested, nil)
+	endpoints[0].config.Upstream = src.upstream
 
 	plans, err := s.offeredPlans(ctx, orgUUID, req.SubscriptionPlans, nil)
 	if err != nil {
@@ -286,10 +318,10 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 	}
 
 	proxy := &gwmodels.MCPProxy{
+		UUID:        uuid.Must(uuid.NewV7()),
 		Description: valueOrEmpty(req.Description),
 		CreatedBy:   createdBy,
 		Status:      gwmodels.StatusCreated,
-		MCPServerID: &server.ID,
 		Configuration: gwmodels.MCPProxyConfig{
 			Name:    name,
 			Version: version,
@@ -299,13 +331,32 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 			SubscriptionPlans: plans,
 		},
 	}
+	applyMCPProxySource(proxy, src, nil)
+	var projectUUID, projectName *string
+	if project != nil {
+		projectUUID, projectName = &project.ID, &project.Name
+	}
 
-	// Each endpoint deploys one gateway artifact per target environment, in the creating transaction. These are the
-	// only artifacts the proxy contributes to any gateway; agent configurations that reference it deploy nothing and
-	// instead reuse the endpoint's per-environment artifacts. An environment with no gateway yet is placed when one
-	// is mapped.
+	secretPath := gwsecret.MCPProxy(proxy.UUID)
+	ctx, err = gwsecret.Prepare(ctx, s.secrets, orgUUID, secretPath, upstreamAuthOf(endpoints[0].config.Upstream))
+	if err != nil {
+		return nil, err
+	}
+	// The endpoint's gateway artifacts are deployed in the creating transaction. They are the only artifacts the
+	// proxy contributes to any gateway; agent configurations that reference it deploy nothing and instead reuse
+	// them. An environment with no gateway yet is placed when one is mapped.
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.repo.Create(ctx, tx, proxy, handle, name, version, orgUUID, nil, nil); err != nil {
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, nil); err != nil {
+			return err
+		}
+		if auth := upstreamAuthOf(endpoints[0].config.Upstream); auth != nil {
+			if err := gwsecret.Seal(ctx, s.secrets.In(tx), orgUUID, secretPath, auth); err != nil {
+				return err
+			}
+		}
+		// A project proxy's artifact is named by its handle, so its display name may repeat across projects.
+		artifactName := gwmodels.MCPProxyArtifactName(projectName, handle, name)
+		if err := s.repo.Create(ctx, tx, proxy, handle, artifactName, version, orgUUID, projectUUID, projectName); err != nil {
 			return err
 		}
 		if err := s.persistMCPEndpoints(ctx, tx, proxy.UUID, handle, version, endpoints, orgUUID); err != nil {
@@ -332,16 +383,27 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, created)
 	dto := convertModelMCPProxyToSpec(created)
-	dto.McpServer = &server.Handle
-	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, req.Endpoints)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, created, dto, requested)
+	flattenMCPProxyDTO(dto, created, serverHandleOf(src.server))
 	return dto, nil
+}
+
+// serverHandleOf is the handle of the server a proxy fronts, nil for none.
+func serverHandleOf(server *modkit.MCPServer) *string {
+	if server == nil {
+		return nil
+	}
+	h := server.Handle
+	return &h
 }
 
 // List retrieves MCP proxies for an organization. With a nil projectUUID it returns
 // org-level proxies only; with one, it also includes that project's proxies (the agent
-// Tools picker). Callers resolve the project to its UUID first.
-func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID *string, limit, offset int) (*gwmodels.MCPProxyListResponse, error) {
+// Tools picker); with allProjects, org-level proxies and every project's. Callers resolve
+// the project to its UUID first.
+func (s *MCPProxyService) List(ctx context.Context, orgUUID string, projectUUID *string, allProjects bool, limit, offset int) (*gwmodels.MCPProxyListResponse, error) {
 	proxies, total64, err := s.repo.List(ctx, orgUUID, gwrepo.MCPProxyListFilter{
+		AllProjects:     allProjects,
 		ProjectUUID:     projectUUID,
 		IncludeOrgOwned: projectUUID != nil,
 		Limit:           limit,
@@ -467,12 +529,13 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 	}
 
 	dto := convertModelMCPProxyToSpec(proxy)
+	var server *string
 	if dto != nil && proxy.MCPServerID != nil {
 		servers, err := s.serverHandles(ctx, orgUUID)
 		if err != nil {
 			return nil, err
 		}
-		dto.McpServer = servers.of(proxy)
+		server = servers.of(proxy)
 	}
 	marks, err := s.importMarks(ctx, orgUUID, []uuid.UUID{proxy.UUID})
 	if err != nil {
@@ -481,19 +544,10 @@ func (s *MCPProxyService) Get(ctx context.Context, orgUUID, proxyID string) (*gw
 	if mark, ok := marks[proxy.UUID]; ok && dto != nil {
 		dto.Import = &mark
 	}
-	if dto != nil && proxy.ProjectUUID != nil {
-		// A project proxy is read-only here: report its owner. Its endpoint rows are its
-		// environment bindings, an internal storage shape, so they are left out below; the
-		// per-environment view is the project route's.
-		dto.ProjectName = proxy.ProjectName
-	}
 	if err := s.reportMCPPlacement(ctx, orgUUID, proxy, dto); err != nil {
 		return nil, err
 	}
-	// An import's one endpoint is a plain endpoint that no project route serves, so it stays.
-	if _, imported := marks[proxy.UUID]; dto != nil && proxy.ProjectUUID != nil && !imported {
-		dto.Endpoints = nil
-	}
+	flattenMCPProxyDTO(dto, proxy, server)
 	return dto, nil
 }
 
@@ -529,8 +583,12 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if err != nil {
 		return nil, fmt.Errorf("failed to get MCP proxy before update: %w", err)
 	}
-	if existingProxy.ProjectUUID != nil {
+	if existingProxy.PublishedFromAgent() {
 		return nil, gwerr.ErrMCPProxyProjectOwned
+	}
+	// The project is fixed once the proxy is made.
+	if !sameProject(req.ProjectName, existingProxy.ProjectName) {
+		return nil, fmt.Errorf("%w: the project-id annotation cannot change", httpx.ErrInvalidInput)
 	}
 	imported, err := s.imported(ctx, orgUUID, existingProxy.UUID)
 	if err != nil {
@@ -539,26 +597,35 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	if imported {
 		return s.updateImported(ctx, orgUUID, handle, existingProxy, req)
 	}
-
-	// Validate the endpoints outside the transaction so the placement check's DB reads and
-	// network lookups don't hold the row lock. Auth is encrypted inside the transaction because
-	// it may need to preserve the previously stored secret when the client omits it.
-	if len(req.Endpoints) == 0 {
-		return nil, fmt.Errorf("%w: at least one endpoint is required", httpx.ErrInvalidInput)
+	if len(existingProxy.Endpoints) > 1 {
+		return nil, fmt.Errorf("%w: MCP proxy %q has more than one endpoint, which this API no longer edits; delete and create it again",
+			httpx.ErrInvalidInput, handle)
 	}
-	server, err := s.frontedServer(ctx, orgUUID, req.McpServer)
+
+	// Validate outside the transaction so the placement check's DB reads and network lookups don't hold the row
+	// lock. The upstream credential is sealed inside it, keeping the stored one when the request leaves it out.
+	var project *modkit.Project
+	if existingProxy.ProjectUUID != nil {
+		project = &modkit.Project{ID: *existingProxy.ProjectUUID, Name: valueOrEmpty(existingProxy.ProjectName)}
+	}
+	src, err := s.resolveMCPProxySource(ctx, orgUUID, handle, project, req, existingProxy)
 	if err != nil {
 		return nil, err
 	}
-	// An update may leave an endpoint on no gateway: it is kept, undeployed, so it can be moved
-	// to another gateway of the same environment with a later update.
-	if err := s.resolveMCPEndpointGateways(orgUUID, req.Endpoints, true); err != nil {
+	endpointHandle := mcpEndpointHandleOf(existingProxy)
+	requested := singleMCPEndpoint(req, endpointHandle, req.Gateways)
+	if req.Gateways == nil {
+		// Left out, the gateways stay as they are: the endpoint keeps its environments, each anchored on the gateway
+		// it is placed on.
+		requested[0].Environments = currentMCPEndpointEnvironments(existingProxy)
+	} else if err := s.resolveMCPEndpointGateways(orgUUID, requested, true); err != nil {
+		// An empty list leaves the proxy on no gateway: it is kept, undeployed, until an update names some.
 		return nil, err
 	}
-	if err := validateMCPEndpoints(req.Endpoints, true); err != nil {
+	if err := validateMCPEndpoints(requested, true); err != nil {
 		return nil, err
 	}
-	if err := validateMCPProxyDeploymentHandleLengths(handle, req.Endpoints); err != nil {
+	if err := validateMCPProxyDeploymentHandleLengths(handle, requested); err != nil {
 		return nil, err
 	}
 	// Anchor the identity-security probe on each environment's existing deployment instead
@@ -566,14 +633,14 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// here (outside the transaction) because the probe itself performs DB reads.
 	existingArtifactByEnv := indexExistingMCPEndpoints(existingProxy.Endpoints).artifactByEnv
 	proxyUUID := existingProxy.UUID
-	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, req.Endpoints, existingArtifactByEnv); err != nil {
+	if err := s.validateMCPEndpointSecurity(ctx, orgUUID, requested, existingArtifactByEnv); err != nil {
 		return nil, err
 	}
-	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, proxyUUID, server.Upstream.URL, req.Endpoints, existingArtifactByEnv)
+	exempt, err := s.validateMCPEndpointPlacement(ctx, orgUUID, proxyUUID, src.url(), requested, existingArtifactByEnv)
 	if err != nil {
 		return nil, err
 	}
-	deployEndpoints := pinExemptGateways(req.Endpoints, exempt)
+	deployEndpoints := pinExemptGateways(requested, exempt)
 	var currentPlans []string
 	if existingProxy != nil {
 		currentPlans = existingProxy.Configuration.SubscriptionPlans
@@ -588,6 +655,11 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	// uq_proxy_env_single guarantees at most one artifact per environment per proxy, so an
 	// environment's artifact identity is stable even if it moves between endpoints.
 	previousEnvArtifacts := map[string]uuid.UUID{}
+	secretPath := gwsecret.MCPProxy(proxyUUID)
+	ctx, err = gwsecret.Prepare(ctx, s.secrets, orgUUID, secretPath, upstreamAuthOf(src.upstream))
+	if err != nil {
+		return nil, err
+	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		proxy, err := s.repo.GetByHandleForUpdate(ctx, tx, handle, orgUUID)
 		if err != nil {
@@ -596,8 +668,17 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			}
 			return fmt.Errorf("failed to get MCP proxy before update: %w", err)
 		}
-		if proxy.ProjectUUID != nil {
+		if proxy.UUID != proxyUUID {
+			return gwerr.ErrMCPProxyNotFound
+		}
+		if proxy.PublishedFromAgent() {
 			return gwerr.ErrMCPProxyProjectOwned
+		}
+		// Left out, the gateways are the ones read before the lock: an update that placed or undeployed the proxy
+		// since would be undone, so it is refused and the caller reads the proxy again.
+		if req.Gateways == nil && !sameEnvironments(currentMCPEndpointEnvironments(proxy), requested[0].Environments) {
+			return fmt.Errorf("%w: the MCP proxy's gateways changed while this update was checked; read it again",
+				httpx.ErrConflict)
 		}
 		// An import that appeared since the first check is still the gateway's to configure.
 		if s.guard != nil {
@@ -609,6 +690,15 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 				return gwerr.ErrArtifactReadOnly
 			}
 		}
+		if src.keptCredentialMoved(proxy) {
+			return errMCPUpstreamMoved
+		}
+		if src.upstream != nil {
+			// No auth deletes the stored credential; a kept one is checked to be this proxy's.
+			if err := gwsecret.Seal(ctx, s.secrets.In(tx), orgUUID, secretPath, upstreamAuthOf(src.upstream)); err != nil {
+				return err
+			}
+		}
 
 		// Index the existing graph so buildMCPEndpointsForStorage can preserve per-env
 		// artifact UUIDs (agent bindings resolve (proxy, env) -> artifact_uuid).
@@ -617,7 +707,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			previousEnvArtifacts[env] = artifactUUID
 		}
 
-		endpoints := buildMCPEndpointsForStorage(req.Endpoints, &existing)
+		endpoints := buildMCPEndpointsForStorage(requested, &existing)
+		endpoints[0].config.Upstream = src.upstream
+		previous := proxy.Configuration
 
 		proxy.Description = valueOrEmpty(req.Description)
 		proxy.Name = name
@@ -631,7 +723,9 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			return fmt.Errorf("%w: subscription plan %q was removed from the MCP proxy while saving; reload it and save again",
 				httpx.ErrConflict, h)
 		}
-		proxy.MCPServerID = &server.ID
+		if err := s.lockAddedPlans(ctx, tx, orgUUID, plans, proxy.Configuration.SubscriptionPlans); err != nil {
+			return err
+		}
 		proxy.Configuration = gwmodels.MCPProxyConfig{
 			Name:              name,
 			Version:           version,
@@ -639,6 +733,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 			Vhost:             req.Vhost,
 			SubscriptionPlans: plans,
 		}
+		applyMCPProxySource(proxy, src, &previous)
 
 		if err := s.repo.Update(ctx, tx, proxy, orgUUID); err != nil {
 			return err
@@ -706,8 +801,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 	go s.ensureResourceServersForCurrentScopes(context.WithoutCancel(ctx), orgUUID, updated)
 
 	dto := convertModelMCPProxyToSpec(updated)
-	dto.McpServer = &server.Handle
-	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, req.Endpoints)
+	s.reportWrittenMCPPlacement(ctx, orgUUID, updated, dto, requested)
+	flattenMCPProxyDTO(dto, updated, serverHandleOf(src.server))
 	return dto, nil
 }
 
@@ -823,6 +918,16 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 			return err
 		}
 	}
+	// A proxy a gateway created keeps the gateway's rules; any other server-backed proxy goes with its server.
+	if !imported && deletesWithItsServer(proxy) {
+		owned, err := s.namedAfterItsServer(ctx, orgUUID, proxy)
+		if err != nil {
+			return err
+		}
+		if owned {
+			return fmt.Errorf("%w; delete the MCP server, or undeploy the proxy with spec.gateways: []", gwerr.ErrMCPProxyServerOwned)
+		}
+	}
 	if err := s.ensureMCPProxyNotInUse(ctx, orgUUID, proxy); err != nil {
 		return err
 	}
@@ -843,6 +948,27 @@ func mcpBindingArtifacts(proxy *gwmodels.MCPProxy) []uuid.UUID {
 		}
 	}
 	return ids
+}
+
+// deletesWithItsServer reports whether proxy is deleted only with its MCP server: deleting it alone would leave the
+// server unfronted, with no way to make its proxy again but through the server. A proxy an agent published is not
+// the server's. Nor is one made before proxies had one endpoint: the API no longer edits it, so deleting it is the
+// only way to take it off its gateways.
+func deletesWithItsServer(proxy *gwmodels.MCPProxy) bool {
+	return proxy.MCPServerID != nil && !proxy.PublishedFromAgent() && len(proxy.Endpoints) <= 1
+}
+
+// namedAfterItsServer reports whether proxy carries its MCP server's handle, as every proxy the server's create
+// makes does. One made before proxies were named after their server, or whose server is gone, is deleted on its own.
+func (s *MCPProxyService) namedAfterItsServer(ctx context.Context, orgUUID string, proxy *gwmodels.MCPProxy) (bool, error) {
+	server, err := s.coreAPI.GetMCPServerByID(ctx, orgUUID, *proxy.MCPServerID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("failed to read the MCP server of MCP proxy %q: %w", proxyHandleOf(proxy), err)
+	}
+	return server.Handle == proxyHandleOf(proxy), nil
 }
 
 // UseDeletePublisher sets what publishes mcpcatalogv1.ProxyDeleted for each deleted
@@ -981,6 +1107,12 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID stri
 		if err := s.deleteEndpointSecrets(ctx, tx, orgUUID, proxy); err != nil {
 			return err
 		}
+		// A URL proxy's upstream credential; any other proxy has none of its own.
+		if proxy.FrontsURL() {
+			if err := s.secrets.In(tx).Delete(ctx, orgUUID, gwsecret.MCPProxy(proxy.UUID)); err != nil {
+				return fmt.Errorf("failed to delete the upstream credential of MCP proxy %s: %w", proxy.UUID, err)
+			}
+		}
 		events, err := s.prepareMCPArtifactDeletes(ctx, tx, orgUUID, artifactUUIDs, sentOnly)
 		if err != nil {
 			return err
@@ -1106,10 +1238,10 @@ func (s *MCPProxyService) RemoveEnvironmentFromEndpoints(ctx context.Context, pr
 			}
 			// A project binding is found through its (endpoint, env) row: keep the row and the endpoint while the
 			// artifact is still there, so a retry can find and remove all three.
-			if proxy.ProjectUUID != nil && !artifactGone {
+			if proxy.PublishedFromAgent() && !artifactGone {
 				continue
 			}
-			dropEndpoint := proxy.ProjectUUID != nil && len(endpoint.Environments) == 1
+			dropEndpoint := proxy.PublishedFromAgent() && len(endpoint.Environments) == 1
 			if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 				if err := s.endpointRepo.RemoveEndpointEnvironment(ctx, tx, endpoint.UUID, envUUID); err != nil &&
 					!errors.Is(err, gorm.ErrRecordNotFound) {

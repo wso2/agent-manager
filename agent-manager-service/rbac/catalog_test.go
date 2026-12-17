@@ -140,8 +140,8 @@ func TestPredefinedRolesHoldOnlyCatalogScopes(t *testing.T) {
 // Keep it for the friction; do not mistake it for coverage.
 func TestPredefinedRoleSizes(t *testing.T) {
 	want := map[string]int{
-		RoleAdmin:            67,
-		RoleDeveloper:        27,
+		RoleAdmin:            68,
+		RoleDeveloper:        28,
 		RoleAILead:           35,
 		RolePlatformEngineer: 47,
 	}

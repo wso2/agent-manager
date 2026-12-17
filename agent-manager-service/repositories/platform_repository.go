@@ -56,6 +56,8 @@ type CreateAgentInput struct {
 	// Identity, when set, is the identity the agent carries from a trusted
 	// identity provider, validated and canonical.
 	Identity *models.AgentIdentity
+	// IdentityGuard, when set, checks Identity in the write's transaction once the issuer is locked.
+	IdentityGuard IdentityGuard
 }
 
 // AgentDeleteTarget identifies the exact agent and version approved for deletion.
@@ -74,6 +76,8 @@ type UpdateAgentInput struct {
 	// removes it). When false the stored identity is left untouched.
 	SetIdentity bool
 	Identity    *models.AgentIdentity
+	// IdentityGuard, when set, checks Identity in the write's transaction once the issuer is locked.
+	IdentityGuard IdentityGuard
 }
 
 // PlatformRepository stores organizations, projects, the per-org default
@@ -281,6 +285,13 @@ func (r *platformRepo) DeleteProject(ctx context.Context, ouID, projectName stri
 		if agents > 0 {
 			return fmt.Errorf("%w: project %q still has %d agent(s)", httpx.ErrConflict, projectName, agents)
 		}
+		var servers int64
+		if err := tx.Model(&models.MCPServer{}).Where("org_id = ? AND project_id = ?", org.ID, p.ID).Count(&servers).Error; err != nil {
+			return fmt.Errorf("counting project MCP servers: %w", err)
+		}
+		if servers > 0 {
+			return fmt.Errorf("%w: project %q still has %d MCP server(s); delete them first", httpx.ErrConflict, projectName, servers)
+		}
 		// Modules clean up their rows of the project, or refuse the delete
 		// while they still hold some, as a foreign key would.
 		if err := op.Run(ctx, tx, modkit.Finalize, req); err != nil {
@@ -332,6 +343,8 @@ func agentResponse(projectName string, a *models.Agent, identity *models.AgentId
 		Type:         models.AgentType{Type: string(utils.AgentTypeForProvisioning(a.ProvisioningType))},
 		Labels:       labels,
 		Identity:     identity,
+		UpdatedAt:    a.UpdatedAt,
+		CreatorID:    deref(a.CreatedBy),
 	}
 }
 
@@ -416,6 +429,11 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 			if err := lockIdentityIssuer(tx, org.ID, in.Identity.Issuer); err != nil {
 				return err
 			}
+			if in.IdentityGuard != nil {
+				if err := in.IdentityGuard(tx, org.ID, in.Identity); err != nil {
+					return err
+				}
+			}
 		}
 		inserted, err := dbx.InsertIfAbsent(tx, &a, "Labels")
 		if err != nil {
@@ -483,6 +501,11 @@ func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectNa
 			// Keep the issuer lock before the agent lock, as in agent creation.
 			if err := lockIdentityIssuer(tx, a.OrgID, in.Identity.Issuer); err != nil {
 				return err
+			}
+			if in.IdentityGuard != nil {
+				if err := in.IdentityGuard(tx, a.OrgID, in.Identity); err != nil {
+					return err
+				}
 			}
 		}
 		if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", a.OrgID, a.ID); err != nil {

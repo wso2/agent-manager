@@ -7,8 +7,9 @@ waits. The server never calls the runner. `main.py` is the runner's side of this
 
 | Variable | Meaning |
 |---|---|
-| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`. It may end in a path. |
+| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`: observability-query's runner port. It may end in a path. |
 | `EVALUATION_RUNNER_TOKEN` | The runner token. |
+| `EVALUATION_RUNNER_TOKEN_FILE` | Instead of `EVALUATION_RUNNER_TOKEN`: the path of a file that holds the runner token. |
 
 Every call is a `POST` under `{EVALUATION_CONTROLLER_URL}/runner/v1/jobs` and sends
 `Authorization: Bearer <token>`. Bodies are JSON. The runner follows no redirect and uses no proxy.
@@ -25,7 +26,7 @@ Every call is a `POST` under `{EVALUATION_CONTROLLER_URL}/runner/v1/jobs` and se
 |---|---|
 | `runner_id` | A name for this runner: `EVALUATION_RUNNER_ID`, or the container's host name. At most 128 characters. It is a label, not a credential. |
 | `python` | The runner's Python version. |
-| `custom_code` | `false` when this runner can't run custom code. A custom code evaluator sent to it gets an error. |
+| `custom_code` | `false` when this runner can't run custom code; left out, it can. Such a runner gets a batch with a custom code evaluator only when no runner that can run custom code asked for work or renewed a job in the last 60 seconds, and that evaluator then gets an error. |
 
 The server holds the call for up to 50 seconds. The runner waits 65 seconds for the answer.
 
@@ -69,7 +70,8 @@ scored and until its result is taken. If the lease is shorter than 60 seconds, e
 
 `answer` is [The answer](#the-answer). `error` is why the whole batch could not be scored: the
 batch is not a batch (for example `evaluators must be a list of 1 to 50`), it ran past
-`EVALUATION_RUNNER_BATCH_SECONDS`, or the scorer failed.
+`EVALUATION_RUNNER_BATCH_SECONDS`, or the scorer failed. The server hands such a batch out again,
+to the next runner that asks, 3 tries in all.
 
 | Answer | What the runner does |
 |---|---|

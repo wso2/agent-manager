@@ -53,6 +53,8 @@ spec:
           ports:
             - name: otlp-http
               containerPort: 4318
+            - name: otlp-gateway
+              containerPort: 4319
             - name: health
               containerPort: 13133
           readinessProbe:

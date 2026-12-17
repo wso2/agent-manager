@@ -26,7 +26,7 @@ export {};
 // import { Alert, Link, ListingTable, Skeleton, Typography } from "@wso2/oxygen-ui";
 // import { Link as RouterLink } from "react-router-dom";
 // import type { ModelConsumerItem } from "@agent-management-platform/types";
-// import { agentConfigurePath, SectionCard } from "@agent-management-platform/shared-component";
+// import { agentConfigurePath, ViewSectionCard } from "@agent-management-platform/shared-component";
 //
 // export interface UsedByCardProps {
 //   orgId: string;
@@ -38,7 +38,7 @@ export {};
 // /** Agents whose model configurations call the Model (GET /models/{id}/consumers). */
 // export function UsedByCard({ orgId, consumers, isLoading, isError }: UsedByCardProps) {
 //   return (
-//     <SectionCard
+//     <ViewSectionCard
 //       title="Used by"
 //       description="Agents whose model configurations call this model. Moving, undeploying or deleting the model is refused while any are listed."
 //     >
@@ -91,6 +91,6 @@ export {};
 //           </ListingTable>
 //         </ListingTable.Container>
 //       )}
-//     </SectionCard>
+//     </ViewSectionCard>
 //   );
 // }

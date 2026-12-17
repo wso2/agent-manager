@@ -60,8 +60,14 @@ const apiPortal = {
   update: { anyOf: [portalScope('api_portal', 'update')] },
   delete: { anyOf: [portalScope('api_portal', 'delete')] },
 };
-const evaluator = resource('evaluator');
-const monitor = resource('monitor');
+/** A resource of the observability module, whose scopes are amp:observability:<resource>:<action>. */
+const observabilityScope = (name: string, action: string) => `amp:observability:${name}:${action}`;
+const observabilityResource = (name: string) => ({
+  read: { anyOf: [observabilityScope(name, 'read')] },
+  write: { anyOf: ['create', 'update', 'delete'].map((action) => observabilityScope(name, action)) },
+});
+const evaluator = observabilityResource('evaluator');
+const monitor = observabilityResource('monitor');
 const idp = resource('identity_provider');
 const oauth2Key = resource('oauth2_key');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -119,6 +125,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
   mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
   mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
+  catalog_item_read: { anyOf: ['amp:catalog_item:read'] },
   a2a_proxy_read: { anyOf: [gatewayScope('a2a_proxy', 'read')] },
   a2a_proxy_write: a2aProxyWrite(['create', 'update', 'delete']),
   a2a_proxy_create: a2aProxyWrite(['create']),
@@ -148,11 +155,20 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
   webhook_secret_rotate: { anyOf: ['amp:ai_hub:webhook_secret:rotate'] },
   webhook_secret_delete: { anyOf: ['amp:ai_hub:webhook_secret:delete'] },
+  // Shadow AI Discovery: the module's own scopes (amp:shadow_ai_discovery:finding:<action>).
+  shadow_ai_discovery_finding_read: { anyOf: ['amp:shadow_ai_discovery:finding:read'] },
+  shadow_ai_discovery_finding_create: { anyOf: ['amp:shadow_ai_discovery:finding:create'] },
+  shadow_ai_discovery_finding_update: { anyOf: ['amp:shadow_ai_discovery:finding:update'] },
+  shadow_ai_discovery_finding_delete: { anyOf: ['amp:shadow_ai_discovery:finding:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,
   monitor_write: monitor.write,
-  monitor_execute: { anyOf: ['amp:monitor:execute'] },
+  monitor_execute: { anyOf: [observabilityScope('monitor', 'execute')] },
+  evaluator_write_code: { anyOf: [observabilityScope('evaluator', 'write_code')] },
+  judge_manage: { anyOf: [observabilityScope('judge', 'manage')] },
+  score_read: { anyOf: [observabilityScope('score', 'read')] },
+  trace_read: { anyOf: [observabilityScope('trace', 'read')] },
 
   // Cost management: cost read opens the dashboard, cost panels, budgets and prices. Each budget
   // action has its own scope, as for subscription plans: a role that may only update budgets

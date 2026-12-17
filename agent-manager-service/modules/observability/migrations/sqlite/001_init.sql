@@ -40,6 +40,8 @@ CREATE TABLE mod_observability_reports (
     newest_span TIMESTAMP,
     keys_file_age_seconds INTEGER NOT NULL,
     error TEXT NOT NULL,
+    runner_asked_age_seconds INTEGER,
+    runs_waiting INTEGER,
     reported_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance),
     CONSTRAINT ck_mod_observability_reports_1 CHECK (store_reachable IS NULL OR store_reachable IN (0, 1))
@@ -83,6 +85,7 @@ CREATE TABLE mod_observability_monitors (
     trace_end TIMESTAMP,
     sampling_ppm INTEGER NOT NULL,
     started INTEGER NOT NULL,
+    alert_channels TEXT NOT NULL,
     created_by TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
     updated_at TIMESTAMP NOT NULL,
@@ -90,8 +93,9 @@ CREATE TABLE mod_observability_monitors (
     CONSTRAINT uq_mod_observability_monitors_org_id_agent_id_name UNIQUE (org_id, agent_id, name),
     CONSTRAINT uq_mod_observability_monitors_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_observability_monitors_1 CHECK (started IN (0, 1)),
-    CONSTRAINT ck_mod_observability_monitors_2 CHECK (kind IN ('future', 'past')),
-    CONSTRAINT ck_mod_observability_monitors_3 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
+    CONSTRAINT ck_mod_observability_monitors_2 CHECK (json_valid(alert_channels)),
+    CONSTRAINT ck_mod_observability_monitors_3 CHECK (kind IN ('future', 'past')),
+    CONSTRAINT ck_mod_observability_monitors_4 CHECK (sampling_ppm BETWEEN 1 AND 1000000)
 );
 
 CREATE TABLE mod_observability_monitor_evaluators (
@@ -101,10 +105,12 @@ CREATE TABLE mod_observability_monitor_evaluators (
     identifier TEXT NOT NULL,
     display_name TEXT NOT NULL,
     config TEXT NOT NULL,
+    alert_below_ppm INTEGER,
     CONSTRAINT pk_mod_observability_monitor_evaluators PRIMARY KEY (monitor_id, sort_order),
     CONSTRAINT uq_mod_observability_monitor_evaluators_monitor_id_display_name UNIQUE (monitor_id, display_name),
     CONSTRAINT fk_mod_observability_monitor_evaluators_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (json_valid(config))
+    CONSTRAINT ck_mod_observability_monitor_evaluators_1 CHECK (json_valid(config)),
+    CONSTRAINT ck_mod_observability_monitor_evaluators_2 CHECK (alert_below_ppm BETWEEN 1 AND 1000000)
 );
 CREATE INDEX idx_mod_observability_monitor_evaluators_org_id_identifier ON mod_observability_monitor_evaluators (org_id, identifier);
 
@@ -137,3 +143,38 @@ CREATE TABLE mod_observability_last_runs (
     CONSTRAINT ck_mod_observability_last_runs_1 CHECK (json_valid(totals)),
     CONSTRAINT ck_mod_observability_last_runs_2 CHECK (state IN ('success', 'failed'))
 );
+
+CREATE TABLE mod_observability_planes (
+    id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    owner_org_id TEXT NOT NULL,
+    otlp_endpoint TEXT NOT NULL,
+    gateway_otlp_endpoint TEXT NOT NULL,
+    query_url TEXT NOT NULL,
+    credential_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    connected_by TEXT,
+    connected_at TIMESTAMP NOT NULL,
+    first_opened_at TIMESTAMP,
+    join_code_hash TEXT,
+    join_code_expires_at TIMESTAMP,
+    store TEXT,
+    store_reachable INTEGER,
+    newest_span TIMESTAMP,
+    report_error TEXT,
+    reported_at TIMESTAMP,
+    CONSTRAINT pk_mod_observability_planes PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_planes_owner_org_id UNIQUE (owner_org_id),
+    CONSTRAINT uq_mod_observability_planes_subject UNIQUE (subject),
+    CONSTRAINT ck_mod_observability_planes_1 CHECK (store_reachable IS NULL OR store_reachable IN (0, 1))
+);
+
+CREATE TABLE mod_observability_plane_orgs (
+    org_id TEXT NOT NULL,
+    plane_id TEXT NOT NULL,
+    org_handle TEXT,
+    joined_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_observability_plane_orgs PRIMARY KEY (org_id),
+    CONSTRAINT fk_mod_observability_plane_orgs_plane_id FOREIGN KEY (plane_id) REFERENCES mod_observability_planes (id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_observability_plane_orgs_plane_id ON mod_observability_plane_orgs (plane_id);

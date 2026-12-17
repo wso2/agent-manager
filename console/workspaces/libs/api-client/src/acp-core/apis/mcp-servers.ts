@@ -16,21 +16,23 @@
  * under the License.
  */
 
-import type {
-  CreateMCPServerPathParams,
-  DeleteMCPServerPathParams,
-  FetchMCPServerInfoPathParams,
-  GetMCPServerPathParams,
-  ListMCPServersPathParams,
-  ListMCPServersQuery,
-  MCPServer,
-  MCPServerDocument,
-  MCPServerDocumentList,
-  MCPServerInfoFetchRequest,
-  MCPServerInfoFetchResponse,
-  MCPServerListResponse,
-  MCPServerSpec,
-  UpdateMCPServerPathParams,
+import {
+  projectAnnotations,
+  projectOf,
+  type CreateMCPServerPathParams,
+  type DeleteMCPServerPathParams,
+  type FetchMCPServerInfoPathParams,
+  type GetMCPServerPathParams,
+  type ListMCPServersPathParams,
+  type ListMCPServersQuery,
+  type MCPServer,
+  type MCPServerDocument,
+  type MCPServerDocumentList,
+  type MCPServerInfoFetchRequest,
+  type MCPServerInfoFetchResponse,
+  type MCPServerListResponse,
+  type MCPServerSpec,
+  type UpdateMCPServerPathParams,
 } from "@agent-management-platform/types";
 import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
@@ -51,6 +53,12 @@ export async function listMCPServers(
   }
   if (query?.offset !== undefined) {
     searchParams.offset = String(query.offset);
+  }
+  if (query?.project) {
+    searchParams.project = query.project;
+  }
+  if (query?.allProjects) {
+    searchParams.allProjects = "true";
   }
 
   const res = await httpGET(SERVERS, {
@@ -154,6 +162,7 @@ export function mcpServerFromDocument(doc: MCPServerDocument): MCPServer {
     prompts: spec.prompts,
     resources: spec.resources,
     serverInfo: spec.serverInfo,
+    projectName: projectOf(metadata) || undefined,
     createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
@@ -178,5 +187,8 @@ export function documentFromMCPServer(body: MCPServer): MCPServerDocument {
     resources: body.resources,
     serverInfo: body.serverInfo,
   };
-  return { apiVersion: API_VERSION, kind: KIND, metadata: { name: body.id }, spec };
+  const metadata: MCPServerDocument["metadata"] = { name: body.id };
+  // The API refuses an update that leaves out the project of a project's server.
+  if (body.projectName) metadata.annotations = projectAnnotations(body.projectName);
+  return { apiVersion: API_VERSION, kind: KIND, metadata, spec };
 }

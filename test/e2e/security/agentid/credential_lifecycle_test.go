@@ -62,6 +62,10 @@ var _ = Describe("SEC-AGENTID-001: external AgentID credential lifecycle", Label
 	})
 
 	It("provisions the environment identity without exposing a secret in safe reads", func(ctx SpecContext) {
+		// Creating an agent does not provision an identity; asking for one does.
+		framework.Call(Default, adminClient, http.MethodPut,
+			identityPath+"&"+url.Values{"environment": {cfg.DefaultEnv}}.Encode(), nil, http.StatusAccepted)
+
 		var completed framework.AgentIdentityEnvironmentView
 		Eventually(func(g Gomega) string {
 			views, _ := agentops.ListAgentIdentities(ctx, g, adminClient,

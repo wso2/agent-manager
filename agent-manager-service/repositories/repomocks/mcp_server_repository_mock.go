@@ -31,7 +31,7 @@ import (
 //			GetFunc: func(ctx context.Context, ouID string, handle string) (*models.MCPServerResponse, error) {
 //				panic("mock out the Get method")
 //			},
-//			ListFunc: func(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error) {
+//			ListFunc: func(ctx context.Context, ouID string, f repositories.MCPServerListFilter) ([]*models.MCPServerResponse, error) {
 //				panic("mock out the List method")
 //			},
 //			LockTxFunc: func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error) {
@@ -63,7 +63,7 @@ type MCPServerRepositoryMock struct {
 	GetFunc func(ctx context.Context, ouID string, handle string) (*models.MCPServerResponse, error)
 
 	// ListFunc mocks the List method.
-	ListFunc func(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error)
+	ListFunc func(ctx context.Context, ouID string, f repositories.MCPServerListFilter) ([]*models.MCPServerResponse, error)
 
 	// LockTxFunc mocks the LockTx method.
 	LockTxFunc func(ctx context.Context, tx *gorm.DB, orgID uuid.UUID, handle string) (*models.MCPServer, error)
@@ -120,6 +120,8 @@ type MCPServerRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
+			// F is the f argument value.
+			F repositories.MCPServerListFilter
 		}
 		// LockTx holds details about calls to the LockTx method.
 		LockTx []struct {
@@ -328,21 +330,23 @@ func (mock *MCPServerRepositoryMock) GetCalls() []struct {
 }
 
 // List calls ListFunc.
-func (mock *MCPServerRepositoryMock) List(ctx context.Context, ouID string) ([]*models.MCPServerResponse, error) {
+func (mock *MCPServerRepositoryMock) List(ctx context.Context, ouID string, f repositories.MCPServerListFilter) ([]*models.MCPServerResponse, error) {
 	if mock.ListFunc == nil {
 		panic("MCPServerRepositoryMock.ListFunc: method is nil but MCPServerRepository.List was just called")
 	}
 	callInfo := struct {
 		Ctx  context.Context
 		OuID string
+		F    repositories.MCPServerListFilter
 	}{
 		Ctx:  ctx,
 		OuID: ouID,
+		F:    f,
 	}
 	mock.lockList.Lock()
 	mock.calls.List = append(mock.calls.List, callInfo)
 	mock.lockList.Unlock()
-	return mock.ListFunc(ctx, ouID)
+	return mock.ListFunc(ctx, ouID, f)
 }
 
 // ListCalls gets all the calls that were made to List.
@@ -352,10 +356,12 @@ func (mock *MCPServerRepositoryMock) List(ctx context.Context, ouID string) ([]*
 func (mock *MCPServerRepositoryMock) ListCalls() []struct {
 	Ctx  context.Context
 	OuID string
+	F    repositories.MCPServerListFilter
 } {
 	var calls []struct {
 		Ctx  context.Context
 		OuID string
+		F    repositories.MCPServerListFilter
 	}
 	mock.lockList.RLock()
 	calls = mock.calls.List

@@ -123,7 +123,7 @@ func (s *GatewayInternalAPIService) resolveSecretsFor(
 	case gwmodels.KindLLMProvider:
 		return s.completeLLMProvider(ctx, ouID, artifactUUID, content, replace)
 	case gwmodels.KindLLMProxy:
-		return resolveSecretsInYAML(content, "provider.auth", replace)
+		return resolveLLMProxySecretsInYAML(content, replace)
 	case kindMCPProxy:
 		return s.completeMCPProxy(ctx, ouID, artifactUUID, content, replace)
 	default:

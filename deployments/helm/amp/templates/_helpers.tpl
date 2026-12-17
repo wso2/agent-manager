@@ -69,6 +69,7 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
 {{- $observability := dict -}}
 {{- with $obs.otlpUrl }}{{ $_ := set $observability "otlp-endpoint" . }}{{ end -}}
 {{- with $obs.queryUrl }}{{ $_ := set $observability "query-url" . }}{{ end -}}
+{{- with $obs.gatewayOtlpUrl }}{{ $_ := set $observability "gateway-otlp-endpoint" . }}{{ end -}}
 {{- $modules := list (dict "name" "ai-gateway" "config" $aiGateway) -}}
 {{- if $observability -}}
 {{- $modules = append $modules (dict "name" "observability" "config" $observability) -}}
@@ -76,6 +77,10 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
 {{- $modules = append $modules (dict "name" "observability") -}}
 {{- end -}}
 {{- $modules = append $modules (dict "name" "ai-hub") -}}
+{{- $shadow := index .Values.modules "shadow-ai-discovery" | default dict -}}
+{{- if $shadow.scannerImage -}}
+{{- $modules = append $modules (dict "name" "shadow-ai-discovery" "config" (dict "scanner_image" $shadow.scannerImage)) -}}
+{{- end -}}
 {{- $cfg := dict
   "server" (dict "public_url" .Values.publicUrl)
   "internal" (dict "server_port" (int .Values.service.internalPort))

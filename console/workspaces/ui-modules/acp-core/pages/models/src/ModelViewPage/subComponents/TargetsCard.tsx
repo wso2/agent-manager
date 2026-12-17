@@ -24,7 +24,7 @@ import { useFeatureAccess } from "@agent-management-platform/feature-management"
 import {
   providerPath,
   routerLabel,
-  SectionCard,
+  ViewSectionCard,
   targetRef,
   targetWeight,
   templateLabel,
@@ -63,7 +63,7 @@ export function TargetsCard({ orgId, spec, providersByHandle }: TargetsCardProps
   const weights = spec.targets.map((t) => targetWeight(spec, t) ?? 0);
   const shares = weightShares(weights);
   return (
-    <SectionCard title="Targets and routing" description={routingSentence(spec)}>
+    <ViewSectionCard title="Targets and routing" description={routingSentence(spec)}>
       <ListingTable.Container>
         <ListingTable>
           <ListingTable.Head>
@@ -127,6 +127,6 @@ export function TargetsCard({ orgId, spec, providersByHandle }: TargetsCardProps
           </ListingTable.Body>
         </ListingTable>
       </ListingTable.Container>
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

@@ -29,6 +29,7 @@ vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({ hasAccess: (key: string) => hoisted.access.has(key) }),
 }));
 
+import type { PluginNavItemContribution } from "@agent-management-platform/types";
 import { mcpProxiesPlugin } from "./plugin";
 
 const contribution = (type: string) =>
@@ -72,6 +73,24 @@ describe("mcpProxiesPlugin", () => {
     expect(screen.getByText("active=true")).toBeInTheDocument();
   });
 
+  it.each([
+    [["mcp_proxy_read"], ["/org/:orgId/project/:projectId/mcp-proxies"]],
+    [["mcp_proxy_read", "a2a_proxy_read"], ["/org/:orgId/project/:projectId/mcp-proxies"]],
+    [["a2a_proxy_read"], ["/org/:orgId/project/:projectId/a2a-proxies"]],
+    [[], []],
+  ])("gives a project one Proxies item for a user with %j, at %j", (access, paths) => {
+    hoisted.access = new Set(access);
+    const items = mcpProxiesPlugin.contributions.filter(
+      (c): c is PluginNavItemContribution => c.type === "nav-item" && c.level === "project",
+    );
+    const Shown = () => {
+      const shown = items.map((i) => i.useActivation!() && i.route.path).filter(Boolean);
+      return <div>{JSON.stringify(shown)}</div>;
+    };
+    renderAtOrg(<Shown />);
+    expect(screen.getByText(JSON.stringify(paths))).toBeInTheDocument();
+  });
+
   it("offers gateway routing on Register only to users who can read and write proxies", () => {
     const panel = mcpProxiesPlugin.contributions.find((c) => c.id === "route-through-gateway") as
       unknown as { useActivation: () => boolean };
@@ -85,6 +104,25 @@ describe("mcpProxiesPlugin", () => {
     hoisted.access = new Set(["mcp_proxy_read", "mcp_proxy_write"]);
     renderAtOrg(<PanelActivation />);
     expect(screen.getByText("panel=true")).toBeInTheDocument();
+  });
+
+  it("adds the Proxy deployment tab to an MCP server's page for users who can read proxies", async () => {
+    const tab = mcpProxiesPlugin.contributions.find((c) => c.type === "page-tab") as unknown as {
+      page: string;
+      useActivation: () => boolean;
+      load: () => Promise<{ default: unknown }>;
+    };
+    expect(tab.page).toBe("mcp-server");
+    const TabActivation = () => <div>{`tab=${tab.useActivation()}`}</div>;
+    const { unmount } = renderAtOrg(<TabActivation />);
+    expect(screen.getByText("tab=false")).toBeInTheDocument();
+    unmount();
+    hoisted.access = new Set(["mcp_proxy_read"]);
+    renderAtOrg(<TabActivation />);
+    expect(screen.getByText("tab=true")).toBeInTheDocument();
+
+    const { MCPServerProxyTab } = await import("./subComponents/MCPServerProxyTab");
+    await expect(tab.load()).resolves.toEqual({ default: MCPServerProxyTab });
   });
 
   it("loads the organization page lazily", async () => {

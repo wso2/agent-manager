@@ -152,8 +152,8 @@ func TestNamesLookupWaitsAWhileOnly(t *testing.T) {
 	amp.names.wait = time.Minute
 	ctx, cancel := context.WithCancel(context.Background())
 	var waiting sync.WaitGroup
-	for range maxWaitingLookups {
-		waiting.Go(func() { _, _, _ = amp.names.lookup(ctx, "acme-id", "shop", "bot") })
+	for i := range maxWaitingLookups {
+		waiting.Go(func() { _, _, _ = amp.names.lookup(ctx, "acme-id", "shop", "bot-"+strconv.Itoa(i)) })
 	}
 	waitFor(t, func() bool { return amp.lookups() == 1+maxWaitingLookups }, "full waiting list")
 	if _, _, err := amp.names.lookup(context.Background(), "acme-id", "shop", "pal"); !errors.Is(err, errNamesUnavailable) {
@@ -161,6 +161,53 @@ func TestNamesLookupWaitsAWhileOnly(t *testing.T) {
 	}
 	cancel()
 	waiting.Wait()
+}
+
+// TestLookupsOfTheSameNamesShareOneAsk: lookups made while one for the same
+// names waits send nothing and get its answer, also when the first gives up.
+func TestLookupsOfTheSameNamesShareOneAsk(t *testing.T) {
+	amp := newFakeLookups()
+	amp.silent = true
+	first, giveUp := context.WithCancel(context.Background())
+	firstDone := make(chan error, 1)
+	go func() {
+		_, _, err := amp.names.lookup(first, "acme-id", "shop", "bot")
+		firstDone <- err
+	}()
+	waitFor(t, func() bool { return amp.lookups() == 1 }, "the first lookup sent")
+	const others = 9
+	got := make(chan string, others)
+	for range others {
+		go func() {
+			_, agent, err := amp.names.lookup(context.Background(), "acme-id", "shop", "bot")
+			if err != nil {
+				agent = err.Error()
+			}
+			got <- agent
+		}()
+	}
+	waitFor(t, func() bool {
+		amp.names.mu.Lock()
+		defer amp.names.mu.Unlock()
+		f := amp.names.asking[nameKey{"acme-id", "shop", "bot"}]
+		return f != nil && f.waiters == 1+others
+	}, "every lookup waiting")
+	giveUp()
+	if err := <-firstDone; !errors.Is(err, errNamesUnavailable) {
+		t.Errorf("the lookup that gave up = %v, want unavailable", err)
+	}
+	answer, _ := json.Marshal(obsproto.NamesFound{ID: amp.asked[0].ID, ProjectID: "shop-id", AgentID: "bot-id"})
+	if err := amp.names.Found(context.Background(), obsproto.Message{Body: answer}); err != nil {
+		t.Fatal(err)
+	}
+	for range others {
+		if agent := <-got; agent != "bot-id" {
+			t.Errorf("a shared lookup got %q, want bot-id", agent)
+		}
+	}
+	if amp.lookups() != 1 {
+		t.Errorf("%d lookups sent, want one for all", amp.lookups())
+	}
 }
 
 // TestNamesLookupFailsWhenNotConnected: a lookup the channel can't send fails unavailable.

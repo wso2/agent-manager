@@ -16,15 +16,25 @@
  * under the License.
  */
 
-import { Box, Card, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  Box,
+  Card,
+  CardActionArea,
+  CircularProgress,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { useTrace, useSpanDetail } from "@agent-management-platform/api-client";
 import { FadeIn, NoDataFound } from "@agent-management-platform/views";
-import { Span, TraceSpanSummary } from "@agent-management-platform/types";
-import { Workflow } from "@wso2/oxygen-ui-icons-react";
+import { Span, TraceOverview, TraceSpanSummary } from "@agent-management-platform/types";
+import { PanelRightOpen, Workflow } from "@wso2/oxygen-ui-icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
 import { fadeInSx } from "./spanTree/motion";
 import { SpanTreeTable } from "./spanTree/SpanTreeTable";
+import { ScoreCards, spanScoreSummaries, spanScoreValues, traceScoreValues } from "./TraceScores";
+import { TraceSummary } from "./TraceSummary";
 
 /** A centred spinner filling the space it stands in for (UX_GUIDELINES.md §3). */
 function Loading({ label }: { label: string }) {
@@ -46,6 +56,30 @@ function Loading({ label }: { label: string }) {
 
 // The span details panel's widest, so a maximized drawer gives the rest to the tree.
 const SPAN_DETAILS_MAX_PX = 720;
+
+// The collapsed details' rail, with its gap to the tree.
+const RAIL_PX = 56;
+// How long the details take to collapse or open.
+const PANEL_MS = 240;
+// What fades waits for the width to settle before it appears.
+const FADE_MS = 120;
+
+const reducedMotion = {
+  "@media (prefers-reduced-motion: reduce)": { transition: "none" },
+} as const;
+
+/** Fades a layer of the details card: it leaves at once, and arrives once the card has
+ *  changed width, so neither shows squeezed. */
+function crossFade(shown: boolean) {
+  return {
+    opacity: shown ? 1 : 0,
+    visibility: shown ? "visible" : "hidden",
+    transition: shown
+      ? `opacity ${FADE_MS}ms ease-out ${PANEL_MS - FADE_MS}ms, visibility 0s ${PANEL_MS - FADE_MS}ms`
+      : `opacity ${FADE_MS}ms ease-in, visibility 0s ${FADE_MS}ms`,
+    ...reducedMotion,
+  } as const;
+}
 
 /** Adapts a list-summary to the Span shape SpanTreeTable reads.
  *  Field names differ between the two backend endpoints:
@@ -83,6 +117,16 @@ interface TraceDetailsProps {
   environment: string;
   startTime: string;
   endTime: string;
+  // Reads and shows the trace's scores; needs the permission to read them.
+  includeScores?: boolean;
+  /** The trace's row in the list, for what the trace has as a whole. */
+  overview?: TraceOverview;
+  /** The agent's monitors' names by ID; a score whose monitor isn't here shows the ID. */
+  monitorNames?: ReadonlyMap<string, string>;
+  /** The agent has no monitor, so nothing scores its traces. */
+  hasNoMonitors?: boolean;
+  /** Where a monitor is added; omit when the viewer may not add one. */
+  createMonitorPath?: string;
 }
 export function TraceDetails({
   traceId,
@@ -92,6 +136,11 @@ export function TraceDetails({
   environment,
   startTime,
   endTime,
+  includeScores = false,
+  overview,
+  monitorNames,
+  hasNoMonitors = false,
+  createMonitorPath,
 }: TraceDetailsProps) {
   const {
     data: traceDetails,
@@ -106,14 +155,18 @@ export function TraceDetails({
     traceId,
     startTime,
     endTime,
+    includeScores,
   );
 
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
+  // Collapsed, the span details shrink to a rail and the tree takes the width.
+  const [detailsOpen, setDetailsOpen] = useState(true);
 
-  const handleOpenAttributesClick = useCallback(
-    (span: Span) => setSelectedSpanId(span.spanId),
-    [],
-  );
+  // Choosing a span asks for its details, so a collapsed panel opens again.
+  const handleOpenAttributesClick = useCallback((span: Span) => {
+    setSelectedSpanId(span.spanId);
+    setDetailsOpen(true);
+  }, []);
 
   const spanKey = useMemo(
     () => traceDetails?.spans?.map((s) => s.spanId).join(",") ?? "",
@@ -157,6 +210,21 @@ export function TraceDetails({
     [traceDetails?.spans],
   );
 
+  // The span table's score columns, only when the viewer may read scores.
+  const spanScores = useMemo(
+    () => (includeScores ? spanScoreSummaries(traceDetails?.scores) : undefined),
+    [includeScores, traceDetails?.scores],
+  );
+  const traceScores = useMemo(
+    () => (includeScores ? traceScoreValues(traceDetails?.scores, monitorNames) : []),
+    [includeScores, traceDetails?.scores, monitorNames],
+  );
+  const selectedSpanScores = useMemo(
+    () =>
+      includeScores ? spanScoreValues(traceDetails?.scores, selectedSpanId, monitorNames) : [],
+    [includeScores, traceDetails?.scores, selectedSpanId, monitorNames],
+  );
+
   const displaySelectedSpan = useMemo(() => {
     if (!selectedSpanId) return null;
     return spansForExplorer.find((s) => s.spanId === selectedSpanId) ?? null;
@@ -196,58 +264,149 @@ export function TraceDetails({
     );
   }
 
-  // Fills the drawer body exactly, so the drawer never scrolls: the span table and
-  // the span's details each scroll inside their own card.
+  // Fills the drawer body exactly, so the drawer never scrolls: the trace's summary sits
+  // on top, and the span table and the span's details each scroll inside their own card.
   return (
-    <Stack
-      direction="row"
-      sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}
-    >
-      {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
-      <Box
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          pr: 1,
-          minHeight: 0,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        {traceId && (
-          <SpanTreeTable
-            key={traceId}
-            onSelect={handleOpenAttributesClick}
-            selectedSpanId={displaySelectedSpan?.spanId ?? null}
-            spans={spansForExplorer}
-            totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
-          />
-        )}
-      </Box>
-      {/* The span's details sit in a card, like the span table beside them. Their share
-          stops growing past a readable width. */}
-      <Box sx={{ width: "55%", maxWidth: SPAN_DETAILS_MAX_PX, flexShrink: 0, pl: 1, minHeight: 0 }}>
-        <Card
+    <Stack spacing={2} sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}>
+      <TraceSummary
+        overview={overview?.traceId === traceId ? overview : undefined}
+        scores={traceScores}
+        hasNoMonitors={includeScores && hasNoMonitors}
+        createMonitorPath={createMonitorPath}
+      />
+      <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
+        {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
+        <Box
           sx={{
-            height: "100%",
+            flex: 1,
+            minWidth: 0,
+            pr: 1,
+            minHeight: 0,
             display: "flex",
             flexDirection: "column",
-            overflow: "hidden",
           }}
         >
-          {showSpanDetailLoading ? (
-            <Loading label="Loading span" />
-          ) : isSpanDetailError ? (
-            <Box sx={{ p: 2 }}>
-              <Typography color="error">
-                Failed to load span details. Try again later.
-              </Typography>
-            </Box>
-          ) : (
-            <SpanDetailsPanel span={panelSpan} tokens={displaySelectedSpan?.tokenUsage} />
+          {traceId && (
+            <SpanTreeTable
+              key={traceId}
+              onSelect={handleOpenAttributesClick}
+              selectedSpanId={displaySelectedSpan?.spanId ?? null}
+              spans={spansForExplorer}
+              totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
+              spanScores={spanScores}
+            />
           )}
-        </Card>
-      </Box>
+        </Box>
+        {/* The span's details sit in a card, like the span table beside them. Their share
+          stops growing past a readable width. Collapsing narrows the card to a rail: the
+          details fade out before it narrows, and fade back in once it has widened. */}
+        <Box
+          sx={{
+            width: detailsOpen ? "55%" : RAIL_PX,
+            maxWidth: SPAN_DETAILS_MAX_PX,
+            flexShrink: 0,
+            pl: 1,
+            minHeight: 0,
+            transition: `width ${PANEL_MS}ms ease-in-out`,
+            ...reducedMotion,
+          }}
+        >
+          <Card
+            sx={{
+              height: "100%",
+              position: "relative",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+            }}
+          >
+            {/* Kept mounted while collapsed, so the chosen tab survives; hidden from
+              readers and the keyboard meanwhile. */}
+            <Box
+              aria-hidden={!detailsOpen}
+              inert={!detailsOpen}
+              sx={{
+                flex: 1,
+                minHeight: 0,
+                display: "flex",
+                flexDirection: "column",
+                ...crossFade(detailsOpen),
+              }}
+            >
+              {/* Scores come with the trace, so they show even while the span's details
+                load or when they fail; SpanDetailsPanel shows them itself after that. */}
+              {(showSpanDetailLoading || isSpanDetailError) && selectedSpanScores.length > 0 && (
+                <Box sx={{ flexShrink: 0, px: 2.5, pt: 2 }}>
+                  <ScoreCards label="Span scores" values={selectedSpanScores} />
+                </Box>
+              )}
+              {showSpanDetailLoading ? (
+                <Loading label="Loading span" />
+              ) : isSpanDetailError ? (
+                <Box sx={{ p: 2 }}>
+                  <Typography color="error">
+                    Failed to load span details. Try again later.
+                  </Typography>
+                </Box>
+              ) : (
+                <SpanDetailsPanel
+                  span={panelSpan}
+                  tokens={displaySelectedSpan?.tokenUsage}
+                  scores={selectedSpanScores}
+                  onCollapse={() => setDetailsOpen(false)}
+                />
+              )}
+            </Box>
+            {/* The whole rail opens the details, so it reads as one big target, and it
+              names the span they show. */}
+            <Box
+              aria-hidden={detailsOpen}
+              inert={detailsOpen}
+              sx={{ position: "absolute", inset: 0, ...crossFade(!detailsOpen) }}
+            >
+              <Tooltip title="Show span details" placement="left">
+                <CardActionArea
+                  onClick={() => setDetailsOpen(true)}
+                  aria-label="Show span details"
+                  sx={{ height: "100%" }}
+                >
+                  <Stack
+                    spacing={1.5}
+                    alignItems="center"
+                    sx={{ height: "100%", py: 1.5, overflow: "hidden" }}
+                  >
+                    <Box sx={{ display: "flex", color: "primary.main" }}>
+                      <PanelRightOpen size={20} />
+                    </Box>
+                    <Typography
+                      variant="body2"
+                      fontWeight={600}
+                      sx={{ writingMode: "vertical-rl", whiteSpace: "nowrap" }}
+                    >
+                      Span details
+                    </Typography>
+                    {displaySelectedSpan && (
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{
+                          writingMode: "vertical-rl",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          minHeight: 0,
+                        }}
+                      >
+                        {displaySelectedSpan.name}
+                      </Typography>
+                    )}
+                  </Stack>
+                </CardActionArea>
+              </Tooltip>
+            </Box>
+          </Card>
+        </Box>
+      </Stack>
     </Stack>
   );
 }

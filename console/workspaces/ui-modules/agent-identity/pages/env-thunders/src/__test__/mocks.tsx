@@ -35,6 +35,7 @@ type QueryResult = {
 };
 
 const QUERY_HOOKS = [
+  "useRouteAgent",
   "useListEnvironments",
   "useListAgentIdentityAgents",
   "useListAgentIdentityGroups",

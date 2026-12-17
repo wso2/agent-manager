@@ -17,34 +17,26 @@
  */
 
 import type {
+  BatchTimeSeriesResponse,
   CreateMonitorPathParams,
   CreateMonitorRequest,
   DeleteMonitorPathParams,
   GetMonitorPathParams,
-  GroupedScoresPathParams,
   GroupedScoresQueryParams,
   GroupedScoresResponse,
-  ListMonitorRunsPathParams,
   ListMonitorRunsQueryParams,
   ListMonitorsPathParams,
-  ListMonitorsQueryParams,
-  LogsResponse,
   MonitorListResponse,
   MonitorResponse,
   MonitorRunListResponse,
-  MonitorRunLogsPathParams,
   MonitorRunResponse,
-  MonitorRunScoresResponse,
-  MonitorRunPathParams,
-  MonitorScoresPathParams,
   MonitorScoresQueryParams,
   MonitorScoresResponse,
-  MonitorScoresTimeSeriesPathParams,
   MonitorScoresTimeSeriesQueryParams,
   RerunMonitorPathParams,
   StartMonitorPathParams,
   StopMonitorPathParams,
-  BatchTimeSeriesResponse,
+  TimeRange,
   UpdateMonitorPathParams,
   UpdateMonitorRequest,
 } from "@agent-management-platform/types";
@@ -54,29 +46,34 @@ import {
   httpGET,
   httpPATCH,
   httpPOST,
+  nullIfNotFound,
   SERVICE_BASE,
 } from "../../shared/utils";
+import { queryGET } from "./traces";
+import type { TraceReader } from "./traceAccess";
+
+/** An agent's monitors in the observability module, and the project query they need. */
+function monitorsPath(params: ListMonitorsPathParams, suffix = ""): string {
+  const agent = encodeRequired(params.agentName, "agentName");
+  return `${SERVICE_BASE}/observability/agents/${agent}/monitors${suffix}`;
+}
+
+function projectQuery(params: ListMonitorsPathParams): Record<string, string> {
+  if (!params.projName) throw new Error("Missing required parameter: projName");
+  return { project: params.projName };
+}
+
+function monitorPath(params: GetMonitorPathParams, suffix = ""): string {
+  return monitorsPath(params, `/${encodeRequired(params.monitorName, "monitorName")}${suffix}`);
+}
 
 export async function listMonitors(
   params: ListMonitorsPathParams,
-  queryParams?: ListMonitorsQueryParams,
   getToken?: () => Promise<string>
 ): Promise<MonitorListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const searchParams: Record<string, string> = {};
-  if (queryParams?.environmentName) {
-    searchParams.environment = queryParams.environmentName;
-  }
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors`,
-    { searchParams, token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpGET(monitorsPath(params), { searchParams, token });
   return res.json();
 }
 
@@ -85,17 +82,9 @@ export async function createMonitor(
   body: CreateMonitorRequest,
   getToken?: () => Promise<string>
 ): Promise<MonitorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors`,
-    body,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPOST(monitorsPath(params), body, { searchParams, token });
   return res.json();
 }
 
@@ -103,17 +92,9 @@ export async function getMonitor(
   params: GetMonitorPathParams,
   getToken?: () => Promise<string>
 ): Promise<MonitorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpGET(monitorPath(params), { searchParams, token });
   return res.json();
 }
 
@@ -122,18 +103,9 @@ export async function updateMonitor(
   body: UpdateMonitorRequest,
   getToken?: () => Promise<string>
 ): Promise<MonitorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPATCH(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}`,
-    body,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPATCH(monitorPath(params), body, { searchParams, token });
   return res.json();
 }
 
@@ -141,39 +113,18 @@ export async function deleteMonitor(
   params: DeleteMonitorPathParams,
   getToken?: () => Promise<string>
 ): Promise<void> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpDELETE(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
-  if (res.status === 204 || res.headers.get("content-length") === "0") {
-    return;
-  }
-  await res.json();
+  await httpDELETE(monitorPath(params), { searchParams, token });
 }
 
 export async function stopMonitor(
   params: StopMonitorPathParams,
   getToken?: () => Promise<string>
 ): Promise<MonitorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/stop`,
-    {},
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPOST(monitorPath(params, "/stop"), {}, { searchParams, token });
   return res.json();
 }
 
@@ -181,32 +132,31 @@ export async function startMonitor(
   params: StartMonitorPathParams,
   getToken?: () => Promise<string>
 ): Promise<MonitorResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/start`,
-    {},
-    { token }
-  );
-  if (!res.ok) throw await res.json();
+  const res = await httpPOST(monitorPath(params, "/start"), {}, { searchParams, token });
   return res.json();
 }
 
-export async function listMonitorRuns(
-  params: ListMonitorRunsPathParams,
-  queryParams?: ListMonitorRunsQueryParams,
-  getToken?: () => Promise<string>
-): Promise<MonitorRunListResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const token = getToken ? await getToken() : undefined;
+/** A monitor's run path in observability-query, by the monitor's ID. */
+function runsPath(monitorId: string, suffix = ""): string {
+  return `/monitors/${encodeRequired(monitorId, "monitorId")}/runs${suffix}`;
+}
 
+// observability-query answers 404 for a monitor whose copy from Agent Manager hasn't arrived
+// yet, so the run list and the scores read that as nothing yet.
+
+/** The window an empty score answer reports. */
+function windowOf(query: { startTime?: string; endTime?: string }): TimeRange {
+  return { start: query.startTime ?? "", end: query.endTime ?? "" };
+}
+
+/** A page of the monitor's runs, newest first, from observability-query. */
+export async function listMonitorRuns(
+  monitorId: string,
+  queryParams: ListMonitorRunsQueryParams | undefined,
+  reader: TraceReader,
+): Promise<MonitorRunListResponse> {
   const searchParams: Record<string, string> = {};
   if (queryParams?.limit != null) {
     searchParams.limit = String(queryParams.limit);
@@ -214,149 +164,90 @@ export async function listMonitorRuns(
   if (queryParams?.offset != null) {
     searchParams.offset = String(queryParams.offset);
   }
-  if (queryParams?.includeScores) {
-    searchParams.includeScores = "true";
-  }
+  const res = await nullIfNotFound(queryGET(runsPath(monitorId), searchParams, reader));
+  return res ? res.json() : { runs: [], total: 0 };
+}
 
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/runs`,
-    { searchParams, token }
-  );
-  if (!res.ok) throw await res.json();
+/** One run of the monitor, from observability-query. */
+export async function getMonitorRun(
+  monitorId: string,
+  runId: string,
+  reader: TraceReader,
+): Promise<MonitorRunResponse> {
+  const res = await queryGET(runsPath(monitorId, `/${encodeRequired(runId, "runId")}`), {}, reader);
   return res.json();
 }
 
+/** Asks Agent Manager for a new run over the window of runId. */
 export async function rerunMonitor(
   params: RerunMonitorPathParams,
   getToken?: () => Promise<string>
-): Promise<MonitorRunResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const run = encodeRequired(params.runId, "runId");
+): Promise<void> {
+  const searchParams = projectQuery(params);
   const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/runs/${run}/rerun`,
-    {},
-    { token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
+  const run = encodeRequired(params.runId, "runId");
+  await httpPOST(monitorPath(params, `/runs/${run}/rerun`), {}, { searchParams, token });
 }
 
-export async function getMonitorRunLogs(
-  params: MonitorRunLogsPathParams,
-  getToken?: () => Promise<string>
-): Promise<LogsResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const run = encodeRequired(params.runId, "runId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/runs/${run}/logs`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
+/** A monitor's score path in observability-query, by the monitor's ID. */
+function scoresPath(monitorId: string, suffix = ""): string {
+  return `/monitors/${encodeRequired(monitorId, "monitorId")}/scores${suffix}`;
 }
 
-export async function getMonitorRunScores(
-  params: MonitorRunPathParams,
-  getToken?: () => Promise<string>
-): Promise<MonitorRunScoresResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const run = encodeRequired(params.runId, "runId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/runs/${run}/scores`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
+/** Each evaluator's totals over the window, from observability-query. */
 export async function getMonitorScores(
-  params: MonitorScoresPathParams,
+  monitorId: string,
   query: MonitorScoresQueryParams,
-  getToken?: () => Promise<string>
+  reader: TraceReader,
 ): Promise<MonitorScoresResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const token = getToken ? await getToken() : undefined;
   const searchParams: Record<string, string> = {
     startTime: query.startTime ?? "",
     endTime: query.endTime ?? "",
   };
-  if (query.evaluator) {
-    searchParams.evaluator = query.evaluator;
-  }
-  if (query.level) {
-    searchParams.level = query.level;
-  }
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/scores`,
-    { searchParams, token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
+  if (query.evaluator) searchParams.evaluator = query.evaluator;
+  if (query.level) searchParams.level = query.level;
+  const res = await nullIfNotFound(queryGET(scoresPath(monitorId), searchParams, reader));
+  return res ? res.json() : { monitorId, timeRange: windowOf(query), evaluators: [] };
 }
 
+/** Each named evaluator's points over the window, from observability-query. */
 export async function getMonitorScoresTimeSeries(
-  params: MonitorScoresTimeSeriesPathParams,
+  monitorId: string,
   query: MonitorScoresTimeSeriesQueryParams,
-  getToken?: () => Promise<string>
+  reader: TraceReader,
 ): Promise<BatchTimeSeriesResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const token = getToken ? await getToken() : undefined;
-  const searchParams: Record<string, string> = {
+  const searchParams: Record<string, string | string[]> = {
     startTime: query.startTime ?? "",
     endTime: query.endTime ?? "",
-    evaluators: query.evaluators.join(","),
   };
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/scores/timeseries`,
-    { searchParams, token }
+  // observability-query splits every evaluator value at commas, so a name with one is read
+  // unfiltered: the answer then holds every evaluator with points.
+  if (!query.evaluators.some((name) => name.includes(","))) {
+    searchParams.evaluator = query.evaluators;
+  }
+  const res = await nullIfNotFound(
+    queryGET(scoresPath(monitorId, "/timeseries"), searchParams, reader),
   );
-  if (!res.ok) throw await res.json();
-  return res.json();
+  return res
+    ? res.json()
+    : { monitorId, granularity: "trace", timeRange: windowOf(query), evaluators: [] };
 }
 
+/** Agent or LLM span scores by span label, from observability-query. */
 export async function getGroupedScores(
-  params: GroupedScoresPathParams,
+  monitorId: string,
   query: GroupedScoresQueryParams,
-  getToken?: () => Promise<string>
+  reader: TraceReader,
 ): Promise<GroupedScoresResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const monitor = encodeRequired(params.monitorName, "monitorName");
-  const token = getToken ? await getToken() : undefined;
   const searchParams: Record<string, string> = {
     startTime: query.startTime ?? "",
     endTime: query.endTime ?? "",
     level: query.level,
   };
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/scores/breakdown`,
-    { searchParams, token }
+  const res = await nullIfNotFound(
+    queryGET(scoresPath(monitorId, "/breakdown"), searchParams, reader),
   );
-  if (!res.ok) throw await res.json();
-  return res.json();
+  return res
+    ? res.json()
+    : { monitorId, level: query.level, timeRange: windowOf(query), groups: [] };
 }

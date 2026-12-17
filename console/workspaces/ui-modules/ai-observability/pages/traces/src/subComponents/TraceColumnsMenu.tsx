@@ -19,6 +19,7 @@
 import React, { useState } from "react";
 import {
   Checkbox,
+  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
@@ -30,7 +31,8 @@ import { Columns3 } from "@wso2/oxygen-ui-icons-react";
 import { OPTIONAL_TRACE_COLUMNS, type TraceColumn } from "../traceColumns";
 
 export interface ColumnsMenuProps<T extends string> {
-  options: readonly { key: T; label: string }[];
+  /** dividerBefore starts a new group of columns, set apart by a line. */
+  options: readonly { key: T; label: string; dividerBefore?: boolean }[];
   visibleColumns: T[];
   onChange: (columns: T[]) => void;
 }
@@ -62,9 +64,10 @@ export function ColumnsMenu<T extends string>({
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {options.map(({ key, label }) => {
+        {/* An array, not a fragment, so the menu's keyboard navigation sees each item. */}
+        {options.flatMap(({ key, label, dividerBefore }, i) => {
           const checked = visibleColumns.includes(key);
-          return (
+          const item = (
             <MenuItem
               key={key}
               role="menuitemcheckbox"
@@ -77,6 +80,7 @@ export function ColumnsMenu<T extends string>({
               <ListItemText primary={label} />
             </MenuItem>
           );
+          return dividerBefore && i > 0 ? [<Divider key={`${key}-divider`} />, item] : [item];
         })}
       </Menu>
     </>

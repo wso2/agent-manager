@@ -8,7 +8,7 @@
 # keys with the signing key every copy mounts, and serves its public key at
 # /keys for the collector; keeps the evaluation settings and runs in its own
 # database, SQLite on its volume or PostgreSQL. The only holder of the store's
-# reader and cleaner logins, of the credential and of the signing and
+# reader, cleaner and scorer logins, of the credential and of the signing and
 # encryption keys. It refuses to start until the schema Job has applied the
 # schema.
 apiVersion: apps/v1
@@ -49,6 +49,8 @@ spec:
               value: /amp/query/reader-password
             - name: MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE
               value: /amp/query/cleaner-password
+            - name: MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE
+              value: /amp/query/scorer-password
             {{- if $db.url }}
             - name: MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE
               value: /amp/database/password

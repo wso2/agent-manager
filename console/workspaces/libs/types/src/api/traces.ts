@@ -50,6 +50,57 @@ export interface TraceOverview {
   tools?: string[];
   failedTools?: string[];
   mcpServers?: string[];
+  /** Sent only when the list asks for scores. */
+  scores?: TraceScoreSummary;
+}
+
+/** The level a score was given at. */
+export type ScoreLevel = "trace" | "agent" | "llm";
+
+/** One evaluator's result: a score and explanation, or a skip reason. */
+export interface ScoreValue {
+  evaluatorName: string;
+  level: ScoreLevel;
+  score?: number;
+  explanation?: string;
+  skipReason?: string;
+  runId: string;
+  createdAt: string;
+}
+
+export interface SpanScores {
+  spanId: string;
+  spanLabel?: string;
+  evaluators: ScoreValue[];
+}
+
+export interface TraceMonitorScores {
+  monitorId: string;
+  evaluators: ScoreValue[];
+  spans: SpanScores[];
+}
+
+/** A trace's scores, by monitor. */
+export interface TraceScoresResponse {
+  traceId: string;
+  monitors: TraceMonitorScores[];
+}
+
+export interface TraceEvaluation {
+  monitorId: string;
+  evaluatorName: string;
+  level: ScoreLevel;
+  mean: number | null;
+  count: number;
+  skippedCount: number;
+}
+
+/** A trace's scores in the list. */
+export interface TraceScoreSummary {
+  mean: number | null;
+  count: number;
+  skippedCount: number;
+  evaluators: TraceEvaluation[];
 }
 
 export interface TraceListResponse {
@@ -79,7 +130,18 @@ export interface TraceFilters {
   mcpServer?: string;
   /** Only traces without these fields. Can't be combined with the same field's value filter. */
   missing?: TraceMissingField[];
+  /** Only traces with a score at or above this, from 0 to 1; a skipped score never matches. */
+  minScore?: number;
+  /** Only traces with a score at or below this, from 0 to 1. */
+  maxScore?: number;
+  /** The score bounds apply to this evaluator's scores only. */
+  evaluator?: string;
+  /** trace compares the trace's own scores; span, any span's. */
+  scoreLevel?: TraceScoreLevel;
 }
+
+/** Which scores a trace score filter compares. */
+export type TraceScoreLevel = "trace" | "span";
 
 // Keep Trace as an alias for backward compatibility
 export type Trace = TraceOverview;
@@ -205,6 +267,8 @@ export interface TraceSpanSummary {
 export interface TraceSpanSummaryListResponse {
   spans: TraceSpanSummary[];
   totalCount: number;
+  /** Sent only when the span list asks for scores. */
+  scores?: TraceScoresResponse;
 }
 
 export interface GetTracePathParams {
@@ -275,10 +339,83 @@ export type ExportTracesPathParams = {
   sortOrder?: 'asc' | 'desc';
 };
 
+/** Which plane serves an organization: its own or one it joined, the shared one, or none. */
+export type ObservabilityPlaneKind = "own" | "shared" | "none";
+
 /** Where agents send traces and the console reads them (GET /api/v1/observability/setup). */
 export interface AgentSetup {
+  /** Which plane the addresses are; with "none" there are none. */
+  plane: ObservabilityPlaneKind;
   /** The OTLP/HTTP base URL, without /v1/traces. */
-  otlpEndpoint: string;
+  otlpEndpoint?: string;
   /** observability-query's base URL. */
+  queryUrl?: string;
+  /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
+  gatewayOtlpEndpoint?: string;
+}
+
+/** A connected plane's name and addresses, as an admin connects it. */
+export interface ConnectObservabilityPlaneRequest {
+  name: string;
+  /** The collector's OTLP/HTTP base URL, as agents reach it. */
+  otlpEndpoint: string;
+  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it; "" for none. */
+  gatewayOtlpEndpoint: string;
+  /** observability-query's base URL, as browsers reach it. */
   queryUrl: string;
+}
+
+/** What a connected plane said in its last health report. */
+export interface ObservabilityPlaneReport {
+  store: string;
+  storeReachable?: boolean;
+  newestSpan?: string;
+  error?: "unreachable" | "timeout";
+  reportedAt: string;
+}
+
+/** An organization on a connected plane. */
+export interface ObservabilityPlaneOrganization {
+  id: string;
+  handle?: string;
+  /** Whether it is the organization that connected the plane. */
+  owner: boolean;
+  joinedAt: string;
+}
+
+/** The plane that serves the caller's organization (GET /api/v1/observability/plane). */
+export interface ObservabilityPlane {
+  id: string;
+  name: string;
+  otlpEndpoint: string;
+  /** "" when the plane takes no gateway spans. */
+  gatewayOtlpEndpoint: string;
+  queryUrl: string;
+  /** Whether the caller's organization connected it; else it joined it. */
+  owner: boolean;
+  /** Whether it serves the caller's organization now: false until it first opens its channel. */
+  serving: boolean;
+  /** The credential's ID, for the owner only. */
+  credentialId?: string;
+  connectedBy?: string;
+  connectedAt: string;
+  firstOpenedAt?: string;
+  /** Whether its channel is open now. */
+  connected: boolean;
+  lastSeenAt?: string;
+  report?: ObservabilityPlaneReport;
+  /** The organizations on it, for the owner only. */
+  organizations?: ObservabilityPlaneOrganization[];
+}
+
+/** A plane and its credential, which is shown this once. */
+export interface ObservabilityPlaneCredential {
+  plane: ObservabilityPlane;
+  credential: string;
+}
+
+/** A join code, shown this once. */
+export interface ObservabilityPlaneJoinCode {
+  code: string;
+  expiresAt: string;
 }

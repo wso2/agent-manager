@@ -76,11 +76,10 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		suffix = uuid.New().String()[:8]
 		// Agent names are capped at 25 chars; keep the prefix short.
 		agentName = "e2e-mcp-agent-" + suffix
-		proxyID = "e2e-mcp-inv-proxy-" + suffix
 		serverID = framework.E2EMCPServerPrefix + "inv-" + suffix
-		// The proxy goes first: a server can't be deleted while a proxy fronts it.
+		// A proxy over a server is named after it, and its server's delete takes it.
+		proxyID = serverID
 		DeferCleanup(func(ctx SpecContext) {
-			mcpproxyop.DeleteMCPProxyBestEffort(ctx, Client, proxyID)
 			mcpproxyop.DeleteMCPServerBestEffort(ctx, Client, serverID)
 		})
 		createReq = framework.NewExternalAgentRequest(agentName, "External agent for MCP proxy invocation test")
@@ -102,23 +101,17 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 				Version:     "v1.0",
 				Context:     &ctx,
 				McpServer:   serverID,
-				// The api-key security policy lives on the endpoint; the proxy deploys the
-				// endpoint's artifact to the env's gateway, and per-agent inbound keys are
-				// minted against it.
-				Endpoints: []framework.MCPProxyEndpoint{
-					{
-						ID: "primary",
-						Security: &framework.SecurityConfig{
-							Enabled: true,
-							APIKey: &framework.SecurityAPIKey{
-								Enabled: true,
-								Key:     "X-API-Key",
-								In:      "header",
-							},
-						},
-						Gateways: []string{gatewayHandle},
+				// The proxy is deployed to the env's gateway with api-key security, and
+				// per-agent inbound keys are minted against it.
+				Security: &framework.SecurityConfig{
+					Enabled: true,
+					APIKey: &framework.SecurityAPIKey{
+						Enabled: true,
+						Key:     "X-API-Key",
+						In:      "header",
 					},
 				},
+				Gateways: []string{gatewayHandle},
 			})
 		Expect(proxy.Metadata.Name).To(Equal(proxyID))
 	})

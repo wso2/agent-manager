@@ -124,15 +124,85 @@ type LLMProxyDeploymentSpec struct {
 	Context     string                     `yaml:"context,omitempty" json:"context,omitempty"`
 	VHost       string                     `yaml:"vhost,omitempty" json:"vhost,omitempty"`
 	Provider    LLMProxyDeploymentProvider `yaml:"provider" json:"provider"`
-	Resilience  *gwmodels.Resilience       `yaml:"resilience,omitempty" json:"resilience,omitempty"`
-	Policies    []gwmodels.LLMPolicy       `yaml:"policies,omitempty" json:"policies,omitempty"`
-	Security    *gwmodels.SecurityConfig   `yaml:"security,omitempty" json:"security,omitempty"`
+	// AdditionalProviders are the providers besides Provider that the routing policy sends requests to.
+	AdditionalProviders []LLMProxyDeploymentAdditionalProvider `yaml:"additionalProviders,omitempty" json:"additionalProviders,omitempty"`
+	Resilience          *gwmodels.Resilience                   `yaml:"resilience,omitempty" json:"resilience,omitempty"`
+	Policies            []gwmodels.LLMPolicy                   `yaml:"policies,omitempty" json:"policies,omitempty"`
+	Security            *gwmodels.SecurityConfig               `yaml:"security,omitempty" json:"security,omitempty"`
 }
 
 // LLMProxyDeploymentProvider represents the provider configuration in the spec
 type LLMProxyDeploymentProvider struct {
 	ID   string                 `yaml:"id" json:"id"`
 	Auth *gwmodels.UpstreamAuth `yaml:"auth,omitempty" json:"auth,omitempty"`
+}
+
+// LLMProxyDeploymentAdditionalProvider is an additional provider of a multi-provider proxy. id is the provider's
+// handle, which the routing policy's targets name.
+type LLMProxyDeploymentAdditionalProvider struct {
+	ID          string                        `yaml:"id" json:"id"`
+	Auth        *gwmodels.UpstreamAuth        `yaml:"auth,omitempty" json:"auth,omitempty"`
+	Transformer *gwmodels.LLMProxyTransformer `yaml:"transformer,omitempty" json:"transformer,omitempty"`
+}
+
+// Routing policies an agent's multi-provider proxy is rendered with, and the operation they apply to.
+const (
+	modelRoundRobinPolicyName         = "model-round-robin"
+	modelWeightedRoundRobinPolicyName = "model-weighted-round-robin"
+	modelRoutingPolicyVersion         = "v1"
+	modelRoutingPath                  = "/chat/completions"
+)
+
+// renderLLMProxyRouting renders a proxy's routing as the gateway's model routing policy, and its additional
+// providers. A target on the primary provider names no provider: the policy then uses the primary.
+func renderLLMProxyRouting(
+	cfg gwmodels.LLMProxyConfig, primary *gwmodels.LLMProvider,
+) ([]LLMProxyDeploymentAdditionalProvider, *gwmodels.LLMPolicy, error) {
+	if cfg.Routing == nil {
+		return nil, nil, nil
+	}
+	handles := make(map[string]string, len(cfg.AdditionalProviders))
+	additional := make([]LLMProxyDeploymentAdditionalProvider, 0, len(cfg.AdditionalProviders))
+	for _, ap := range cfg.AdditionalProviders {
+		handles[ap.ProviderUUID] = ap.Handle
+		additional = append(additional, LLMProxyDeploymentAdditionalProvider{
+			ID: ap.Handle, Auth: ap.Auth, Transformer: ap.Transformer,
+		})
+	}
+	weighted := cfg.Routing.Strategy == gwmodels.LLMRoutingStrategyWeighted
+	models := make([]interface{}, 0, len(cfg.Routing.Targets))
+	for _, t := range cfg.Routing.Targets {
+		entry := map[string]interface{}{"model": t.Model}
+		if t.ProviderUUID != primary.UUID.String() {
+			handle, ok := handles[t.ProviderUUID]
+			if !ok {
+				return nil, nil, fmt.Errorf("routing target %q names provider %s, which is not one of the proxy's providers",
+					t.Model, t.ProviderUUID)
+			}
+			entry["provider"] = handle
+		}
+		if weighted {
+			weight := t.Weight
+			if weight < 1 {
+				weight = 1
+			}
+			entry["weight"] = weight
+		}
+		models = append(models, entry)
+	}
+	params := map[string]interface{}{"models": models}
+	if cfg.Routing.SuspendDuration != nil {
+		params["suspendDuration"] = *cfg.Routing.SuspendDuration
+	}
+	name := modelRoundRobinPolicyName
+	if weighted {
+		name = modelWeightedRoundRobinPolicyName
+	}
+	return additional, &gwmodels.LLMPolicy{
+		Name:    name,
+		Version: modelRoutingPolicyVersion,
+		Paths:   []gwmodels.LLMPolicyPath{{Path: modelRoutingPath, Methods: []string{"POST"}, Params: params}},
+	}, nil
 }
 
 // DeployForEnvironment deploys an agent's or monitor's proxy, whose per-environment record the caller has saved,
@@ -776,6 +846,14 @@ func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider, an
 		})
 	}
 
+	additional, routingPolicy, err := renderLLMProxyRouting(proxy.Configuration, provider)
+	if err != nil {
+		return "", err
+	}
+	if routingPolicy != nil {
+		policies = append(policies, *routingPolicy)
+	}
+
 	// Build provider reference
 	providerRef := LLMProxyDeploymentProvider{
 		ID: provider.Configuration.Handle,
@@ -795,13 +873,14 @@ func renderLLMProxy(proxy *gwmodels.LLMProxy, provider *gwmodels.LLMProvider, an
 			Annotations: annotations,
 		},
 		Spec: LLMProxyDeploymentSpec{
-			DisplayName: proxy.Configuration.Name,
-			Version:     proxy.Configuration.Version,
-			Context:     contextValue,
-			VHost:       vhostValue,
-			Provider:    providerRef,
-			Resilience:  proxy.Configuration.Resilience,
-			Policies:    policies,
+			DisplayName:         proxy.Configuration.Name,
+			Version:             proxy.Configuration.Version,
+			Context:             contextValue,
+			VHost:               vhostValue,
+			Provider:            providerRef,
+			AdditionalProviders: additional,
+			Resilience:          proxy.Configuration.Resilience,
+			Policies:            policies,
 		},
 	}
 

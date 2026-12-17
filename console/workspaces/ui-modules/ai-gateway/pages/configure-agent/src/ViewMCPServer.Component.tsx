@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { MCPIdentityConnectionDetails } from "./MCPIdentityConnectionDetails";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   DrawerContent,
@@ -77,11 +78,13 @@ import {
   useListEnvironments,
   useListMCPProxies,
   useListMCPProxyScopes,
+  useListMCPProxyIssuers,
   useUpdateAgentMCPConfig,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
   type EnvironmentVariableConfig,
+  type MCPProxyIssuerClaim,
   type EnvProviderConfigMappings,
 } from "@agent-management-platform/types";
 import {
@@ -103,6 +106,17 @@ type AuthInfoEntry = {
   name: string;
   value?: string;
 };
+
+const CopyableConnectionDetail: React.FC<{
+  label: string;
+  value: string;
+  analyticsId: string;
+}> = ({ label, value, analyticsId }) => (
+  <Stack spacing={0.5}>
+    <Typography variant="caption" color="text.secondary">{label}</Typography>
+    <CommandBlock display={value} language="text" copyLabel={label} analyticsId={analyticsId} />
+  </Stack>
+);
 
 // Mirrors how buildMCPPythonSnippet resolves the (possibly renamed) URL var,
 // so both guides stay consistent if that name changes.
@@ -153,7 +167,7 @@ function buildAgentIDPythonSnippet(urlEnvVar: string): string {
   ].join("\n");
 }
 
-type ToolRow = { id: string; blocked: boolean; scopes: string[] };
+type ToolRow = { id: string; blocked: boolean; claims: MCPProxyIssuerClaim[] };
 
 /**
  * Compact loading/error fallback shared by ConnectIdentityCredentials and
@@ -217,14 +231,10 @@ const ConnectIdentityCredentials: React.FC<{
 
   return (
     <Stack spacing={1.5}>
-      <TextInput
+      <CopyableConnectionDetail
         label="Client ID"
         value={revealed?.clientId ?? binding?.clientId ?? ""}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-        sx={monospaceInputSx}
+        analyticsId="mcp-client-id"
       />
       <TextInput
         label="Client Secret"
@@ -288,30 +298,9 @@ const ConnectIdentityEndpoints: React.FC<{ orgId: string; envId: string }> = ({
 
   return (
     <Stack spacing={1.5}>
-      <TextInput
-        label="Issuer URL"
-        value={thunderInstance.issuerUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
-      <TextInput
-        label="Token Endpoint"
-        value={thunderInstance.tokenUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
-      <TextInput
-        label="JWKS Endpoint"
-        value={thunderInstance.jwksUrl}
-        copyable
-        fullWidth
-        size="small"
-        slotProps={{ input: { readOnly: true } }}
-      />
+      <CopyableConnectionDetail label="Issuer URL" value={thunderInstance.issuerUrl} analyticsId="mcp-issuer-url" />
+      <CopyableConnectionDetail label="Token Endpoint" value={thunderInstance.tokenUrl} analyticsId="mcp-token-endpoint" />
+      <CopyableConnectionDetail label="JWKS Endpoint" value={thunderInstance.jwksUrl} analyticsId="mcp-jwks-endpoint" />
     </Stack>
   );
 };
@@ -361,12 +350,17 @@ export const ViewMCPServerComponent = () => {
     configId: decodedConfigId,
   });
 
-  const { data: agent } = useGetAgent({
+  const {
+    data: agent,
+    isLoading: isLoadingAgent,
+    isError: isAgentError,
+  } = useGetAgent({
     orgName: orgId,
     projName: projectId,
     agentName: agentId,
   });
   const isExternal = agent?.provisioning?.type === "external";
+  const externalIdentity = agent?.identity?.source === "trusted_idp" ? agent.identity : undefined;
 
   const { data: environments = [], isError: isEnvironmentsError } = useListEnvironments({
     orgName: orgId,
@@ -503,15 +497,47 @@ export const ViewMCPServerComponent = () => {
     isError: isScopesError,
   } = useListMCPProxyScopes(
     { orgName: orgId ?? "", proxyId: configProxyName ?? "" },
-    { enabled: !!orgId && !!configProxyName },
+    {
+      enabled:
+        !!orgId &&
+        !!configProxyName &&
+        usesIdentitySecurity &&
+        !externalIdentity &&
+        !isLoadingAgent &&
+        !isAgentError,
+    },
   );
+  const issuerQuery = useListMCPProxyIssuers(
+    { orgName: orgId, proxyId: configProxyName },
+    { enabled: usesIdentitySecurity && !!externalIdentity && !!configProxyName },
+  );
+  const externalIssuer = issuerQuery.data?.list.find(
+    (entry) => entry.spec.issuer === externalIdentity?.issuer,
+  );
+  const connectionDetails = externalIdentity ? (
+    <MCPIdentityConnectionDetails
+      issuer={externalIdentity.issuer}
+      entry={externalIssuer}
+      environment={selectedEnvName}
+      loading={issuerQuery.isLoading}
+      error={!!issuerQuery.error}
+      onRetry={() => void issuerQuery.refetch()}
+    />
+  ) : null;
   // Both feed toolRows below — while either is still in flight, it would
   // compute against stale/empty data and the Tools section would flash "No
   // tools available" before the real list shows up.
-  const isLoadingTools = isLoadingProxyDetails || isLoadingScopes;
+  const isLoadingTools =
+    isLoadingAgent ||
+    isLoadingProxyDetails ||
+    (usesIdentitySecurity && (externalIdentity ? issuerQuery.isLoading : isLoadingScopes));
   // A failure here would otherwise look identical to "this environment
   // genuinely has no tools" — surfaced separately in the Tools section below.
-  const isToolsError = isEnvironmentsError || isProxyDetailsError || isScopesError;
+  const isToolsError =
+    isAgentError ||
+    isEnvironmentsError ||
+    isProxyDetailsError ||
+    (usesIdentitySecurity && (externalIdentity ? !!issuerQuery.error : isScopesError));
 
   // Tools belong to the endpoint bound to the selected environment.
   const toolRows = useMemo<ToolRow[]>(() => {
@@ -529,11 +555,13 @@ export const ViewMCPServerComponent = () => {
         return {
           id,
           blocked: isToolBlockedByAcl(sourceProxyEndpoint, id),
-          scopes: scopesByTool[id] ?? [],
+          claims: externalIdentity
+            ? (externalIssuer?.spec.tools?.find((tool) => tool.name === id)?.claims ?? [])
+            : (scopesByTool[id] ?? []).map((scope) => ({ claim: "scope", values: [scope] })),
         };
       })
       .filter((row): row is ToolRow => row !== null);
-  }, [sourceProxyEndpoint, scopesData]);
+  }, [sourceProxyEndpoint, scopesData, externalIdentity, externalIssuer]);
 
   // The proxy's full scope catalog, deduped — shown in the "Connect to MCP
   // Server" drawer's OAuth branch so an external agent knows what to
@@ -679,8 +707,10 @@ export const ViewMCPServerComponent = () => {
   const pageTitle =
     config.name || configProxy?.name || configProxyName || "Tool Configuration";
   const showPanel =
-    (isExternal && !!providerConfig) ||
-    (!isExternal && (envVarRows.length > 0 || usesIdentitySecurity));
+    !isLoadingAgent &&
+    !isAgentError &&
+    ((isExternal && !!providerConfig) ||
+      (!isExternal && (envVarRows.length > 0 || usesIdentitySecurity)));
 
   const envVarsPanel =
     showPanel &&
@@ -710,11 +740,34 @@ export const ViewMCPServerComponent = () => {
                 </Typography>
               </Alert>
             )
+          ) : usesIdentitySecurity && (isLoadingAgent || isAgentError) ? (
+            isAgentError ? (
+              <Alert severity="error">Could not load the agent’s identity.</Alert>
+            ) : (
+              <Skeleton variant="rounded" height={160} />
+            )
+          ) : usesIdentitySecurity && externalIdentity ? (
+            <Stack spacing={3}>
+              <Form.Section>
+                <Form.Subheader>Connection</Form.Subheader>
+                <Typography variant="body2" color="text.secondary">MCP URL</Typography>
+                <CommandBlock display={providerConfig.url ?? ""} language="text" copyLabel="MCP URL" analyticsId="mcp-external-url" />
+                {subscriptionHeaderField}
+              </Form.Section>
+              <Form.Section>
+                <Form.Subheader>OAuth · External identity provider</Form.Subheader>
+                {connectionDetails}
+                <Typography variant="body2" color="text.secondary">
+                  Get a token from your identity provider, then send it as a Bearer token.
+                </Typography>
+              </Form.Section>
+              {subscriptionNote}
+            </Stack>
           ) : usesIdentitySecurity ? (
             <Stack spacing={3}>
               <Alert severity="info">
                 <Typography variant="body2">
-                  This tool uses OAuth (AgentID) security. Use the client
+                  This MCP uses OAuth. Use the client
                   credentials and identity provider endpoints below to
                   request a token, passing the MCP URL as the{" "}
                   <code>resource</code> parameter, then call the MCP URL with
@@ -727,13 +780,10 @@ export const ViewMCPServerComponent = () => {
                 <Form.Section>
                   <Form.Subheader>Connection</Form.Subheader>
                   {Boolean(providerConfig.url) && (
-                    <TextInput
+                    <CopyableConnectionDetail
                       label="MCP URL"
                       value={providerConfig.url ?? ""}
-                      copyable
-                      copyTooltipText="Copy MCP URL"
-                      slotProps={{ input: { readOnly: true } }}
-                      size="small"
+                      analyticsId="mcp-url"
                     />
                   )}
                   {subscriptionHeaderField}
@@ -839,22 +889,16 @@ export const ViewMCPServerComponent = () => {
                 <Form.Section>
                   <Form.Subheader>Connection</Form.Subheader>
                   {Boolean(providerConfig.url) && (
-                    <TextInput
+                    <CopyableConnectionDetail
                       label="Endpoint URL"
                       value={providerConfig.url ?? ""}
-                      copyable
-                      copyTooltipText="Copy Endpoint URL"
-                      slotProps={{ input: { readOnly: true } }}
-                      size="small"
+                      analyticsId="mcp-url"
                     />
                   )}
-                  <TextInput
+                  <CopyableConnectionDetail
                     label="Header Name"
                     value={headerName}
-                    copyable
-                    copyTooltipText="Copy Header Name"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
+                    analyticsId="mcp-header-name"
                   />
                   {authEntry?.value && (
                     <TextInput
@@ -896,13 +940,10 @@ export const ViewMCPServerComponent = () => {
               <Form.Section>
                 <Form.Subheader>Connection</Form.Subheader>
                 {Boolean(providerConfig.url) && (
-                  <TextInput
+                  <CopyableConnectionDetail
                     label="Endpoint URL"
                     value={providerConfig.url ?? ""}
-                    copyable
-                    copyTooltipText="Copy Endpoint URL"
-                    slotProps={{ input: { readOnly: true } }}
-                    size="small"
+                    analyticsId="mcp-url"
                   />
                 )}
                 {subscriptionHeaderField}
@@ -1102,6 +1143,13 @@ export const ViewMCPServerComponent = () => {
 
         <Box>
           <Typography variant="subtitle1" sx={{ mb: 1 }}>Tools</Typography>
+          {usesIdentitySecurity && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              {externalIdentity
+                ? "All claim keys must match; values for the same key are alternatives."
+                : "All listed claim values are required."}
+            </Typography>
+          )}
           {isLoadingTools ? (
             <Skeleton variant="rounded" height={160} />
           ) : isToolsError ? (
@@ -1126,8 +1174,8 @@ export const ViewMCPServerComponent = () => {
                 <ListingTable.Head>
                   <ListingTable.Row>
                     <ListingTable.Cell>Tool</ListingTable.Cell>
-                    <ListingTable.Cell width="140px">Status</ListingTable.Cell>
-                    {usesIdentitySecurity && <ListingTable.Cell>Scopes</ListingTable.Cell>}
+                    <ListingTable.Cell width="140px">Tool status</ListingTable.Cell>
+                    {usesIdentitySecurity && <ListingTable.Cell>Required claims</ListingTable.Cell>}
                   </ListingTable.Row>
                 </ListingTable.Head>
                 <ListingTable.Body>
@@ -1142,23 +1190,38 @@ export const ViewMCPServerComponent = () => {
                         <Chip
                           size="small"
                           variant="outlined"
-                          label={tool.blocked ? "Blocked" : "Allowed"}
+                          label={tool.blocked ? "Blocked" : "Enabled"}
                           color={tool.blocked ? "error" : "success"}
                         />
                       </ListingTable.Cell>
                       {usesIdentitySecurity && (
                         <ListingTable.Cell>
-                          {tool.scopes.length > 0 ? (
-                            <Stack direction="row" spacing={0.5} flexWrap="wrap">
-                              {tool.scopes.map((scope) => (
-                                <Chip key={scope} size="small" variant="outlined" label={scope} />
-                              ))}
-                            </Stack>
-                          ) : (
-                            <Typography variant="body2" color="text.secondary">
-                              —
-                            </Typography>
-                          )}
+                          <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap" }}>
+                            {externalIdentity && !externalIssuer ? (
+                              <Typography variant="body2">Issuer not accepted</Typography>
+                            ) : tool.claims.length ? (
+                              tool.claims.map((claim) => (
+                                <Chip
+                                  key={JSON.stringify([claim.claim, claim.values])}
+                                  size="small"
+                                  variant="outlined"
+                                  label={`${claim.claim}: ${claim.values.join(" or ")}`}
+                                  sx={{
+                                    maxWidth: "100%",
+                                    height: "auto",
+                                    "& .MuiChip-label": {
+                                      whiteSpace: "normal",
+                                      overflowWrap: "anywhere",
+                                    },
+                                  }}
+                                />
+                              ))
+                            ) : (
+                              <Typography variant="body2" color="text.secondary">
+                                Valid token
+                              </Typography>
+                            )}
+                          </Stack>
                         </ListingTable.Cell>
                       )}
                     </ListingTable.Row>
@@ -1168,6 +1231,20 @@ export const ViewMCPServerComponent = () => {
             </ListingTable.Container>
           )}
         </Box>
+
+        {usesIdentitySecurity && externalIdentity && (
+          <Box>
+            <Typography variant="subtitle1" sx={{ mb: 1 }}>Security</Typography>
+            <Card variant="outlined">
+              <CardContent>
+                <Stack spacing={2}>
+                  <Typography variant="subtitle2">OAuth · External identity provider</Typography>
+                  {connectionDetails}
+                </Stack>
+              </CardContent>
+            </Card>
+          </Box>
+        )}
 
         {isExternal && providerConfig && usesAPIKeySecurity && (
           <MCPProxyAPIKeysSection

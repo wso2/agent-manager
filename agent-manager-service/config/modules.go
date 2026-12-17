@@ -27,7 +27,7 @@ import (
 // binary built with fewer (amp-core) reads the same amp.yaml, so a listed
 // module it doesn't have is skipped rather than refused; a name not here is
 // a typo. A test in modules/all keeps the list equal to what it links.
-var ProductModules = []string{"ai-gateway", "ai-hub", "observability"}
+var ProductModules = []string{"ai-gateway", "ai-hub", "observability", "shadow-ai-discovery"}
 
 // ModulesOn returns the modules that are on, sorted: the modules list when
 // amp.yaml or AMP_MODULES declares one, else defaults (the distribution's).

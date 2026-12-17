@@ -30,7 +30,9 @@
 # upgrade on the data plane's chart, which must run the schema Job again and
 # keep the Secrets its init Job wrote, and smokes again.
 #
-# Usage: helm-smoke-observability.sh   (run from the repo root)
+# Usage: helm-smoke-observability.sh [<amp chart> [<observability chart>]]
+# (run from the repo root). The charts default to deployments/helm/amp and
+# deployments/helm/amp-observability; the release passes its packaged ones.
 #
 # Settings: CLUSTER (k3d cluster, amp-obs-smoke; created unless it exists,
 # deleted afterwards unless KEEP_CLUSTER=1), IMPORT_IMAGES (local images to
@@ -43,11 +45,17 @@ AMP_NS=amp
 AMP_RELEASE=amp
 OBS_NS=observability
 OBS_RELEASE=amp-observability
-OBS_CHART=deployments/helm/amp-observability
+AMP_CHART="${1:-deployments/helm/amp}"
+OBS_CHART="${2:-deployments/helm/amp-observability}"
+OBS_VALUES=deployments/helm/amp-observability/ci/default-values.yaml
+# Helm's wait for each release, in seconds: both charts' init Jobs have the same deadline.
+HELM_TIMEOUT=600
 API_PORT="${API_PORT:-9000}"
 OTLP_PORT="${OTLP_PORT:-4318}"
 QUERY_PORT="${QUERY_PORT:-9098}"
 SMOKE=deployments/compose/scripts/smoke-observability.sh
+# The collector's gateway port, as gateways in the cluster reach it.
+GATEWAY_OTLP="http://$OBS_RELEASE-collector.$OBS_NS.svc:4319"
 CREDENTIAL=observability-query-credential
 for tool in k3d kubectl helm curl jq openssl; do
     command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
@@ -79,23 +87,30 @@ kubectl config use-context "k3d-$CLUSTER" >/dev/null
 for image in ${IMPORT_IMAGES:-}; do
     k3d image import -c "$CLUSTER" "$image"
 done
-helm dependency build deployments/helm/amp >/dev/null
+if [ -d "$AMP_CHART" ]; then
+    helm dependency build "$AMP_CHART" >/dev/null
+fi
 
 # The module's URLs follow the port-forwards' local ends, which the smoke
 # checks the module's setup against.
-amp_args=(upgrade --install "$AMP_RELEASE" deployments/helm/amp -n "$AMP_NS" --create-namespace
+amp_args=(upgrade --install "$AMP_RELEASE" "$AMP_CHART" -n "$AMP_NS" --create-namespace
     -f deployments/helm/amp/ci/default-values.yaml
     --set "publicUrl=http://localhost:$API_PORT"
     --set internalTls.existingSecret=amp-int --set gateway.controlPlane.caSecret=amp-ca
     --set modules.observability.enabled=true
     --set "modules.observability.otlpUrl=http://localhost:$OTLP_PORT"
     --set "modules.observability.queryUrl=http://localhost:$QUERY_PORT"
-    --wait --timeout 10m)
+    --set "modules.observability.gatewayOtlpUrl=$GATEWAY_OTLP"
+    --wait --timeout "${HELM_TIMEOUT}s")
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
-    -f "$OBS_CHART/ci/default-values.yaml" --wait --timeout 10m)
+    -f "$OBS_VALUES" --wait --timeout "${HELM_TIMEOUT}s")
 
 dump() {
     local ns pod
+    if [ -s "$work/jobs-before-timeout" ]; then
+        echo "== jobs a minute before helm's timeout" >&2
+        cat "$work/jobs-before-timeout" >&2
+    fi
     for ns in "$AMP_NS" "$OBS_NS"; do
         echo "== pods and jobs in $ns" >&2
         kubectl -n "$ns" get pods,jobs -o wide >&2 || true
@@ -106,6 +121,30 @@ dump() {
     done
     echo "== events in $OBS_NS" >&2
     kubectl -n "$OBS_NS" get events --sort-by=.lastTimestamp >&2 || true
+}
+
+# jobs_state: each namespace's Jobs and their pods, described, with the pods' logs.
+jobs_state() {
+    local ns
+    for ns in "$AMP_NS" "$OBS_NS"; do
+        echo "== jobs in $ns"
+        kubectl -n "$ns" get jobs,pods -o wide || true
+        kubectl -n "$ns" describe jobs || true
+        kubectl -n "$ns" logs -l job-name --all-containers --prefix --tail 80 || true
+    done
+}
+
+# helm_release: helm with its arguments; a minute before the timeout it keeps jobs_state, as a hook Job's deadline removes its pod.
+helm_release() {
+    local watcher rc=0
+    rm -f "$work/jobs-before-timeout"
+    (sleep "$((HELM_TIMEOUT - 60))" && jobs_state >"$work/jobs-before-timeout" 2>&1) 2>/dev/null &
+    watcher=$!
+    helm "$@" || rc=$?
+    pkill -P "$watcher" 2>/dev/null || true
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+    return "$rc"
 }
 
 # internal_tls: a test CA, and a certificate it signs for Agent Manager's
@@ -176,6 +215,7 @@ smoke() {
     local password
     password="$(kubectl -n "$AMP_NS" get secret "$AMP_RELEASE-admin" -o jsonpath='{.data.password}' | base64 -d)"
     AMP_ADMIN_PASSWORD="$password" AMP_API_PORT="$API_PORT" AMP_OTLP_PORT="$OTLP_PORT" AMP_QUERY_PORT="$QUERY_PORT" \
+        AMP_GATEWAY_OTLP_URL="$GATEWAY_OTLP" \
         KUBE_AMP="$AMP_NS/deploy/$AMP_RELEASE" KUBE_OBS="$OBS_NS" \
         KUBE_STORE="$OBS_NS/statefulset/$OBS_RELEASE-clickhouse" \
         bash "$SMOKE" --kubernetes
@@ -192,18 +232,18 @@ secrets_state() {
 
 echo "== helm install amp, with the observability module on"
 internal_tls
-helm "${amp_args[@]}" || { dump; exit 1; }
+helm_release "${amp_args[@]}" || { dump; exit 1; }
 credential || { dump; exit 1; }
 
 echo "== helm install the observability data plane"
-helm "${obs_args[@]}" || { dump; exit 1; }
+helm_release "${obs_args[@]}" || { dump; exit 1; }
 migrated || { dump; exit 1; }
 port_forwards || { dump; exit 1; }
 smoke || { dump; exit 1; }
 before="$(secrets_state)"
 
 echo "== helm upgrade the observability data plane"
-helm "${obs_args[@]}" || { dump; exit 1; }
+helm_release "${obs_args[@]}" || { dump; exit 1; }
 migrated || { dump; exit 1; }
 after="$(secrets_state)"
 if [ "$before" != "$after" ]; then

@@ -48,15 +48,16 @@ type agentPlacementFixture struct {
 
 func newAgentPlacementFixture(t *testing.T) *agentPlacementFixture {
 	t.Helper()
+	serverID := uuid.NewString()
 	f := &agentPlacementFixture{
-		proxy:           &gwmodels.MCPProxy{UUID: uuid.New(), Handle: "weather"},
+		proxy:           &gwmodels.MCPProxy{UUID: uuid.New(), Handle: "weather", MCPServerID: &serverID},
 		managed:         newGateway(t, gwmodels.GatewayRoleBoth, true),
 		selfHosted:      selfHostedGateway(t),
 		agentIsExternal: map[string]bool{},
 	}
 	f.managed.OUID, f.selfHosted.OUID = "org1", "org1"
 	f.svc = &MCPProxyService{
-		coreAPI:     mcpServerCore(modkit.MCPServer{ID: uuid.NewString(), Handle: "weather", Upstream: modkit.Upstream{URL: publicMCPUpstream}}),
+		coreAPI:     mcpServerCore(modkit.MCPServer{ID: serverID, Handle: "weather", Upstream: modkit.Upstream{URL: publicMCPUpstream}}),
 		gatewayRepo: gatewayFixtureRepo(t, testMCPEnvUUID, []*gwmodels.Gateway{f.managed, f.selfHosted}),
 		repo: &gwrepomocks.MCPProxyRepositoryMock{
 			GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return f.proxy, nil },
@@ -126,8 +127,7 @@ func (f *agentPlacementFixture) place(gatewayID string, existing map[string]uuid
 
 func (f *agentPlacementFixture) update(gatewayID string) error {
 	_, err := f.svc.Update(context.Background(), "org1", f.proxy.Handle, &gwmodels.MCPProxyDTO{
-		Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"),
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{endpointOnGateways(gatewayID)},
+		Name: "Weather", Version: "v1.0", McpServer: strPtr("weather"), Gateways: []string{gatewayID},
 	})
 	return err
 }

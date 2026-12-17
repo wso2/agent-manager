@@ -52,16 +52,28 @@ export const generatedRouteMap =  {
         "catalog": {
           "path": "/org/:orgId/catalog",
           "wildPath": "/org/:orgId/catalog/*",
-          "children": {}
+          "children": {
+            "agent": {
+              "path": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId",
+              "wildPath": "/org/:orgId/catalog/projects/:catalogProjectId/agents/:catalogAgentId/*",
+              "children": {}
+            },
+            "unmanagedAgent": {
+              "path": "/org/:orgId/catalog/unmanaged/:findingId",
+              "wildPath": "/org/:orgId/catalog/unmanaged/:findingId/*",
+              "children": {
+                "onboard": {
+                  "path": "/org/:orgId/catalog/unmanaged/:findingId/onboard",
+                  "wildPath": "/org/:orgId/catalog/unmanaged/:findingId/onboard/*",
+                  "children": {}
+                }
+              }
+            }
+          }
         },
         "analytics": {
           "path": "/org/:orgId/analytics",
           "wildPath": "/org/:orgId/analytics/*",
-          "children": {}
-        },
-        "traces": {
-          "path": "/org/:orgId/traces",
-          "wildPath": "/org/:orgId/traces/*",
           "children": {}
         },
         "logs": {
@@ -130,6 +142,17 @@ export const generatedRouteMap =  {
                   "children": {}
                 }
               }
+            }
+          }
+        },
+        "observabilityPlane": {
+          "path": "/org/:orgId/observability-plane",
+          "wildPath": "/org/:orgId/observability-plane/*",
+          "children": {
+            "connect": {
+              "path": "/org/:orgId/observability-plane/connect",
+              "wildPath": "/org/:orgId/observability-plane/connect/*",
+              "children": {}
             }
           }
         },
@@ -334,6 +357,27 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "shadowAiDiscovery": {
+          "path": "/org/:orgId/shadow-ai-discovery",
+          "wildPath": "/org/:orgId/shadow-ai-discovery/*",
+          "children": {
+            "scan": {
+              "path": "/org/:orgId/shadow-ai-discovery/scans/:scanId",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/scans/:scanId/*",
+              "children": {}
+            },
+            "newConnection": {
+              "path": "/org/:orgId/shadow-ai-discovery/platforms/new",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/platforms/new/*",
+              "children": {}
+            },
+            "editConnection": {
+              "path": "/org/:orgId/shadow-ai-discovery/platforms/:connectionId/edit",
+              "wildPath": "/org/:orgId/shadow-ai-discovery/platforms/:connectionId/edit/*",
+              "children": {}
+            }
+          }
+        },
         "apiPortals": {
           "path": "/org/:orgId/ai-hubs",
           "wildPath": "/org/:orgId/ai-hubs/*",
@@ -512,6 +556,55 @@ export const generatedRouteMap =  {
                   }
                 }
               }
+            },
+            "mcpServers": {
+              "path": "/org/:orgId/project/:projectId/mcp-servers",
+              "wildPath": "/org/:orgId/project/:projectId/mcp-servers/*",
+              "children": {
+                "add": {
+                  "path": "/org/:orgId/project/:projectId/mcp-servers/add",
+                  "wildPath": "/org/:orgId/project/:projectId/mcp-servers/add/*",
+                  "children": {}
+                },
+                "view": {
+                  "path": "/org/:orgId/project/:projectId/mcp-servers/view/:mcpServerId",
+                  "wildPath": "/org/:orgId/project/:projectId/mcp-servers/view/:mcpServerId/*",
+                  "children": {
+                    "edit": {
+                      "path": "/org/:orgId/project/:projectId/mcp-servers/view/:mcpServerId/edit",
+                      "wildPath": "/org/:orgId/project/:projectId/mcp-servers/view/:mcpServerId/edit/*",
+                      "children": {}
+                    }
+                  }
+                }
+              }
+            },
+            "mcpProxies": {
+              "path": "/org/:orgId/project/:projectId/mcp-proxies",
+              "wildPath": "/org/:orgId/project/:projectId/mcp-proxies/*",
+              "children": {
+                "add": {
+                  "path": "/org/:orgId/project/:projectId/mcp-proxies/add",
+                  "wildPath": "/org/:orgId/project/:projectId/mcp-proxies/add/*",
+                  "children": {}
+                },
+                "view": {
+                  "path": "/org/:orgId/project/:projectId/mcp-proxies/view/:proxyId",
+                  "wildPath": "/org/:orgId/project/:projectId/mcp-proxies/view/:proxyId/*",
+                  "children": {
+                    "edit": {
+                      "path": "/org/:orgId/project/:projectId/mcp-proxies/view/:proxyId/edit",
+                      "wildPath": "/org/:orgId/project/:projectId/mcp-proxies/view/:proxyId/edit/*",
+                      "children": {}
+                    }
+                  }
+                }
+              }
+            },
+            "a2aProxies": {
+              "path": "/org/:orgId/project/:projectId/a2a-proxies",
+              "wildPath": "/org/:orgId/project/:projectId/a2a-proxies/*",
+              "children": {}
             },
             "agentListing": {
               "path": "/org/:orgId/project/:projectId/agents",

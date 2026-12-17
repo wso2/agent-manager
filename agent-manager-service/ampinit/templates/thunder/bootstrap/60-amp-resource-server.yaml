@@ -12,7 +12,7 @@ description: Agent Manager platform permissions
 #
 # A urn: (not http:) URI on purpose: resource-server identifiers must be unique,
 # and Thunder's own built-in System resource server already claims this
-# deployment's http origin (deployments/compose/thunder/bootstrap/
+# deployment's http origin (.github/compose/thunder/bootstrap/
 # 70-thunder-system-rs-identifier.yaml, applied by thunder-setup).
 # A urn is also deployment-independent, so it needs no per-environment host
 # templating.
@@ -151,6 +151,12 @@ resources:
       - { name: Read, handle: read, description: "View model endpoints" }
       - { name: Update, handle: update, description: "Change a model endpoint" }
       - { name: Delete, handle: delete, description: "Delete a model endpoint" }
+  - name: Catalog Item
+    handle: catalog_item
+    parent: amp
+    description: The organization's catalog of agents across every project
+    actions:
+      - { name: Read, handle: read, description: "View the organization's catalog of agents" }
   - name: Subscription Plan
     handle: subscription_plan
     parent: amp

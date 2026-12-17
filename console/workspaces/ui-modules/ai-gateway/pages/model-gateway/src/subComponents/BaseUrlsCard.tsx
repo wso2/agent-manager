@@ -29,7 +29,7 @@ import {
   placementOf,
   placementViews,
   ReasonBox,
-  SectionCard,
+  ViewSectionCard,
   StatusChip,
 } from "@agent-management-platform/shared-component";
 import { PlacementActionButton } from "./PlacementActionButton";
@@ -90,7 +90,7 @@ export function BaseUrlsCard({
       );
 
   return (
-    <SectionCard
+    <ViewSectionCard
       title="Base URLs"
       description="Where clients call this endpoint, on each AI gateway."
     >
@@ -171,6 +171,6 @@ export function BaseUrlsCard({
           }}
         />
       )}
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
@@ -39,7 +39,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
 
 import type { MCPServerRegisterPanelProps } from "@agent-management-platform/types";
 import { renderWithProviders } from "../__test__/renderWithProviders";
-import { RegisterMCPServer, SAMPLE_MCP_SERVER_URL } from "./RegisterMCPServer";
+import { SAMPLE_MCP_SERVER_URL } from "@agent-management-platform/shared-component";
+import { RegisterMCPServer } from "./RegisterMCPServer";
 
 const renderPage = (access: Record<string, boolean> = {}) =>
   renderWithProviders(<RegisterMCPServer />, {
@@ -182,6 +183,45 @@ describe("RegisterMCPServer", () => {
     expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["succeeds", () => Promise.resolve(info)],
+    ["fails", () => Promise.reject(new Error("refused"))],
+  ])("ignores a fetch that %s after its credential was changed", async (_, settle) => {
+    let finish!: () => void;
+    hoisted.fetchInfo.mutateAsync.mockReturnValue(
+      new Promise<void>((resolve) => { finish = resolve; }).then(settle),
+    );
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.change(screen.getByLabelText("Header"), { target: { value: "X-Key" } });
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "old" } });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "new" } });
+    await act(async () => finish());
+    expect(screen.queryByText("lookup_order")).not.toBeInTheDocument();
+    expect(screen.queryByText("refused")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  });
+
+  it("aborts a fetch when its URL changes, and when the page is left", () => {
+    hoisted.fetchInfo.mutateAsync.mockReturnValue(new Promise(() => undefined));
+    const { unmount } = renderPage();
+    const fetchFrom = (url: string) => {
+      fireEvent.change(screen.getByLabelText("MCP server URL"), { target: { value: url } });
+      fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+      return hoisted.fetchInfo.mutateAsync.mock.lastCall?.[0].signal as AbortSignal;
+    };
+    const first = fetchFrom("https://a.example.com/mcp");
+    expect(first.aborted).toBe(false);
+    const second = fetchFrom("https://b.example.com/mcp");
+    expect(first.aborted).toBe(true);
+    expect(second.aborted).toBe(false);
+    unmount();
+    expect(second.aborted).toBe(true);
+  });
+
   it("shows why the fetch failed", async () => {
     hoisted.fetchInfo.mutateAsync.mockRejectedValue({ message: "the MCP server refused the credential" });
     renderPage();
@@ -242,6 +282,27 @@ describe("RegisterMCPServer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Complete" }));
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
+  });
+
+  it("registers into the project the page is in, and hands it to the module's step", async () => {
+    const Panel = ({ projectId }: MCPServerRegisterPanelProps) => <div>{`panel in ${projectId}`}</div>;
+    hoisted.panels = [{ moduleName: "gateway", component: Panel }];
+    renderWithProviders(<RegisterMCPServer />, {
+      path: "/org/acme/project/web/mcp-servers/add",
+      route: "/org/:orgId/project/:projectId/mcp-servers/add",
+    });
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(screen.getByText("panel in web")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalled());
+    expect(hoisted.create.mutateAsync.mock.calls[0][0].body.projectName).toBe("web");
+    expect(
+      await screen.findByText("at /org/acme/project/web/mcp-servers/view/orders"),
+    ).toBeInTheDocument();
   });
 
   it("sends users without write access back to the list", () => {

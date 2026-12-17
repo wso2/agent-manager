@@ -28,11 +28,15 @@ const hoisted = vi.hoisted(() => ({
   canWrite: true,
   access: new Set<string>(),
   list: { data: undefined as unknown, isLoading: false },
+  listServers: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useListMCPServers: () => hoisted.list,
+  useListMCPServers: (...args: unknown[]) => {
+    hoisted.listServers(...args);
+    return hoisted.list;
+  },
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
@@ -81,6 +85,9 @@ beforeEach(() => {
 describe("mcpServersPlugin", () => {
   it("summarises the org's server count and links writers to register one", () => {
     renderAtOrg(<Summary />);
+
+    // Counts what the page it links to lists.
+    expect(hoisted.listServers).toHaveBeenCalledWith({ orgName: "acme" }, { allProjects: true });
 
     expect(
       screen.getByText(

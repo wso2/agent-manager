@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
+import { httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import {
   createSubscriptionPlan,
   deprecateSubscriptionPlan,
@@ -31,7 +31,6 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpGET: vi.fn(),
   httpPOST: vi.fn(),
   httpPUT: vi.fn(),
-  httpDELETE: vi.fn(),
 }));
 
 const PLANS = "/api/v1/subscription-plans";
@@ -53,11 +52,6 @@ beforeEach(() => {
   vi.mocked(httpGET).mockReset().mockImplementation(async () => json({ list: [] }));
   vi.mocked(httpPOST).mockReset().mockImplementation(async () => json(doc("gold"), 201));
   vi.mocked(httpPUT).mockReset().mockImplementation(async () => json(doc("gold")));
-  vi.mocked(httpDELETE)
-    .mockReset()
-    .mockImplementation(async () =>
-      json(doc("gold", { displayName: "Gold" }, { deprecated: true, deprecationTimestamp: "t3" })),
-    );
 });
 
 describe("subscription plans API", () => {
@@ -148,16 +142,19 @@ describe("subscription plans API", () => {
       { token: "jwt" },
     );
 
+    vi.mocked(httpPOST).mockImplementation(async () =>
+      json(doc("gold", { displayName: "Gold" }, { deprecated: true, deprecationTimestamp: "t3" })),
+    );
     await expect(deprecateSubscriptionPlan({ orgName: "acme", planId: "gold" })).resolves.toMatchObject({
       id: "gold",
       deprecated: true,
       deprecatedAt: "t3",
     });
-    expect(httpDELETE).toHaveBeenCalledWith(`${PLANS}/gold`, { token: undefined });
+    expect(httpPOST).toHaveBeenCalledWith(`${PLANS}/deprecate`, { id: "gold" }, { token: undefined });
   });
 
   it("fails a deprecation with the server's message", async () => {
-    vi.mocked(httpDELETE).mockResolvedValue(json({ message: "gone" }, 404));
+    vi.mocked(httpPOST).mockResolvedValue(json({ message: "gone" }, 404));
     await expect(deprecateSubscriptionPlan({ orgName: "acme", planId: "gold" })).rejects.toMatchObject({
       status: 404,
     });

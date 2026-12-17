@@ -38,7 +38,12 @@ import {
   returnToState,
   TextInput,
 } from "@agent-management-platform/views";
-import { absoluteRouteMap, INPUT_LIMITS, type LLMPolicy } from "@agent-management-platform/types";
+import {
+  absoluteRouteMap,
+  INPUT_LIMITS,
+  type LLMPolicy,
+  type LLMRoutingConfig,
+} from "@agent-management-platform/types";
 import {
   useCreateAgentModelConfig,
   useGetAgent,
@@ -55,6 +60,8 @@ import {
 } from "@agent-management-platform/shared-component";
 import { ConfigNameSection } from "./ConfigNameSection";
 import { ProviderDisplay } from "./ProviderDisplay";
+import { RoutingSection } from "./RoutingSection";
+import { routingForRequest, routingProblem, sharesGateway } from "../../utils/routing";
 import {
   ENV_VAR_KEYS,
   generateEnvVarNames,
@@ -144,6 +151,8 @@ export function AddLLMConfigPanel({
   const [selectedUuid, setSelectedUuid] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [guardrails, setGuardrails] = useState<GuardrailSelection[]>([]);
+  // Multi-provider routing; null sends every request to the selected provider.
+  const [routing, setRouting] = useState<LLMRoutingConfig | null>(null);
   const [configName, setConfigName] = useState("");
   // The generated name stays read-only until the user unlocks it to rename it.
   const [configNameEditable, setConfigNameEditable] = useState(false);
@@ -165,6 +174,7 @@ export function AddLLMConfigPanel({
     setSelectedUuid(null);
     setSearch("");
     setGuardrails([]);
+    setRouting(null);
     setConfigNameEditable(false);
     setNameSuffix(randomNameSuffix());
     envVarNamesEditedRef.current = false;
@@ -206,6 +216,20 @@ export function AddLLMConfigPanel({
     return environments.filter((env) => deployedIn.has(env.name));
   }, [environments, selected, withEnvNames]);
 
+  // The providers routing may target: deployed, in every environment the configuration is
+  // mapped to, on a gateway that serves the selected provider there, since each environment's
+  // proxy reaches them through their routes on its own gateway.
+  const routingCandidates = useMemo(() => {
+    if (!selected) return [];
+    const primary = withEnvNames(selected);
+    return providers.filter((p) => {
+      const candidate = withEnvNames(p);
+      return targetEnvs.every((env) =>
+        sharesGateway(primary, candidate, (name) => name === env.name),
+      );
+    });
+  }, [providers, selected, targetEnvs, withEnvNames]);
+
   const filteredProviders = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return providers;
@@ -244,6 +268,8 @@ export function AddLLMConfigPanel({
     setSelectedUuid(uuid);
     // Another provider's gateways may not support the guardrails already chosen.
     setGuardrails([]);
+    // Routing starts from the primary provider, so a new one starts it over.
+    setRouting(null);
     // A new provider gets a new generated name, even after a rename.
     setConfigNameEditable(false);
   };
@@ -258,12 +284,17 @@ export function AddLLMConfigPanel({
     }));
     const envMappings: Record<
       string,
-      { providerName: string; configuration: { policies?: LLMPolicy[] } }
+      {
+        providerName: string;
+        configuration: { policies?: LLMPolicy[] };
+        routing?: LLMRoutingConfig;
+      }
     > = {};
     for (const env of targetEnvs) {
       envMappings[env.name] = {
         providerName: selected.handle,
         configuration: { policies: policies.length > 0 ? policies : undefined },
+        routing: routing ? routingForRequest(routing) : undefined,
       };
     }
 
@@ -327,6 +358,7 @@ export function AddLLMConfigPanel({
     selected,
     targetEnvs,
     guardrails,
+    routing,
     isExternal,
     envVarNames,
     configName,
@@ -350,6 +382,7 @@ export function AddLLMConfigPanel({
     !isLoadingAgent &&
     Boolean(selected) &&
     targetEnvs.length > 0 &&
+    (routing === null || routingProblem(routing) === undefined) &&
     !createConfig.isPending &&
     !isLoadingEnvironments;
 
@@ -488,6 +521,18 @@ export function AddLLMConfigPanel({
                   This provider isn&apos;t deployed yet. Deploy it from the organization
                   LLM providers page, or choose another provider.
                 </Alert>
+              )}
+
+              {targetEnvs.length > 0 && (
+                <RoutingSection
+                  orgId={orgId}
+                  primary={selected}
+                  candidates={routingCandidates}
+                  templateNames={(template) => templateMap.get(template ?? "")?.displayName}
+                  value={routing}
+                  onChange={setRouting}
+                  disabled={createConfig.isPending}
+                />
               )}
 
               <PolicyListSection

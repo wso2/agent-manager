@@ -95,6 +95,8 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 
 	empty := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	assert.Empty(t, empty.List)
+	require.NotNil(t, empty.ExternalAuthConfigured)
+	assert.False(t, *empty.ExternalAuthConfigured)
 
 	created := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("ignored", map[string]any{
 		"issuer": issuerOne, "tools": []any{agRule("transfer", "roles", "Pay", "Admin")},
@@ -108,6 +110,7 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	require.Len(t, created.Spec.Tools, 1)
 	assert.Equal(t, []string{"Pay", "Admin"}, created.Spec.Tools[0].Claims[0].Values)
 	require.NotNil(t, created.Status)
+	require.NotNil(t, created.Status.Revision)
 	assert.True(t, *created.Status.Trusted)
 	assert.Equal(t, []apiv1.McpProxyIssuerToolAccess{{Name: "get_balance", Access: "open"}, {Name: "transfer", Access: "restricted"}}, created.Status.Tools)
 	assert.Empty(t, created.Status.ConnectedAgents)
@@ -116,11 +119,24 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	assert.Equal(t, id, got.Metadata.Name)
 	list := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
 	require.Len(t, list.List, 1)
+	require.NotNil(t, list.ExternalAuthConfigured)
+	assert.True(t, *list.ExternalAuthConfigured)
+	// An upgraded proxy can have issuer rows without the newer mode marker.
+	require.NoError(t, a.db.Exec("DELETE FROM mod_ai_gateway_mcp_proxy_external_auth WHERE org_id = ?", a.org).Error)
+	legacyList := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	require.NotNil(t, legacyList.ExternalAuthConfigured)
+	assert.True(t, *legacyList.ExternalAuthConfigured)
 
 	// PUT replaces the audience and all rules.
 	updated := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{
 		"audience": "api://ledger", "tools": []any{agRule("get_balance", "tid", "t-1")},
-	})), http.StatusOK)
+	}), withHeader("If-Match", `"`+*created.Status.Revision+`"`)), http.StatusOK)
+	require.NotNil(t, updated.Status.Revision)
+	assert.NotEqual(t, *created.Status.Revision, *updated.Status.Revision)
+	expect(t, a.do(http.MethodDelete, issuersBase+"/"+id, nil,
+		withHeader("If-Match", `"`+*created.Status.Revision+`"`)), http.StatusConflict)
+	expect(t, a.do(http.MethodPut, issuersBase+"/"+id, agIssuerDoc(id, map[string]any{}),
+		withHeader("If-Match", `"`+*created.Status.Revision+`"`)), http.StatusConflict)
 	assert.Equal(t, "api://ledger", *updated.Spec.Audience.Get())
 	require.Len(t, updated.Spec.Tools, 1)
 	assert.Equal(t, "get_balance", updated.Spec.Tools[0].Name)
@@ -136,6 +152,10 @@ func TestAGRoutesMCPProxyIssuerLifecycle(t *testing.T) {
 	rec := a.do(http.MethodDelete, issuersBase+"/"+id, nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
+	afterDelete := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+	assert.Empty(t, afterDelete.List)
+	require.NotNil(t, afterDelete.ExternalAuthConfigured)
+	assert.True(t, *afterDelete.ExternalAuthConfigured)
 	expect(t, a.do(http.MethodGet, issuersBase+"/"+id, nil), http.StatusNotFound)
 }
 
@@ -225,8 +245,7 @@ func TestAGRoutesMCPProxyDeleteRemovesIssuers(t *testing.T) {
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))
 
-	rec := a.do(http.MethodDelete, "/mcp-proxies/ledger", nil)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	agDeleteServerAndProxy(t, a, "ledger")
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))

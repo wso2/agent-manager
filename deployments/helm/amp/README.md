@@ -65,7 +65,7 @@ kubectl -n amp delete pvc amp-data
 
 ## Sign-in and ThunderID
 
-Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. The Compose stack also runs ThunderID, but this chart doesn't. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and agent identities in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
+Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. Neither this chart nor the Compose stack runs an identity provider. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and profiles in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
 
 ## Values
 
@@ -75,8 +75,9 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `image.repository`, `image.tag`, `image.pullPolicy` | the release's `amp-api` image | The `amp` image, used by Agent Manager and by the init Job's `amp init` step. |
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
-| `modules.observability.enabled`, `.otlpUrl`, `.queryUrl` | `false` | Traces: see below. |
+| `modules.observability.enabled`, `.otlpUrl`, `.queryUrl`, `.gatewayOtlpUrl` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
+| `modules.shadow-ai-discovery.enabled`, `.scannerImage` | `false`, `""` | Finds AI agents the organization runs outside Agent Manager: see below. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
 | `auth.defaultUsersSecret` | `""` | More console users, read on the first start: the name of a Secret of yours whose key `users` holds `name:password[:admin]` entries, comma-separated. It reaches Agent Manager as `AMP_DEFAULT_USERS`. |
@@ -148,7 +149,7 @@ kubectl -n amp rollout restart deployment/amp-gateway-controller deployment/amp-
 helm upgrade amp <chart> -n amp --reuse-values --set modules.ai-hub.enabled=true
 ```
 
-The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-query` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-query` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. Give the module both of its URLs:
+The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-query` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-query` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-query`: its runner port (8081) is in no Service or Ingress of this chart. Give the module both of its URLs:
 
 ```bash
 helm upgrade amp <chart> -n amp --reuse-values \
@@ -157,7 +158,19 @@ helm upgrade amp <chart> -n amp --reuse-values \
   --set modules.observability.queryUrl=https://traces.example.com
 ```
 
+`modules.observability.gatewayOtlpUrl`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v1/observability/setup` shows it, and Agent Manager sends it, with a gateway key, to each gateway whose controller accepts it. With [the data plane's chart](../amp-observability/README.md#exposing-the-data-plane), gateways in the cluster reach `http://amp-observability-collector.observability.svc:4319`.
+
 `observability-query` needs a workload credential. Mint it in the running pod with `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query` and give it to the data plane.
+
+## Switch on Shadow AI Discovery
+
+Shadow AI Discovery finds AI agents your organization runs outside Agent Manager. Its source code scan is a `docker run` command that the console builds and an admin runs on their own machine. The scan saves a results file, and the admin uploads it in the console. `scannerImage` is the image that command runs. No scanner image is released yet, so build one from [`shadow-agent-runner`](../../../shadow-agent-runner) and push it where your admins can pull it. Until it is set, the console refuses to build the command.
+
+```bash
+helm upgrade amp <chart> -n amp --reuse-values \
+  --set modules.shadow-ai-discovery.enabled=true \
+  --set modules.shadow-ai-discovery.scannerImage=registry.example.com/amp-agent-discovery-scanner:1.0.0
+```
 
 ## Testing
 

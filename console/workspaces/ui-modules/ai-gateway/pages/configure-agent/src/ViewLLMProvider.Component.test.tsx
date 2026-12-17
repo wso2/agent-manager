@@ -48,8 +48,10 @@ const state = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: () => ({ data: state.agent }),
   useGetAgentModelConfig: () => state.config,
+  // The routing's model suggestions; these tests type models in.
+  useGetLLMProvider: () => ({ data: undefined }),
   useLLMPoliciesCatalog: () => ({ data: state.guardrailCatalog }),
-  useListCatalogLLMProviders: () => ({ data: state.catalog }),
+  useListAllCatalogLLMProviders: () => ({ data: state.catalog }),
   useListLLMProviderTemplates: () => ({ data: state.templates }),
   useUpdateAgentModelConfig: () => state.update,
   useListLLMConfigAPIKeys: () => state.keys,
@@ -480,5 +482,236 @@ describe("ViewLLMProviderComponent", () => {
     await waitFor(() => expect(state.update.mutate).toHaveBeenCalled());
     const [{ body }] = vi.mocked(state.update.mutate).mock.calls[0];
     expect(Object.keys(body.envMappings)).toEqual(["dev"]);
+  });
+
+  describe("multi-provider routing", { timeout: 30000 }, () => {
+    const deployedOn = (gatewayId: string) => [{ environmentName: "dev", gatewayId }];
+    const entry = (uuid: string, handle: string, name: string, template: string, gw = "gw-1") => ({
+      uuid,
+      handle,
+      name,
+      template,
+      version: "v1",
+      deployments: deployedOn(gw),
+    });
+    const routedConfig = (routing: unknown) => {
+      const cfg = baseConfig();
+      (cfg.envMappings.dev.configuration as Record<string, unknown>).routing = routing;
+      return cfg;
+    };
+    const weighted = {
+      strategy: "weighted",
+      suspendDuration: 30,
+      targets: [
+        { providerName: "openai-prov", model: "gpt-4o", weight: 3 },
+        { providerName: "anthropic-prov", model: "claude-sonnet-4-5", weight: 1 },
+      ],
+    };
+    const savedRouting = () => {
+      const [{ body }] = vi.mocked(state.update.mutate).mock.calls[0];
+      return body.envMappings.dev.routing;
+    };
+    const modelField = (n: number) => screen.getAllByRole("combobox", { name: "Model" })[n];
+
+    beforeEach(() => {
+      state.catalog = {
+        entries: [
+          entry("u1", "openai-prov", "OpenAI Prov", "openai"),
+          entry("u2", "anthropic-prov", "Anthropic Prov", "anthropic"),
+          entry("u3", "claude-eu", "Claude EU", "anthropic"),
+          entry("u4", "mistral-prov", "Mistral Prov", "mistralai"),
+          // Not reachable from the primary's gateway, so never offered.
+          entry("u5", "far-prov", "Far Prov", "openai", "gw-2"),
+          // Routing cannot target Azure OpenAI.
+          entry("u6", "azure-prov", "Azure Prov", "azure-openai"),
+        ],
+      };
+      state.config = { data: routedConfig(weighted), isLoading: false, isError: false };
+    });
+
+    it("shows each routed provider with the models it serves", () => {
+      renderPage();
+      expect(screen.getByText("LLM Service Providers")).toBeInTheDocument();
+      expect(screen.getByText("Routes gpt-4o (75%)")).toBeInTheDocument();
+      expect(screen.getByText("Routes claude-sonnet-4-5 (25%)")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Change routed provider Anthropic Prov" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "View LLM provider Anthropic Prov in the organization" }))
+        .toHaveAttribute("href", "/org/o/llm-providers/view/anthropic-prov");
+      expect(screen.getByRole("checkbox", { name: "Route requests across multiple providers" })).toBeChecked();
+      expect(screen.getByRole("button", { name: "Add provider" })).toBeEnabled();
+    });
+
+    it("says the main provider receives nothing when the routing leaves it out", () => {
+      state.config = {
+        data: routedConfig({
+          strategy: "roundRobin",
+          targets: [{ providerName: "anthropic-prov", model: "claude-sonnet-4-5" }],
+        }),
+        isLoading: false,
+        isError: false,
+      };
+      renderPage();
+      expect(screen.getByText("Receives no requests while routing is on.")).toBeInTheDocument();
+      expect(screen.getByText("Routes claude-sonnet-4-5 (100%)")).toBeInTheDocument();
+    });
+
+    it("shows a routed provider missing from the catalog by its handle", () => {
+      state.config = {
+        data: routedConfig({
+          strategy: "roundRobin",
+          targets: [
+            { providerName: "openai-prov", model: "gpt-4o" },
+            { providerName: "gone-prov", model: "old-model" },
+          ],
+        }),
+        isLoading: false,
+        isError: false,
+      };
+      renderPage();
+      expect(screen.getByRole("button", { name: "Remove gone-prov from routing" })).toBeInTheDocument();
+      expect(screen.getByText("Routes old-model (50%)")).toBeInTheDocument();
+    });
+
+    it("saves the routing without a removed provider", () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Anthropic Prov from routing" }));
+      expect(screen.queryByText("Routes claude-sonnet-4-5 (25%)")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting()).toEqual({
+        strategy: "weighted",
+        suspendDuration: 30,
+        targets: [{ providerName: "openai-prov", model: "gpt-4o", weight: 3 }],
+      });
+    });
+
+    it("keeps a routed provider's models when swapped for one of the same type", async () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Change routed provider Anthropic Prov" }));
+      // Offered: what the routing can target on the primary's gateway and does not use otherwise.
+      expect(await screen.findByRole("button", { name: "Anthropic Prov. Selected" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "OpenAI Prov. Click to select" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Far Prov\./ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Azure Prov\./ })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Claude EU. Click to select" }));
+      expect(screen.getByText("Routes claude-sonnet-4-5 (25%)")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting().targets[1]).toEqual({
+        providerName: "claude-eu",
+        model: "claude-sonnet-4-5",
+        weight: 1,
+      });
+    });
+
+    it("leaves the models to choose again after a swap to another type", async () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Change routed provider Anthropic Prov" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Mistral Prov. Click to select" }));
+      expect(screen.getByText("Routes a model to choose (25%)")).toBeInTheDocument();
+      expect(screen.getByText("Enter a model for every target.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+      fireEvent.change(modelField(1), { target: { value: "mistral-large" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting().targets[1]).toEqual({
+        providerName: "mistral-prov",
+        model: "mistral-large",
+        weight: 1,
+      });
+    });
+
+    it("does not offer a provider the routing already uses in another card", async () => {
+      renderPage();
+      // A new main provider: the old one stays a routed provider of its own.
+      fireEvent.click(screen.getByRole("button", { name: "Change provider" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Claude EU. Click to select" }));
+      fireEvent.click(screen.getByRole("button", { name: "Change routed provider Anthropic Prov" }));
+      expect(await screen.findByRole("button", { name: "Anthropic Prov. Selected" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Claude EU. Click to select" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^OpenAI Prov\./ })).not.toBeInTheDocument();
+    });
+
+    it("changes nothing when the routed provider is picked again", async () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Change routed provider Anthropic Prov" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Anthropic Prov. Selected" }));
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    });
+
+    it("starts a round-robin routing when a provider is added to a configuration without one", async () => {
+      state.config = { data: baseConfig(), isLoading: false, isError: false };
+      renderPage();
+      expect(screen.getByText("LLM Service Provider")).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Route requests across multiple providers" })).not.toBeChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+      // The main provider is in use already, and Azure OpenAI cannot be routed to.
+      expect(await screen.findByRole("button", { name: "Anthropic Prov. Click to select" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^OpenAI Prov\./ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Azure Prov\./ })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Anthropic Prov. Click to select" }));
+
+      expect(screen.getAllByText("Routes a model to choose (50%)")).toHaveLength(2);
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      fireEvent.change(modelField(0), { target: { value: "gpt-4o" } });
+      fireEvent.change(modelField(1), { target: { value: " claude-sonnet-4-5 " } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting()).toEqual({
+        strategy: "roundRobin",
+        suspendDuration: 30,
+        targets: [
+          { providerName: "openai-prov", model: "gpt-4o" },
+          { providerName: "anthropic-prov", model: "claude-sonnet-4-5" },
+        ],
+      });
+    });
+
+    it("says when every deployed provider is already in use", () => {
+      state.catalog = {
+        entries: [
+          entry("u1", "openai-prov", "OpenAI Prov", "openai"),
+          entry("u2", "anthropic-prov", "Anthropic Prov", "anthropic"),
+        ],
+      };
+      renderPage();
+      expect(screen.getByRole("button", { name: "Add provider" })).toBeDisabled();
+      expect(screen.getByText("Every provider deployed in this environment is already in use.")).toBeInTheDocument();
+    });
+
+    it("saves routing turned off as null", () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Route requests across multiple providers" }));
+      expect(screen.queryByText("Routes claude-sonnet-4-5 (25%)")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting()).toBeNull();
+    });
+
+    it("has nothing to save once an edit is undone", () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Round robin" }));
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Weighted" }));
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    });
+
+    it("leaves a stored routing out of a save that does not change it", () => {
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "Round robin" }));
+      fireEvent.click(screen.getByRole("button", { name: "Weighted" }));
+      fireEvent.click(screen.getByRole("button", { name: "remove pii" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(savedRouting()).toBeUndefined();
+    });
+
+    it("summarises the routing read-only without write access", () => {
+      renderPage({ canWrite: false });
+      expect(screen.queryByRole("checkbox", { name: "Route requests across multiple providers" }))
+        .not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /from routing/ })).not.toBeInTheDocument();
+      expect(screen.getByText("Weighted")).toBeInTheDocument();
+      const row = screen.getByRole("row", { name: /claude-sonnet-4-5/ });
+      expect(row).toHaveTextContent("Anthropic Prov");
+      expect(row).toHaveTextContent("25%");
+    });
   });
 });

@@ -218,7 +218,6 @@ func TestReportMCPPlacement(t *testing.T) {
 
 	require.Len(t, dto.Placement, 1)
 	placed := dto.Placement[0]
-	assert.Equal(t, "primary", placed.Endpoint)
 	assert.Equal(t, dev.UUID, placed.GatewayID)
 	assert.Equal(t, dev.Name, placed.GatewayName)
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)

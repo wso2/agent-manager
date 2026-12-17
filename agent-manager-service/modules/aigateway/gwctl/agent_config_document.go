@@ -74,6 +74,7 @@ type agentConfigDocumentBody struct {
 		// Endpoint             string                             `json:"endpoint"`
 		ProxyName            string                             `json:"proxyName"`
 		Configuration        *apiv1.EnvProviderConfiguration    `json:"configuration"`
+		Routing              *apiv1.LLMRoutingConfig            `json:"routing"`
 		EnvironmentVariables *[]apiv1.EnvironmentVariableConfig `json:"environmentVariables"`
 	} `json:"spec"`
 }
@@ -126,12 +127,16 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent st
 		// }
 		// return doc, "", fmt.Errorf("%w: spec.provider is required (or spec.model, to bind a Model)", gwconv.ErrDocument)
 	}
+	if doc.Spec.Routing != nil && k.typ == gwmodels.AgentConfigTypeMCP {
+		return doc, "", fmt.Errorf("%w: spec.routing applies to model configurations only", gwconv.ErrDocument)
+	}
 	return doc, target, nil
 }
 
-// envMappingOf is the default environment's binding a document asks for: the provider or MCP proxy.
-func envMappingOf(_ agentConfigDocumentBody, target string, cfg gwmodels.EnvProviderConfiguration) (string, gwmodels.EnvModelConfigRequest) {
-	return "", gwmodels.EnvModelConfigRequest{ProviderName: target, Configuration: cfg}
+// envMappingOf is the default environment's binding a document asks for: the provider or MCP proxy. A document
+// replaces the routing: one without spec.routing sends every request to the primary provider.
+func envMappingOf(doc agentConfigDocumentBody, target string, cfg gwmodels.EnvProviderConfiguration) (string, gwmodels.EnvModelConfigRequest) {
+	return "", gwmodels.EnvModelConfigRequest{ProviderName: target, Configuration: cfg, Routing: routingOf(doc.Spec.Routing)}
 }
 
 // [agent-model-binding] Agents calling Models is held for the next cut: uncomment to restore.
@@ -145,6 +150,48 @@ func envMappingOf(_ agentConfigDocumentBody, target string, cfg gwmodels.EnvProv
 // 	}
 // 	return "", gwmodels.EnvModelConfigRequest{ProviderName: target, Configuration: cfg}
 // }
+
+// routingOf turns a spec routing into the request form; nil when the spec has none.
+func routingOf(r *apiv1.LLMRoutingConfig) *gwmodels.LLMRoutingConfig {
+	if r == nil {
+		return nil
+	}
+	out := &gwmodels.LLMRoutingConfig{Strategy: r.Strategy}
+	if r.SuspendDuration != nil {
+		d := int(*r.SuspendDuration)
+		out.SuspendDuration = &d
+	}
+	for _, t := range r.Targets {
+		target := gwmodels.LLMRoutingTarget{ProviderName: t.ProviderName, Model: t.Model}
+		if t.Weight != nil {
+			w := int(*t.Weight)
+			target.Weight = &w
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	return out
+}
+
+// routingSpec renders a stored routing in the spec form; nil when there is none.
+func routingSpec(r *gwmodels.LLMRoutingConfig) *apiv1.LLMRoutingConfig {
+	if r == nil {
+		return nil
+	}
+	out := &apiv1.LLMRoutingConfig{Strategy: r.Strategy, Targets: []apiv1.LLMRoutingTarget{}}
+	if r.SuspendDuration != nil {
+		d := int32(*r.SuspendDuration) //nolint:gosec // validated to fit when stored
+		out.SuspendDuration = &d
+	}
+	for _, t := range r.Targets {
+		target := apiv1.LLMRoutingTarget{ProviderName: t.ProviderName, Model: t.Model}
+		if t.Weight != nil {
+			w := int32(*t.Weight) //nolint:gosec // validated to fit when stored
+			target.Weight = &w
+		}
+		out.Targets = append(out.Targets, target)
+	}
+	return out
+}
 
 // envConfigOf turns a spec configuration into the stored per-environment form.
 func envConfigOf(cfg *apiv1.EnvProviderConfiguration) gwmodels.EnvProviderConfiguration {
@@ -294,6 +341,7 @@ func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) apiv1.AgentM
 func agentModelConfigSpec(m *gwmodels.AgentModelConfigResponse, target string, cfg *apiv1.EnvProviderConfiguration) apiv1.AgentModelConfigSpec {
 	spec := apiv1.AgentModelConfigSpec{
 		Description:          getStringPtr(m.Description),
+		Routing:              routingSpecOf(m),
 		Configuration:        cfg,
 		EnvironmentVariables: envVarsSpec(m.EnvironmentVariables),
 	}
@@ -309,6 +357,14 @@ func agentModelConfigSpec(m *gwmodels.AgentModelConfigResponse, target string, c
 	// }
 	spec.Provider = target
 	return spec
+}
+
+// routingSpecOf is the routing of a stored LLM binding's default-environment proxy, if it has one.
+func routingSpecOf(m *gwmodels.AgentModelConfigResponse) *apiv1.LLMRoutingConfig {
+	if proxy := defaultEnvProxy(m); proxy != nil {
+		return routingSpec(proxy.Routing)
+	}
+	return nil
 }
 
 // agentMcpConfigDocument renders a stored MCP binding as a document.

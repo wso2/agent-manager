@@ -44,7 +44,7 @@ import {
   agentConfigurePath,
   formatRelativeTime,
   refusalFromError,
-  SectionCard,
+  ViewSectionCard,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { StateNotice, TextInput } from "@agent-management-platform/views";
@@ -151,11 +151,11 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
 
   if (uncheckable) {
     return (
-      <SectionCard title="API keys">
+      <ViewSectionCard title="API keys">
         <Alert severity="info">
           This endpoint doesn&apos;t check API keys, so a key would authenticate nothing.
         </Alert>
-      </SectionCard>
+      </ViewSectionCard>
     );
   }
 
@@ -181,7 +181,7 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
           />
         </Alert>
       )}
-      <SectionCard
+      <ViewSectionCard
         title="API keys"
         description="Clients send one of these keys as a bearer token to call this endpoint. A key works for every model the endpoint serves."
         action={
@@ -323,7 +323,7 @@ export function EndpointKeysCard({ orgId, endpointId }: EndpointKeysCardProps) {
             )}
           </ListingTable.Container>
         )}
-      </SectionCard>
+      </ViewSectionCard>
       <GenerateKeyDialog
         key={dialogKey}
         open={dialogOpen}

@@ -19,13 +19,15 @@
 // Plugin manifest. The shell imports this module eagerly, so it must not import
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in the package's own chunk.
+import type { ComponentType } from "react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
+  PLUGIN_MOUNT_POINTS,
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { IdCard } from "@wso2/oxygen-ui-icons-react";
-import { useCoreAgentIdentity } from "./identityActivation";
+import { useCoreAgentIdentity, useCoreAgentIdentityEdit } from "./identityActivation";
 import { ExternalAgentIcon } from "@agent-management-platform/views";
 
 const agentIdRoute =
@@ -56,10 +58,26 @@ export const externalAgentPlugin: PluginManifest = {
       id: "edit-external-agent-identity",
       level: "agent",
       path: agentIdRoute.children.edit.path,
-      useActivation: useCoreAgentIdentity,
+      useActivation: useCoreAgentIdentityEdit,
       load: () =>
         import("./index").then((m) => ({
           default: m.ExternalIdentityEditPage,
+        })),
+    },
+    {
+      // Agent overview: the Agent ID card in the side column, below Cost (5), while the
+      // core owns the agent's identity (the agent-identity module's card takes it
+      // otherwise).
+      type: "panel",
+      id: "overview-agent-id",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
+      order: 8,
+      width: "side",
+      row: "activity",
+      useActivation: useCoreAgentIdentity,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.AgentIdOverviewPanel as ComponentType,
         })),
     },
     {

@@ -56,10 +56,12 @@ import {
 } from "@agent-management-platform/views";
 import {
   agentExternalIdentitySchema,
+  OverviewPanels,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
+  PLUGIN_MOUNT_POINTS,
   type AgentExternalIdentity,
   type AgentResponse,
 } from "@agent-management-platform/types";
@@ -104,17 +106,24 @@ function IdentityEditForm({
   const { orgId, projectId } = useParams();
   const navigate = useNavigate();
   const returnTo = useReturnTo(viewHref);
-  const [identity, setIdentity] = useState<AgentExternalIdentity | undefined>(
-    agent.identity ?? undefined,
+  // An agent without an identity starts from an empty one: the section fills in the identity
+  // provider's issuer and claims, and the user gives their values.
+  const [identity, setIdentity] = useState<AgentExternalIdentity>(
+    agent.identity ?? { source: "trusted_idp", issuer: "", claims: [] },
   );
   const [initial] = useState(() => snapshot(agent.identity));
-  const dirty = snapshot(identity) !== initial;
+  // What the draft started from decides how it is compared, not the latest agent read: a refresh
+  // that finds an identity another session saved must not turn an untouched setup into a change.
+  const [started] = useState(() => !!agent.identity);
+  const dirty = started
+    ? snapshot(identity) !== initial
+    : identity.claims.some((row) => row.value.trim() !== "");
   const [ready, setReady] = useState(false);
   const { allowNavigation } = useUnsavedChangesGuard(dirty);
   const { mutate: save, isPending, error } = useUpdateAgent();
   const { errors, validateForm } = useFormValidation(schema);
   const submit = () => {
-    if (!identity || identity.source !== "trusted_idp") return;
+    if (identity.source !== "trusted_idp") return;
     if (
       !validateForm({ identity: { ...identity, source: "trusted_idp" } }) ||
       !ready
@@ -157,15 +166,15 @@ function IdentityEditForm({
           />
         )}
         <Alert severity="info">
-          Changes here do not revoke IdP tokens or remove issuers from MCP
-          security.
+          {agent.identity
+            ? "Changes here do not revoke IdP tokens or remove issuers from MCP security."
+            : "You set up the agent's identity once. It names the values this agent's tokens carry."}
         </Alert>
         <AgentIdentitySection
           value={identity}
           onChange={setIdentity}
           error={errors.identity}
           disabled={isPending}
-          locked={!!agent.identity}
           onValidityChange={setReady}
         />
         {error ? (
@@ -254,7 +263,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
       component={Link}
       to={editHref}
       state={returnToState(location)}
-      variant="contained"
+      variant={agent.identity ? "contained" : "outlined"}
       size="small"
       startIcon={agent.identity ? <Edit size={16} /> : undefined}
     >
@@ -269,7 +278,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
             <StateNotice
               icon={IdCard}
               title="No external identity configured"
-              description="Configure the trusted provider and token claims that identify this agent."
+              description="Give the values of the claims the identity provider configured for AgentID that identify this agent."
               compact
               contained={false}
               actions={editAction}
@@ -377,6 +386,9 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
           )}
         </Stack>
       </Form.Section>
+      <Box sx={{ mt: 2 }}>
+        <OverviewPanels mountPoint={PLUGIN_MOUNT_POINTS.agentIdentityAccess} props={{}} />
+      </Box>
     </PageLayout>
   );
 }

@@ -71,6 +71,7 @@ export function agentConfigDocumentFromCreateRequest(
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
+      ...(!isMcp(kind) && mapping?.routing ? { routing: mapping.routing } : {}),
       configuration: mapping?.configuration,
       environmentVariables: body.environmentVariables,
     },
@@ -93,6 +94,9 @@ export function agentConfigDocumentFromUpdateRequest(
     const bound = isMcp(kind) ? spec.proxyName : spec.provider;
     Object.assign(spec, withTarget(kind, targetOf(mapping) ?? bound));
     spec.configuration = mapping.configuration;
+    // The PUT replaces the routing: undefined keeps the current one, null removes it.
+    if (mapping.routing === null) delete spec.routing;
+    else if (mapping.routing !== undefined) spec.routing = mapping.routing;
   }
   if (body.environmentVariables !== undefined) {
     spec.environmentVariables = body.environmentVariables;
@@ -126,6 +130,7 @@ export function agentConfigFromDocument(
     policies: doc.spec.configuration?.policies,
     providerPolicies: status?.providerPolicies,
     resilience: doc.spec.configuration?.resilience,
+    routing: mcp ? undefined : doc.spec.routing,
     status: "active",
     ...(mcp ? { proxyId: target, mcpProxyName: target, mcpProxyId: target } : {}),
   };

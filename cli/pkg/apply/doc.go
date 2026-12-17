@@ -75,8 +75,9 @@ type Doc struct {
 	// Project is the project annotation, or the default project; expanded
 	// agent-owned documents copy it from their Agent.
 	Project string
-	// Owner is the agent name for agent-owned kinds and the proxy handle for
-	// McpProxyScope; empty for every other kind.
+	// Owner is the agent name for agent-owned kinds, the proxy handle for
+	// McpProxyScope, and the McpServer for an McpProxy its spec.mcpProxy
+	// expanded; empty for every other kind.
 	Owner string
 	// Body is the whole YAML document, sent to the API after substitution.
 	Body map[string]any

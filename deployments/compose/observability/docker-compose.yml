@@ -80,8 +80,8 @@ services:
   # keys, which check file login's user tokens. Signs agents' span keys with
   # its own key, made on the first start in its signing folder, and serves the
   # public key at /keys with no sign-in, for the collector. The only holder of
-  # the store's reader and cleaner logins, of the credential and of the
-  # signing key. Its root filesystem is
+  # the store's reader, cleaner and scorer logins, of the credential and of
+  # the signing key. Its root filesystem is
   # writable: Compose gives a secret from .env only to such a container.
   observability-query:
     <<: *observability
@@ -90,6 +90,10 @@ services:
     environment:
       MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE: /amp/query/reader-password
       MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD_FILE: /amp/query/cleaner-password
+      MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE: /amp/query/scorer-password
+      # Agent Manager's certificate is checked against the system store plus
+      # the CA in OBSERVABILITY_CORE_CA_DIR (a folder with the CA's PEM file).
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/observability/core-ca
     ports:
       - "127.0.0.1:${AMP_QUERY_PORT:-9098}:8080"
     cap_drop: [ALL]
@@ -108,6 +112,9 @@ services:
       # PostgreSQL one: the copy of the evaluation settings, the schedule and
       # the runs. No other container mounts it. Back it up.
       - observability-data:/amp/data
+      # Its state folder, which the image makes the same way.
+      - observability-state:/amp/state
+      - ${OBSERVABILITY_CORE_CA_DIR:-core-ca}:/etc/observability/core-ca:ro
     depends_on:
       observability-migrate:
         condition: service_completed_successfully
@@ -115,20 +122,23 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null"]
       interval: 3s
       retries: 40
-    # This machine on any Docker, for a bundled ThunderID's published port here.
+    # This machine on any Docker, for an identity provider's published port
+    # here, such as the development ThunderID's.
     extra_hosts: ["host.docker.internal:host-gateway"]
     networks: [observability-query, observability-keys]
     restart: unless-stopped
 
-  # Checks each agent key against observability-query's keys URL, over the
-  # observability-keys network, and writes spans as the writer login; its config and password are in its
-  # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default): put HTTPS in front of it. It takes no AI
-  # Gateway spans: the gateways' keys file amp-api writes is not here.
+  # Checks each agent key and gateway key against observability-query's keys
+  # URL, over the observability-keys network, and writes spans as the writer
+  # login; its config and password are in its own folder. Agents send spans to
+  # its OTLP/HTTP port (AMP_OTLP_PORT, 4318 by default) and AI gateways to its
+  # OTLP/gRPC port (AMP_GATEWAY_OTLP_PORT, 4319 by default), both on 127.0.0.1
+  # only and without TLS: put TLS in front of both.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     ports:
       - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
+      - "127.0.0.1:${AMP_GATEWAY_OTLP_PORT:-4319}:4319"
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
     depends_on:
@@ -153,6 +163,9 @@ volumes:
   observability-collector-files:
   observability-signing:
   observability-data:
+  observability-state:
+  # Empty unless OBSERVABILITY_CORE_CA_DIR names a folder.
+  core-ca:
 
 networks:
   # Each container on a network of its own, for its route out to your

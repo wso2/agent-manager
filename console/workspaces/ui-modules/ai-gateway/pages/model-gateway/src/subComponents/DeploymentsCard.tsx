@@ -31,7 +31,7 @@ import {
   placementViews,
   ReasonBox,
   type RowAction,
-  SectionCard,
+  ViewSectionCard,
   StatusChip,
 } from "@agent-management-platform/shared-component";
 import type { GatewayResponse, ModelPlacement } from "@agent-management-platform/types";
@@ -98,7 +98,7 @@ export function DeploymentsCard({
   );
 
   return (
-    <SectionCard title="Deployments" description={description}>
+    <ViewSectionCard title="Deployments" description={description}>
       {refusal}
       {rows.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
@@ -171,6 +171,6 @@ export function DeploymentsCard({
           }}
         />
       )}
-    </SectionCard>
+    </ViewSectionCard>
   );
 }

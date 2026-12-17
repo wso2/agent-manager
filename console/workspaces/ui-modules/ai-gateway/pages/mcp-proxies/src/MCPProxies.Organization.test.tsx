@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
@@ -26,22 +26,37 @@ vi.setConfig({ testTimeout: 30000 });
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
+  canReadA2A: true,
+  canCreateServer: true,
   list: {
     data: undefined as unknown,
     isLoading: false,
     error: null as unknown,
   },
+  projectList: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  listScoped: vi.fn(),
   deleteProxy: vi.fn(),
   addConfirmation: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useListMCPProxies: () => hoisted.list,
+  useListScopedMCPProxies: (params: { projName?: string }) => {
+    hoisted.listScoped(params);
+    return params.projName ? hoisted.projectList : hoisted.list;
+  },
+  useListAllProjects: () => ({
+    data: { list: [{ metadata: { name: "web" }, spec: { displayName: "Web shop" } }] },
+  }),
   useDeleteMCPProxy: () => ({ mutate: hoisted.deleteProxy, isPending: false }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
+  useFeatureAccess: (key: string) =>
+    ({
+      a2a_proxy_read: hoisted.canReadA2A,
+      mcp_server_create: hoisted.canCreateServer,
+    })[key] ?? true,
 }));
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -63,6 +78,8 @@ import { MCPProxiesOrganization } from "./MCPProxies.Organization";
 
 const Location = () => <div data-testid="location">{useLocation().pathname}</div>;
 
+const rowOf = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
+
 const renderAt = (path: string) =>
   render(
     <MemoryRouter
@@ -72,6 +89,15 @@ const renderAt = (path: string) =>
       <Routes>
         <Route
           path="/org/:orgId/mcp-proxies/*"
+          element={
+            <>
+              <MCPProxiesOrganization />
+              <Location />
+            </>
+          }
+        />
+        <Route
+          path="/org/:orgId/project/:projectId/mcp-proxies/*"
           element={
             <>
               <MCPProxiesOrganization />
@@ -97,6 +123,8 @@ const proxies = [
 
 beforeEach(() => {
   hoisted.canWrite = true;
+  hoisted.canReadA2A = true;
+  hoisted.canCreateServer = true;
   hoisted.list = { data: { list: proxies }, isLoading: false, error: null };
   hoisted.deleteProxy.mockReset();
   hoisted.addConfirmation.mockReset();
@@ -206,6 +234,74 @@ describe("MCPProxiesOrganization list", () => {
     expect(
       screen.queryByRole("button", { name: "Delete", hidden: true }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPProxiesOrganization for a proxy writer who can't fetch server info", () => {
+  beforeEach(() => {
+    hoisted.canCreateServer = false;
+  });
+
+  it("offers no Add, but keeps deleting and editing", () => {
+    const { unmount } = renderAt("/org/acme/mcp-proxies");
+    expect(screen.queryByRole("link", { name: "Add MCP proxy" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Delete", hidden: true })).not.toHaveLength(0);
+    unmount();
+    renderAt("/org/acme/mcp-proxies/view/github/edit");
+    expect(screen.getByText("edit page")).toBeInTheDocument();
+  });
+
+  it("sends the add page's URL back to the list", () => {
+    renderAt("/org/acme/mcp-proxies/add");
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/org\/acme\/mcp-proxies$/);
+    expect(screen.queryByText("add form cancel")).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPProxiesOrganization in a project", () => {
+  beforeEach(() => {
+    hoisted.projectList = {
+      data: { list: [proxies[0], { id: "orders", name: "Orders MCP", projectName: "web" }] },
+      isLoading: false,
+      error: null,
+    };
+  });
+
+  it("lists the project's proxies along with the organization's, beside the project's A2A tab", () => {
+    renderAt("/org/acme/project/web/mcp-proxies");
+    expect(hoisted.listScoped).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
+    expect(screen.getByRole("columnheader", { name: "Level" })).toBeInTheDocument();
+    expect(within(rowOf("GitHub MCP")).getByText("Organization")).toBeInTheDocument();
+    expect(within(rowOf("Orders MCP")).getByText("Project")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "A2A proxies" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/a2a-proxies",
+    );
+    expect(screen.getByRole("link", { name: "Add MCP proxy" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/mcp-proxies/add",
+    );
+  });
+
+  it("leaves out the project's A2A tab for users who can't read A2A proxies", () => {
+    hoisted.canReadA2A = false;
+    renderAt("/org/acme/project/web/mcp-proxies");
+    expect(screen.getByRole("tab", { name: "MCP proxies" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "A2A proxies" })).not.toBeInTheDocument();
+  });
+
+  it("stays in the project when a proxy is opened or the form is cancelled", () => {
+    const { unmount } = renderAt("/org/acme/project/web/mcp-proxies");
+    fireEvent.click(screen.getByText("Orders MCP"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/org/acme/project/web/mcp-proxies/view/orders",
+    );
+    unmount();
+    renderAt("/org/acme/project/web/mcp-proxies/add");
+    fireEvent.click(screen.getByText("add form cancel"));
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      /^\/org\/acme\/project\/web\/mcp-proxies$/,
+    );
   });
 });
 

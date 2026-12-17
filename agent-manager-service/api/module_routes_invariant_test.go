@@ -46,6 +46,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -196,6 +197,64 @@ func TestAIHubPermissionsGateRoutes(t *testing.T) {
 	}
 }
 
+// TestShadowAIDiscoveryRoutesAreAudited holds Shadow AI Discovery's routes to the same invariant. Each changing route
+// records one of the module's audit actions, which says what it did, not the permission that allowed it. A route that
+// adds, changes or deletes a platform connection changes the credential it stores, and an inventory upload changes
+// the organization's agents, so these refuse to run unrecorded.
+func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
+	m := shadowaidiscovery.Module()
+	_, public, internal := mountedModule(t, m)
+	require.NotEmpty(t, public)
+	// checkModuleAudited also wants internal routes; the module has none, so its checks are made here.
+	assert.Empty(t, internal, "the module has no workload or webhook route")
+	mf := m.Manifest()
+	declared := map[audit.Action]bool{}
+	for _, a := range mf.AuditActions {
+		declared[audit.Action(mf.PermissionName(a.Name))] = true
+	}
+	byPattern := map[string]audit.RouteMeta{}
+	for _, meta := range public {
+		assert.Contains(t, specOperations(shadowaidiscovery.Name), meta.Pattern,
+			"%s is not a shadow-ai-discovery operation of the API spec", meta.Pattern)
+		if meta.Method != http.MethodGet {
+			assert.True(t, meta.Audited, "%s changes state but is not audited", meta.Pattern)
+		}
+		if meta.Audited {
+			assert.True(t, declared[meta.Action], "%s is audited as %q, which the manifest does not declare",
+				meta.Pattern, meta.Action)
+		}
+		byPattern[meta.Pattern] = meta
+	}
+	for _, pattern := range []string{
+		"POST /shadow-ai-discovery/connections",
+		"PUT /shadow-ai-discovery/connections/{connectionId}",
+		"DELETE /shadow-ai-discovery/connections/{connectionId}",
+		"POST /shadow-ai-discovery/connections/{connectionId}/inventory",
+		"POST /shadow-ai-discovery/scans/{scanId}/results",
+	} {
+		require.Contains(t, byPattern, pattern)
+		assert.True(t, byPattern[pattern].FailClosed, "%s must refuse to run unrecorded", pattern)
+	}
+}
+
+// TestShadowAIDiscoveryPermissionsGateRoutes checks that every route names one of the module's permissions and that
+// each permission gates a route, so none is declared, granted to roles, and never checked.
+func TestShadowAIDiscoveryPermissionsGateRoutes(t *testing.T) {
+	m := shadowaidiscovery.Module()
+	host, _, _ := mountedModule(t, m)
+	routes := host.Routes(shadowaidiscovery.Name)
+	require.NotEmpty(t, routes)
+	used := map[string]bool{}
+	for _, r := range routes {
+		require.NotEmpty(t, r.Permission, "%s names no permission", r.Pattern())
+		used[string(r.Permission)] = true
+	}
+	mf := m.Manifest()
+	for _, p := range mf.Permissions {
+		assert.True(t, used[mf.PermissionName(p.Name)], "%s gates no route", mf.PermissionName(p.Name))
+	}
+}
+
 // checkModuleAudited checks that every route of mf that changes state is
 // recorded, under an action the manifest declares.
 func checkModuleAudited(t *testing.T, mf modkit.Manifest, public, internal []audit.RouteMeta) {
@@ -278,12 +337,18 @@ func TestAIHubSpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, aihub.Name, specOperations(aihub.Name), host.Routes(aihub.Name))
 }
 
+func TestShadowAIDiscoverySpecMatchesRoutes(t *testing.T) {
+	host, _, _ := mountedModule(t, shadowaidiscovery.Module())
+	checkRoutesDocumented(t, shadowaidiscovery.Name, specOperations(shadowaidiscovery.Name),
+		host.Routes(shadowaidiscovery.Name))
+}
+
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedGateway(t)
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, and each evaluation route needs its own.
+// TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, each evaluation route needs its own, and every plane route needs the plane permission.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
@@ -294,23 +359,30 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"
 	assert.Equal(t, map[string][]rbac.Permission{
-		"GET /observability/setup":                        nil,
-		"POST /observability/agents/{agentName}/span-key": {rbac.AgentTokenManage},
-		"GET /observability/evaluators":                   perm(observability.EvaluatorRead),
-		"POST /observability/evaluators":                  perm(observability.EvaluatorCreate),
-		"GET /observability/evaluators/{identifier}":      perm(observability.EvaluatorRead),
-		"PUT /observability/evaluators/{identifier}":      perm(observability.EvaluatorUpdate),
-		"DELETE /observability/evaluators/{identifier}":   perm(observability.EvaluatorDelete),
-		"GET " + monitors:                                 perm(observability.MonitorRead),
-		"POST " + monitors:                                perm(observability.MonitorCreate),
-		"GET " + monitor:                                  perm(observability.MonitorRead),
-		"PATCH " + monitor:                                perm(observability.MonitorUpdate),
-		"DELETE " + monitor:                               perm(observability.MonitorDelete),
-		"POST " + monitor + "/start":                      perm(observability.MonitorExecute),
-		"POST " + monitor + "/stop":                       perm(observability.MonitorExecute),
-		"POST " + monitor + "/runs/{runId}/rerun":         perm(observability.MonitorExecute),
-		"GET /observability/judge-connection":             perm(observability.JudgeManage),
-		"PUT /observability/judge-connection":             perm(observability.JudgeManage),
+		"GET /observability/setup":                          nil,
+		"POST /observability/agents/{agentName}/span-key":   {rbac.AgentTokenManage},
+		"GET /observability/evaluators":                     perm(observability.EvaluatorRead),
+		"POST /observability/evaluators":                    perm(observability.EvaluatorCreate),
+		"GET /observability/evaluators/{identifier}":        perm(observability.EvaluatorRead),
+		"PUT /observability/evaluators/{identifier}":        perm(observability.EvaluatorUpdate),
+		"DELETE /observability/evaluators/{identifier}":     perm(observability.EvaluatorDelete),
+		"GET " + monitors:                                   perm(observability.MonitorRead),
+		"POST " + monitors:                                  perm(observability.MonitorCreate),
+		"GET " + monitor:                                    perm(observability.MonitorRead),
+		"PATCH " + monitor:                                  perm(observability.MonitorUpdate),
+		"DELETE " + monitor:                                 perm(observability.MonitorDelete),
+		"POST " + monitor + "/start":                        perm(observability.MonitorExecute),
+		"POST " + monitor + "/stop":                         perm(observability.MonitorExecute),
+		"POST " + monitor + "/runs/{runId}/rerun":           perm(observability.MonitorExecute),
+		"GET /observability/judge-connection":               perm(observability.JudgeManage),
+		"PUT /observability/judge-connection":               perm(observability.JudgeManage),
+		"GET /observability/plane":                          perm(observability.PlaneManage),
+		"POST /observability/plane":                         perm(observability.PlaneManage),
+		"DELETE /observability/plane":                       perm(observability.PlaneManage),
+		"POST /observability/plane/credential":              perm(observability.PlaneManage),
+		"POST /observability/plane/join-codes":              perm(observability.PlaneManage),
+		"POST /observability/plane/join":                    perm(observability.PlaneManage),
+		"DELETE /observability/plane/organizations/{orgId}": perm(observability.PlaneManage),
 	}, perms)
 }
 
@@ -349,6 +421,17 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 	}
 	assert.Equal(t, audit.Action("observability:judge:set"), actions["PUT /observability/judge-connection"])
 	assert.True(t, failClosed["PUT /observability/judge-connection"], "setting the judge key refuses to run unrecorded")
+	for pattern, action := range map[string]audit.Action{
+		"POST /observability/plane":                         "observability:plane:connect",
+		"DELETE /observability/plane":                       "observability:plane:disconnect",
+		"POST /observability/plane/credential":              "observability:plane:new_credential",
+		"POST /observability/plane/join-codes":              "observability:plane:make_join_code",
+		"POST /observability/plane/join":                    "observability:plane:join",
+		"DELETE /observability/plane/organizations/{orgId}": "observability:plane:remove_organization",
+	} {
+		assert.Equal(t, action, actions[pattern], pattern)
+		assert.True(t, failClosed[pattern], "%s moves an organization or makes a credential, so it refuses to run unrecorded", pattern)
+	}
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {
@@ -368,7 +451,7 @@ func TestObservabilityServesNoTraces(t *testing.T) {
 // TestSpecTagsOnlyKnownModules: every x-amp-module in the API spec names a
 // module the server is built with.
 func TestSpecTagsOnlyKnownModules(t *testing.T) {
-	known := []string{"", aigateway.Name, aihub.Name, observability.Name}
+	known := []string{"", aigateway.Name, aihub.Name, observability.Name, shadowaidiscovery.Name}
 	require.NotEmpty(t, apiv1.Operations)
 	for _, op := range apiv1.Operations {
 		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)

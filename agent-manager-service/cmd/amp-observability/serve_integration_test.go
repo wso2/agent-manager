@@ -40,7 +40,8 @@ import (
 )
 
 // serveEnv points serve at the ClickHouse at CLICKHOUSE_TEST_URL, as the
-// reader login, with core's key at the keys URL; it skips when that is unset.
+// reader and scorer logins, with core's key at the keys URL; it skips when
+// that is unset.
 func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Helper()
 	url := os.Getenv("CLICKHOUSE_TEST_URL")
@@ -57,18 +58,34 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	// serve gets this listener, still open, so no other process takes the port.
-	listen = func(string, string) (net.Listener, error) { return ln, nil }
+	runnerLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runnerAddr := runnerLn.Addr().String()
+	// serve gets these listeners, still open, so no other process takes the ports.
+	listen = func(_, address string) (net.Listener, error) {
+		if address == runnerAddr {
+			return runnerLn, nil
+		}
+		return ln, nil
+	}
 	t.Cleanup(func() {
 		listen = net.Listen
 		_ = ln.Close()
+		_ = runnerLn.Close()
 	})
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN", runnerAddr)
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE", writeFile(t, "runner-token", newRunnerToken(t)+"\n"))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_USER", "amp_scorer")
+	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_SCORER_PASSWORD_FILE", writeFile(t, "scorer-password", os.Getenv("AMP_CLICKHOUSE_SCORER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(t.TempDir(), "encryption-key"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(t.TempDir(), "observability.db"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_ORGS_FILE", filepath.Join(t.TempDir(), "plane-orgs.json"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
@@ -100,7 +117,9 @@ func startCore(t *testing.T) *coreFake {
 			return
 		}
 		defer ws.Close()
-		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{obsproto.CopySettings: json.RawMessage("{}")}})
+		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{
+			obsproto.PartOrgs: json.RawMessage(`{"all":true}`), obsproto.CopySettings: json.RawMessage("{}"),
+		}})
 		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		for {
 			var msg obsproto.Message
@@ -136,7 +155,8 @@ func migrateStore(t *testing.T) {
 }
 
 // TestServeAgainstClickHouse runs the serve command: it checks the schema,
-// answers /healthz and a user token, and stops when its context ends.
+// answers /healthz and a user token, and stops when its context ends, at
+// once also with a runner's request for work held.
 func TestServeAgainstClickHouse(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	addr := serveEnv(t, core)
@@ -174,22 +194,21 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	// The keys download after serve answers; until then a user token gets 503.
-	deadline = time.Now().Add(10 * time.Second)
-	for {
+	// Reads wait until the keys download after serve answers, and until the channel's full copy says which
+	// organizations the plane serves; until then a user token gets 503.
+	status := http.StatusServiceUnavailable
+	for deadline = time.Now().Add(10 * time.Second); status == http.StatusServiceUnavailable && time.Now().Before(deadline); {
 		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusServiceUnavailable && time.Now().Before(deadline) {
+		if status = resp.StatusCode; status == http.StatusServiceUnavailable {
 			time.Sleep(50 * time.Millisecond)
-			continue
 		}
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("a user token: %d, want 200", resp.StatusCode)
-		}
-		break
+	}
+	if status != http.StatusOK {
+		t.Errorf("a user token: %d, want 200", status)
 	}
 	// It opens the channel with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)
@@ -202,9 +221,19 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	// A runner's request for work, held as no batch is ready, ends when the stop starts.
+	held := heldRunnerRequest(t)
+	time.Sleep(200 * time.Millisecond)
+	stopping := time.Now()
 	cancel()
 	if err := <-done; err != nil {
 		t.Errorf("serve after its context ended = %v, want nil", err)
+	}
+	if took := time.Since(stopping); took > shutdownTimeout/2 {
+		t.Errorf("serve took %s to stop with a runner's request held", took)
+	}
+	if status := <-held; status != http.StatusNoContent {
+		t.Errorf("the held runner request = %d, want 204", status)
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -219,6 +248,33 @@ func TestServeAgainstClickHouse(t *testing.T) {
 			t.Errorf("serve logged a secret:\n%s", logs.String())
 		}
 	}
+}
+
+// heldRunnerRequest asks serve's runner port for work, as a runner does, and
+// sends the answer's status once it comes.
+func heldRunnerRequest(t *testing.T) <-chan int {
+	t.Helper()
+	token, err := os.ReadFile(os.Getenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+os.Getenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN")+"/runner/v1/jobs/request",
+		strings.NewReader(`{"runner_id":"runner-1","python":"3.13"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	return status
 }
 
 // TestServeConnectsOnlyOnceItListens: a serve that can't listen never opens the channel.

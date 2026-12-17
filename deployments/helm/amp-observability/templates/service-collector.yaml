@@ -17,3 +17,6 @@ spec:
     - name: otlp-http
       port: {{ int .Values.collector.service.port }}
       targetPort: otlp-http
+    - name: otlp-gateway
+      port: {{ int .Values.collector.service.gatewayPort }}
+      targetPort: otlp-gateway

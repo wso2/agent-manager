@@ -22,6 +22,7 @@ import {
   Alert,
   Box,
   Button,
+  Card,
   Chip,
   Collapse,
   IconButton,
@@ -42,6 +43,11 @@ import {
   MOTION_MS,
   prefersReducedMotion,
 } from "./motion";
+import {
+  formatScore,
+  type SpanEvaluatorScore,
+  type TraceSpanScores,
+} from "../TraceScores";
 import { SpanFilterChips, SpanFiltersButton } from "./SpanFilters";
 import {
   SpanKindBadge,
@@ -78,6 +84,8 @@ const INDENT_PX = 20;
 const TOGGLE_PX = 28;
 // The name cell's left padding, which the guide lines are placed from.
 const CELL_PAD_PX = 16;
+// What a span's name keeps however many columns show; past it the table scrolls sideways.
+const NAME_MIN_PX = 96;
 // The gap between the expand button (or its empty slot) and the kind icon.
 const ICON_GAP_PX = 8;
 // The chevron's inset inside the expand button.
@@ -114,6 +122,63 @@ function saveColumns(columns: SpanColumn[]) {
   } catch {
     // Not remembered; it still applies while the drawer is open.
   }
+}
+
+// The score columns: the average, and one per evaluator. Kept apart from the columns
+// above, since which evaluators exist depends on the trace.
+export const AVERAGE_SCORE_COLUMN = "average";
+const DEFAULT_SCORE_COLUMNS = [AVERAGE_SCORE_COLUMN];
+const SCORE_COLUMNS_STORAGE_KEY = "amp.traces.spanScoreColumns";
+const evaluatorColumn = (name: string) => `evaluator:${name}`;
+
+function loadScoreColumns(): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(SCORE_COLUMNS_STORAGE_KEY) ?? "null",
+    );
+    if (Array.isArray(saved)) {
+      return saved.filter((k): k is string => typeof k === "string");
+    }
+  } catch {
+    // Use the default below.
+  }
+  return DEFAULT_SCORE_COLUMNS;
+}
+
+function saveScoreColumns(columns: string[]) {
+  try {
+    localStorage.setItem(SCORE_COLUMNS_STORAGE_KEY, JSON.stringify(columns));
+  } catch {
+    // Not remembered; it still applies while the drawer is open.
+  }
+}
+
+/** A score cell, like the tokens cell: a percentage, "Skipped" or a dash. */
+function SpanScore({ value, title }: { value?: SpanEvaluatorScore; title?: string }) {
+  if (value?.score === undefined) {
+    const skipped = !!value;
+    const content = (
+      <Typography variant="body2" component="span" color="text.disabled" sx={{ whiteSpace: "nowrap" }}>
+        {skipped ? "Skipped" : "—"}
+      </Typography>
+    );
+    return skipped && value.skipReason ? (
+      <Tooltip title={value.skipReason}>{content}</Tooltip>
+    ) : (
+      content
+    );
+  }
+  const text = (
+    <Typography
+      variant="body2"
+      component="span"
+      color="text.secondary"
+      sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+    >
+      {formatScore(value.score)}
+    </Typography>
+  );
+  return title ? <Tooltip title={title}>{text}</Tooltip> : text;
 }
 
 // Kinds shown on a collapsed row before the rest fold into "+N".
@@ -348,21 +413,27 @@ interface SpanTreeTableProps {
   onSelect: (span: Span) => void;
   /** The trace's span count, when the API sent only the first `spans.length` of it. */
   totalSpans?: number;
+  /** The trace's scores by span, for the score columns. Omit to show no score columns. */
+  spanScores?: TraceSpanScores;
 }
 
 // The card behind a parent row: its gap to the row's top and bottom (the sheets sit in
 // the bottom one), its reach left of the expand button, and how far each sheet sits
 // behind it.
-const CARD_Y_PX = 6;
+const CARD_Y_PX = 8;
 const CARD_LEFT_PX = 2;
 const CARD_SHEET_PX = 2;
 // Its gap to the row's right end: half the cell's padding, so the right column's text
 // keeps as much room inside the card as the expand button does.
 const CARD_RIGHT_PX = 8;
+// The tree's lines, the cards' outlines and the guides between spans alike: stronger
+// than the divider, which the row lines use, so the tree stands out on any row colour,
+// in light and dark mode.
+const TREE_LINE = "text.disabled";
 
 const guideLine = {
   position: "absolute",
-  bgcolor: "divider",
+  bgcolor: TREE_LINE,
   pointerEvents: "none",
 } as const;
 
@@ -454,8 +525,8 @@ function TreeGuides({
  * plain outline; collapsed, it is the top of a small stack, with two sheets peeking out
  * below and to the right for the spans it hides.
  * Drawn from the name cell, `restPx` past its end, so the other cells stay as they are;
- * it takes no room, so the row neither grows nor shifts. It has no fill and uses the
- * theme's divider colour, so it sits on any row colour in light and dark mode.
+ * it takes no room, so the row neither grows nor shifts. It has no fill, only lines in
+ * the theme's disabled-text colour, so it sits on any row colour in light and dark mode.
  */
 function SpanCard({
   depth,
@@ -484,7 +555,7 @@ function SpanCard({
           pointerEvents: "none",
           borderRadius: 1,
           border: 1,
-          borderColor: "divider",
+          borderColor: TREE_LINE,
           // The sheets: the card's right and bottom edges again, a step and two steps
           // behind it. Lines only, so they sit on any row colour in either theme.
           "&::before, &::after": {
@@ -495,7 +566,7 @@ function SpanCard({
             borderRadius: "inherit",
             borderRight: 1,
             borderBottom: 1,
-            borderColor: "divider",
+            borderColor: TREE_LINE,
             // Open: tucked in behind the card, so collapsing slides them out.
             opacity: stacked ? 1 : 0,
             transform: "none",
@@ -521,6 +592,7 @@ export function SpanTreeTable({
   selectedSpanId,
   onSelect,
   totalSpans,
+  spanScores,
 }: SpanTreeTableProps) {
   const tree = useMemo(() => buildSpanTree(spans), [spans]);
   const hidden = useMemo(() => summarizeDescendants(tree), [tree]);
@@ -534,6 +606,27 @@ export function SpanTreeTable({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columns, setColumns] = useState<SpanColumn[]>(loadColumns);
   const show = (c: SpanColumn) => columns.includes(c);
+  const [scoreColumns, setScoreColumns] = useState<string[]>(loadScoreColumns);
+  // Only this trace's evaluators are offered; a remembered one this trace lacks stays
+  // remembered for the next trace that has it.
+  const scoreOptions = useMemo(
+    () =>
+      spanScores
+        ? [
+            // Set apart from the span's own columns, and named as evaluator scores.
+            { key: AVERAGE_SCORE_COLUMN, label: "Average evaluator score", dividerBefore: true },
+            ...spanScores.evaluators.map((name) => ({
+              key: evaluatorColumn(name),
+              label: `Eval: ${name}`,
+            })),
+          ]
+        : [],
+    [spanScores],
+  );
+  const showAverage = !!spanScores && scoreColumns.includes(AVERAGE_SCORE_COLUMN);
+  const shownEvaluators = (spanScores?.evaluators ?? []).filter((name) =>
+    scoreColumns.includes(evaluatorColumn(name)),
+  );
   const win = useMemo(() => traceWindow(spans), [spans]);
   const [axisWidth, setAxisWidth] = useState(0);
   // The columns after the name column, for a collapsed row's card to reach across.
@@ -630,75 +723,112 @@ export function SpanTreeTable({
     [expanded, leaving, rows, setOpen],
   );
 
+  // One card holds the search row, its chips and notices, the spans and the failure
+  // banner, so the tools read as the table's own.
   return (
-    <Stack spacing={2} sx={{ height: "100%", minHeight: 0 }}>
-      <Stack
-        direction="row"
-        spacing={1.5}
-        alignItems="center"
-        flexWrap="wrap"
-        useFlexGap
-      >
-        <Box sx={{ flex: "1 1 200px", minWidth: 160 }}>
-          <SearchBar
-            placeholder="Search spans"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            size="small"
-            fullWidth
-            inputProps={{ "aria-label": "Search spans" }}
+    <Card
+      sx={{
+        height: "100%",
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
+      <Stack spacing={1.5} sx={{ px: 2, py: 1.5 }}>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          alignItems="center"
+          flexWrap="wrap"
+          useFlexGap
+        >
+          <Box sx={{ flex: "1 1 200px", minWidth: 160 }}>
+            <SearchBar
+              placeholder="Search spans"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              size="small"
+              fullWidth
+              inputProps={{ "aria-label": "Search spans" }}
+            />
+          </Box>
+          <SpanFiltersButton
+            value={filter}
+            onChange={setFilter}
+            kinds={kinds}
+            errorCount={errorSpans.length}
+            open={filtersOpen}
+            onOpenChange={setFiltersOpen}
           />
-        </Box>
-        <SpanFiltersButton
+          <ColumnsMenu
+            options={[...SPAN_COLUMNS, ...scoreOptions]}
+            visibleColumns={[...columns, ...scoreColumns]}
+            onChange={(next) => {
+              const nextColumns = SPAN_COLUMNS.map((c) => c.key).filter((k) => next.includes(k));
+              const offered = new Set(scoreOptions.map((o) => o.key));
+              // Keep remembered evaluators this trace doesn't offer.
+              const nextScores = [
+                ...scoreColumns.filter((k) => !offered.has(k)),
+                ...scoreOptions.map((o) => o.key).filter((k) => next.includes(k)),
+              ];
+              setColumns(nextColumns);
+              saveColumns(nextColumns);
+              setScoreColumns(nextScores);
+              saveScoreColumns(nextScores);
+            }}
+          />
+        </Stack>
+        <SpanFilterChips
           value={filter}
           onChange={setFilter}
-          kinds={kinds}
-          errorCount={errorSpans.length}
-          open={filtersOpen}
           onOpenChange={setFiltersOpen}
         />
-        <ColumnsMenu
-          options={SPAN_COLUMNS}
-          visibleColumns={columns}
-          onChange={(next) => {
-            setColumns(next);
-            saveColumns(next);
-          }}
-        />
+
+        {totalSpans !== undefined && totalSpans > spans.length && (
+          <Alert severity="info">
+            {`Showing the first ${spans.length.toLocaleString()} of ${totalSpans.toLocaleString()} spans. Token totals count only these.`}
+          </Alert>
+        )}
+
+        {tree.orphanRoots.size > 0 && (
+          <Alert severity="warning">
+            Some trace details are missing or incomplete.
+          </Alert>
+        )}
       </Stack>
-      <SpanFilterChips
-        value={filter}
-        onChange={setFilter}
-        onOpenChange={setFiltersOpen}
-      />
 
-      {totalSpans !== undefined && totalSpans > spans.length && (
-        <Alert severity="info">
-          {`Showing the first ${spans.length.toLocaleString()} of ${totalSpans.toLocaleString()} spans. Token totals count only these.`}
-        </Alert>
-      )}
-
-      {tree.orphanRoots.size > 0 && (
-        <Alert severity="warning">
-          Some trace details are missing or incomplete.
-        </Alert>
-      )}
-
-      {/* Only the rows scroll: the card itself is the scroll area, so the header can stick
-          to its top while the search row above stays in view. */}
-      <Box sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-        <ListingTable.Container sx={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}>
+      {/* Only the rows scroll, so the header sticks to their top while the search row
+          above stays in view. The card is the table's paper, so the table draws none. */}
+      <Box
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          borderTop: 1,
+          borderColor: "divider",
+        }}
+      >
+        <ListingTable.Container
+          disablePaper
+          sx={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto" }}
+        >
           <ListingTable
             density="standard"
             aria-label="Spans"
             stickyHeader
-            // Sticky cells need a solid fill, or rows show through them as they scroll by.
+            // ListingTable's heading is translucent, so rows would show through it as they
+            // scroll. Fill it with the card's colour made opaque (Oxygen's own trick for
+            // surfaces over acrylic), falling back to background.paper.
             sx={(theme) => ({
-              "& .MuiTableCell-stickyHeader": { bgcolor: "background.paper", zIndex: 3 },
-              // Faint row lines: the cards and tree lines already show where rows are.
-              // From the theme's CSS variable, so it follows light and dark mode.
-              "& .MuiTableCell-body": {
-                borderBottomColor: `color-mix(in srgb, ${(theme.vars || theme).palette.divider} 40%, transparent)`,
+              // No row lines: the cards and tree lines already show where rows are.
+              "& .MuiTableCell-body": { borderBottomColor: "transparent" },
+              "& .MuiTableCell-head.MuiTableCell-stickyHeader": {
+                bgcolor: "background.paper",
+                "@supports (color: rgb(from red r g b))": {
+                  bgcolor: `rgb(from ${(theme.vars || theme).palette.background.paper} r g b)`,
+                },
               },
             })}
           >
@@ -716,6 +846,27 @@ export function SpanTreeTable({
                     </Box>
                   </ListingTable.Cell>
                 )}
+                {showAverage && (
+                  <ListingTable.Cell align="right" width={88}>
+                    <Box component="span" sx={{ whiteSpace: "nowrap", ...fadeInSx }}>
+                      Avg score
+                    </Box>
+                  </ListingTable.Cell>
+                )}
+                {shownEvaluators.map((name) => (
+                  <ListingTable.Cell key={name} align="right" width={104}>
+                    <Tooltip title={name}>
+                      <Typography
+                        variant="inherit"
+                        component="span"
+                        noWrap
+                        sx={{ display: "block", maxWidth: 104, ...fadeInSx }}
+                      >
+                        {name}
+                      </Typography>
+                    </Tooltip>
+                  </ListingTable.Cell>
+                ))}
                 {show("time") && (
                   <ListingTable.Cell align="right" width={88}>
                     <Box component="span" sx={fadeInSx}>
@@ -827,12 +978,13 @@ export function SpanTreeTable({
                         <SpanKindBadge kind={span.ampAttributes?.kind} iconOnly />
                         {/* Zero width with grow: a long name takes the room left and ends in
                             "…" instead of widening the table past its card; the failure
-                            mark stays right after the name. */}
+                            mark stays right after the name. The minimum keeps names
+                            readable when score columns take the room. */}
                         <Stack
                           direction="row"
                           spacing={0.75}
                           alignItems="center"
-                          sx={{ flex: "1 1 auto", width: 0, minWidth: 0 }}
+                          sx={{ flex: "1 1 auto", width: 0, minWidth: NAME_MIN_PX }}
                         >
                           <Tooltip title={span.name}>
                             <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>
@@ -894,6 +1046,44 @@ export function SpanTreeTable({
                         </Box>
                       </ListingTable.Cell>
                     )}
+                    {showAverage && (
+                      <ListingTable.Cell align="right">
+                        <Box
+                          component="span"
+                          sx={{ display: "inline-block", position: "relative", ...motion }}
+                        >
+                          {(() => {
+                            const summary = spanScores?.bySpan.get(span.spanId);
+                            return (
+                              <SpanScore
+                                value={
+                                  summary?.average !== undefined
+                                    ? { score: summary.average }
+                                    : undefined
+                                }
+                                title={
+                                  summary && summary.scoredCount > 1
+                                    ? `Average of ${summary.scoredCount} evaluators`
+                                    : undefined
+                                }
+                              />
+                            );
+                          })()}
+                        </Box>
+                      </ListingTable.Cell>
+                    )}
+                    {shownEvaluators.map((name) => (
+                      <ListingTable.Cell key={name} align="right">
+                        <Box
+                          component="span"
+                          sx={{ display: "inline-block", position: "relative", ...motion }}
+                        >
+                          <SpanScore
+                            value={spanScores?.bySpan.get(span.spanId)?.evaluators.get(name)}
+                          />
+                        </Box>
+                      </ListingTable.Cell>
+                    ))}
                     {show("time") && (
                       <ListingTable.Cell align="right">
                         <Typography
@@ -948,27 +1138,29 @@ export function SpanTreeTable({
       >
         {/* Collapse builds its children even while closed. */}
         {errorSpans.length > 0 && (
-          <Alert
-            severity="error"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => setFilter({ ...filter, status: "error" })}
-              >
-                Show errors
-              </Button>
-            }
-          >
-            {errorSpans.length === 1
-              ? `1 span failed: ${errorSpans[0].name}`
-              : `${errorSpans.length} spans failed, first: ${errorSpans[0].name}`}
-            {errorSpans[0].ampAttributes?.status?.message
-              ? ` (${errorSpans[0].ampAttributes.status.message})`
-              : ""}
-          </Alert>
+          <Box sx={{ px: 2, pb: 2, pt: 1.5 }}>
+            <Alert
+              severity="error"
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => setFilter({ ...filter, status: "error" })}
+                >
+                  Show errors
+                </Button>
+              }
+            >
+              {errorSpans.length === 1
+                ? `1 span failed: ${errorSpans[0].name}`
+                : `${errorSpans.length} spans failed, first: ${errorSpans[0].name}`}
+              {errorSpans[0].ampAttributes?.status?.message
+                ? ` (${errorSpans[0].ampAttributes.status.message})`
+                : ""}
+            </Alert>
+          </Box>
         )}
       </Collapse>
-    </Stack>
+    </Card>
   );
 }

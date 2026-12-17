@@ -17,91 +17,92 @@
  */
 
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Collapse,
-  FormControlLabel,
-  Grid,
-  IconButton,
-  MenuItem,
-  Stack,
-  Switch,
-  Tooltip,
-  Typography,
-} from "@wso2/oxygen-ui";
-import { Info, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
-import {
-  StateNotice,
-  TextInput,
-  useIsUIModuleInstalled,
-} from "@agent-management-platform/views";
+import { Link, generatePath, useLocation, useParams } from "react-router-dom";
+import { Alert, Button, CircularProgress, Grid, Stack, Typography } from "@wso2/oxygen-ui";
+import { Info } from "@wso2/oxygen-ui-icons-react";
+import { StateNotice, TextInput, returnToState } from "@agent-management-platform/views";
+import { useIdentityProviderFeatures } from "@agent-management-platform/feature-management";
 import { useListIdentityProviders } from "@agent-management-platform/api-client";
 import { isAgentIdentityIssuer } from "@agent-management-platform/shared-component";
 import {
   AGENT_IDENTITY_LIMITS,
+  absoluteRouteMap,
   type AgentExternalIdentity,
 } from "@agent-management-platform/types";
-import { FillFromTokenDrawer } from "./FillFromTokenDrawer";
 import { validIdentityClaims } from "./identityToken";
 
 export interface AgentIdentitySectionProps {
-  value?: AgentExternalIdentity;
-  onChange: (value: AgentExternalIdentity | undefined) => void;
+  value: AgentExternalIdentity;
+  onChange: (value: AgentExternalIdentity) => void;
   error?: string;
   disabled?: boolean;
-  /** An identity, once set, cannot be removed from an agent. */
-  locked?: boolean;
   onValidityChange?: (valid: boolean) => void;
 }
 
+/**
+ * Sets an agent's identity up: the identity provider the organization configured for AgentID, and
+ * the value each of its claims has in this agent's tokens. The issuer and the claim names are the
+ * identity provider's, so only the values are asked for.
+ */
 export function AgentIdentitySection({
   value,
   onChange,
   error,
   disabled = false,
-  locked = false,
   onValidityChange,
 }: AgentIdentitySectionProps) {
   const { orgId } = useParams();
-  const installed = useIsUIModuleInstalled("ai-gateway");
+  const location = useLocation();
+  const { canCreate } = useIdentityProviderFeatures();
   const {
     data,
     isLoading,
     isFetching,
     error: providerError,
     refetch,
-  } = useListIdentityProviders({ orgName: orgId }, { enabled: !!value });
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  } = useListIdentityProviders({ orgName: orgId });
   const [claimsTouched, setClaimsTouched] = useState(false);
-  // The org's identity providers whose issuer an agent identity can use, one per issuer.
+  // One identity provider is configured for AgentID. Several can only be left from before that
+  // rule: the one the agent already has, else the first.
   const providers = (data?.list ?? []).filter(
-    (provider, index, all) =>
-      !!provider.issuer &&
-      isAgentIdentityIssuer(provider.issuer) &&
-      all.findIndex((other) => other.issuer === provider.issuer) === index,
+    (candidate) =>
+      !!candidate.issuer &&
+      !!candidate.agentId?.enabled &&
+      isAgentIdentityIssuer(candidate.issuer),
   );
-  const loading = installed === undefined || isLoading || isFetching;
-  const trusted =
-    !!value?.issuer &&
-    providers.some((provider) => provider.issuer === value.issuer);
-  const available = installed === true && !loading && !providerError;
+  // An existing identity must not silently switch issuer when its provider is disabled.
+  const provider = providers.find((candidate) => candidate.issuer === value.issuer) ??
+    (value.issuer ? undefined : providers[0]);
+  const loading = isLoading || isFetching;
+  const claimNames = provider?.agentId?.claims ?? [];
+  const current =
+    !!provider &&
+    value.issuer === provider.issuer &&
+    value.claims.length === claimNames.length &&
+    claimNames.every((name, index) => value.claims[index]?.claim === name);
+  const available = !loading && !providerError;
   const valid =
-    !value ||
-    (available &&
-      trusted &&
-      value.source === "trusted_idp" &&
-      isAgentIdentityIssuer(value.issuer) &&
-      validIdentityClaims(value.claims));
+    available && current && value.source === "trusted_idp" && validIdentityClaims(value.claims);
   useEffect(() => {
     onValidityChange?.(valid);
   }, [valid, onValidityChange]);
-  const update = (patch: Partial<AgentExternalIdentity>) => {
-    if (value) onChange({ ...value, ...patch });
-  };
+  // The identity is the identity provider's issuer and claims. The values already typed are kept
+  // for the claims it shares only while the issuer is the one they were typed for: another
+  // issuer's values are not the agent's there, and are asked for again.
+  useEffect(() => {
+    if (!available || !provider?.issuer || current) return;
+    onChange({
+      ...value,
+      issuer: provider.issuer,
+      claims: claimNames.map((claim) => ({
+        claim,
+        value:
+          value.issuer === provider.issuer
+            ? (value.claims.find((row) => row.claim === claim)?.value ?? "")
+            : "",
+      })),
+    });
+  });
   const retry = (
     <Button
       variant="outlined"
@@ -113,281 +114,123 @@ export function AgentIdentitySection({
       Retry
     </Button>
   );
-  return (
-    <Stack spacing={2}>
-      <FormControlLabel
-        label="Agent identity (optional)"
-        control={
-          <Switch
-            checked={!!value}
-            disabled={disabled || locked}
-            onChange={(_, checked) => {
-              setDrawerOpen(false);
-              setClaimsTouched(false);
-              onChange(
-                checked
-                  ? {
-                      source: "trusted_idp",
-                      issuer: "",
-                      claims: [{ claim: "sub", value: "" }],
-                    }
-                  : undefined,
-              );
-            }}
-          />
+  // Only the first load replaces the section: a refresh keeps it (and a token typed in its drawer).
+  if (isLoading)
+    return (
+      <Stack alignItems="center" sx={{ py: 2 }}>
+        <CircularProgress size={24} aria-label="Loading identity providers" />
+      </Stack>
+    );
+  if (providerError)
+    return (
+      <StateNotice
+        compact
+        icon={Info}
+        tone="error"
+        title="Could not load identity providers"
+        description="Retry to check which identity provider is configured for AgentID."
+        actions={retry}
+      />
+    );
+  if (!provider && value.issuer)
+    return (
+      <Stack spacing={2}>
+        <Alert severity="warning">
+          This agent&apos;s identity provider is no longer enabled for Agent ID.
+          Its stored identity is shown below; choose another provider before
+          saving.
+        </Alert>
+        <Typography sx={{ overflowWrap: "anywhere" }}>Issuer: {value.issuer}</Typography>
+        {value.claims.map((row) => (
+          <Typography key={row.claim} sx={{ overflowWrap: "anywhere" }}>
+            {row.claim}: {row.value}
+          </Typography>
+        ))}
+        {!!providers.length && (
+          <Button variant="outlined" disabled={disabled} onClick={() => onChange({
+            ...value,
+            issuer: providers[0].issuer!,
+            claims: (providers[0].agentId?.claims ?? []).map((claim) => ({ claim, value: "" })),
+          })}>
+            Use enabled provider
+          </Button>
+        )}
+      </Stack>
+    );
+  if (!provider)
+    return (
+      <StateNotice
+        compact
+        icon={Info}
+        title="No identity provider is configured for AgentID"
+        description={
+          canCreate
+            ? "Add an identity provider and tick “Use this identity provider for agent identity”, then come back."
+            : "Ask an administrator to configure one in the identity provider's settings."
+        }
+        actions={
+          canCreate ? (
+            <Button
+              component={Link}
+              variant="contained"
+              to={generatePath(absoluteRouteMap.children.org.children.idps.children.add.path, {
+                orgId: orgId ?? "",
+              })}
+              state={returnToState(location)}
+            >
+              Add identity provider
+            </Button>
+          ) : undefined
         }
       />
-      <Collapse in={!!value} unmountOnExit>
-        {value && (
-          <Stack spacing={2} sx={{ pt: 1 }}>
-            <Stack spacing={2}>
-              <Grid container>
-                <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-                <TextInput
-                  select
-                  label="Identity mode"
-                  id="agent-identity-mode"
-                  slotProps={{
-                    select: {
-                      SelectDisplayProps: {
-                        "aria-label": "Identity mode",
-                        "aria-labelledby": undefined,
-                      },
-                    },
-                  }}
-                  value={value.source}
-                  disabled={disabled}
-                  onChange={() => update({ source: "trusted_idp" })}
-                >
-                  <MenuItem value="trusted_idp">
-                    Trusted identity provider
-                  </MenuItem>
-                  <MenuItem value="acp_managed" disabled>
-                    ACP managed (coming soon with AgentID module)
-                  </MenuItem>
-                  <MenuItem value="identity_only" disabled>
-                    Identity only (coming soon with AgentID module)
-                  </MenuItem>
-                </TextInput>
-                {value.source !== "trusted_idp" && (
-                  <Alert severity="warning">
-                    This identity mode needs the AgentID module. Choose a
-                    trusted identity provider to continue.
-                  </Alert>
-                )}
-                </Grid>
-              </Grid>
-              {value.source === "trusted_idp" && <Grid container><Grid size={{ xs: 12, md: 6, xl: 4 }}>
-                {installed === false ? (
-                  <StateNotice
-                    compact
-                    icon={Info}
-                    title="Identity providers unavailable"
-                    description="AI Gateway is needed to select a trusted identity provider."
-                  />
-                ) : loading ? (
-                  <Stack alignItems="center" sx={{ py: 2 }}>
-                    <CircularProgress
-                      size={24}
-                      aria-label="Loading identity providers"
-                    />
-                  </Stack>
-                ) : providerError ? (
-                  <StateNotice
-                    compact
-                    icon={Info}
-                    tone="error"
-                    title="Could not load identity providers"
-                    description="Retry to check which providers are trusted."
-                    actions={retry}
-                  />
-                ) : providers.length === 0 ? (
-                  <StateNotice
-                    compact
-                    icon={Info}
-                    title="No trusted identity providers"
-                    description="Ask your gateway administrator to register an identity provider, then retry."
-                    actions={retry}
-                  />
-                ) : (
-                  <TextInput
-                    select
-                    label="Identity provider"
-                    id="agent-identity-provider"
-                    slotProps={{
-                      select: {
-                        SelectDisplayProps: {
-                          "aria-label": "Identity provider",
-                          "aria-labelledby": undefined,
-                        },
-                      },
-                    }}
-                    value={trusted ? value.issuer : ""}
-                    disabled={disabled}
-                    onChange={(event) => {
-                      setDrawerOpen(false);
-                      update({ issuer: event.target.value });
-                    }}
-                  >
-                    <MenuItem value="" disabled>
-                      Select an identity provider
-                    </MenuItem>
-                    {providers.map((provider) => (
-                      <MenuItem key={provider.issuer} value={provider.issuer}>
-                        {provider.displayName}
-                      </MenuItem>
-                    ))}
-                  </TextInput>
-                )}
-              </Grid></Grid>}
-            </Stack>
-            {value.source === "trusted_idp" && value.issuer && (
-              <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                Issuer: {value.issuer}
-              </Typography>
-            )}
-            {value.source === "trusted_idp" && available && providers.length > 0 && value.issuer && !trusted && (
-              <StateNotice
-                compact
-                icon={Info}
-                tone="warning"
-                title="Selected provider is no longer available"
-                description="Choose a currently trusted provider or retry. The saved issuer has not been changed."
-                actions={retry}
+    );
+  return (
+    <Stack spacing={2}>
+      <Stack spacing={0.5}>
+        <Typography variant="subtitle2">Identity provider</Typography>
+        <Typography variant="body2">{provider.displayName}</Typography>
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere", fontFamily: "monospace" }}>
+          Issuer: {provider.issuer}
+        </Typography>
+      </Stack>
+      <Typography variant="subtitle2">Identifying claims</Typography>
+      <Typography variant="body2" color="text.secondary">
+        This identity provider identifies an agent by these claims. Enter the value each one has in
+        the agent&apos;s tokens. No other agent can have the same values.
+      </Typography>
+      <Grid container spacing={1}>
+        {current &&
+          value.claims.map((row) => (
+            <Grid key={row.claim} size={{ xs: 12, md: 6, xl: 4 }}>
+              <TextInput
+                label={row.claim}
+                size="small"
+                sx={{ minWidth: 0, width: "100%" }}
+                value={row.value}
+                placeholder="e.g. agent-service-account"
+                hideCharacterCount
+                disabled={disabled}
+                onBlur={() => setClaimsTouched(true)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if ([...next.trim()].length > AGENT_IDENTITY_LIMITS.value) return;
+                  onChange({
+                    ...value,
+                    claims: value.claims.map((item) =>
+                      item.claim === row.claim ? { ...item, value: next } : item,
+                    ),
+                  });
+                }}
               />
-            )}
-            <Stack
-              role="group"
-              aria-label="Identifying claims"
-              direction="row"
-              alignItems="center"
-              justifyContent="space-between"
-              spacing={1}
-            >
-              <Typography variant="subtitle2">Identifying claims</Typography>
-              <Stack direction="row" alignItems="center" spacing={0.5}>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  disabled={
-                    disabled ||
-                    !available ||
-                    !trusted ||
-                    value.source !== "trusted_idp"
-                  }
-                  onClick={() => setDrawerOpen(true)}
-                >
-                  Fill from token
-                </Button>
-                <Button
-                  size="small"
-                  variant="outlined"
-                  color="primary"
-                  startIcon={<Plus size={16} />}
-                  disabled={disabled || value.claims.length >= AGENT_IDENTITY_LIMITS.claims}
-                  onClick={() => update({ claims: [...value.claims, { claim: "", value: "" }] })}
-                >
-                  Add claim
-                </Button>
-              </Stack>
-            </Stack>
-            {!trusted && <Typography variant="body2" color="text.secondary">Select a trusted identity provider before setting identifying claims.</Typography>}
-            <Stack spacing={1}>
-              {value.claims.map((row, index) => (
-                <Grid key={index} container spacing={1} alignItems="flex-end">
-                  {(["claim", "value"] as const).map((field) => (
-                    <Grid
-                      key={field}
-                      size={{ xs: 12, md: 6, xl: 4 }}
-                    >
-                    <Stack direction="row" alignItems="flex-end" spacing={1}>
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <TextInput
-                      label={`${field === "claim" ? "Claim" : "Value"} ${index + 1}`}
-                      size="small"
-                      sx={{ minWidth: 0, width: "100%" }}
-                      value={row[field]}
-                      placeholder={
-                        field === "claim"
-                          ? "e.g. sub"
-                          : "e.g. agent-service-account"
-                      }
-                      maxLength={
-                        field === "claim"
-                          ? AGENT_IDENTITY_LIMITS.claimName
-                          : undefined
-                      }
-                      hideCharacterCount
-                      disabled={disabled}
-                      onBlur={() => setClaimsTouched(true)}
-                      onChange={(event) => {
-                        if (
-                          field === "value" &&
-                          [...event.target.value.trim()].length >
-                            AGENT_IDENTITY_LIMITS.value
-                        )
-                          return;
-                        update({
-                          claims: value.claims.map((item, i) =>
-                            i === index
-                              ? { ...item, [field]: event.target.value }
-                              : item,
-                          ),
-                        });
-                      }}
-                    />
-                    </Box>
-                    {field === "value" && (
-                      <Box
-                        sx={{
-                          height: 40,
-                          display: "flex",
-                          alignItems: "center",
-                        }}
-                      >
-                        <Tooltip title={`Remove claim ${index + 1}`}>
-                          <span>
-                            <IconButton
-                              size="small"
-                              disabled={disabled}
-                              aria-label={`Remove claim ${index + 1}`}
-                              onClick={() => {
-                                setClaimsTouched(true);
-                                update({
-                                  claims: value.claims.filter((_, i) => i !== index),
-                                });
-                              }}
-                            >
-                              <Trash2 size={16} />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      </Box>
-                    )}
-                    </Stack>
-                    </Grid>
-                  ))}
-                </Grid>
-              ))}
-            </Stack>
-            {claimsTouched && !validIdentityClaims(value.claims) && (
-              <Typography role="alert" color="error" variant="body2">
-                Use 1–{AGENT_IDENTITY_LIMITS.claims} unique identifying claims
-                with nonempty values. Access and time claims are not
-                identifiers.
-              </Typography>
-            )}
-            {error && <Alert severity="error">{error}</Alert>}
-            <FillFromTokenDrawer
-              open={drawerOpen && !disabled && installed === true && !!value.issuer}
-              canApply={available && trusted}
-              issuer={value.issuer}
-              onClose={() => setDrawerOpen(false)}
-              onApply={(claims) => update({ claims })}
-            />
-          </Stack>
-        )}
-      </Collapse>
+            </Grid>
+          ))}
+      </Grid>
+      {claimsTouched && current && !validIdentityClaims(value.claims) && (
+        <Typography role="alert" color="error" variant="body2">
+          Enter a value for every claim.
+        </Typography>
+      )}
+      {error && <Alert severity="error">{error}</Alert>}
     </Stack>
   );
 }

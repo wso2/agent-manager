@@ -53,6 +53,7 @@ var controllerConstructors = []any{
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
 	controllers.NewModelController,
+	controllers.NewCatalogController,
 	controllers.NewSubscriptionPlanController,
 }
 

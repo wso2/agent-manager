@@ -26,7 +26,10 @@ export default defineConfig({
     coverage,
     globals: true,
     environment: "jsdom",
-    setupFiles: "./setupTests.tsx",
+    setupFiles: [
+      "./setupTests.tsx",
+      "../../../../../vitest.yield-between-tests.ts",
+    ],
     server: {
       deps: {
         // oxygen-ui's dist imports prismjs subpaths without file extensions

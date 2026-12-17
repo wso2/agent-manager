@@ -20,7 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
 import {
-  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+  createA2AProxy, deleteA2AProxy, getA2AProxy, listA2AProxies, refreshA2AProxy, updateA2AProxy,
 } from "./a2a-proxy";
 import {
   deleteAgentCardSource, getAgentCard, refreshAgentCard, setAgentCardSource,
@@ -58,6 +58,14 @@ const card = { source: "external", status: "fetched", sourceUrl: "https://a.exam
 
 // These functions leave non-OK handling to the http helpers, which throw.
 describeHttpCases("A2A proxy API", mocks, [
+  {
+    name: "listA2AProxies",
+    call: () => listA2AProxies(params, { limit: 100, offset: 0 }, getToken),
+    method: "GET", url: "/api/v1/a2a-proxies",
+    searchParams: { project: "p/1", limit: "100", offset: "0" },
+    response: { count: 1, list: [proxy], pagination: { limit: 100, offset: 0, total: 1 } },
+    checksOk: false,
+  },
   {
     name: "getA2AProxy", call: () => getA2AProxy(params, getToken),
     method: "GET", url: PROXY, searchParams: IN_PROJECT, response: proxy, checksOk: false,

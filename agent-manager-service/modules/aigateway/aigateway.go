@@ -42,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/modelv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -52,6 +53,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 )
 
@@ -80,7 +82,9 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
-			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+			modkit.EventSubscriptionPlanDeleted,
+			subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 			modkit.EventModelUpdated, modkit.EventModelDeleted, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
 		},
 		AuditActions: gwaudit.Actions,
@@ -152,11 +156,39 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
+	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
+	if gw.SpanKeys != nil {
+		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
+		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
+		// connects and when that key is cancelled; a cancel made on any replica reaches the one holding the connection.
+		if gw.EventHub != nil {
+			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
+		}
+		if gw.WebSocketController != nil {
+			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
+		}
+	}
 	if gw.MCPProbe != nil {
 		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+		if gw.MCPProxyService != nil {
+			gw.MCPProxyService.UseProbe(gw.MCPProbe)
+		}
 	}
+	// An organization that moved to another observability plane has its old gateway keys dropped and its gateways
+	// sent the new plane's address, with a key that plane signed.
+	var planeKeys gwsvc.PlaneKeys
+	var tracingChanged func(ctx context.Context, tx *gorm.DB, gatewayID string) error
+	if gw.SpanKeys != nil {
+		planeKeys = gw.SpanKeys
+	}
+	if gw.EventHub != nil {
+		tracingChanged = gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged
+	}
+	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangeHandler(planeKeys, gwrepo.NewGatewayRepo(rt.DB()), tracingChanged))
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
+	// The same count in the caller's transaction, for a plan being deleted under its lock.
+	modkit.Provide(rt, subplanv1.OffersInTx, gwsvc.NewPlanOffers(rt.DB()).ProxiesOfferingInTx)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
 	// plan, while the AI Hub (which keeps the subscriptions) is on; gateways also pull when they reconnect. A plan made or changed here is
 	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its
@@ -166,6 +198,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	modkit.On(rt, subplanv1.SubscriptionChanged, gwsvc.SubscriptionChangeHandler(gw.SubscriptionPlans.Source,
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
+	subscribePlanDeletions(rt, broadcaster)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService, gw.ModelGatewayService)
 	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
@@ -255,7 +288,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
-		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
+		{"gateway keys", gw.SpanKeys.Start, gw.SpanKeys.Stop},
 	}
 	if gw.BudgetWarnings != nil {
 		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.
