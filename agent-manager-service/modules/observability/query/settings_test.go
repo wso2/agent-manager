@@ -582,3 +582,35 @@ func changeLeftToBrokenCopy(t *testing.T, db *gorm.DB) {
 	assert.Equal(t, int64(5), stored())
 	assert.Zero(t, ts.resyncs.Load(), "no change failed")
 }
+
+// TestCopyBeginningDuringAnOlderChangeIsKept: a full copy that begins while an older change is being kept waits for
+// that change, so the change doesn't overtake the copy and the copy's settings are the ones that stay.
+func TestCopyBeginningDuringAnOlderChangeIsKept(t *testing.T) {
+	eachDB(t, copyBeginningDuringOlderChange)
+}
+
+func copyBeginningDuringOlderChange(t *testing.T, db *gorm.DB) {
+	ctx := context.Background()
+	ts := newTestSettings(t, db)
+	m := futureMonitor(orgOne, 60)
+	stopped := m
+	stopped.Started = false
+	require.NoError(t, ts.copy(t, 1, obsproto.Settings{Monitors: []obsproto.Monitor{stopped}}))
+
+	began := make(chan error, 1)
+	ts.now = func() time.Time {
+		ts.now = func() time.Time { return ts.clock }
+		// The channel's reader begins the next connection's copy while the change is between its check and its write.
+		go func() { began <- ts.BeginCopy(ctx, 5) }()
+		time.Sleep(50 * time.Millisecond)
+		return ts.clock
+	}
+	require.NoError(t, ts.change(t, 3, monitorChange(m)), "a start from the earlier connection")
+	require.NoError(t, <-began)
+	raw, err := json.Marshal(obsproto.Settings{Monitors: []obsproto.Monitor{stopped}, Complete: []string{orgOne}})
+	require.NoError(t, err)
+	require.NoError(t, ts.CopyPiece(ctx, raw), "the older change didn't overtake the copy")
+	require.NoError(t, ts.EndCopy(ctx))
+	assert.False(t, ts.monitor(t, m.ID).Started, "the monitor ends stopped, as the copy read at 5 says")
+	assert.Zero(t, ts.resyncs.Load(), "no change failed")
+}

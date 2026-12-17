@@ -433,13 +433,14 @@ func (c *Channel) SendContext(ctx context.Context, kind string, body any) error 
 	return c.send(ctx, obsproto.Message{Kind: kind, Body: raw})
 }
 
-// SendForConfirm sends amp-api a message it answers with a confirm of the same ID once it handled it.
-func (c *Channel) SendForConfirm(id, kind string, body any) error {
+// SendForConfirm sends amp-api a message it answers with a confirm of the same ID once it handled it, giving up if ctx
+// ends while the message waits its turn.
+func (c *Channel) SendForConfirm(ctx context.Context, id, kind string, body any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	return c.send(context.Background(), obsproto.Message{ID: id, Kind: kind, Body: raw})
+	return c.send(ctx, obsproto.Message{ID: id, Kind: kind, Body: raw})
 }
 
 // send writes one message on the open connection, unless ctx ends while it waits its turn.

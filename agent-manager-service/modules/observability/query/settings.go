@@ -351,10 +351,10 @@ func (s *Settings) Changed(ctx context.Context, msg obsproto.Message) error {
 		s.log.WarnContext(ctx, "observability-query: amp-api sent a setting change that is not readable; dropping it", "message", msg.ID)
 		return nil
 	}
+	// Held to the end, so no full copy begins between this check and the write.
 	s.mu.Lock()
-	copying := s.copying
-	s.mu.Unlock()
-	if copying != nil && msg.Seq <= copying.seq {
+	defer s.mu.Unlock()
+	if s.copying != nil && msg.Seq <= s.copying.seq {
 		return nil
 	}
 	now := s.now()
