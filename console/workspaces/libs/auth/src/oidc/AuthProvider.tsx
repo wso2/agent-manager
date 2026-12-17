@@ -17,7 +17,7 @@
  */
 
 import type { User, UserManager } from "oidc-client-ts";
-import { createContext, useEffect, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { isLocalPath } from "../thunderid/backendSession";
 import type { AuthProviderProps } from "../types";
 import { createUserManager } from "./userManager";
@@ -28,52 +28,110 @@ export type OIDCState = {
   isLoading: boolean;
   /** The page a completed redirect sign-in asked to return to, a same-origin path. */
   returnPath?: string;
+  /** Why the last redirect sign-in failed. */
+  signInError?: string;
+  /**
+   * Renews the tokens with the refresh token. Callers that find the token
+   * expired together share one renewal, as a provider that rotates refresh
+   * tokens refuses a reused one. A failed renewal signs the user out.
+   */
+  renew: () => Promise<User | null>;
 };
 
 export const OIDCContext = createContext<OIDCState | null>(null);
 
-const isCallback = (): boolean => {
-  const params = new URLSearchParams(window.location.search);
-  return params.has("code") && params.has("state");
-};
+/** Drops ?code, ?state or ?error, so a reload doesn't replay them. */
+const clearQuery = () => window.history.replaceState(null, "", window.location.pathname);
 
 const savedReturnPath = (user: User): string | undefined => {
   const returnTo = (user.state as { returnTo?: unknown } | undefined)?.returnTo;
   return isLocalPath(returnTo) ? returnTo : undefined;
 };
 
+const messageOf = (error: unknown): string =>
+  error instanceof Error && error.message ? error.message : "Sign-in could not be completed.";
+
 /**
  * Signs the console in through any OpenID Connect provider. On the provider's
- * redirect back (?code=&state=) it completes the sign-in; otherwise it picks up
- * the session it kept. oidc-client-ts renews the tokens with a refresh token when
- * the provider gave one.
+ * redirect back it completes the sign-in, or keeps the error it sent;
+ * otherwise it picks up the session it kept. It renews the tokens with a
+ * refresh token when the provider gave one, and signs the user out when the
+ * tokens expire without one.
  */
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [manager] = useState(createUserManager);
-  const [state, setState] = useState<Omit<OIDCState, "manager">>({ user: null, isLoading: true });
+  const [state, setState] = useState<Omit<OIDCState, "manager" | "renew">>({
+    user: null,
+    isLoading: true,
+  });
+  const renewing = useRef<Promise<User | null> | null>(null);
+
+  const renew = useCallback((): Promise<User | null> => {
+    renewing.current ??= manager
+      .signinSilent()
+      .catch(async () => {
+        await manager.removeUser();
+        return null;
+      })
+      .finally(() => {
+        renewing.current = null;
+      });
+    return renewing.current;
+  }, [manager]);
 
   useEffect(() => {
     let cancelled = false;
-    const settle = (user: User | null, returnPath?: string) => {
-      if (!cancelled) setState({ user, isLoading: false, returnPath });
+    const settle = (next: Omit<OIDCState, "manager" | "renew" | "isLoading">) => {
+      if (!cancelled) setState({ ...next, isLoading: false });
     };
-    const start = isCallback()
-      ? manager.signinRedirectCallback().then((user) => settle(user, savedReturnPath(user)))
-      : manager.getUser().then((user) => settle(user));
-    // A failed callback or a lost session leaves the user signed out, and the
-    // Login page starts sign-in again.
-    start.catch(() => settle(null));
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("error")) {
+      clearQuery();
+      const signInError = params.get("error_description") || params.get("error") || undefined;
+      settle({ user: null, signInError });
+    } else if (params.has("code") && params.has("state")) {
+      manager
+        .signinRedirectCallback()
+        .then((user) => settle({ user, returnPath: savedReturnPath(user) }))
+        .catch((error: unknown) => {
+          clearQuery();
+          settle({ user: null, signInError: messageOf(error) });
+        });
+    } else {
+      manager
+        .getUser()
+        .then((user) => settle({ user }))
+        .catch(() => settle({ user: null }));
+    }
 
     const loaded = (user: User) => setState((current) => ({ ...current, user }));
     const unloaded = () => setState((current) => ({ ...current, user: null }));
+    const expiring = () => {
+      void manager.getUser().then((user) => {
+        if (user?.refresh_token) void renew();
+      });
+    };
+    // Without a refresh token the session is over: signing out sends the user
+    // to sign in again, instead of leaving pages whose calls all fail.
+    const expired = () => {
+      void manager.getUser().then((user) => {
+        if (!user?.refresh_token) void manager.removeUser();
+      });
+    };
     manager.events.addUserLoaded(loaded);
     manager.events.addUserUnloaded(unloaded);
+    manager.events.addAccessTokenExpiring(expiring);
+    manager.events.addAccessTokenExpired(expired);
     return () => {
       cancelled = true;
       manager.events.removeUserLoaded(loaded);
       manager.events.removeUserUnloaded(unloaded);
+      manager.events.removeAccessTokenExpiring(expiring);
+      manager.events.removeAccessTokenExpired(expired);
     };
-  }, [manager]);
+  }, [manager, renew]);
 
-  return <OIDCContext.Provider value={{ manager, ...state }}>{children}</OIDCContext.Provider>;
+  return (
+    <OIDCContext.Provider value={{ manager, renew, ...state }}>{children}</OIDCContext.Provider>
+  );
 };

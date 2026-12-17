@@ -43,7 +43,7 @@ describe("userManagerSettings", () => {
       scope: "openid profile amp:project:read",
       response_type: "code",
       loadUserInfo: true,
-      automaticSilentRenew: true,
+      automaticSilentRenew: false,
     });
     expect(settings.userStore).toBeInstanceOf(WebStorageStateStore);
     expect(settings.extraQueryParams).toBeUndefined();

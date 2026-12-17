@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { OxygenUIThemeProvider } from "@wso2/oxygen-ui";
 import { Login } from "./Login";
@@ -109,6 +109,15 @@ describe("Login", () => {
     });
     renderLogin();
     expect(login).not.toHaveBeenCalled();
+  });
+
+  it("shows why sign-in failed instead of starting it again", () => {
+    mocks.auth = { ...mocks.auth, signInError: "Not assigned" };
+    renderLogin("/org/default/projects");
+    expect(login).not.toHaveBeenCalled();
+    expect(screen.getByText("Not assigned")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(login).toHaveBeenCalledWith("/org/default/projects");
   });
 
   it("saves where the user was going when it starts sign-in", () => {

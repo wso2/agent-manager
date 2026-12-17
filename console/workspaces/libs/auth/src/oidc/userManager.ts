@@ -38,6 +38,9 @@ function extraParams(value: string | undefined): Record<string, string> | undefi
  * The OIDC client's settings: the authorization code flow with PKCE against the
  * configured issuer, whose endpoints come from its discovery document. Tokens are
  * kept in localStorage, as the ThunderID SDK keeps them, so tabs share a sign-in.
+ * The library's own renewal is off: without a refresh token it renews in a hidden
+ * iframe at the redirect URI, which loads the whole console. AuthProvider renews
+ * with the refresh token instead, once for every caller.
  */
 export function userManagerSettings(config: OIDCConfig): UserManagerSettings {
   const { authConfig } = config;
@@ -50,7 +53,7 @@ export function userManagerSettings(config: OIDCConfig): UserManagerSettings {
     response_type: "code",
     scope: (Array.isArray(scopes) ? scopes : [scopes]).join(" "),
     loadUserInfo: true,
-    automaticSilentRenew: true,
+    automaticSilentRenew: false,
     userStore: new WebStorageStateStore({ store: window.localStorage }),
     extraQueryParams: extraParams(config.authExtraParams),
   };

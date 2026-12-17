@@ -23,11 +23,33 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 var update = flag.Bool("update", false, "rewrite .github/compose/oidc/config.json's scopes from Scopes()")
 
 const oidcMockConfig = "../../.github/compose/oidc/config.json"
+
+// consoleScopes is what Scopes() gives in the amp binary, whose module host
+// registers every compiled-in module's permissions: the OIDC basics, the
+// core's scopes and each module's, on or off.
+func consoleScopes() []string {
+	scopes := []string{"openid", "profile", "email"}
+	for _, p := range rbac.CorePermissions {
+		scopes = append(scopes, p.Scope())
+	}
+	for _, m := range modkit.Registered() {
+		mf := m.Manifest()
+		for _, p := range mf.Permissions {
+			scopes = append(scopes, rbac.Permission(mf.PermissionName(p.Name)).Scope())
+		}
+	}
+	slices.Sort(scopes)
+	return slices.Compact(scopes)
+}
 
 // The mock OIDC provider CI signs the console in through grants every scope
 // the console requests, so the UI journeys see every page. Its config lists
@@ -41,8 +63,7 @@ func TestOIDCMockGrantsEveryConsoleScope(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Fields(Scopes())
-	slices.Sort(want)
+	want := consoleScopes()
 	mappings := 0
 	for _, cb := range cfg["tokenCallbacks"].([]any) {
 		for _, m := range cb.(map[string]any)["requestMappings"].([]any) {

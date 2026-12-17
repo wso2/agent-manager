@@ -31,8 +31,12 @@ const makeManager = () => ({
   events: {
     addUserLoaded: vi.fn(),
     addUserUnloaded: vi.fn(),
+    addAccessTokenExpiring: vi.fn(),
+    addAccessTokenExpired: vi.fn(),
     removeUserLoaded: vi.fn(),
     removeUserUnloaded: vi.fn(),
+    removeAccessTokenExpiring: vi.fn(),
+    removeAccessTokenExpired: vi.fn(),
   },
   metadataService: { getEndSessionEndpoint: vi.fn() },
 });
@@ -82,6 +86,7 @@ const signedIn = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   oidc.manager = makeManager();
   latest = undefined;
+  window.sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -167,5 +172,82 @@ describe("OIDC auth hooks", () => {
 
     await expect(latest!.trySignInSilently()).resolves.toBe(false);
     expect(oidc.manager.signinSilent).not.toHaveBeenCalled();
+  });
+
+  it("shows why a failed callback failed instead of waiting forever", async () => {
+    oidc.manager.signinRedirectCallback.mockRejectedValue(new Error("userinfo failed"));
+
+    await mount("?code=c&state=s");
+
+    expect(latest!.isAuthenticated).toBe(false);
+    expect(latest!.signInError).toBe("userinfo failed");
+    expect(window.location.search).toBe("");
+  });
+
+  it("shows the provider's error instead of sending the user back to it", async () => {
+    await mount("?error=access_denied&error_description=Not%20assigned&state=s");
+
+    expect(oidc.manager.signinRedirectCallback).not.toHaveBeenCalled();
+    expect(latest!.signInError).toBe("Not assigned");
+    expect(window.location.search).toBe("");
+  });
+
+  it("signs out when the token expires and there is no refresh token", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ refresh_token: undefined }));
+    await mount();
+
+    const expired = oidc.manager.events.addAccessTokenExpired.mock.calls[0][0] as () => void;
+    await act(async () => expired());
+
+    expect(oidc.manager.removeUser).toHaveBeenCalled();
+  });
+
+  it("renews with the refresh token before the token expires", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.signinSilent.mockResolvedValue(signedIn({ access_token: "renewed" }));
+    await mount();
+
+    const expiring = oidc.manager.events.addAccessTokenExpiring.mock.calls[0][0] as () => void;
+    await act(async () => expiring());
+
+    expect(oidc.manager.signinSilent).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs out when renewing fails", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
+    oidc.manager.signinSilent.mockRejectedValue(new Error("invalid_grant"));
+    await mount();
+
+    await expect(latest!.getToken()).resolves.toBe("");
+    expect(oidc.manager.removeUser).toHaveBeenCalled();
+  });
+
+  it("renews once for requests that find the token expired together", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn({ expired: true }));
+    let finish: (user: unknown) => void = () => {};
+    oidc.manager.signinSilent.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await mount();
+
+    const tokens = Promise.all([latest!.getToken(), latest!.getToken(), latest!.getToken()]);
+    await act(async () => {});
+    finish(signedIn({ access_token: "renewed" }));
+
+    await expect(tokens).resolves.toEqual(["renewed", "renewed", "renewed"]);
+    expect(oidc.manager.signinSilent).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the provider to sign in again after a sign-out it could not end", async () => {
+    oidc.manager.getUser.mockResolvedValue(signedIn());
+    oidc.manager.metadataService.getEndSessionEndpoint.mockResolvedValue(undefined);
+    const assign = vi.fn();
+    vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, assign } as Location);
+    await mount();
+    await latest!.logout();
+    vi.restoreAllMocks();
+
+    latest!.login("/");
+    expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" }, prompt: "login" });
+    latest!.login("/");
+    expect(oidc.manager.signinRedirect).toHaveBeenLastCalledWith({ state: { returnTo: "/" } });
   });
 });

@@ -22,10 +22,13 @@ import type { AuthHooks, UserInfo } from "../../types";
 import { userInfoFromUser } from "../claims";
 import { OIDCContext } from "../AuthProvider";
 
+/** Set by a sign-out that only ended the console's session. */
+const REAUTHENTICATE = "amp.oidc.reauthenticate";
+
 export const useAuthHooks = (): AuthHooks => {
   const context = useContext(OIDCContext);
   if (!context) throw new Error("useAuthHooks needs the OIDC AuthProvider");
-  const { manager, user, isLoading, returnPath } = context;
+  const { manager, user, isLoading, returnPath, signInError, renew } = context;
 
   // An expired token with a refresh token is renewed; without one the session is over.
   const isAuthenticated = !!user && (!user.expired || !!user.refresh_token);
@@ -36,12 +39,19 @@ export const useAuthHooks = (): AuthHooks => {
     if (!current) return "";
     if (!current.expired) return current.access_token;
     if (!current.refresh_token) return "";
-    const renewed = await manager.signinSilent().catch(() => null);
+    const renewed = await renew();
     return renewed?.access_token ?? "";
-  }, [manager]);
+  }, [manager, renew]);
 
   const login = useCallback(
     (returnTo?: string) => {
+      // After a sign-out the provider could not end, its session would sign
+      // the user straight back in; ask it for the sign-in form instead.
+      if (window.sessionStorage.getItem(REAUTHENTICATE) !== null) {
+        window.sessionStorage.removeItem(REAUTHENTICATE);
+        void manager.signinRedirect({ state: { returnTo }, prompt: "login" });
+        return;
+      }
       void manager.signinRedirect({ state: { returnTo } });
     },
     [manager],
@@ -54,13 +64,14 @@ export const useAuthHooks = (): AuthHooks => {
       return;
     }
     await manager.removeUser();
+    window.sessionStorage.setItem(REAUTHENTICATE, "1");
     window.location.assign(globalConfig.authConfig.afterSignOutUrl ?? withBasePath("/login"));
   }, [manager]);
 
   const trySignInSilently = useCallback(async (): Promise<unknown> => {
     if (!user?.refresh_token) return false;
-    return manager.signinSilent();
-  }, [manager, user]);
+    return renew();
+  }, [renew, user]);
 
   return {
     isAuthenticated,
@@ -74,5 +85,6 @@ export const useAuthHooks = (): AuthHooks => {
     logout,
     trySignInSilently,
     returnPath,
+    signInError,
   };
 };

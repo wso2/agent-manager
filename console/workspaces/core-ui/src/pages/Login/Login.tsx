@@ -22,7 +22,9 @@ import {
   useAuthHooks,
 } from "@agent-management-platform/auth";
 import { withBasePath } from "@agent-management-platform/types";
-import { FullPageLoader } from "@agent-management-platform/views";
+import { FullPageLoader, StateNotice } from "@agent-management-platform/views";
+import { Box, Button } from "@wso2/oxygen-ui";
+import { LogIn } from "@wso2/oxygen-ui-icons-react";
 import { useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -34,6 +36,7 @@ export function Login() {
     isLoadingUserInfo,
     isLoadingIsAuthenticated,
     returnPath,
+    signInError,
   } = useAuthHooks();
 
   const { state } = useLocation();
@@ -79,7 +82,9 @@ export function Login() {
     // File mode has nowhere to send the user: the credential form below is the
     // sign-in surface, so calling login() would only reload the page under
     // their typing.
-    if (!isOAuthCallback && !isFileAuthMode) {
+    // A failed sign-in is shown, not retried: the provider would refuse it the
+    // same way, and the two would send the user back and forth.
+    if (!isOAuthCallback && !isFileAuthMode && !signInError) {
       login(safeRedirectPath);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,6 +95,7 @@ export function Login() {
     isOAuthCallback,
     returnPath,
     safeRedirectPath,
+    signInError,
     userInfo,
     // login, comment out to avoid infinite re-render
   ]);
@@ -98,6 +104,25 @@ export function Login() {
   // mode no redirect is coming, so showing one would be a lie that never ends.
   if (isFileAuthMode && !isAuthenticated) {
     return <LoginForm />;
+  }
+
+  if (signInError && !isAuthenticated) {
+    return (
+      <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", p: 3 }}>
+        <StateNotice
+          icon={LogIn}
+          tone="error"
+          title="Sign-in failed"
+          description={signInError}
+          actions={
+            <Button variant="contained" onClick={() => login(safeRedirectPath)}>
+              Try again
+            </Button>
+          }
+          contained
+        />
+      </Box>
+    );
   }
 
   return <FullPageLoader />;

@@ -95,4 +95,10 @@ export type AuthHooks = {
    * path. Only the OIDC client keeps it; the others leave it unset.
    */
   returnPath?: string;
+  /**
+   * Why the last redirect sign-in failed: the provider's error, or a callback
+   * that could not be completed. The Login page shows it rather than starting
+   * sign-in again. Only the OIDC client sets it.
+   */
+  signInError?: string;
 };
