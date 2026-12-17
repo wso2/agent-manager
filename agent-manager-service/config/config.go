@@ -16,7 +16,10 @@
 
 package config
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Config holds all configuration for the application
 type Config struct {
@@ -199,6 +202,41 @@ type Config struct {
 	// running at once, may take the organization past it; platform scans are
 	// never refused.
 	ShadowAgentsMaxStoredAgents int
+	// AgentDiscoveryAIPlatformScanSlots is how many AI platform sources one
+	// server process scans at once in platform scans, across organizations
+	// (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS, default 4). Each holds what its
+	// platform returns in memory until it is saved, an estimated 128 MiB for
+	// a large source (not a hard limit).
+	AgentDiscoveryAIPlatformScanSlots int
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg is how many sources of one
+	// organization's platform scan are scanned at once, on all server
+	// processes together (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG,
+	// default 2).
+	AgentDiscoveryAIPlatformScanSourcesPerOrg int
+	// AgentDiscoveryAIPlatformScanSourcesPerOrgBusy replaces
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg for an organization while another
+	// organization's scan waits with none of its sources being scanned
+	// (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY, default 1). Sources
+	// already being scanned are never stopped. At most
+	// AgentDiscoveryAIPlatformScanSourcesPerOrg.
+	AgentDiscoveryAIPlatformScanSourcesPerOrgBusy int
+	// AgentDiscoveryAIPlatformAPICallTimeout bounds one HTTP attempt of a call to
+	// an AI platform's API, in a platform scan or a source test
+	// (AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT, default 30s).
+	AgentDiscoveryAIPlatformAPICallTimeout time.Duration
+	// AgentDiscoveryAIPlatformSourceTimeLimit bounds the scan of one OpenAI,
+	// Anthropic or Microsoft Foundry source
+	// (AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT, default 10m);
+	// AgentDiscoveryAIPlatformGoogleSourceTimeLimit (default 15m) and
+	// AgentDiscoveryAIPlatformBedrockSourceTimeLimit (default 20m) bound a Google Agent
+	// Platform and an AWS Bedrock source.
+	AgentDiscoveryAIPlatformSourceTimeLimit        time.Duration
+	AgentDiscoveryAIPlatformGoogleSourceTimeLimit  time.Duration
+	AgentDiscoveryAIPlatformBedrockSourceTimeLimit time.Duration
+	// AgentDiscoveryAIPlatformScanTimeLimit bounds a whole platform scan, from
+	// when it started (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT, default 60m). A
+	// source not started by then is not scanned.
+	AgentDiscoveryAIPlatformScanTimeLimit time.Duration
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

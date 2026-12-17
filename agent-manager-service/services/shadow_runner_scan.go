@@ -43,6 +43,9 @@ const (
 	// shadowScanTokenRequestTimeout bounds the identity provider call,
 	// including its retries, as for the build token.
 	shadowScanTokenRequestTimeout = 10 * time.Second
+	// shadowCancelCorrelateTimeout bounds recomputing possible duplicates
+	// after a scan is cancelled, which goes on when the request ends.
+	shadowCancelCorrelateTimeout = 30 * time.Second
 	// shadowScanTokenMinValidity is the least lifetime a scan token may have
 	// left when it is issued. The identity provider issues one-hour tokens, so
 	// asking for the full hour would refuse every token.
@@ -322,7 +325,7 @@ func (s *shadowAgentService) createPendingRunnerScan(
 // fails with no results: its results file will not be uploaded, and results
 // published or uploaded for it later are refused. A queued or running cloud
 // scan fails at once (see repositories.ShadowAgentRepository.CancelActiveScan);
-// its worker stops within a few seconds. A scan that has finished is refused
+// the workers scanning its connections stop within a few seconds. A scan that has finished is refused
 // with utils.ErrShadowScanFinished, or utils.ErrShadowScanNotPending when it
 // was a pending scan that was cancelled or expired.
 func (s *shadowAgentService) CancelRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error) {
@@ -371,11 +374,24 @@ func (s *shadowAgentService) cancelActiveScan(ctx context.Context, ouID string, 
 	}
 	if !cancelled {
 		if scan.Status == models.ShadowScanQueued || scan.Status == models.ShadowScanRunning {
-			// Every connection has finished; the worker is recording the scan.
+			// Every connection has finished: a replica from before scans
+			// were split into tasks, running the scan whole, is recording
+			// it (only during a rolling upgrade).
 			return nil, fmt.Errorf("%w: every platform has been scanned", utils.ErrShadowScanFinished)
 		}
 		// It finished in the meantime.
 		return nil, shadowScanFinishedError(scan)
+	}
+	if scan.StartedAt != nil {
+		// The connections that finished kept their agents: possible
+		// duplicates across connections are recomputed as at the end of a
+		// scan, and a failure there is only logged.
+		correlateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shadowCancelCorrelateTimeout)
+		err := correlateShadowOrg(correlateCtx, s.repo, ouID, s.now().UTC())
+		cancel()
+		if err != nil {
+			s.logger.Error("Failed to correlate agents across connections", "ouID", ouID, "scanId", scanID, "error", err)
+		}
 	}
 	s.pruneScansLater(ctx, ouID, scan.ConnectionIDs)
 	return scan, nil

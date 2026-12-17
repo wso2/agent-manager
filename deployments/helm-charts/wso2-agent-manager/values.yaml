@@ -338,6 +338,48 @@ agentManagerService:
       # and scan results uploads and publishes are answered 409; platform
       # scans are never refused.
       maxStoredAgents: 50000
+      # Shadow Agent Discovery platform scans. A platform scan scans each of
+      # an organization's AI platform sources (OpenAI, Anthropic, AWS
+      # Bedrock, Google Agent Platform, Microsoft Foundry) as its own task.
+      # How many sources each agent-manager-service pod scans at once, across
+      # organizations (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS). Each holds what its
+      # platform returns in memory until it is saved, an estimated 128 MiB for
+      # a large source (not a hard limit). Raise it only with
+      # resources.limits.memory, about 128Mi more for each slot, and leave
+      # room for the service's other memory use.
+      agentDiscoveryAiPlatformScanSlots: 4
+      # How many sources of one organization are scanned at once, on all pods
+      # together (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG).
+      agentDiscoveryAiPlatformScanSourcesPerOrg: 2
+      # The same limit while another organization's scan waits with none of
+      # its sources being scanned
+      # (AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY). At most
+      # agentDiscoveryAiPlatformScanSourcesPerOrg. Sources already being scanned are never
+      # stopped.
+      agentDiscoveryAiPlatformScanSourcesPerOrgBusy: 1
+      # Platform scan time limits, as Go durations ("30s", "10m"). A value
+      # that is not a positive duration stops the service at startup.
+      # How long one HTTP attempt of a call to an AI platform's API may take
+      # (AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT).
+      agentDiscoveryAiPlatformApiCallTimeout: 30s
+      # How long the scan of one OpenAI, Anthropic or Microsoft Foundry
+      # source may take (AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT). A source
+      # cut by its limit keeps what it found, is partial, and marks no agent
+      # as gone.
+      agentDiscoveryAiPlatformSourceTimeLimit: 10m
+      # The same for a Google Agent Platform source
+      # (AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT), which lists every location
+      # it is given.
+      agentDiscoveryAiPlatformGoogleSourceTimeLimit: 15m
+      # The same for an AWS Bedrock source
+      # (AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT), which lists every region it
+      # is given.
+      agentDiscoveryAiPlatformBedrockSourceTimeLimit: 20m
+      # How long a whole platform scan may take, from its start
+      # (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT). A source not started by then
+      # is not scanned. The scan then ends partial, or failed when no source
+      # ended ok, skipped or partial.
+      agentDiscoveryAiPlatformScanTimeLimit: 60m
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

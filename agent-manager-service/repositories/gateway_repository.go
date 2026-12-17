@@ -710,6 +710,7 @@ const (
 	eventDestinationLockNamespace    = 4719
 	gatewayTokenLockNamespace        = 4720
 	eventSubscriptionLockNamespace   = 4721
+	shadowScanClaimLockNamespace     = 4722
 )
 
 // advisoryXactLock takes a transaction-scoped advisory lock on key within namespace, released on

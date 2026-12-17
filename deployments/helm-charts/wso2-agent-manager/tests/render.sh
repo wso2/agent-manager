@@ -779,6 +779,45 @@ assert_cm "a large stored agents cap from a values file renders as an integer" \
   SHADOW_AGENTS_MAX_STORED_AGENTS "5000000" -f "$SHADOW_STORED_VALUES"
 rm -f "$SHADOW_STORED_VALUES"
 
+# --- shadow scan slots -----------------------------------------------------------
+assert_cm "each pod scans 4 connections at once by default" AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS "4"
+assert_cm "an organization has 2 sources scanned at once by default" AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG "2"
+assert_cm "an organization has 1 while another waits by default" AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY "1"
+assert_cm "an install can change the scan slots" AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS "8" \
+  --set agentManagerService.config.shadowAgents.agentDiscoveryAiPlatformScanSlots=8
+SHADOW_SLOTS_VALUES="$(mktemp)"
+cat >"$SHADOW_SLOTS_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      agentDiscoveryAiPlatformScanSlots: 2000000
+      agentDiscoveryAiPlatformScanSourcesPerOrg: 3000000
+      agentDiscoveryAiPlatformScanSourcesPerOrgBusy: 1000000
+EOF
+assert_cm "large scan slots from a values file render as an integer" \
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS "2000000" -f "$SHADOW_SLOTS_VALUES"
+assert_cm "a large organization limit from a values file renders as an integer" \
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG "3000000" -f "$SHADOW_SLOTS_VALUES"
+assert_cm "a large busy organization limit from a values file renders as an integer" \
+  AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY "1000000" -f "$SHADOW_SLOTS_VALUES"
+rm -f "$SHADOW_SLOTS_VALUES"
+
+# --- shadow scan time limits -----------------------------------------------------
+assert_cm "a platform call attempt takes 30s at most by default" AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT "30s"
+assert_cm "an AI platform source takes 10m at most by default" AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT "10m"
+assert_cm "a Google source takes 15m at most by default" AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT "15m"
+assert_cm "a Bedrock source takes 20m at most by default" AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT "20m"
+assert_cm "a scan takes 60m at most by default" AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT "60m"
+assert_cm "an install can change the scan time limit" AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT "1h30m" \
+  --set agentManagerService.config.shadowAgents.agentDiscoveryAiPlatformScanTimeLimit=1h30m
+if helm template test-release "$CHART_DIR" --show-only templates/agent-manager-service/configmap.yaml \
+  --set-string agentManagerService.config.shadowAgents.agentDiscoveryAiPlatformScanTimeLimit=60 >/dev/null 2>&1; then
+  printf 'FAIL - a scan time limit without a unit is refused by the schema\n'
+  FAILURES=$((FAILURES + 1))
+else
+  printf 'ok   - a scan time limit without a unit is refused by the schema\n'
+fi
+
 # --- Go memory limit -----------------------------------------------------------
 # The API gets its container's memory limit, in bytes, to set the Go memory
 # limit from; without a limit the downward API would give the node's memory,

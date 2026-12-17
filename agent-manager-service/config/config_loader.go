@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -347,9 +348,26 @@ func loadEnvs() {
 	config.ShadowAgentsScansPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_PER_HOUR", 10))
 	config.ShadowAgentsScansKeptPerSource = int(r.readOptionalInt64("SHADOW_AGENTS_SCANS_KEPT_PER_SOURCE", 50))
 	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
+	config.AgentDiscoveryAIPlatformScanSlots = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", 4)
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrg = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", 2)
+	config.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy = readShadowCount(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", 1)
+	config.AgentDiscoveryAIPlatformAPICallTimeout = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_API_CALL_TIMEOUT", 30*time.Second)
+	config.AgentDiscoveryAIPlatformSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SOURCE_TIME_LIMIT", 10*time.Minute)
+	config.AgentDiscoveryAIPlatformGoogleSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_GOOGLE_SOURCE_TIME_LIMIT", 15*time.Minute)
+	config.AgentDiscoveryAIPlatformBedrockSourceTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_BEDROCK_SOURCE_TIME_LIMIT", 20*time.Minute)
+	config.AgentDiscoveryAIPlatformScanTimeLimit = readShadowDuration(r, config.ShadowAgentsEnabled,
+		"AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT", 60*time.Minute)
 	if config.ShadowAgentsEnabled {
 		validateShadowAgentsMaxConcurrentUploads(config, r)
 		validateShadowAgentsUploadLimits(config, r)
+		validateShadowAgentsScanLimits(config, r)
 	}
 
 	config.TLSConfig = TLSConfig{
@@ -816,6 +834,55 @@ func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
 			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
 		}
 	}
+}
+
+// validateShadowAgentsScanLimits refuses a platform scan limit below 1, which
+// would scan nothing, and a busy organization limit above the usual one.
+func validateShadowAgentsScanLimits(cfg *Config, r *configReader) {
+	for _, l := range []struct {
+		name string
+		n    int
+	}{
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SLOTS", cfg.AgentDiscoveryAIPlatformScanSlots},
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG", cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg},
+		{"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY", cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy},
+	} {
+		if l.n < 1 {
+			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))
+		}
+	}
+	if cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy > cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg {
+		r.errors = append(r.errors, fmt.Errorf(
+			"AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG_BUSY (%d) must not be above AGENT_DISCOVERY_AI_PLATFORM_SCAN_SOURCES_PER_ORG (%d)",
+			cfg.AgentDiscoveryAIPlatformScanSourcesPerOrgBusy, cfg.AgentDiscoveryAIPlatformScanSourcesPerOrg))
+	}
+}
+
+// readShadowCount reads a Shadow Agent Discovery count. A value that is not
+// a whole number is a startup error while the features are on; otherwise it
+// falls back to def.
+func readShadowCount(r *configReader, enabled bool, name string, def int) int {
+	if enabled {
+		return int(r.readOptionalInt64(name, int64(def)))
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(r.readOptionalString(name, ""))); err == nil {
+		return n
+	}
+	return def
+}
+
+// readShadowDuration reads a Shadow Agent Discovery time limit as a Go
+// duration ("30s", "10m"). A value that is not a positive duration is a
+// startup error while the features are on; otherwise it falls back to def.
+func readShadowDuration(r *configReader, enabled bool, name string, def time.Duration) time.Duration {
+	value := strings.TrimSpace(r.readOptionalString(name, def.String()))
+	if d, err := time.ParseDuration(value); err == nil && d > 0 {
+		return d
+	}
+	if enabled {
+		validatePositiveDuration(r, name, value)
+	}
+	return def
 }
 
 // ShadowRunnerClientConflicts lists why the scan client
