@@ -50,6 +50,9 @@ type MCPProxyIssuerRepository interface {
 	Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error
 	// IssuerConfigured reports whether the proxy accepts tokens from the exact issuer.
 	IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error)
+	// UsesExternalIssuers reports whether the proxy was ever set up for external issuers. The mark outlives its last
+	// issuer, so the proxy never falls back to platform identity tokens without its owner.
+	UsesExternalIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
 	// and returns how many it deleted. A rule saved at or after notAfter is kept: it may name a tool the caller's
 	// tool list predates. Tool names are compared without trailing spaces, as SQL Server does.
@@ -179,6 +182,9 @@ func (r *mcpProxyIssuerRepository) Create(ctx context.Context, issuer *gwmodels.
 		if err := tx.Create(issuer).Error; err != nil {
 			return err
 		}
+		if _, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: issuer.OrgID, MCPProxyUUID: issuer.MCPProxyUUID}); err != nil {
+			return fmt.Errorf("record explicit MCP issuer authorization: %w", err)
+		}
 		return replaceRules(tx, issuer)
 	})
 	if err != nil {
@@ -207,15 +213,29 @@ func (r *mcpProxyIssuerRepository) Replace(ctx context.Context, issuer *gwmodels
 }
 
 func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error {
-	res := r.conn(ctx).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).
-		Delete(&gwmodels.MCPProxyIssuer{})
-	if res.Error != nil {
-		return fmt.Errorf("failed to delete mcp proxy issuer: %w", res.Error)
+	return r.conn(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).Delete(&gwmodels.MCPProxyIssuer{})
+		if res.Error != nil {
+			return fmt.Errorf("failed to delete mcp proxy issuer: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		// Also marks proxies configured before this migration, in the same deletion transaction.
+		if _, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: orgID, MCPProxyUUID: proxyUUID}); err != nil {
+			return fmt.Errorf("record explicit MCP issuer authorization: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r *mcpProxyIssuerRepository) UsesExternalIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID) (bool, error) {
+	var count int64
+	if err := r.conn(ctx).WithContext(ctx).Model(&gwmodels.MCPProxyExternalAuth{}).
+		Where("org_id = ? AND mcp_proxy_id = ?", orgID, proxyUUID).Count(&count).Error; err != nil {
+		return false, fmt.Errorf("failed to read the mcp proxy authorization mode: %w", err)
 	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return count > 0, nil
 }
 
 func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error) {

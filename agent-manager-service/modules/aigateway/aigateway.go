@@ -79,7 +79,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
 		},
 		Subscribes: []string{
-			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
 			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
@@ -178,6 +178,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
 		gwsvc.NewGatewayEventsService(gw.EventHub)))
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
@@ -191,6 +192,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	// The AI Hub lists A2A agents on API portals as the gateway serves them: it reads them from this module.
 	modkit.Provide(rt, agentcatalogv1.ID, agentcatalogv1.Catalog(gw.AgentCatalog))
+	subscribeAgentIdentity(rt, gw.MCPProxyService)
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

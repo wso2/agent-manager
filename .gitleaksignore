@@ -39,3 +39,10 @@ d69d759bf9d0cbf414014d8a3d61bd910adff70c:deployments/compose/db/postgres/schema.
 3bf01f7df7afe92c2ce84d94391cbfb2c6c75d10:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:122
 # Placeholder ENCRYPTION_KEY (0123456789abcdef repeated) in the SQL Server leg's test .env, as the PostgreSQL leg uses, not a credential.
 3bf01f7df7afe92c2ce84d94391cbfb2c6c75d10:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:273
+# SHA-256 checksum of the ai-gateway module's 004_mcp_proxy_external_auth migration in schema.sql, not a credential.
+cf0d087ba59103d255cb3c42be87d1ecd6fd1aad:deployments/compose/db/postgres/schema.sql:generic-api-key:1226
+# The same throwaway SQL Server sa password and placeholder ENCRYPTION_KEY as above, seen again in this branch's history.
+85030cedbc2ffb2dfa7c2e4dc8232f30ceee77f1:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:122
+85030cedbc2ffb2dfa7c2e4dc8232f30ceee77f1:.github/workflows/agent-manager-service-pr-checks.yaml:generic-api-key:277
+# The same migration checksum in schema.sql, seen in the merge of amp-2.x with the folded migrations, not a credential.
+2a4df7ba15ea203eaf236fa598aeed4b6b8ceda3:b/deployments/compose/db/postgres/schema.sql:generic-api-key:1359
