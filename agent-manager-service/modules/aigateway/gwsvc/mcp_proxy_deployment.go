@@ -559,8 +559,12 @@ func appendMCPAPIKeyAuthPolicy(policies []gwmodels.MCPPolicy, security *gwmodels
 		return nil, fmt.Errorf("invalid api key security configuration: in must be 'header' or 'query', got %q", security.APIKey.In)
 	}
 
-	// A proxy with an api-key-auth policy of its own, such as a gateway's conditional one, keeps it as the key check.
-	if slices.ContainsFunc(policies, func(p gwmodels.MCPPolicy) bool { return p.Name == apiKeyAuthPolicyName }) {
+	// A proxy's own api-key-auth policy for the same key, such as a gateway's conditional one, stays the key check;
+	// one for another key is replaced, so agents and the gateway agree on the header.
+	if slices.ContainsFunc(policies, func(p gwmodels.MCPPolicy) bool {
+		ownKey, ownIn, ok := pushedAPIKey(p.Params)
+		return p.Name == apiKeyAuthPolicyName && ok && ownIn == in && sameAPIKeyName(ownKey, key, in)
+	}) {
 		return policies, nil
 	}
 	out := make([]gwmodels.MCPPolicy, 0, len(policies)+1)

@@ -39,7 +39,30 @@ func TestModuleMCPProbeReturnsTheListsAsJSON(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `[{"name":"greet_old"}]`, string(offers.Tools))
-	assert.JSONEq(t, `[]`, string(offers.Prompts), "a list the server answered empty is an empty array")
+	assert.Nil(t, offers.Prompts, "an answer without the list is no answer")
+}
+
+func TestModuleMCPProbeTellsAnEmptyListFromANullOne(t *testing.T) {
+	old := &oldMCPServerForTest{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		switch {
+		case strings.Contains(string(body), `"prompts/list"`):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":3,"result":{"prompts":[]}}`))
+		case strings.Contains(string(body), `"resources/list"`):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":4,"result":null}`))
+		default:
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			old.ServeHTTP(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	offers, err := NewModuleMCPProbe(loopbackProbe(srv)).Probe(context.Background(), "org-1", srv.URL, "", "")
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `[]`, string(offers.Prompts), "an empty list is an answer, which clears the stored one")
+	assert.Nil(t, offers.Resources, "a null result keeps the stored list")
 }
 
 func TestModuleMCPProbeLeavesAFailedListNil(t *testing.T) {

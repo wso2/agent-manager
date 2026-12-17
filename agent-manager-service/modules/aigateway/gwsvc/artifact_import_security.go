@@ -86,6 +86,14 @@ func renderedAPIKeyParams(params map[string]any) bool {
 	return ok && len(params) == 2 && params["key"] == key && params["in"] == in
 }
 
+// sameAPIKeyName reports whether two key names are the same: a header's ignoring case, a query parameter's exactly.
+func sameAPIKeyName(a, b, in string) bool {
+	if in == "header" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
 func apiKeySecurity(key, in string) *gwmodels.SecurityConfig {
 	enabled, keyEnabled := true, true
 	return &gwmodels.SecurityConfig{

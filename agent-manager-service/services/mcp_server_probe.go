@@ -432,7 +432,8 @@ func (p *MCPServerProbe) fetchTools(ctx context.Context, endpointURL string, ses
 		p.logger.Warn("tools/list returned an error, continuing with available info", "error", result.Error.Message)
 		return nil, false
 	}
-	return result.Result.Tools, true
+	// A missing or null list is no answer; only the array, even an empty one, is.
+	return result.Result.Tools, result.Result.Tools != nil
 }
 
 func (p *MCPServerProbe) fetchPrompts(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) ([]map[string]interface{}, bool) {
@@ -451,7 +452,7 @@ func (p *MCPServerProbe) fetchPrompts(ctx context.Context, endpointURL string, s
 		p.logger.Warn("prompts/list returned an error, continuing with available info", "error", result.Error.Message)
 		return nil, false
 	}
-	return result.Result.Prompts, true
+	return result.Result.Prompts, result.Result.Prompts != nil
 }
 
 func (p *MCPServerProbe) fetchResources(ctx context.Context, endpointURL string, sessionID string, headerName string, headerValue string, protocolVersion string) ([]map[string]interface{}, bool) {
@@ -470,7 +471,7 @@ func (p *MCPServerProbe) fetchResources(ctx context.Context, endpointURL string,
 		p.logger.Warn("resources/list returned an error, continuing with available info", "error", result.Error.Message)
 		return nil, false
 	}
-	return result.Result.Resources, true
+	return result.Result.Resources, result.Result.Resources != nil
 }
 
 func (p *MCPServerProbe) postJSONRPCWithSession(ctx context.Context, endpointURL string, payload interface{}, sessionID string, headerName string, headerValue string) ([]byte, error) {
