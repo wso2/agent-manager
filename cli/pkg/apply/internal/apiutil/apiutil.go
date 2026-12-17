@@ -147,3 +147,21 @@ func IsNotImplemented(resp *http.Response) bool {
 func NextPage(offset, got, fresh int) (int, bool) {
 	return offset + got, fresh > 0
 }
+
+// ConflictErr narrows a 409 that may name Models (LLM_PROVIDER_USED_BY_MODELS and the model endpoint conflicts) to the
+// generic error body, keeping its code, message and reason, and the Models as additionalData.
+func ConflictErr(c *amsvc.ModelEndpointConflictResponse) *amsvc.ErrorResponse {
+	if c == nil {
+		return nil
+	}
+	e := &amsvc.ErrorResponse{Code: c.Code, Message: c.Message, Reason: c.Reason}
+	if c.AdditionalData != nil {
+		if raw, err := json.Marshal(c.AdditionalData); err == nil {
+			var data map[string]interface{}
+			if json.Unmarshal(raw, &data) == nil {
+				e.AdditionalData = &data
+			}
+		}
+	}
+	return e
+}
