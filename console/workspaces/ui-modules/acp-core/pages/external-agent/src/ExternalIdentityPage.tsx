@@ -258,7 +258,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
       component={Link}
       to={editHref}
       state={returnToState(location)}
-      variant="contained"
+      variant="outlined"
       size="small"
       startIcon={agent.identity ? <Edit size={16} /> : undefined}
     >
