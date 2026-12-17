@@ -19,9 +19,9 @@
 import { expect, test } from '../support/fixtures';
 import { orgName, uniqueName } from '../support/env';
 
-// Adding an API portal with a portal access key created in the portal (Settings →
-// Portal Access Keys), then replacing the key through Edit. Needs a reachable portal
-// (PORTAL_URL) that accepts PORTAL_SHARED_KEY: a portal access key made there, or the
+// Adding an API portal with an access key created in the portal (Settings →
+// Access Keys), then replacing the key through Edit. Needs a reachable portal
+// (PORTAL_URL) that accepts PORTAL_SHARED_KEY: an access key made there, or the
 // portal's instance key. Skipped without PORTAL_SHARED_KEY.
 const portalUrl = process.env.PORTAL_URL ?? 'https://host.docker.internal:19543';
 const sharedKey = process.env.PORTAL_SHARED_KEY ?? '';
@@ -36,7 +36,7 @@ const hub = '/api/v1';
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Add an AI Hub', () => {
-  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to a portal access key the portal accepts');
+  test.skip(!sharedKey, 'set PORTAL_SHARED_KEY to an access key the portal accepts');
 
   test.afterAll(async ({ api }) => {
     const res = await api.ctx.delete(`${hub}/ai-hubs/${portalHandle}`);
@@ -57,7 +57,7 @@ test.describe('Add an AI Hub', () => {
     await page.getByLabel('Name').fill(portalName);
     await page.getByLabel('Handle').fill(portalHandle);
     await page.getByLabel('Portal URL').fill(portalUrl);
-    const key = page.getByLabel('Portal access key');
+    const key = page.getByLabel('Access key');
     await key.fill('not-a-key');
     await expect(page.getByText('A key is 64 hexadecimal characters')).toBeVisible();
     await key.fill(sharedKey);
@@ -85,7 +85,7 @@ test.describe('Add an AI Hub', () => {
     await page.getByLabel('Name').fill('Again');
     await page.getByLabel('Handle').fill(uniqueName('again'));
     await page.getByLabel('Portal URL').fill(portalUrl);
-    await page.getByLabel('Portal access key').fill(wrongKey);
+    await page.getByLabel('Access key').fill(wrongKey);
     await page.getByRole('button', { name: 'Add AI Hub' }).click();
     // The form says it is there already (errors show inline, not as a toast).
     await expect(
@@ -95,7 +95,7 @@ test.describe('Add an AI Hub', () => {
     // Replace the key through Edit.
     const replaceKey = async (value: string) => {
       await page.goto(`/org/${orgName}/ai-hubs/${portalHandle}/edit`);
-      await page.getByLabel('New portal access key (optional)').fill(value);
+      await page.getByLabel('New access key (optional)').fill(value);
       await page.getByRole('button', { name: 'Save' }).click();
       await expect(page).toHaveURL(new RegExp(`/ai-hubs/${portalHandle}$`));
     };

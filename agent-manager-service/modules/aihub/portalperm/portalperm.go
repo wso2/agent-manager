@@ -58,8 +58,8 @@ type Action struct{ Name, DisplayName, Description string }
 // Actions are the module's permissions, in the order ThunderID lists them.
 var Actions = []Action{
 	{"api_portal:read", "View AI Hubs", "View the AI Hubs (API portals) the organization publishes to"},
-	{"api_portal:create", "Add AI Hubs", "Add an AI Hub and the Portal Access Key it accepts"},
-	{"api_portal:update", "Change AI Hubs", "Change an AI Hub or replace its Portal Access Key"},
+	{"api_portal:create", "Add AI Hubs", "Add an AI Hub and the Access Key it accepts"},
+	{"api_portal:update", "Change AI Hubs", "Change an AI Hub or replace its Access Key"},
 	{"api_portal:delete", "Remove AI Hubs", "Remove an AI Hub"},
 	{"publication:read", "View AI Hub Publications", "View the MCP server and agent listings published on AI Hubs, and where each is published"},
 	{"publication:draft_read", "View AI Hub Drafts", "View the draft listings of MCP servers and agents for AI Hubs"},
