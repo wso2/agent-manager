@@ -26,6 +26,7 @@ vi.setConfig({ testTimeout: 30000 });
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
+  canReadA2A: true,
   list: {
     data: undefined as unknown,
     isLoading: false,
@@ -50,6 +51,7 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
+  useFeatureAccess: () => hoisted.canReadA2A,
 }));
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -116,6 +118,7 @@ const proxies = [
 
 beforeEach(() => {
   hoisted.canWrite = true;
+  hoisted.canReadA2A = true;
   hoisted.list = { data: { list: proxies }, isLoading: false, error: null };
   hoisted.deleteProxy.mockReset();
   hoisted.addConfirmation.mockReset();
@@ -237,17 +240,27 @@ describe("MCPProxiesOrganization in a project", () => {
     };
   });
 
-  it("lists the project's proxies along with the organization's, without the A2A tab", () => {
+  it("lists the project's proxies along with the organization's, beside the project's A2A tab", () => {
     renderAt("/org/acme/project/web/mcp-proxies");
     expect(hoisted.listScoped).toHaveBeenCalledWith({ orgName: "acme", projName: "web" });
     expect(screen.getByRole("columnheader", { name: "Level" })).toBeInTheDocument();
     expect(within(rowOf("GitHub MCP")).getByText("Organization")).toBeInTheDocument();
     expect(within(rowOf("Orders MCP")).getByText("Project")).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "A2A proxies" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "A2A proxies" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/web/a2a-proxies",
+    );
     expect(screen.getByRole("link", { name: "Add MCP proxy" })).toHaveAttribute(
       "href",
       "/org/acme/project/web/mcp-proxies/add",
     );
+  });
+
+  it("leaves out the project's A2A tab for users who can't read A2A proxies", () => {
+    hoisted.canReadA2A = false;
+    renderAt("/org/acme/project/web/mcp-proxies");
+    expect(screen.getByRole("tab", { name: "MCP proxies" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "A2A proxies" })).not.toBeInTheDocument();
   });
 
   it("stays in the project when a proxy is opened or the form is cancelled", () => {

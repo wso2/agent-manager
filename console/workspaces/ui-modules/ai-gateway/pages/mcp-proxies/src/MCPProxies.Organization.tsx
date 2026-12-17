@@ -59,9 +59,8 @@ export const MCPProxiesOrganization = () => {
       <Route
         index
         element={
-          <PageLayout title={projectId ? "MCP proxies" : "Proxies"} disableIcon>
-            {/* A2A proxies have no project page. */}
-            {!projectId && <ProxiesTabs active="mcp" />}
+          <PageLayout title="Proxies" disableIcon>
+            <ProxiesTabs active="mcp" />
             <MCPProxyTable
               createAction={canWrite ? createButton : undefined}
               toolbarAction={canWrite ? createButton : undefined}

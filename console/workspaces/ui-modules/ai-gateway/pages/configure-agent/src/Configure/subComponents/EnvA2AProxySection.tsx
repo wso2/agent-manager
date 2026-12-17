@@ -17,13 +17,14 @@
  */
 
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Alert, Box, Button, Chip, IconButton, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Copy, ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
+import { Alert, Box, Button, Chip, Stack } from "@wso2/oxygen-ui";
+import { ShieldCheck, Trash } from "@wso2/oxygen-ui-icons-react";
 import { useDeleteA2AProxy, useRefreshA2AProxy, useSetA2AProxy } from "@agent-management-platform/api-client";
-import { copyToClipboard, useConfirmationDialog } from "@agent-management-platform/shared-component";
+import { monospaceInputSx, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { a2aProxyAuthHeader, type A2AProxy, type A2AProxyStatus, type AgentCardPathParams } from "@agent-management-platform/types";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
-import { A2AProxyFields } from "./A2AProxyFields";
+import { TextInput } from "@agent-management-platform/views";
+import { A2AProxyFields, RoutingHeader } from "./A2AProxyFields";
 import {
   draftChanged,
   draftFromProxy,
@@ -40,11 +41,11 @@ const ProxySecurityDrawer = lazy(() =>
 type ChipColor = "default" | "warning" | "success" | "error";
 
 const PROXY_CHIP: Record<A2AProxyStatus, { label: string; color: ChipColor }> = {
-  DEPLOYING: { label: "Deploying to gateway", color: "warning" },
-  DEPLOYED: { label: "Routed through gateway", color: "success" },
-  UNDEPLOYING: { label: "Removing from gateway", color: "warning" },
-  UNDEPLOYED: { label: "Not on gateway", color: "default" },
-  FAILED: { label: "Gateway deploy failed", color: "error" },
+  DEPLOYING: { label: "Deploying", color: "warning" },
+  DEPLOYED: { label: "Deployed", color: "success" },
+  UNDEPLOYING: { label: "Undeploying", color: "warning" },
+  UNDEPLOYED: { label: "Not deployed", color: "default" },
+  FAILED: { label: "Failed", color: "error" },
 };
 
 interface EnvA2AProxySectionProps {
@@ -59,32 +60,46 @@ interface EnvA2AProxySectionProps {
 
 /** Stands in for the routing controls until the environment's routing is known. */
 export function A2AProxyUnknown({ failed, hidden = false }: { failed: boolean; hidden?: boolean }) {
-  if (hidden) {
-    return (
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Your role can&apos;t view gateway routing.
-      </Typography>
-    );
-  }
-  return failed ? (
-    <Typography variant="body2" color="error" sx={{ mb: 2 }}>Couldn&apos;t load gateway routing.</Typography>
-  ) : (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Loading gateway routing…</Typography>
+  return (
+    <Stack spacing={2}>
+      <RoutingHeader enabled={false} />
+      <Alert severity={failed && !hidden ? "error" : "info"}>
+        {hidden
+          ? "Your role can't view gateway routing."
+          : failed
+            ? "Couldn't load gateway routing."
+            : "Loading gateway routing…"}
+      </Alert>
+    </Stack>
   );
 }
 
 /** The proxied environment's gateway URL once deployed, otherwise why it isn't deployed yet. */
 function ProxyDetail({ proxy }: { proxy: A2AProxy }) {
   const { state, reason, gatewayUrl = "" } = proxy.status ?? {};
-  if (state === "DEPLOYED" || !gatewayUrl) {
-    return <GatewayUrl url={gatewayUrl} />;
+  if (!gatewayUrl) {
+    return <Alert severity="info">No ingress gateway is mapped to this environment.</Alert>;
+  }
+  if (state === "DEPLOYED") {
+    return (
+      <TextInput
+        label="Gateway URL"
+        size="small"
+        fullWidth
+        value={gatewayUrl}
+        copyable
+        copyTooltipText="Copy gateway URL"
+        slotProps={{ input: { readOnly: true } }}
+        sx={monospaceInputSx}
+      />
+    );
   }
   if (state === "FAILED" || !reason) {
     return null;
   }
-  return (
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{reason}</Typography>
-  );
+  return state === "DEPLOYING"
+    ? <Alert severity="warning">Waiting to deploy: {reason}</Alert>
+    : <Alert severity="info">{reason}</Alert>;
 }
 
 type ProxyProblem = { severity: "error" | "warning"; message: string };
@@ -98,39 +113,10 @@ function proxyProblemOf(proxy?: A2AProxy): ProxyProblem | null {
   if (state === "DEPLOYED" && reason) {
     return {
       severity: "warning",
-      message: `serving the previous configuration — last update failed: ${reason}`,
+      message: `Serving the previous configuration. The last update failed: ${reason}`,
     };
   }
   return null;
-}
-
-function GatewayUrl({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-
-  if (!url) {
-    return (
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        No ingress gateway is mapped to this environment.
-      </Typography>
-    );
-  }
-
-  const copy = () => void copyToClipboard(url).then((succeeded) => {
-    if (!succeeded) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  });
-
-  return (
-    <Box display="flex" alignItems="center" gap={0.5} sx={{ mb: 1, minWidth: 0 }}>
-      <Typography variant="body2" sx={{ fontFamily: "monospace", wordBreak: "break-all" }}>{url}</Typography>
-      <Tooltip title={copied ? "Copied!" : "Copy gateway URL"}>
-        <IconButton size="small" onClick={copy} aria-label="Copy gateway URL">
-          <Copy size={14} />
-        </IconButton>
-      </Tooltip>
-    </Box>
-  );
 }
 
 /** Gateway routing for one environment of an external agent that has a registered card URL. */
@@ -203,23 +189,23 @@ export function EnvA2AProxySection({
   };
 
   return (
-    <Box sx={{ mb: 2 }}>
-      <Box display="flex" alignItems="center" gap={1} sx={{ mb: 1 }}>
-        <Typography variant="overline" color="text.secondary">Gateway routing</Typography>
-        {proxyState && (
+    <Stack spacing={2.5}>
+      <RoutingHeader
+        enabled={draft.enabled}
+        onToggle={canEdit ? (enabled) => setDraft((d) => ({ ...d, enabled })) : undefined}
+        disabled={busy}
+        status={proxyState && (
           <Chip size="small" variant="outlined" label={PROXY_CHIP[proxyState].label} color={PROXY_CHIP[proxyState].color} />
         )}
-        {canEditSecurity && proxy && (
-          <Button size="small" variant="text" startIcon={<ShieldCheck size={14} />} onClick={() => setSecurityOpen(true)}>
+        actions={canEditSecurity && proxy && (
+          <Button size="small" variant="outlined" startIcon={<ShieldCheck size={14} />} onClick={() => setSecurityOpen(true)}>
             Security settings
           </Button>
         )}
-      </Box>
-      {proxy && <ProxyDetail proxy={proxy} />}
+      />
       {proxyProblem && (
         <Alert
           severity={proxyProblem.severity}
-          sx={{ mb: 1 }}
           action={
             canUpdate && (
               <Button size="small" color="inherit" disabled={isRepublishing} onClick={() => republish(params)}>Retry</Button>
@@ -229,8 +215,9 @@ export function EnvA2AProxySection({
           {proxyProblem.message}
         </Alert>
       )}
-      {canEdit && (
-        <>
+      {proxy && <ProxyDetail proxy={proxy} />}
+      {canEdit && draft.enabled && (
+        <Box sx={{ maxWidth: { lg: "66%" } }}>
           <A2AProxyFields
             draft={draft}
             onChange={setDraft}
@@ -238,10 +225,12 @@ export function EnvA2AProxySection({
             error={error}
             disabled={busy}
           />
-          <Box display="flex" justifyContent="flex-end" sx={{ mt: 1 }}>
-            <Button size="small" variant="contained" disabled={!canSave} onClick={save}>Save</Button>
-          </Box>
-        </>
+        </Box>
+      )}
+      {canEdit && (
+        <Box>
+          <Button variant="contained" disabled={!canSave} onClick={save}>Save</Button>
+        </Box>
       )}
       {canEditSecurity && proxy && securityOpen && (
         <Suspense fallback={null}>
@@ -255,6 +244,6 @@ export function EnvA2AProxySection({
           />
         </Suspense>
       )}
-    </Box>
+    </Stack>
   );
 }

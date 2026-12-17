@@ -27,9 +27,12 @@ export const agentCardQueryKey = (p: AgentCardPathParams) => [...a2aEnvQueryKey(
 
 export const a2aProxyQueryKey = (p: AgentCardPathParams) => [...a2aEnvQueryKey(p), "proxy"] as const;
 
+/** Prefix of every list of a project's A2A proxies. */
+export const A2A_PROXIES_KEY = "a2a-proxies";
+
 /**
- * A card or proxy change also changes the other, so both are refetched, and the agent's AI Hub
- * publications, whose card status and offered URLs come from them.
+ * A card or proxy change also changes the other, so both are refetched, with the proxy lists
+ * and the agent's AI Hub publications, whose card status and offered URLs come from them.
  */
 export async function invalidateA2AQueries(
   queryClient: QueryClient,
@@ -37,6 +40,7 @@ export async function invalidateA2AQueries(
 ): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: a2aEnvQueryKey(params) }),
+    queryClient.invalidateQueries({ queryKey: [A2A_PROXIES_KEY] }),
     queryClient.invalidateQueries({ queryKey: ["agent-publications"] }),
   ]);
 }

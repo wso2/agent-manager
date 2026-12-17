@@ -30,6 +30,7 @@ vi.mock("../../acp-core/hooks/telemetry", () => ({
 }));
 vi.mock("../apis/a2a-proxy", () => ({
   getA2AProxy: vi.fn(),
+  listA2AProxies: vi.fn(),
   createA2AProxy: vi.fn(async () => undefined),
   updateA2AProxy: vi.fn(async () => undefined),
   deleteA2AProxy: vi.fn(async () => undefined),
@@ -37,10 +38,11 @@ vi.mock("../apis/a2a-proxy", () => ({
 }));
 
 import {
-  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+  createA2AProxy, deleteA2AProxy, getA2AProxy, listA2AProxies, refreshA2AProxy, updateA2AProxy,
 } from "../apis/a2a-proxy";
 import {
-  useDeleteA2AProxy, useGetA2AProxy, useIsSavingA2AProxy, useRefreshA2AProxy, useSetA2AProxy,
+  useDeleteA2AProxy, useGetA2AProxy, useIsSavingA2AProxy, useListA2AProxies, useRefreshA2AProxy,
+  useSetA2AProxy,
 } from "./a2a-proxy";
 import { cleanupHooks, flush, renderHook, runMutation } from "../../test-utils/query-hooks";
 import { a2aProxyQueryKey, agentCardQueryKey } from "./a2a-query-keys";
@@ -93,6 +95,32 @@ describe("useGetA2AProxy", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     const query = qc.getQueryCache().find({ queryKey: a2aProxyQueryKey(params) })!;
     const refetchInterval = query.observers[0].options.refetchInterval;
+    expect(typeof refetchInterval === "function" ? refetchInterval(query) : refetchInterval).toBe(interval);
+  });
+});
+
+describe("useListA2AProxies", () => {
+  const item = (name: string, state: string) =>
+    ({ metadata: { name }, spec: { agent: name }, status: { state } }) as never;
+
+  it.each([
+    ["DEPLOYING", POLL_INTERVAL],
+    ["DEPLOYED", false],
+  ] as const)("reads every page, and polls only while one is %s", async (state, interval) => {
+    const page = (offset: number, proxy: never) =>
+      ({ count: 1, list: [proxy], pagination: { limit: 100, offset, total: 2 } });
+    vi.mocked(listA2AProxies)
+      .mockResolvedValueOnce(page(0, item("a", "DEPLOYED")))
+      .mockResolvedValueOnce(page(1, item("b", state)));
+    const project = { orgName: "o", projName: "p" };
+    const { qc } = await mount(() => useListA2AProxies(project));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const query = qc.getQueryCache().find({ queryKey: ["a2a-proxies", project] })!;
+    expect(query.state.data).toEqual([item("a", "DEPLOYED"), item("b", state)]);
+    expect(listA2AProxies).toHaveBeenLastCalledWith(
+      project, { limit: 100, offset: 1 }, expect.any(Function),
+    );
+    const { refetchInterval } = query.observers[0].options;
     expect(typeof refetchInterval === "function" ? refetchInterval(query) : refetchInterval).toBe(interval);
   });
 });

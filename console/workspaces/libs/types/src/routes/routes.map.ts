@@ -556,6 +556,11 @@ export const rootRouteMap: AppRoute = {
                                 },
                             },
                         },
+                        a2aProxies: {
+                            path: 'a2a-proxies',
+                            index: true,
+                            children: {},
+                        },
                         agentListing: {
                             path: 'agents',
                             index: true,

@@ -535,6 +535,11 @@ export const generatedRouteMap =  {
                 }
               }
             },
+            "a2aProxies": {
+              "path": "/org/:orgId/project/:projectId/a2a-proxies",
+              "wildPath": "/org/:orgId/project/:projectId/a2a-proxies/*",
+              "children": {}
+            },
             "agentListing": {
               "path": "/org/:orgId/project/:projectId/agents",
               "wildPath": "/org/:orgId/project/:projectId/agents/*",

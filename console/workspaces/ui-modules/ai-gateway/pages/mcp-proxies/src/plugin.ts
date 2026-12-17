@@ -36,6 +36,9 @@ const orgNav = absoluteRouteMap.children.org.children;
 /** MCP proxies are shown to users who can read them. */
 const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
 
+/** A project's A2A proxies are shown to users who can read them. */
+const useA2AProxiesRead = () => useFeatureManagement().hasAccess("a2a_proxy_read");
+
 /** Offering to create a proxy needs write access, and read to see it afterwards. */
 const useMCPProxiesReadWrite = () => {
   const { hasAccess } = useFeatureManagement();
@@ -72,6 +75,15 @@ export const mcpProxiesPlugin: PluginManifest = {
       id: "a2a-proxies",
       level: "org",
       path: orgNav.a2aProxies.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({ default: m.A2AProxiesOrganization as ComponentType })),
+    },
+    {
+      type: "route",
+      id: "project-a2a-proxies",
+      level: "project",
+      path: orgNav.projects.children.a2aProxies.path + "/*",
+      useActivation: useA2AProxiesRead,
       load: () =>
         import("./index").then((m) => ({ default: m.A2AProxiesOrganization as ComponentType })),
     },
@@ -114,6 +126,7 @@ export const mcpProxiesPlugin: PluginManifest = {
       label: "Proxies",
       icon: Waypoints,
       route: orgNav.projects.children.mcpProxies,
+      activePaths: [orgNav.projects.children.a2aProxies.wildPath],
       useActivation: useMCPProxiesRead,
     },
   ],

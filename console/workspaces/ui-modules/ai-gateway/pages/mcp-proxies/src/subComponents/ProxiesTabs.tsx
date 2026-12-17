@@ -18,14 +18,19 @@
 
 import { generatePath, Link, useParams } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { Box, Tab, Tabs } from "@wso2/oxygen-ui";
 
 export type ProxiesTab = "mcp" | "a2a";
 
-/** The Proxies page's tabs; each tab is its own URL. */
+/** The Proxies page's tabs, in the project the URL names if any; each tab is its own URL. */
 export function ProxiesTabs({ active }: { active: ProxiesTab }) {
-  const { orgId = "" } = useParams<{ orgId: string }>();
+  const { orgId = "", projectId } = useParams<{ orgId: string; projectId?: string }>();
+  // The organization's A2A tab is a notice with nothing to read.
+  const showA2A = useFeatureAccess("a2a_proxy_read") || !projectId;
   const org = absoluteRouteMap.children.org.children;
+  const routes = projectId ? org.projects.children : org;
+  const params = { orgId, projectId: projectId ?? "" };
   return (
     <Box sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}>
       <Tabs value={active}>
@@ -33,14 +38,16 @@ export function ProxiesTabs({ active }: { active: ProxiesTab }) {
           value="mcp"
           label="MCP proxies"
           component={Link}
-          to={generatePath(org.mcpProxies.path, { orgId })}
+          to={generatePath(routes.mcpProxies.path, params)}
         />
-        <Tab
-          value="a2a"
-          label="A2A proxies"
-          component={Link}
-          to={generatePath(org.a2aProxies.path, { orgId })}
-        />
+        {showA2A && (
+          <Tab
+            value="a2a"
+            label="A2A proxies"
+            component={Link}
+            to={generatePath(routes.a2aProxies.path, params)}
+          />
+        )}
       </Tabs>
     </Box>
   );

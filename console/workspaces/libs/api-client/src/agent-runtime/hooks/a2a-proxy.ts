@@ -21,14 +21,35 @@ import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
   A2AProxy,
   A2AProxyPathParams,
+  ListA2AProxiesPathParams,
   SetA2AProxyRequest,
 } from "@agent-management-platform/types";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import {
-  createA2AProxy, deleteA2AProxy, getA2AProxy, refreshA2AProxy, updateA2AProxy,
+  createA2AProxy, deleteA2AProxy, getA2AProxy, listA2AProxies, refreshA2AProxy,
+  updateA2AProxy,
 } from "../apis/a2a-proxy";
-import { a2aProxyQueryKey, invalidateA2AQueries } from "./a2a-query-keys";
-import { nullIfNotFound, transitionRefetchInterval } from "../../shared/utils";
+import { A2A_PROXIES_KEY, a2aProxyQueryKey, invalidateA2AQueries } from "./a2a-query-keys";
+import { readAllPages } from "../../shared/pagination";
+import { nullIfNotFound, POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
+
+/** Every A2A proxy in a project, read page by page, and again while a gateway is deploying one. */
+export function useListA2AProxies(params: ListA2AProxiesPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<A2AProxy[]>({
+    queryKey: [A2A_PROXIES_KEY, params],
+    queryFn: () =>
+      readAllPages(async (limit, offset) => {
+        const page = await listA2AProxies(params, { limit, offset }, getToken);
+        return { items: page.list, total: page.pagination.total };
+      }),
+    enabled: !!(params.orgName && params.projName),
+    refetchInterval: (q) =>
+      q.state.data?.some((p) => transitionRefetchInterval({ status: p.status?.state }) !== false)
+        ? POLL_INTERVAL
+        : false,
+  });
+}
 
 /** Resolves to null while the environment is direct (a 404). */
 export function useGetA2AProxy(params: A2AProxyPathParams, options: { enabled?: boolean } = {}) {

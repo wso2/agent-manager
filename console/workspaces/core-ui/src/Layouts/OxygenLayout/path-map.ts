@@ -35,6 +35,7 @@ const CROSS_LEVEL_PAGES: ReadonlyArray<readonly [string, string]> = [
     [orgPages.orgAgents.path, projectPages.agentListing.path],
     [orgPages.mcpServers.path, projectPages.mcpServers.path],
     [orgPages.mcpProxies.path, projectPages.mcpProxies.path],
+    [orgPages.a2aProxies.path, projectPages.a2aProxies.path],
     [orgPages.events.path, projectPages.events.path],
 ];
 const PROJECT_PAGE_OF_ORG_PAGE = new Map(CROSS_LEVEL_PAGES.map(([o, p]) => [o, p]));
