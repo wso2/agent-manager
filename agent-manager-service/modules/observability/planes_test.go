@@ -867,6 +867,33 @@ func TestAPlaneHasAtMostConnsPerPlaneConnectionsToACopy(t *testing.T) {
 	require.Eventually(t, givenBack, 5*time.Second, 10*time.Millisecond, "every place reserved was given back")
 }
 
+// TestASettingChangedWhileItsOrganizationMovesReachesTheNewPlane: a move that commits while a change waits for the old
+// plane's lock, simulated here inside the change's transaction, also gets the change queued for the new plane.
+func TestASettingChangedWhileItsOrganizationMovesReachesTheNewPlane(t *testing.T) {
+	db := queueDB(t)
+	a := planesOn(t, db, &fakeCore{}, true)
+	planeID, _ := a.connectPlane(t, orgA)
+	org, _ := orgKey(orgA)
+	moved := false
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:move-meanwhile", func(tx *gorm.DB) {
+		if moved || tx.Statement.Table != "mod_observability_plane_states" {
+			return
+		}
+		moved = true
+		row := planeOrg{OrgID: org, PlaneID: planeID, JoinedAt: dbx.Now()}
+		require.NoError(t, tx.Session(&gorm.Session{NewDB: true}).Create(&row).Error)
+	}))
+
+	monitor := uuid.NewString()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return settingsCopy{db: a.db, hub: a.hub}.changed(context.Background(), tx, orgA, obsproto.SettingMonitor, monitor)
+	}))
+	require.True(t, moved)
+	var planes []string
+	require.NoError(t, db.Model(&planeMessage{}).Where("kind = ?", obsproto.KindSettingChanged).Order("plane_id").Pluck("plane_id", &planes).Error)
+	assert.ElementsMatch(t, []string{obsproto.SharedPlane, planeID}, planes)
+}
+
 // TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations: a list one copy of the plane confirmed still reaches a
 // copy that connects afterwards, through another amp-api copy.
 func TestACopyOfAPlaneThatConnectsLaterGetsItsNewestOrganizations(t *testing.T) {

@@ -53,7 +53,16 @@ func (s settingsCopy) changed(ctx context.Context, tx *gorm.DB, orgID, setting, 
 	if err != nil || plane == "" {
 		return err
 	}
-	return s.changedOn(ctx, tx, plane, orgID, setting, id)
+	if err := s.changedOn(ctx, tx, plane, orgID, setting, id); err != nil {
+		return err
+	}
+	// Queueing waited for the plane's lock, so a move off it that read the settings before this change has committed:
+	// the plane the organization is on now gets the change too.
+	now, err := s.hub.planeFor(ctx, tx, orgID)
+	if err != nil || now == "" || now == plane {
+		return err
+	}
+	return s.changedOn(ctx, tx, now, orgID, setting, id)
 }
 
 // changedOn queues the setting.changed message for plane in tx.
