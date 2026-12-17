@@ -80,6 +80,13 @@ func RecordSync(ctx context.Context, action Action, opts ...Option) error {
 	return FromContext(ctx).RecordSync(ctx, e)
 }
 
+// RecordSyncAncillary emits an event that accompanies a request without
+// describing its outcome, as RecordAncillary does, and reports whether it was
+// written, as RecordSync does. The caller is expected to abort on error.
+func RecordSyncAncillary(ctx context.Context, action Action, opts ...Option) error {
+	return FromContext(ctx).RecordSync(ctx, BuildEvent(ctx, action, opts...))
+}
+
 // Attempt links an intent record to its outcome record.
 type Attempt struct {
 	eventID uuid.UUID

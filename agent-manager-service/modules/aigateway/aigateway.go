@@ -78,7 +78,8 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
-			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
+			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 			modkit.EventModelUpdated, modkit.EventModelDeleted, modkit.EventModelEndpointUpdated, modkit.EventModelEndpointDeleted,
 		},
 		AuditActions: gwaudit.Actions,
@@ -162,6 +163,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService, gw.ModelGatewayService)
+	subscribeLLMProviderTemplates(rt, gwsvc.NewLLMProviderTemplateNotifier(gwrepo.NewGatewayRepo(rt.DB()),
+		gwsvc.NewGatewayEventsService(gw.EventHub)))
 	subscribeModels(rt, gw.ModelGatewayService)
 	// A provider can't be taken off a gateway where a Model that targets it is deployed.
 	if gw.LLMProviderDeploymentService != nil {

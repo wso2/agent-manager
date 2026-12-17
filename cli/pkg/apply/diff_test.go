@@ -114,8 +114,8 @@ func TestHasWriteOnlySecret(t *testing.T) {
 		want bool
 	}{
 		{map[string]any{"spec": map[string]any{"upstream": map[string]any{"main": map[string]any{"auth": map[string]any{"value": "Bearer x"}}}}}, true},
-		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X", "value": "k"}}}}, true},
-		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstreamAuth": map[string]any{"header": "X"}}}}, false},
+		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstream": map[string]any{"auth": map[string]any{"header": "X", "value": "k"}}}}}, true},
+		{map[string]any{"spec": map[string]any{"proxy": map[string]any{"upstream": map[string]any{"auth": map[string]any{"header": "X"}}}}}, false},
 		{map[string]any{"spec": map[string]any{"auth": map[string]any{"value": ""}}}, false},
 		{map[string]any{"spec": map[string]any{"value": "plain"}}, false},
 		{map[string]any{"spec": map[string]any{"list": []any{map[string]any{"auth": map[string]any{"value": "k"}}}}}, false},

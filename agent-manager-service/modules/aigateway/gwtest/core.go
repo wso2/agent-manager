@@ -34,6 +34,7 @@ import (
 type Core struct {
 	GetAgentFunc         func(ctx context.Context, orgID, projectName, agentName string) (*modkit.Agent, error)
 	GetAgentByIDFunc     func(ctx context.Context, orgID, agentID string) (modkit.Agent, error)
+	ListAgentsFunc       func(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error)
 	GetProjectFunc       func(ctx context.Context, orgID, projectName string) (*modkit.Project, error)
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
@@ -45,7 +46,7 @@ type Core struct {
 	TrustedIssuers []modkit.TrustedIssuer
 	// ManagedResources answers Managed; UnimplementedManaged when nil.
 	ManagedResources modkit.ManagedResources
-	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
+	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate; without it every template is not found.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
 	mu                 sync.Mutex
@@ -320,8 +321,11 @@ func (c *Core) GetProject(context.Context, string, string) (modkit.Project, erro
 	panic("gwtest.Core: GetProject")
 }
 
-func (c *Core) ListAgents(context.Context, string, string) ([]modkit.Agent, error) {
-	panic("gwtest.Core: ListAgents")
+func (c *Core) ListAgents(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error) {
+	if c.ListAgentsFunc == nil {
+		panic("gwtest.Core: ListAgents")
+	}
+	return c.ListAgentsFunc(ctx, orgID, projectID)
 }
 
 func (c *Core) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
@@ -332,6 +336,9 @@ func (c *Core) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agen
 }
 
 func (c *Core) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
+	if c.GetLLMProviderTemplateFunc == nil {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
 	return c.GetLLMProviderTemplateFunc(ctx, orgID, handle)
 }
 
@@ -439,7 +446,7 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
 		credentials:      next.credentials,
-		GetAgentByIDFunc: next.GetAgentByIDFunc, TrustedIssuers: next.TrustedIssuers,
+		GetAgentByIDFunc: next.GetAgentByIDFunc, ListAgentsFunc: next.ListAgentsFunc, TrustedIssuers: next.TrustedIssuers,
 	}
 	if m.providers == nil && m.servers == nil {
 		m.providers, m.servers, m.credentials, m.credentialVersions = c.providers, c.servers, c.credentials, c.credentialVersions
@@ -449,6 +456,9 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	}
 	if m.GetAgentByIDFunc == nil {
 		m.GetAgentByIDFunc = c.GetAgentByIDFunc
+	}
+	if m.ListAgentsFunc == nil {
+		m.ListAgentsFunc = c.ListAgentsFunc
 	}
 	// A non-nil empty slice is an explicit replacement.
 	if m.TrustedIssuers == nil {

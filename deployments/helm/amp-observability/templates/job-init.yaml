@@ -6,8 +6,8 @@
 # amp-observability init, from observability.yaml (the values' config), then
 # kubectl. Passwords are kept: init gets back the ones the Secrets hold, or
 # your ClickHouse's from clickhouse.existingSecret. Settings follow the values.
-# The signing key is made once. The Secrets are not the release's, so an
-# uninstall leaves them.
+# The signing and encryption keys are made once. The Secrets are not the
+# release's, so an uninstall leaves them.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -136,16 +136,19 @@ spec:
               save {{ $s.migrate }} migrate
               save {{ $s.store }} store
               save {{ $s.collector }} collector
-              # The signing key every observability-query copy mounts, made
-              # once and never replaced: a new key fails every span key
-              # signed before it. Created only if missing, without reading
-              # the one there.
-              (umask 077 && signing_key /tmp/signing-key.pem)
+              # The signing key every observability-query copy mounts, and
+              # the encryption key of the judge keys it stores, made once and
+              # never replaced: a new signing key fails every span key signed
+              # before it, and a new encryption key can't read the stored
+              # judge keys. Created only if missing, without reading the ones
+              # there.
+              (umask 077 && signing_key /tmp/signing-key.pem && encryption_key /tmp/encryption-key)
               made=0
-              out=$(kubectl create secret generic {{ $s.signing }} --from-file=signing-key.pem=/tmp/signing-key.pem --dry-run=client -o yaml |
+              out=$(kubectl create secret generic {{ $s.signing }} --from-file=signing-key.pem=/tmp/signing-key.pem \
+                --from-file=encryption-key=/tmp/encryption-key --dry-run=client -o yaml |
                 kubectl label --local -f - {{ $labels }} -o yaml |
                 kubectl create -f - 2>&1) || made=$?
-              rm -f /tmp/signing-key.pem
+              rm -f /tmp/signing-key.pem /tmp/encryption-key
               if [ "$made" = 0 ]; then
                 echo "made Secret {{ $s.signing }}"
               else

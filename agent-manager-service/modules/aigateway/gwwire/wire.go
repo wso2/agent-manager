@@ -80,6 +80,7 @@ var serviceProviderSet = wire.NewSet(
 	ProvidePlatformGatewayService,
 	ProvideImportGuard,
 	ProvideLLMProviderTemplateConfigService,
+	gwsvc.NewLLMProviderTemplateNotifier,
 	ProvideLLMProviderService,
 	gwsvc.NewLLMProxyService,
 	ProvideLLMProviderDeploymentService,
@@ -308,8 +309,9 @@ func ProvideImportGuard(
 // ProvideLLMProviderTemplateConfigService builds the template settings service behind the import guard.
 func ProvideLLMProviderTemplateConfigService(
 	repo gwrepo.LLMProviderTemplateConfigRepository, core modkit.CoreAPI, guard *gwsvc.ImportGuard,
+	notifier *gwsvc.LLMProviderTemplateNotifier,
 ) *gwsvc.LLMProviderTemplateConfigService {
-	return gwsvc.NewLLMProviderTemplateConfigService(repo, core).WithImportGuard(guard)
+	return gwsvc.NewLLMProviderTemplateConfigService(repo, core).WithImportGuard(guard).WithNotifier(notifier)
 }
 
 // ProvideLLMProviderService builds the provider service behind the import guard.

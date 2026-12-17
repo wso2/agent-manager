@@ -65,7 +65,7 @@ func expand(docs []Doc, identity bool) ([]Doc, error) {
 
 // gatewayKeys are the Agent spec keys apply handles itself; the server's
 // agent API never sees them.
-var gatewayKeys = map[string]bool{"settings": true, "modelConfigs": true, "mcpConfigs": true, "a2a": true}
+var gatewayKeys = map[string]bool{"settings": true, "modelConfigs": true, "mcpConfigs": true, "a2a": true, "a2aProxy": true}
 
 func expandAgent(d Doc, identity bool) ([]Doc, error) {
 	spec, _ := d.Body["spec"].(map[string]any)
@@ -128,9 +128,82 @@ func expandAgent(d Doc, identity bool) ([]Doc, error) {
 		}
 		out = append(out, child(list.setKind, d.Name, map[string]any{"spec": map[string]any{"names": names}}))
 	}
-	if v, ok := spec["a2a"]; ok {
-		out = append(out, child(KindAgentA2A, d.Name, map[string]any{"spec": deepCopy(v)}))
+	a2a, err := agentA2ASpec(d, spec)
+	if err != nil && identity {
+		// A delete reads only the agent's identity: it removes the proxy and card whatever the file's A2A spec says.
+		a2a, err = map[string]any{}, nil
+		if _, ok := spec["a2a"]; !ok {
+			a2a = nil
+		}
 	}
+	if err != nil {
+		return nil, err
+	}
+	if a2a != nil {
+		out = append(out, child(KindAgentA2A, d.Name, map[string]any{"spec": a2a}))
+	}
+	return out, nil
+}
+
+// agentA2ASpec joins spec.a2a (the card source) and spec.a2aProxy (the gateway proxy) into the one internal
+// document that writes them, as the server orders the two: proxy under spec.proxy, as the A2aProxy spec.
+// No spec.a2a leaves both alone; spec.a2a without spec.a2aProxy makes the agent direct.
+func agentA2ASpec(d Doc, spec map[string]any) (map[string]any, error) {
+	raw, hasA2A := spec["a2a"]
+	rawProxy, hasProxy := spec["a2aProxy"]
+	if !hasA2A {
+		if hasProxy {
+			return nil, fmt.Errorf("%s: Agent %q: spec.a2aProxy needs spec.a2a.cardUrl, the card the gateway proxies", d.File, d.Name)
+		}
+		return nil, nil
+	}
+	a2a, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: Agent %q: spec.a2a must be a mapping", d.File, d.Name)
+	}
+	if _, old := a2a["proxy"]; old {
+		return nil, fmt.Errorf("%s: Agent %q: spec.a2a.proxy is now spec.a2aProxy, and its upstreamAuth is spec.a2aProxy.spec.upstream.auth",
+			d.File, d.Name)
+	}
+	out, _ := deepCopy(a2a).(map[string]any)
+	if !hasProxy {
+		return out, nil
+	}
+	proxy, err := a2aProxySpec(d, rawProxy)
+	if err != nil {
+		return nil, err
+	}
+	out["proxy"] = proxy
+	return out, nil
+}
+
+// a2aProxySpec is the spec of the file's spec.a2aProxy; empty for a bare key, which proxies without upstream auth.
+// The proxy is named after its agent, so the file gives only its spec.
+func a2aProxySpec(d Doc, raw any) (map[string]any, error) {
+	if raw == nil {
+		return map[string]any{}, nil
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: Agent %q: spec.a2aProxy must be a mapping", d.File, d.Name)
+	}
+	for k := range m {
+		if k != "spec" {
+			return nil, fmt.Errorf("%s: Agent %q: spec.a2aProxy.%s is not allowed; the proxy takes its name and project from the agent",
+				d.File, d.Name, k)
+		}
+	}
+	if m["spec"] == nil {
+		return map[string]any{}, nil
+	}
+	ps, ok := m["spec"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s: Agent %q: spec.a2aProxy.spec must be a mapping", d.File, d.Name)
+	}
+	if agent, set := ps["agent"]; set && agent != d.Name {
+		return nil, fmt.Errorf("%s: Agent %q: spec.a2aProxy.spec.agent must be the agent's own name", d.File, d.Name)
+	}
+	out, _ := deepCopy(ps).(map[string]any)
 	return out, nil
 }
 

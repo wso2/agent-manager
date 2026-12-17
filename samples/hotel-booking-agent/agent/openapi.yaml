@@ -104,6 +104,8 @@ components:
       properties:
         detail:
           type: array
+          # One entry at most per ChatRequest field.
+          maxItems: 3
           items:
             $ref: "#/components/schemas/ValidationError"
           title: Detail

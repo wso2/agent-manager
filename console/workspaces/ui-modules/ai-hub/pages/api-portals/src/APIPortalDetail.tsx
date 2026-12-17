@@ -17,7 +17,6 @@
  */
 
 import {
-  Alert,
   Box,
   Button,
   Card,
@@ -43,7 +42,6 @@ import {
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap, type APIPortal } from "@agent-management-platform/types";
 import { ConnectPortalCard } from "./subComponents/ConnectPortalCard";
-import { ConnectionStatus, useConnectionStatus } from "./subComponents/ConnectionStatus";
 import { portalBrowserUrl } from "./apiPortalSetup";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -71,7 +69,6 @@ export function APIPortalDetail() {
 
   const { data: portal, isLoading, error } = useGetAPIPortal({ orgName: orgId, portalHandle });
   const remove = useDeleteAPIPortal();
-  const connection = useConnectionStatus({ orgId, portalHandle });
   const { addConfirmation } = useConfirmationDialog();
 
   const confirmDelete = (p: APIPortal) =>
@@ -134,26 +131,9 @@ export function APIPortalDetail() {
       }
     >
       <Stack spacing={3}>
-        {connection.data && !connection.data.ok && (
-          <Alert severity="error">{connection.data.message}</Alert>
-        )}
-        {connection.isError && (
-          <Alert severity="error">
-            Couldn&apos;t check the connection:{" "}
-            {apiPortalErrorMessage(connection.error) ?? getErrorMessage(connection.error)}
-          </Alert>
-        )}
         <Card variant="outlined">
           <CardContent>
             <Grid container spacing={2}>
-              <Grid size={{ xs: 12, md: 6 }}>
-                <Box>
-                  <Typography variant="caption" color="text.secondary" display="block">
-                    Connection
-                  </Typography>
-                  <ConnectionStatus orgId={orgId} portalHandle={portal.handle} />
-                </Box>
-              </Grid>
               <Grid size={{ xs: 12, md: 6 }}>
                 <Field label="Handle">{portal.handle}</Field>
               </Grid>

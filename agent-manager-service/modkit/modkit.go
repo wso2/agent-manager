@@ -383,6 +383,14 @@ const (
 	EventModelEndpointCreated = "model_endpoint.created"
 	EventModelEndpointUpdated = "model_endpoint.updated"
 	EventModelEndpointDeleted = "model_endpoint.deleted"
+
+	// The LLM provider template events carry the organization's own template
+	// as CoreAPI returns it, with "managed" as for an LLM provider; the
+	// deleted event carries its id, handle and display name. They are raised
+	// in the transaction of the change. Built-in templates never change.
+	EventLLMProviderTemplateCreated = "llm_provider_template.created"
+	EventLLMProviderTemplateUpdated = "llm_provider_template.updated"
+	EventLLMProviderTemplateDeleted = "llm_provider_template.deleted"
 	// The subscription plan events carry the plan as CoreAPI returns it.
 	// They are raised in the transaction of the change; a deprecation is
 	// an update (a plan is never deleted).
