@@ -62,7 +62,7 @@ func agWithAnnotations(doc, annotations map[string]any) map[string]any {
 // agModelConfigBody is an AgentModelConfig document binding provider.
 func agModelConfigBody(name, provider string) map[string]any {
 	return agConfigDoc("AgentModelConfig", name, map[string]any{
-		"description": "config " + name, "providerName": provider, "configuration": map[string]any{},
+		"description": "config " + name, "provider": provider, "configuration": map[string]any{},
 	})
 }
 
@@ -109,7 +109,7 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	assert.Equal(t, agProject, annotations["ai-control-plane.choreolabs.com/project-id"])
 	assert.Equal(t, agAgent, annotations["ai-control-plane.choreolabs.com/agent"], "the document names the agent in the path")
 	spec := agPart(t, created, "spec")
-	assert.Equal(t, "agprov", spec["providerName"])
+	assert.Equal(t, "agprov", spec["provider"])
 	assert.Len(t, spec["environmentVariables"], 2)
 	status := agPart(t, created, "status")
 	assert.Equal(t, providerUID, status["providerUuid"])
@@ -117,14 +117,14 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 
 	got := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, "config chat", agPart(t, got, "spec")["description"])
-	assert.Equal(t, "agprov", agPart(t, got, "spec")["providerName"])
+	assert.Equal(t, "agprov", agPart(t, got, "spec")["provider"])
 
 	list := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs?limit=0&offset=-5"), nil), http.StatusOK)
 	items := agList(t, list)
 	require.Len(t, items, 1)
 	assert.EqualValues(t, 1, list["count"])
 	assert.Equal(t, id, agUID(t, items[0].(map[string]any)))
-	assert.Equal(t, "agprov", agPart(t, items[0].(map[string]any), "spec")["providerName"], "a list item carries the bound provider")
+	assert.Equal(t, "agprov", agPart(t, items[0].(map[string]any), "spec")["provider"], "a list item carries the bound provider")
 	assert.EqualValues(t, 20, list["pagination"].(map[string]any)["limit"], "an out-of-range limit falls back to the default")
 	capped := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs?limit=1000"), nil), http.StatusOK)
 	assert.EqualValues(t, 100, capped["pagination"].(map[string]any)["limit"])
@@ -138,7 +138,7 @@ func TestAGRoutesModelConfigLifecycle(t *testing.T) {
 	assert.Equal(t, "renamed", agPart(t, got, "spec")["description"])
 
 	// An absent description keeps the stored one.
-	kept := agConfigDoc("AgentModelConfig", "chat2", map[string]any{"providerName": "agprov"})
+	kept := agConfigDoc("AgentModelConfig", "chat2", map[string]any{"provider": "agprov"})
 	expect(t, a.do(http.MethodPut, agAgentPath("/model-configs/"+id), kept), http.StatusOK)
 	got = expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, "renamed", agPart(t, got, "spec")["description"])
@@ -188,7 +188,7 @@ func TestAGRoutesModelConfigCreateRejections(t *testing.T) {
 		{"other agent", agAgentPath("/model-configs"), otherAgent, http.StatusBadRequest, "agent must match the agent in the path"},
 		{"invalid name", agAgentPath("/model-configs"), agModelConfigBody("bad/name", "agprov"), http.StatusBadRequest, "invalid characters"},
 		{"wrong kind", agAgentPath("/model-configs"), wrongKind, http.StatusBadRequest, `kind must be "AgentModelConfig"`},
-		{"no provider", agAgentPath("/model-configs"), noProvider, http.StatusBadRequest, "spec.providerName is required"},
+		{"no provider", agAgentPath("/model-configs"), noProvider, http.StatusBadRequest, "spec.provider is required"},
 		{"no spec", agAgentPath("/model-configs"), noSpec, http.StatusBadRequest, "spec is required"},
 		{"unknown provider", agAgentPath("/model-configs"), agModelConfigBody("x", "ghost"), http.StatusNotFound, "LLM provider not found"},
 		{"provider not in the environment", agAgentPath("/model-configs"), agModelConfigBody("x", "elsewhere"), http.StatusBadRequest, "not deployed to a"},
@@ -237,7 +237,7 @@ func TestAGRoutesModelConfigByIDRejections(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	rec = a.do(http.MethodPut, agAgentPath("/model-configs/"+missing), agConfigDoc("AgentModelConfig", "d", map[string]any{}))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	assert.Contains(t, errorMessage(t, rec), "spec.providerName is required")
+	assert.Contains(t, errorMessage(t, rec), "spec.provider is required")
 	expect(t, a.do(http.MethodGet, agAgentPath("/mcp-configs/"+mcpID), nil), http.StatusOK)
 }
 
@@ -257,7 +257,7 @@ func TestAGRoutesModelConfigUpdateSwitchesProvider(t *testing.T) {
 	expect(t, a.do(http.MethodPut, agAgentPath("/model-configs/"+id), agModelConfigBody("chat", "second")), http.StatusOK)
 	got := expect(t, a.do(http.MethodGet, agAgentPath("/model-configs/"+id), nil), http.StatusOK)
 	assert.Equal(t, second, agPart(t, got, "status")["providerUuid"])
-	assert.Equal(t, "second", agPart(t, got, "spec")["providerName"])
+	assert.Equal(t, "second", agPart(t, got, "spec")["provider"])
 }
 
 // TestAGRoutesMCPConfigLifecycle creates an external agent's MCP configuration,
@@ -508,6 +508,6 @@ func TestAGRoutesModelConfigPolicies(t *testing.T) {
 	assertPolicy(expect(t, a.do(http.MethodGet, path, nil), http.StatusOK))
 
 	// An absent configuration keeps the stored policies.
-	expect(t, a.do(http.MethodPut, path, agConfigDoc("AgentModelConfig", "guarded", map[string]any{"providerName": "agprov"})), http.StatusOK)
+	expect(t, a.do(http.MethodPut, path, agConfigDoc("AgentModelConfig", "guarded", map[string]any{"provider": "agprov"})), http.StatusOK)
 	assertPolicy(expect(t, a.do(http.MethodGet, path, nil), http.StatusOK))
 }

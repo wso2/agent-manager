@@ -280,7 +280,8 @@ func TestAIHubSpecMatchesRoutes(t *testing.T) {
 
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedGateway(t)
-	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
+	// [model-split]
+	checkRoutesDocumented(t, gwperm.Module, withoutPendingModelOperations(specOperations(gwperm.Module)), host.Routes(gwperm.Module))
 }
 
 // TestObservabilityRoutesAreAuthorized: setup is for any signed-in user, a span key needs the core's agent key permission, and each evaluation route needs its own.

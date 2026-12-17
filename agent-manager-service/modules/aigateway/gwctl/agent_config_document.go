@@ -54,7 +54,7 @@ type agentConfigKind struct {
 }
 
 var (
-	modelConfigKind = agentConfigKind{kind: kindAgentModelConfig, typ: gwmodels.AgentConfigTypeLLM, typeID: gwmodels.AgentConfigTypeIDLLM, targetKey: "providerName", label: "model"}
+	modelConfigKind = agentConfigKind{kind: kindAgentModelConfig, typ: gwmodels.AgentConfigTypeLLM, typeID: gwmodels.AgentConfigTypeIDLLM, targetKey: "provider", label: "model"}
 	mcpConfigKind   = agentConfigKind{kind: kindAgentMcpConfig, typ: gwmodels.AgentConfigTypeMCP, typeID: gwmodels.AgentConfigTypeIDMCP, targetKey: "proxyName", label: "MCP"}
 )
 
@@ -68,7 +68,7 @@ type agentConfigDocumentBody struct {
 	} `json:"metadata"`
 	Spec *struct {
 		Description          *string                            `json:"description"`
-		ProviderName         string                             `json:"providerName"`
+		Provider             string                             `json:"provider"`
 		ProxyName            string                             `json:"proxyName"`
 		Configuration        *apiv1.EnvProviderConfiguration    `json:"configuration"`
 		EnvironmentVariables *[]apiv1.EnvironmentVariableConfig `json:"environmentVariables"`
@@ -97,7 +97,7 @@ func decodeAgentConfigDocument(body []byte, k agentConfigKind, project, agent st
 	if doc.Spec == nil {
 		return doc, "", fmt.Errorf("%w: spec is required", gwconv.ErrDocument)
 	}
-	target := doc.Spec.ProviderName
+	target := doc.Spec.Provider
 	if k.typ == gwmodels.AgentConfigTypeMCP {
 		target = doc.Spec.ProxyName
 	}
@@ -246,7 +246,7 @@ func agentModelConfigDocument(m *gwmodels.AgentModelConfigResponse) apiv1.AgentM
 		Metadata:   meta,
 		Spec: apiv1.AgentModelConfigSpec{
 			Description:          getStringPtr(m.Description),
-			ProviderName:         target,
+			Provider:             target,
 			Configuration:        cfg,
 			EnvironmentVariables: envVarsSpec(m.EnvironmentVariables),
 		},

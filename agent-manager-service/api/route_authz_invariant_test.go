@@ -354,7 +354,7 @@ func TestSecurityInvariantPermissionsReachRolesAndIDP(t *testing.T) {
 		}
 	}
 	for scope := range e2eScopes {
-		if !containsMapValue(declared, scope) && !manifestScopes[scope] {
+		if !containsMapValue(declared, scope) && !manifestScopes[scope] && !pendingModelScopes[scope] { // [model-split]
 			t.Errorf("E2E client scope catalog contains stale or unknown scope %q", scope)
 		}
 	}

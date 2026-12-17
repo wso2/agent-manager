@@ -166,7 +166,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 			Kind:       amsvc.AgentModelConfig,
 			Metadata:   amsvc.GatewayDocumentMetadata{Name: o.Name, Annotations: cmdutil.AgentAnnotations(o.Proj, o.AgentName)},
 			Spec: amsvc.AgentModelConfigSpec{
-				ProviderName:         o.Provider,
+				Provider:             o.Provider,
 				EnvironmentVariables: envVars,
 				Description:          modelconfig.OptionalString(o.Description),
 			},
@@ -194,7 +194,7 @@ func runSet(ctx context.Context, o *SetOptions) error {
 		body.Status = nil
 		body.Metadata.Annotations = cmdutil.AgentAnnotations(o.Proj, o.AgentName)
 		if o.Provider != "" {
-			body.Spec.ProviderName = o.Provider
+			body.Spec.Provider = o.Provider
 		}
 		if envVars != nil {
 			body.Spec.EnvironmentVariables = envVars
@@ -218,6 +218,6 @@ func runSet(ctx context.Context, o *SetOptions) error {
 	}
 	cs := o.IO.StderrColorScheme()
 	fmt.Fprintf(o.IO.ErrOut, "%s %s LLM config %q: bound provider %q\n",
-		cs.SuccessIcon(), verb, o.Name, result.Spec.ProviderName)
+		cs.SuccessIcon(), verb, o.Name, result.Spec.Provider)
 	return nil
 }
