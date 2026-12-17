@@ -35,7 +35,7 @@ help:
 	@echo "  make console                 - Start (or restart) the console dev server on :3000 (BACKGROUND=true to detach)"
 	@echo "  make stop-console            - Stop the console dev server"
 	@echo ""
-	@echo "⚡ ThunderID:"
+	@echo "⚡ ThunderID (a stack started with THUNDER=1):"
 	@echo "  make thunder-restart    - Restart ThunderID"
 	@echo "  make thunder-reset      - Wipe ThunderID data and bootstrap it again"
 	@echo ""
@@ -76,12 +76,17 @@ include tools.mk
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
 STACK_DIR   := deployments/compose
-COMPOSE     := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
+# THUNDER=1 adds ThunderID (docker-compose.thunder.yml), for ThunderID sign-in
+# (AUTH_MODE=idp) and the e2e suites. amp-core doesn't run with it.
+THUNDER     ?=
+BASE_COMPOSE := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
+THUNDER_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.thunder.yml
+COMPOSE     := $(if $(THUNDER),$(THUNDER_COMPOSE),$(BASE_COMPOSE))
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
 # same ports, so run one of the two at a time.
-CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
+CORE_COMPOSE := $(BASE_COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
 # The optional modules' containers run when COMPOSE_PROFILES (in the
 # environment or the stack's .env) names their modules; Compose reads it.
 # The stop targets name every profile, so they stop the optional modules'
@@ -207,18 +212,18 @@ dev-rebuild:
 dev-logs:
 	@$(DEV_COMPOSE) logs -f
 
-# ThunderID
+# ThunderID, in a stack started with THUNDER=1
 thunder-restart:
-	@$(COMPOSE) restart thunder
+	@$(THUNDER_COMPOSE) restart thunder
 
 # Deletes ThunderID's users, applications and keys; tokens it issued stop working.
 # The configuration amp-init generates is kept and applied again.
 thunder-reset:
 	@echo "🧹 Resetting ThunderID (data wipe + bootstrap)..."
-	@$(COMPOSE) rm -sf thunder thunder-setup amp-init
-	@project=$$($(COMPOSE) config --format json | sed -n 's/^ *"name": "\(.*\)",$$/\1/p' | head -1); \
+	@$(THUNDER_COMPOSE) rm -sf thunder thunder-setup amp-init
+	@project=$$($(THUNDER_COMPOSE) config --format json | sed -n 's/^ *"name": "\(.*\)",$$/\1/p' | head -1); \
 		docker volume rm $${project}_thunder-db $${project}_thunder-certs $${project}_thunder-secrets
-	@$(COMPOSE) up -d --wait thunder
+	@$(THUNDER_COMPOSE) up -d --wait thunder
 	@echo "✅ ThunderID reset complete!"
 
 # Console dev server (pnpm dev on :3000)
@@ -303,7 +308,8 @@ check-contract-drift:
 	@scripts/check-contract-drift.sh
 
 
-# E2E tests
+# E2E tests: they sign in through ThunderID, so start the stack in ThunderID
+# sign-in mode with `make up THUNDER=1` first (docs/testing.md).
 # Run all (parallel):    make e2e-test
 # Run one suite:         make e2e-test SUITE=agent
 # Run a suite group:     make e2e-test SUITE=cli            (recursive: all suites under tests/cli/)
