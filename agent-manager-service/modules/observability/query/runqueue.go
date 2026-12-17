@@ -64,7 +64,7 @@ const (
 // Why the queue fails a run on its own.
 const (
 	errNotStarted       = "no runner started the run within 30 minutes: the evaluation runner may not be running"
-	errOlderNotStarted  = "an older run of the monitor found no runner within 30 minutes; the monitor's next run takes this window"
+	errOlderNotStarted  = "an older run of the monitor found no runner within 30 minutes"
 	errTooLong          = "the run did not finish within 30 minutes"
 	errNoReport         = "the run was started 3 times and never finished"
 	errMonitorStopped   = "the monitor was stopped before the run started"
