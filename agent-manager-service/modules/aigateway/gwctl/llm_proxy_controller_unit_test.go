@@ -388,6 +388,14 @@ func TestSyncProxyPlacementRefusals(t *testing.T) {
 
 	// A list that cannot be applied is a 400, and a create that asked for it is not left behind.
 	for _, createdIn := range []string{"", proxyTestProject.String()} {
+		// The placement sync's read finds the proxy; a discarded create's later read finds it gone.
+		reads, gone := 0, newProxyHarness().proxies.GetByIDCtxFunc
+		h.proxies.GetByIDCtxFunc = func(ctx context.Context, id, org string) (*gwmodels.LLMProxy, error) {
+			if reads++; reads == 1 {
+				return h.proxies.GetByIDFunc(id, org)
+			}
+			return gone(ctx, id, org)
+		}
 		w := httptest.NewRecorder()
 		warnings, ok := c.syncProxyPlacement(w, ctx, "test", proxyTestOrg, "px", createdIn, []string{"not-a-uuid"})
 		require.False(t, ok)
@@ -397,6 +405,9 @@ func TestSyncProxyPlacementRefusals(t *testing.T) {
 
 	// A valid list whose proxy cannot be read is a 500.
 	h.proxies.GetByIDFunc = func(_, _ string) (*gwmodels.LLMProxy, error) { return nil, errors.New("boom") }
+	h.proxies.GetByIDCtxFunc = func(context.Context, string, string) (*gwmodels.LLMProxy, error) {
+		return nil, errors.New("boom")
+	}
 	w := httptest.NewRecorder()
 	_, ok := c.syncProxyPlacement(w, ctx, "test", proxyTestOrg, "px", "", []string{uuid.NewString()})
 	require.False(t, ok)

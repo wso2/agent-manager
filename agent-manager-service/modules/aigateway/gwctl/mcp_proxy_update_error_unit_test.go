@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -48,4 +49,14 @@ func TestWriteMCPProxyUpdateError_UnknownIs500(t *testing.T) {
 	writeMCPProxyUpdateError(w, slog.New(slog.NewTextHandler(io.Discard, nil)), "org1", "proxy1", fmt.Errorf("boom"))
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// A save of an MCP proxy a gateway manages is refused as read only, not reported as a failure.
+func TestWriteMCPProxyUpdateError_ReadOnlyIs403(t *testing.T) {
+	w := httptest.NewRecorder()
+
+	writeMCPProxyUpdateError(w, slog.New(slog.NewTextHandler(io.Discard, nil)), "org1", "proxy1", gwerr.ErrArtifactReadOnly)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), "ARTIFACT_READ_ONLY")
 }
