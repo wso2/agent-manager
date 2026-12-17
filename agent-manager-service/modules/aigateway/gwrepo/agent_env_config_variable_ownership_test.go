@@ -67,8 +67,10 @@ func TestAgentVariableOwnership_SerializesAndReadsCommittedNames(t *testing.T) {
 			done <- outcome{err: second.Error}
 			return
 		}
-		defer second.Rollback()
 		got, readErr := repo.LockAndListByAgent(ctx, second, ou, "checkout", "proxy-owner")
+		// Roll back before reporting: once the test returns its context is cancelled, and a rollback cut short leaves
+		// the SQL Server driver writing to a connection the pool has handed to the next test.
+		second.Rollback()
 		done <- outcome{rows: got, err: readErr}
 	}()
 	select {
