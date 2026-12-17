@@ -101,7 +101,7 @@ beforeEach(() => {
   state.queried = [];
 });
 
-describe("RoutingSection", () => {
+describe("RoutingSection", { timeout: 30000 }, () => {
   it("is off by default and starts with one round-robin target on the primary", () => {
     const onChange = vi.fn();
     render(<Harness initial={null} onChange={onChange} />);

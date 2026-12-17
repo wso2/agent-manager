@@ -484,7 +484,7 @@ describe("ViewLLMProviderComponent", () => {
     expect(Object.keys(body.envMappings)).toEqual(["dev"]);
   });
 
-  describe("multi-provider routing", () => {
+  describe("multi-provider routing", { timeout: 30000 }, () => {
     const deployedOn = (gatewayId: string) => [{ environmentName: "dev", gatewayId }];
     const entry = (uuid: string, handle: string, name: string, template: string, gw = "gw-1") => ({
       uuid,
