@@ -218,14 +218,18 @@ describe("AgentIdentitySection", () => {
     expect(screen.queryByLabelText("tid")).not.toBeInTheDocument();
     expect(validity).toHaveBeenLastCalledWith(false);
   });
-  it("asks for the values again when the identity is switched to another issuer", () => {
+  it("keeps a stored identity until the user explicitly switches providers", () => {
     const validity = vi.fn();
     render(<Harness initial={{ ...identity, issuer: "https://gone.example.com" }} validity={validity} />);
+    expect(screen.getByText("Issuer: https://gone.example.com")).toBeInTheDocument();
+    expect(screen.getByText("oid: object")).toBeInTheDocument();
+    expect(screen.getByText("tid: tenant")).toBeInTheDocument();
+    expect(screen.getByText(/no longer enabled for Agent ID/)).toBeInTheDocument();
+    expect(validity).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "Use enabled provider" }));
     expect(screen.getByText(`Issuer: ${issuer}`)).toBeInTheDocument();
-    // The old issuer's values are not carried over: the new provider's claims start empty.
     expect(screen.getByLabelText("oid")).toHaveValue("");
     expect(screen.getByLabelText("tid")).toHaveValue("");
-    expect(validity).toHaveBeenLastCalledWith(false);
   });
   it.each(["loading", "error", "none", "not configured"])(
     "blocks the identity when %s",
@@ -246,7 +250,7 @@ describe("AgentIdentitySection", () => {
       if (mode === "none" || mode === "not configured")
         expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
       if (mode === "none" || mode === "not configured")
-        expect(screen.getByText("No identity provider is configured for AgentID")).toBeInTheDocument();
+        expect(screen.getByText(/no longer enabled for Agent ID/)).toBeInTheDocument();
       if (mode === "loading")
         expect(screen.getByLabelText("Loading identity providers")).toBeInTheDocument();
     },

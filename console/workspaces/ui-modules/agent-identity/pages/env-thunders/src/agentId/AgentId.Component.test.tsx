@@ -19,12 +19,25 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiState, mutation, resetApiState, ROUTER_FUTURE, last } from "../__test__/mocks";
+import {
+  accessState,
+  apiState,
+  mutation,
+  resetAccessState,
+  resetApiState,
+  ROUTER_FUTURE,
+  last,
+} from "../__test__/mocks";
 import { AgentIdComponent } from "./AgentId.Component";
 
 vi.mock(
   "@agent-management-platform/api-client",
   async () => (await import("../__test__/mocks")).apiClientMock,
+);
+
+vi.mock(
+  "@agent-management-platform/feature-management",
+  async () => (await import("../__test__/mocks")).featureManagementMock,
 );
 
 const identity = vi.hoisted(() => ({
@@ -54,6 +67,11 @@ function Location() {
   return <output>{location.search}</output>;
 }
 
+function EditorLocation() {
+  const location = useLocation();
+  return <output>{(location.state as { from?: string } | null)?.from}</output>;
+}
+
 const renderPage = (search = "") =>
   render(
     <MemoryRouter
@@ -70,6 +88,7 @@ const renderPage = (search = "") =>
             </>
           }
         />
+        <Route path="/org/:orgId/project/:projectId/agents/:agentId/agent-id/edit" element={<EditorLocation />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -83,6 +102,8 @@ const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElem
 beforeEach(() => {
   vi.clearAllMocks();
   resetApiState();
+  resetAccessState();
+  apiState.queries.useRouteAgent = { data: { provisioning: { type: "internal" } } };
   identity.envs = { environments: [{ name: "dev" }], isLoading: false, isError: false };
   identity.credentials = {
     binding: { status: "completed", clientId: "client-123", provisioningType: "internal" },
@@ -148,6 +169,27 @@ beforeEach(() => {
 });
 
 describe("AgentIdComponent", () => {
+  it("returns from external identity setup to the selected environment", async () => {
+    apiState.queries.useRouteAgent = {
+      data: { provisioning: { type: "external" }, identity: undefined },
+    };
+    renderPage("?identityEnv=dev");
+    fireEvent.click(screen.getByRole("link", { name: "Configure external identity" }));
+    expect(await screen.findByText(
+      "/org/acme/project/shop/agents/support-bot/agent-id?identityEnv=dev",
+    )).toBeInTheDocument();
+  });
+  it("hides the external identity action from users without write access", () => {
+    accessState.canWrite = false;
+    apiState.queries.useRouteAgent = {
+      data: { provisioning: { type: "external" }, identity: undefined },
+    };
+    renderPage();
+    expect(screen.getByText(/Bring an identity from a trusted provider/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Configure external identity" }),
+    ).not.toBeInTheDocument();
+  });
   it("shows the client credentials, agent ID and OAuth2 endpoints", () => {
     renderPage();
 

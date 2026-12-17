@@ -21,6 +21,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
@@ -106,7 +107,14 @@ func (c *mcpProxyIssuerController) ListMCPProxyIssuers(w http.ResponseWriter, r 
 		writeIssuerError(w, r, "list MCP proxy issuers", err)
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.MCPProxyIssuerList(views))
+	configured, err := c.svc.ExternalAuthConfigured(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId))
+	if err != nil {
+		writeIssuerError(w, r, "read MCP proxy authorization mode", err)
+		return
+	}
+	response := gwconv.MCPProxyIssuerList(views)
+	response.ExternalAuthConfigured = &configured
+	httpx.WriteSuccessResponse(w, http.StatusOK, response)
 }
 
 // GetMCPProxyIssuer handles GET /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
@@ -144,7 +152,7 @@ func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "metadata.name does not match the issuer id in the path")
 		return
 	}
-	view, err := c.svc.Update(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), issuerID, in)
+	view, err := c.svc.UpdateIfMatch(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), issuerID, in, strings.Trim(r.Header.Get("If-Match"), "\""))
 	if err != nil {
 		writeIssuerError(w, r, "update MCP proxy issuer", err)
 		return
@@ -155,7 +163,7 @@ func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r
 // DeleteMCPProxyIssuer handles DELETE /api/v1/mcp-proxies/{proxyId}/issuers/{issuerId}.
 func (c *mcpProxyIssuerController) DeleteMCPProxyIssuer(w http.ResponseWriter, r *http.Request) {
 	issuerID := r.PathValue(gwutil.PathParamIssuerId)
-	if err := c.svc.Delete(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), issuerID); err != nil {
+	if err := c.svc.DeleteIfMatch(r.Context(), modkit.OrgID(r.Context()), r.PathValue(gwutil.PathParamProxyId), issuerID, strings.Trim(r.Header.Get("If-Match"), "\"")); err != nil {
 		writeIssuerError(w, r, "delete MCP proxy issuer", err)
 		return
 	}

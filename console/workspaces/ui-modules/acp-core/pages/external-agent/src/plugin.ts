@@ -27,7 +27,7 @@ import {
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { IdCard } from "@wso2/oxygen-ui-icons-react";
-import { useCoreAgentIdentity } from "./identityActivation";
+import { useCoreAgentIdentity, useCoreAgentIdentityEdit } from "./identityActivation";
 import { ExternalAgentIcon } from "@agent-management-platform/views";
 
 const agentIdRoute =
@@ -58,7 +58,7 @@ export const externalAgentPlugin: PluginManifest = {
       id: "edit-external-agent-identity",
       level: "agent",
       path: agentIdRoute.children.edit.path,
-      useActivation: useCoreAgentIdentity,
+      useActivation: useCoreAgentIdentityEdit,
       load: () =>
         import("./index").then((m) => ({
           default: m.ExternalIdentityEditPage,

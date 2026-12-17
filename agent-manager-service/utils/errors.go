@@ -168,5 +168,5 @@ const AgentIDInUseMessage = "Agents have an identity from this identity provider
 
 // AgentIDProviderTakenMessage says which identity provider already has AgentID.
 func AgentIDProviderTakenMessage(name string) string {
-	return name + " is already configured to use for AgentID. Only one identity provider can be used for AgentID."
+	return name + " is already used for AgentID. Only one identity provider can be used for AgentID."
 }
