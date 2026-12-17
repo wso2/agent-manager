@@ -318,7 +318,7 @@ card("ctmpl", "providers", 670, 0, 220, "LLM provider template", "llm_provider_t
      [("handle", "unique per org"), ("metadata", "endpoint, auth")],
      rel="Can't be deleted while a provider is built from it.")
 cards["ctmpl"].y = cards["cprov"].y + cards["cprov"].h + 70
-card("cmodel", "providers", 670, 0, 220, "Model", "models, model_targets, model_endpoints",
+card("cmodel", "providers", 670, 0, 220, "Model", "models, model_targets, model_endpoint_refs, model_endpoints",
      "A model name clients send, routed to LLM providers' models, and the endpoints that serve Models.",
      [("handle", "unique per org"), ("model_name", "unique per org"), ("provider_id", "target: core provider"),
       ("context", "endpoint: unique per org")],

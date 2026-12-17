@@ -17,7 +17,7 @@ import (
 // checks if the ModelEndpointConflictResponse type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &ModelEndpointConflictResponse{}
 
-// ModelEndpointConflictResponse A 409 about a model endpoint. For MODEL_ENDPOINT_IN_USE and MODEL_ENDPOINT_UNSERVABLE, additionalData.models lists the Models concerned; other conflict codes carry the generic error shape.
+// ModelEndpointConflictResponse A 409 about a model endpoint or an LLM provider. For MODEL_ENDPOINT_IN_USE, MODEL_ENDPOINT_UNSERVABLE and LLM_PROVIDER_USED_BY_MODELS, additionalData.models lists the Models concerned; other conflict codes carry the generic error shape.
 type ModelEndpointConflictResponse struct {
 	// User-friendly error message for display in UI
 	Message string `json:"message"`

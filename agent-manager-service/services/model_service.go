@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
@@ -116,7 +117,7 @@ func checkModel(in *repositories.ModelInput) error {
 		return invalidModel("spec.version must look like v1.0")
 	case in.ModelName == "" || len(in.ModelName) > maxModelName:
 		return invalidModel("spec.modelName must be 1-%d characters", maxModelName)
-	case len(in.Description) > maxModelDescription:
+	case utf8.RuneCountInString(in.Description) > maxModelDescription:
 		return invalidModel("spec.description is at most %d characters", maxModelDescription)
 	case len(in.Endpoints) > maxModelEndpoints:
 		return invalidModel("a Model names at most %d endpoints", maxModelEndpoints)
@@ -234,12 +235,12 @@ func checkModelEndpointSpec(in *repositories.ModelEndpointInput) error {
 		return invalidEndpoint("spec.displayName must be 1-100 letters, digits, spaces, hyphens, underscores or dots")
 	case !modelVersionPattern.MatchString(in.Version):
 		return invalidEndpoint("spec.version must look like v1.0")
-	case len(in.Description) > maxModelDescription:
+	case utf8.RuneCountInString(in.Description) > maxModelDescription:
 		return invalidEndpoint("spec.description is at most %d characters", maxModelDescription)
 	case len(in.Context) > maxModelEndpointContext || !modelContextPattern.MatchString(in.Context) || in.Context == "/":
 		return invalidEndpoint("spec.context must be a path such as /partners/v1, at most %d characters", maxModelEndpointContext)
-	case in.Context == models.BuiltInModelEndpointContext && !builtIn:
-		return invalidEndpoint("spec.context %s is the built-in endpoint's", models.BuiltInModelEndpointContext)
+	case (in.Context == models.BuiltInModelEndpointContext || strings.HasPrefix(in.Context, models.BuiltInModelEndpointContext+"/")) && !builtIn:
+		return invalidEndpoint("spec.context %s and the paths under it are the built-in endpoint's", models.BuiltInModelEndpointContext)
 	case !modelInboundFormats[in.InboundFormat]:
 		return invalidEndpoint("spec.inboundFormat must be openai, anthropic or gemini")
 	}

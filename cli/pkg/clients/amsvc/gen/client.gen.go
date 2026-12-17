@@ -28387,7 +28387,7 @@ type DeleteLLMProviderResp struct {
 	JSON401      *ErrorResponse
 	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
-	JSON409      *ErrorResponse
+	JSON409      *ModelEndpointConflictResponse
 	JSON500      *ErrorResponse
 }
 
@@ -45301,7 +45301,7 @@ func ParseDeleteLLMProviderResp(rsp *http.Response) (*DeleteLLMProviderResp, err
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ErrorResponse
+		var dest ModelEndpointConflictResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

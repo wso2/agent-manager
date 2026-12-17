@@ -129,7 +129,6 @@ erDiagram
         text description "nullable"
         text version
         text model_name
-        json endpoints
         json routing "nullable"
         text created_by "nullable"
         time created_at
@@ -142,6 +141,12 @@ erDiagram
         id provider_id
         text upstream_name
         text alias "nullable"
+    }
+    model_endpoint_refs {
+        id model_id PK,FK
+        int position PK
+        id org_id FK
+        text endpoint_handle
     }
     model_endpoints {
         id id PK
@@ -416,6 +421,7 @@ erDiagram
     environments ||--o{ agent_identities : has
     agents ||--o| agent_external_identities : owns
     models ||--o{ model_targets : owns
+    models ||--o{ model_endpoint_refs : owns
     subscription_plans ||--o{ subscription_plan_conditions : owns
     secrets ||--o{ identity_providers : has
     identity_providers ||--o{ oauth2_keys : has

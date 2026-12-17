@@ -214,7 +214,6 @@ CREATE TABLE models (
     description NVARCHAR(2000) COLLATE Latin1_General_100_BIN2 NULL,
     version NVARCHAR(60) COLLATE Latin1_General_100_BIN2 NOT NULL,
     model_name NVARCHAR(512) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    endpoints NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,
     routing NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,
     created_by NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
@@ -228,9 +227,8 @@ CREATE TABLE models (
     CONSTRAINT ck_models_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),
     CONSTRAINT ck_models_4 CHECK (LEN(CONCAT(CAST(version AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 30),
     CONSTRAINT ck_models_5 CHECK (LEN(CONCAT(CAST(model_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 256),
-    CONSTRAINT ck_models_6 CHECK (ISJSON(endpoints, VALUE) = 1),
-    CONSTRAINT ck_models_7 CHECK (routing IS NULL OR ISJSON(routing, VALUE) = 1),
-    CONSTRAINT ck_models_8 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_models_6 CHECK (routing IS NULL OR ISJSON(routing, VALUE) = 1),
+    CONSTRAINT ck_models_7 CHECK (created_by IS NULL OR LEN(CONCAT(CAST(created_by AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );
 CREATE TABLE model_targets (
     model_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -245,6 +243,17 @@ CREATE TABLE model_targets (
     CONSTRAINT ck_model_targets_2 CHECK (alias IS NULL OR LEN(CONCAT(CAST(alias AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100)
 );
 CREATE INDEX idx_model_targets_org_id_provider_id ON model_targets (org_id, provider_id);
+CREATE TABLE model_endpoint_refs (
+    model_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    position INT NOT NULL,
+    org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    endpoint_handle NVARCHAR(126) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    CONSTRAINT pk_model_endpoint_refs PRIMARY KEY (model_id, position),
+    CONSTRAINT uq_model_endpoint_refs_model_id_endpoint_handle UNIQUE (model_id, endpoint_handle),
+    CONSTRAINT fk_model_endpoint_refs_org_id_model_id FOREIGN KEY (org_id, model_id) REFERENCES models (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_model_endpoint_refs_1 CHECK (LEN(CONCAT(CAST(endpoint_handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63)
+);
+CREATE INDEX idx_model_endpoint_refs_org_id_endpoint_handle ON model_endpoint_refs (org_id, endpoint_handle);
 CREATE TABLE model_endpoints (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -259,6 +268,7 @@ CREATE TABLE model_endpoints (
     updated_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_model_endpoints PRIMARY KEY (id),
     CONSTRAINT uq_model_endpoints_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_model_endpoints_org_id_context UNIQUE (org_id, context),
     CONSTRAINT ck_model_endpoints_1 CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 63),
     CONSTRAINT ck_model_endpoints_2 CHECK (LEN(CONCAT(CAST(display_name AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100),
     CONSTRAINT ck_model_endpoints_3 CHECK (description IS NULL OR LEN(CONCAT(CAST(description AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 1000),
@@ -1745,7 +1755,7 @@ CREATE TABLE schema_migrations (
     applied_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'3b83949b7ed082a36d4e270743205c6b0a1243315c9047746fc15580a4338bc5', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'f4d9e1928765b1a85eed64463a2ad647c570e52d2e49be46afc7405c1fb973b0', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'66d6b4dd3ab188e819cc6b96c11daa2d40fa8df98083f3c03cbe793abd581bb2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'385e85efe89de2cae10c01dfbbed81206e57404c7f02b78f351bd758841410f4', SYSUTCDATETIME());

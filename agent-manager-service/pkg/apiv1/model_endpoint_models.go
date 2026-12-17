@@ -17,7 +17,7 @@ import (
 // checks if the EndpointModels type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &EndpointModels{}
 
-// EndpointModels additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models) or MODEL_ENDPOINT_IN_USE (Models still name the endpoint).
+// EndpointModels additionalData of a 409 MODEL_ENDPOINT_UNSERVABLE (a change that would stop an endpoint serving these Models), MODEL_ENDPOINT_IN_USE (Models still name the endpoint) or LLM_PROVIDER_USED_BY_MODELS (Models target the provider).
 type EndpointModels struct {
 	Models []EndpointModelsModelsInner `json:"models,omitempty"`
 }

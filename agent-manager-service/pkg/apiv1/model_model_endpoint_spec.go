@@ -22,7 +22,7 @@ type ModelEndpointSpec struct {
 	DisplayName string  `json:"displayName"`
 	Description *string `json:"description,omitempty"`
 	Version     string  `json:"version"`
-	// Base path clients call; /openai/v1 is the built-in endpoint's.
+	// Base path clients call, one per endpoint in the organization; /openai/v1 and the paths under it are the built-in endpoint's.
 	Context string `json:"context"`
 	// Wire format clients send
 	InboundFormat *string `json:"inboundFormat,omitempty"`
