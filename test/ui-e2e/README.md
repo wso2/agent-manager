@@ -32,12 +32,12 @@ npx playwright install chromium
 npx playwright test
 ```
 
-The suite runs against a stack with file sign-in (`auth.mode: file`, the default), or with `AMP_AUTH_MODE=idp` against one signed in through ThunderID (`auth.mode: idp`), the way CI runs it:
+The suite runs against a stack with file sign-in (`auth.mode: file`, the default), or with `AMP_AUTH_MODE=idp` against one signed in through ThunderID (`auth.mode: idp`, with the ThunderID overlay `.github/compose/thunder.yml`), the way CI runs it:
 
 ```bash
 cd deployments/compose
 bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
-docker compose -f docker-compose.yml -f docker-compose.build.yml -f ci-settings.yml up -d --build --wait
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f ../../.github/compose/thunder.yml -f ci-settings.yml up -d --build --wait
 cd ../../test/ui-e2e
 AMP_AUTH_MODE=idp AMP_ADMIN_PASSWORD=admin npx playwright test
 ```

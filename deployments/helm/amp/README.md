@@ -65,7 +65,7 @@ kubectl -n amp delete pvc amp-data
 
 ## Sign-in and ThunderID
 
-Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. The Compose stack also runs ThunderID, but this chart doesn't. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and agent identities in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
+Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the accounts and issues the tokens. Neither this chart nor the Compose stack runs an identity provider. File sign-in never contacts an identity provider, so Agent Manager starts and works without one. What needs one (users, groups, roles and profiles in the console) answers that an identity provider is required. To use your own OpenID Connect provider, set `auth.mode: idp` and its settings under `config.idp` (the configuration reference lists them); this release's tests cover file sign-in only. Bundling ThunderID's own chart is planned for a later release.
 
 ## Values
 
