@@ -30,11 +30,13 @@ import (
 // maxMonitorEvaluators caps the evaluators of one monitor.
 const maxMonitorEvaluators = 50
 
-// MonitorEvaluator is one evaluator of a monitor, with the name its scores go under and its settings.
+// MonitorEvaluator is one evaluator of a monitor, with the name its scores go under, its settings and its alert rule.
 type MonitorEvaluator struct {
 	Identifier  string         `json:"identifier"`
 	DisplayName string         `json:"displayName"`
 	Config      map[string]any `json:"config"`
+	// AlertBelow is the rule: a run whose mean score is under it alerts. Nil is no rule.
+	AlertBelow *float64 `json:"alertBelow,omitempty"`
 }
 
 // checkMonitorEvaluators checks a monitor's evaluators, fills in default settings, and locks the custom ones for the rest of tx.
@@ -54,7 +56,11 @@ func checkMonitorEvaluators(tx *gorm.DB, orgID string, evals []MonitorEvaluator)
 			return badRequest(prefix + ": identifier must have 1 to 128 characters")
 		case !lengthOK(ev.DisplayName, 1, 128):
 			return badRequest(prefix + ": displayName must have 1 to 128 characters")
+		case ev.AlertBelow != nil && (*ev.AlertBelow <= 0 || *ev.AlertBelow > 1):
+			return badRequest(prefix + ": alertBelow must be above 0 and at most 1")
 		}
+		// Kept as it is stored, so the answer and the next comparison see the same rule.
+		ev.AlertBelow = fraction(ppm(ev.AlertBelow))
 		if j, dup := names[ev.DisplayName]; dup {
 			return badRequest(fmt.Sprintf("%s: displayName %q is also evaluators[%d]'s", prefix, ev.DisplayName, j))
 		}

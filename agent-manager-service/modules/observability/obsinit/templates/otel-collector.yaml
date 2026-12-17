@@ -4,11 +4,8 @@
 #
 # Agents send spans over OTLP/HTTP with their agent key as a bearer token.
 # The collector checks the key itself and takes each span's identity only
-# from the key's claims.
-{{- if .GatewayKeysFile }}
-# AI gateways send theirs over OTLP/gRPC to port 4319 with their gateway key;
-# only that port marks spans as the gateway's.
-{{- end }}
+# from the key's claims. AI gateways send theirs over OTLP/gRPC to port 4319
+# with their gateway key; only that port marks spans as the gateway's.
 extensions:
   health_check:
     endpoint: 0.0.0.0:13133
@@ -23,17 +20,16 @@ extensions:
       - issuer_url: {{ q agentKeyIssuer }}
         jwks_url: {{ q .KeysURL }}
         ignore_audience: true
-{{- if .GatewayKeysFile }}
-  # Gateway keys: checked against the gateways' public keys file, which the AI
-  # Gateway module writes. Cancelling a key takes it out of that file. The
-  # issuer and audience must match exactly, so neither port takes the other's
-  # keys.
+  # Gateway keys: also signed by observability-query, each with a key pair of
+  # its own whose public half the same keys URL serves. Cancelling a key takes
+  # its public half off the keys URL, which the collector sees within 5
+  # minutes. The issuer and audience must match exactly, so neither port
+  # takes the other's keys.
   oidc/gateway:
     providers:
       - issuer_url: {{ q (gateway).Issuer }}
         audience: {{ q (gateway).Audience }}
-        public_keys_file: {{ q .GatewayKeysFile }}
-{{- end }}
+        jwks_url: {{ q .KeysURL }}
 
 receivers:
   otlp:
@@ -45,7 +41,6 @@ receivers:
         # Request headers, the key among them, never reach the pipeline.
         include_metadata: false
         max_request_body_size: 20971520
-{{- if .GatewayKeysFile }}
   # AI gateways' spans, on a private network only gateways join.
   otlp/gateway:
     protocols:
@@ -54,7 +49,6 @@ receivers:
         auth:
           authenticator: oidc/gateway
         include_metadata: false
-{{- end }}
 
 processors:
 {{- /* The labels the collector sets, each from the verified agent key's claim
@@ -118,7 +112,6 @@ processors:
         - attributes["agent-manager/org-id"] == nil or attributes["agent-manager/org-id"] == ""
         - attributes["agent-manager/project-uid"] == nil or attributes["agent-manager/project-uid"] == ""
         - attributes["agent-manager/agent-uid"] == nil or attributes["agent-manager/agent-uid"] == ""
-{{- if .GatewayKeysFile }}
   # Sets the organization, the gateway and the key from the verified gateway
   # key alone. A gateway span names no agent: it joins an agent's trace by its
   # trace ID when read.
@@ -158,7 +151,6 @@ processors:
       - set(span.status.message, "")
       - keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"{{ range $gatewayIdentity }}, {{ q .Label }}{{ end }}])
       - set(span.attributes[{{ q (gateway).Mark }}], "gateway")
-{{- end }}
   # Last: a batch no longer carries the request's key.
   batch: {}
 
@@ -166,15 +158,13 @@ exporters:
   {{ .Store.Exporter.ID }}:
 {{ indent 4 .Store.Exporter.Config }}
 service:
-  extensions: [health_check, oidc{{ if .GatewayKeysFile }}, oidc/gateway{{ end }}]
+  extensions: [health_check, oidc, oidc/gateway]
   pipelines:
     traces:
       receivers: [otlp]
       processors: [resource/drop-identity, attributes/drop-identity, resource/agent-key-identity, filter/no-identity, batch]
       exporters: [{{ .Store.Exporter.ID }}]
-{{- if .GatewayKeysFile }}
     traces/gateway:
       receivers: [otlp/gateway]
       processors: [resource/drop-identity, attributes/drop-identity, resource/gateway-identity, filter/gateway-no-org, filter/gateway-top-span, transform/gateway-allow-list, batch]
       exporters: [{{ .Store.Exporter.ID }}]
-{{- end }}

@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 )
 
 // Evaluation's permissions, by short name.
@@ -45,6 +46,8 @@ const (
 	PermMonitorDelete      = "monitor:delete"
 	// PermMonitorExecute starts and stops a monitor, and runs it again on observability-query.
 	PermMonitorExecute = "monitor:execute"
+	// PermScoreRead reads scores from observability-query; no amp-api route needs it.
+	PermScoreRead = "score:read"
 )
 
 // Evaluation's permissions by their full names, as the host names them.
@@ -59,6 +62,7 @@ const (
 	MonitorUpdate      = "observability:monitor:update"
 	MonitorDelete      = "observability:monitor:delete"
 	MonitorExecute     = "observability:monitor:execute"
+	ScoreRead          = "observability:score:read"
 )
 
 // Starting, stopping and rerunning share monitor:execute, so each is recorded as its own action.
@@ -80,11 +84,12 @@ var evaluationPermissions = []modkit.Permission{
 	{Name: PermMonitorUpdate, DisplayName: "Update Monitors", Description: "Change monitors"},
 	{Name: PermMonitorDelete, DisplayName: "Delete Monitors", Description: "Delete monitors"},
 	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors, and run them again"},
+	{Name: PermScoreRead, DisplayName: "Read Scores", Description: "Read the scores monitors gave the organization's traces, with their explanations"},
 	{Name: PermJudgeManage, DisplayName: "Manage Judge Connection", Description: "Set and read the address, model and key LLM judges call; the key is never shown"},
 }
 
-// monitorPermissions are the monitor permissions every role has.
-var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+// monitorPermissions are the monitor and score permissions every role has.
+var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute, PermScoreRead}
 
 // evaluationGrants are the roles' evaluation permissions; only the admin writes code and manages the judge connection.
 var evaluationGrants = map[string][]string{
@@ -98,7 +103,10 @@ var evaluationGrants = map[string][]string{
 var evaluatorAuditDetails = map[string]string{"evaluatorType": "enum", "level": "enum", "sourceSha256": "identifier", "sourceBytes": "count"}
 
 // monitorAuditDetails are what a monitor change records.
-var monitorAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list"}
+var monitorAuditDetails = map[string]string{
+	"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list",
+	"alertChannels": "name-list", "alertRules": "name-list",
+}
 
 // monitorRerunAuditDetails are what a rerun records: the monitor and the run asked for again.
 var monitorRerunAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "runId": "identifier"}
@@ -126,11 +134,13 @@ type evaluation struct {
 	log     *slog.Logger
 	// copy tells the organization's plane of each change, in the change's transaction.
 	copy settingsCopy
+	// notify checks the notification channels a monitor's alerts go to.
+	notify func() (notifyv1.Notifier, bool)
 }
 
 // evaluationRoutes mounts the evaluator, monitor and judge connection routes; each change is also queued for the plane through copy.
 func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
-	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy}
+	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy, notify: notifierOf(rt)}
 	const evaluators = "/observability/evaluators"
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"

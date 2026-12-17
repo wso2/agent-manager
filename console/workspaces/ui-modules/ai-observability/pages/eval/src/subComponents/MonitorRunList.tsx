@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   ListingTable,
   Chip,
@@ -40,16 +40,22 @@ import {
   Repeat,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  isQueryUnreachable,
+  useGetMonitorRun,
   useListMonitorRuns,
   useRerunMonitor,
 } from "@agent-management-platform/api-client";
 import {
   type EvaluatorScoreSummary,
+  type MonitorPathParams,
+  type MonitorReadParams,
   type MonitorRunResponse,
 } from "@agent-management-platform/types";
 import { DrawerWrapper } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import { useScoreAccess } from "../hooks/useScoreAccess";
 import { MonitorRunDrawer } from "./MonitorRunDrawer";
+import { PlaneUnavailableNotice } from "./PlaneUnavailableNotice";
 import ScoreChip from "./ScoreChip";
 
 const getRunAvgScore = (scores?: EvaluatorScoreSummary[]) => {
@@ -137,13 +143,14 @@ const partitionEvaluators = (evaluators?: MonitorRunResponse["evaluators"]) => {
   return { visible, extraLabels };
 };
 
-export default function MonitorRunList() {
-  const { orgId, projectId, agentId, monitorId } = useParams<{
-    orgId: string;
-    projectId: string;
-    agentId: string;
-    monitorId: string;
-  }>();
+interface MonitorRunListProps {
+  /** The monitor, by the IDs its runs are read with. */
+  monitor: MonitorReadParams;
+  /** The monitor by name, as Agent Manager reruns its runs. */
+  monitorPath: MonitorPathParams;
+}
+
+export default function MonitorRunList({ monitor, monitorPath }: MonitorRunListProps) {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [drawerFullscreen, setDrawerFullscreen] = useState(false);
@@ -151,6 +158,8 @@ export default function MonitorRunList() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { mutate: rerunMonitor, isPending: isRerunning } = useRerunMonitor();
   const canExecute = useFeatureAccess("monitor_execute");
+  // A run's means are scores, shown only to users who may read them.
+  const canReadScores = useScoreAccess();
 
   const dateFormatter = useMemo(
     () =>
@@ -165,32 +174,39 @@ export default function MonitorRunList() {
     () => ({
       limit: rowsPerPage,
       offset: page * rowsPerPage,
-      includeScores: true,
     }),
     [page, rowsPerPage],
   );
 
-  const { data, isLoading, error, refetch, isRefetching } = useListMonitorRuns(
-    {
-      monitorName: monitorId ?? "",
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-    },
-    paginationParams,
-  );
+  const {
+    data,
+    isLoading: isRunsLoading,
+    error,
+    refetch,
+    isRefetching,
+  } = useListMonitorRuns(monitor, paginationParams);
+  // Until the page has the monitor, its runs can't be asked for yet.
+  const isLoading = isRunsLoading || !monitor.monitorId;
 
   const runs = useMemo(() => data?.runs ?? [], [data]);
   const totalCount = data?.total ?? 0;
 
   const selectedRunId = searchParams.get("runId");
+  // The open run is read on its own, so a link to a run on another page opens too.
+  const { data: openedRun } = useGetMonitorRun({
+    ...monitor,
+    runId: selectedRunId ?? undefined,
+  });
 
   const selectedRun = useMemo(() => {
     if (!selectedRunId) {
       return null;
     }
+    if (openedRun?.id === selectedRunId) {
+      return openedRun;
+    }
     return runs.find((run) => run.id === selectedRunId) ?? null;
-  }, [runs, selectedRunId]);
+  }, [runs, selectedRunId, openedRun]);
 
   const handleRowClick = useCallback(
     (run: MonitorRunResponse) => {
@@ -252,6 +268,14 @@ export default function MonitorRunList() {
     [palette?.error.main, palette?.success.main, palette?.warning.main],
   );
 
+  if (isQueryUnreachable(error)) {
+    return (
+      <ListingTable.Container>
+        <PlaneUnavailableNotice compact onRetry={() => void refetch()} />
+      </ListingTable.Container>
+    );
+  }
+
   if (error) {
     return (
       <ListingTable.Container>
@@ -306,7 +330,7 @@ export default function MonitorRunList() {
               <ListingTable.Cell align="center">Status</ListingTable.Cell>
               <ListingTable.Cell>Trace Window</ListingTable.Cell>
               <ListingTable.Cell>Evaluators</ListingTable.Cell>
-              <ListingTable.Cell align="center">Score</ListingTable.Cell>
+              {canReadScores && <ListingTable.Cell align="center">Score</ListingTable.Cell>}
               <ListingTable.Cell>Started</ListingTable.Cell>
               <ListingTable.Cell align="right">Duration</ListingTable.Cell>
               <ListingTable.Cell align="center">Actions</ListingTable.Cell>
@@ -359,35 +383,37 @@ export default function MonitorRunList() {
                       )}
                     </Stack>
                   </ListingTable.Cell>
-                  <ListingTable.Cell align="center">
-                    {run.status === "running" || run.status === "pending" ? (
-                      <Typography variant="caption" color="text.secondary">
-                        --
-                      </Typography>
-                    ) : (
-                      (() => {
-                        const avg = getRunAvgScore(run.scores);
-                        const tip = getScoreTooltip(run.scores);
-                        return avg != null ? (
-                          <Tooltip
-                            title={
-                              <span style={{ whiteSpace: "pre-line" }}>
-                                {tip}
+                  {canReadScores && (
+                    <ListingTable.Cell align="center">
+                      {run.status === "running" || run.status === "pending" ? (
+                        <Typography variant="caption" color="text.secondary">
+                          --
+                        </Typography>
+                      ) : (
+                        (() => {
+                          const avg = getRunAvgScore(run.scores);
+                          const tip = getScoreTooltip(run.scores);
+                          return avg != null ? (
+                            <Tooltip
+                              title={
+                                <span style={{ whiteSpace: "pre-line" }}>
+                                  {tip}
+                                </span>
+                              }
+                            >
+                              <span>
+                                <ScoreChip score={avg} variant="text" />
                               </span>
-                            }
-                          >
-                            <span>
-                              <ScoreChip score={avg} variant="text" />
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <Typography variant="caption" color="text.secondary">
-                            N/A
-                          </Typography>
-                        );
-                      })()
-                    )}
-                  </ListingTable.Cell>
+                            </Tooltip>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              N/A
+                            </Typography>
+                          );
+                        })()
+                      )}
+                    </ListingTable.Cell>
+                  )}
                   <ListingTable.Cell>
                     {formatDateTime(run.startedAt)}
                   </ListingTable.Cell>
@@ -410,13 +436,7 @@ export default function MonitorRunList() {
                             run.status === "pending"
                           }
                           onClick={() =>
-                            rerunMonitor({
-                              monitorName: monitorId ?? "",
-                              orgName: orgId ?? "",
-                              projName: projectId ?? "",
-                              agentName: agentId ?? "",
-                              runId: run.id,
-                            })
+                            rerunMonitor({ ...monitorPath, runId: run.id })
                           }
                         >
                           <Repeat size={16} />
@@ -456,10 +476,6 @@ export default function MonitorRunList() {
             run={selectedRun}
             onClose={handleDrawerClose}
             onFullscreenChange={setDrawerFullscreen}
-            orgName={orgId ?? ""}
-            projectName={projectId ?? ""}
-            agentName={agentId ?? ""}
-            monitorName={monitorId ?? ""}
             traceWindowLabel={formatTraceWindow(
               dateFormatter,
               selectedRun.traceStart,

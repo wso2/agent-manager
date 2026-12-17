@@ -128,6 +128,7 @@ export function SubscriptionEditor({
     if (isOrg) {
       return (orgDestinations.data?.destinations ?? []).map((d) => ({
         id: d.id,
+        handle: d.handle,
         name: d.name,
         kind: d.kind,
         service: d.service,

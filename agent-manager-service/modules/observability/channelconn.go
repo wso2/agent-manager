@@ -157,8 +157,9 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	// Nothing reads pongs while the copy is sent, so the wait for one starts after it.
 	c.pong.Store(time.Now().UnixNano())
-	h.register(c)
+	// Seen before it can get a message, so a call that gives up on a message sent to it cancels what it asked for.
 	h.seen(ctx, plane)
+	h.register(c)
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)
 	stop := make(chan struct{})
 	go h.keepAlive(ctx, c, in, stop)

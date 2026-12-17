@@ -48,6 +48,8 @@ API_PORT="${API_PORT:-9000}"
 OTLP_PORT="${OTLP_PORT:-4318}"
 QUERY_PORT="${QUERY_PORT:-9098}"
 SMOKE=deployments/compose/scripts/smoke-observability.sh
+# The collector's gateway port, as gateways in the cluster reach it.
+GATEWAY_OTLP="http://$OBS_RELEASE-collector.$OBS_NS.svc:4319"
 CREDENTIAL=observability-query-credential
 for tool in k3d kubectl helm curl jq openssl; do
     command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
@@ -90,6 +92,7 @@ amp_args=(upgrade --install "$AMP_RELEASE" deployments/helm/amp -n "$AMP_NS" --c
     --set modules.observability.enabled=true
     --set "modules.observability.otlpUrl=http://localhost:$OTLP_PORT"
     --set "modules.observability.queryUrl=http://localhost:$QUERY_PORT"
+    --set "modules.observability.gatewayOtlpUrl=$GATEWAY_OTLP"
     --wait --timeout 10m)
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
     -f "$OBS_CHART/ci/default-values.yaml" --wait --timeout 10m)
@@ -176,6 +179,7 @@ smoke() {
     local password
     password="$(kubectl -n "$AMP_NS" get secret "$AMP_RELEASE-admin" -o jsonpath='{.data.password}' | base64 -d)"
     AMP_ADMIN_PASSWORD="$password" AMP_API_PORT="$API_PORT" AMP_OTLP_PORT="$OTLP_PORT" AMP_QUERY_PORT="$QUERY_PORT" \
+        AMP_GATEWAY_OTLP_URL="$GATEWAY_OTLP" \
         KUBE_AMP="$AMP_NS/deploy/$AMP_RELEASE" KUBE_OBS="$OBS_NS" \
         KUBE_STORE="$OBS_NS/statefulset/$OBS_RELEASE-clickhouse" \
         bash "$SMOKE" --kubernetes

@@ -436,6 +436,15 @@ func (h *hub) seen(ctx context.Context, plane string) {
 	}
 }
 
+// seenConnected reports whether plane was seen connected to any amp-api copy within seenFor of now.
+func seenConnected(ctx context.Context, db *gorm.DB, plane string, now time.Time) (bool, error) {
+	var state planeState
+	if err := db.WithContext(ctx).Where("plane_id = ?", plane).Limit(1).Find(&state).Error; err != nil {
+		return false, err
+	}
+	return state.SeenAt != nil && now.Sub(*state.SeenAt) <= seenFor, nil
+}
+
 // Health's line for the channel.
 const (
 	channelLine         = "channel"
@@ -446,12 +455,11 @@ const (
 // channelHealth says whether the shared plane is connected to any amp-api copy, and how many messages wait if not.
 func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 	db = db.WithContext(ctx)
-	var state planeState
-	err := db.Where("plane_id = ?", obsproto.SharedPlane).Limit(1).Find(&state).Error
+	connected, err := seenConnected(ctx, db, obsproto.SharedPlane, now)
 	if err != nil {
 		return "unknown: reading the plane's row failed"
 	}
-	if state.SeenAt != nil && now.Sub(*state.SeenAt) <= seenFor {
+	if connected {
 		return channelConnected
 	}
 	var waiting int64

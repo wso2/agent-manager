@@ -21,34 +21,28 @@ import { Alert, Box, Button, Stack } from "@wso2/oxygen-ui";
 import { ArrowLeft, ArrowRight } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import { useEventsEnabled } from "@agent-management-platform/api-client";
 import {
   createMonitorSchema,
   type CreateMonitorFormValues,
 } from "../form/schema";
 import type { EvaluatorResponse } from "@agent-management-platform/types";
-import { CreateMonitorForm, type EnvironmentOption } from "./CreateMonitorForm";
+import { CreateMonitorForm } from "./CreateMonitorForm";
+import { MonitorAlertSettings } from "./MonitorAlertSettings";
 import { SelectPresetMonitors } from "./SelectPresetMonitors";
-import { slugifyMonitorName } from "../utils/monitorFormUtils";
+import { slugifyMonitorName, withAlertRule } from "../utils/monitorFormUtils";
 import { useValidatedForm } from "../hooks/useValidatedForm";
-import { useEventsEnabled } from "@agent-management-platform/api-client";
-import { MonitorAlertFormSection } from "./MonitorAlertFormSection";
-import {
-  defaultAlertSettings,
-  hasAlertSettingsErrors,
-  toAlertRequest,
-  validateAlertSettings,
-  type AlertSettingsValue,
-} from "./MonitorAlertSettings";
 
-/**
- * The monitor's shared alert settings as the form saves them: the settings,
- * or null for none. Undefined leaves them as they are: Events is off, or
- * they could not be loaded.
- */
-export type MonitorAlertChoice = AlertSettingsValue | null | undefined;
+// The second page's fields: a submit refused only for them stays on that page.
+const PAGE_2_FIELDS = new Set(["evaluators", "alertBelow", "alertChannels"]);
 
-/** What switching alerting on offers first: alert on failures. */
-const NEW_MONITOR_ALERT = defaultAlertSettings();
+function failsOnlyOnPage2(values: CreateMonitorFormValues): boolean {
+  const result = createMonitorSchema.safeParse(values);
+  return (
+    !result.success &&
+    result.error.issues.every((issue) => PAGE_2_FIELDS.has(String(issue.path[0])))
+  );
+}
 
 interface MonitorFormWizardProps {
   title: string;
@@ -58,7 +52,6 @@ interface MonitorFormWizardProps {
   onSubmit: (
     values: CreateMonitorFormValues,
     allowNavigation: (action: () => void) => void,
-    alert: MonitorAlertChoice,
   ) => void;
   initialValues: CreateMonitorFormValues;
   isSubmitting: boolean;
@@ -66,19 +59,6 @@ interface MonitorFormWizardProps {
   missingParamsMessage?: string | null;
   backLabel?: string;
   isTypeEditable?: boolean;
-  environments?: EnvironmentOption[];
-  /**
-   * The monitor's current shared alert settings, or null when it has none.
-   * A new monitor starts with alerting off; switching it on offers the
-   * default settings. Pass a stable (memoized) value: a new one resets what
-   * the user has entered.
-   */
-  initialAlert?: AlertSettingsValue | null;
-  /**
-   * The monitor's alert settings could not be loaded: the Alerting section
-   * says so, and saving leaves them as they are.
-   */
-  alertUnavailable?: boolean;
 }
 
 export function MonitorFormWizard({
@@ -93,45 +73,23 @@ export function MonitorFormWizard({
   missingParamsMessage,
   backLabel = "Back to monitors",
   isTypeEditable = true,
-  environments = [],
-  initialAlert = null,
-  alertUnavailable = false,
 }: MonitorFormWizardProps) {
   const [page, setPage] = useState<1 | 2>(1);
   const [formData, setFormData] =
     useState<CreateMonitorFormValues>(initialValues);
-  const [hasLLMJudge, setHasLLMJudge] = useState(false);
-  const [llmProviderError, setLLMProviderError] = useState("");
-  const alertsEnabled = useEventsEnabled();
-  const [enabled, setEnabled] = useState(initialAlert !== null);
-  const [alertSettings, setAlertSettings] = useState<AlertSettingsValue>(
-    initialAlert ?? NEW_MONITOR_ALERT,
-  );
-  const [alertSubmitted, setAlertSubmitted] = useState(false);
+  // Alerts are sent only while the deployment delivers events.
+  const eventsEnabled = useEventsEnabled();
 
   useEffect(() => {
     setFormData(initialValues);
     setPage(1);
   }, [initialValues]);
 
-  // The alert loads on its own; take it once it arrives.
-  useEffect(() => {
-    setEnabled(initialAlert !== null);
-    setAlertSettings(initialAlert ?? NEW_MONITOR_ALERT);
-  }, [initialAlert]);
-
   const isDirty = useMemo(
     () => JSON.stringify(formData) !== JSON.stringify(initialValues),
     [formData, initialValues],
   );
-  // Alert edits count too. Compared as requests, so row keys don't.
-  const isAlertDirty = useMemo(() => {
-    if (!alertsEnabled || alertUnavailable) return false;
-    const current = enabled ? JSON.stringify(toAlertRequest(alertSettings)) : null;
-    const initial = initialAlert ? JSON.stringify(toAlertRequest(initialAlert)) : null;
-    return current !== initial;
-  }, [alertsEnabled, alertUnavailable, enabled, alertSettings, initialAlert]);
-  const { allowNavigation } = useUnsavedChangesGuard(isDirty || isAlertDirty);
+  const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
   const {
     errors,
@@ -152,11 +110,6 @@ export function MonitorFormWizard({
           value = rawValue ? Number(rawValue) : undefined;
         }
         const next = { ...prev, [field]: value } as CreateMonitorFormValues;
-
-        // A provider is picked from the environment's own list, so a new environment drops it.
-        if (field === "environmentName" && value !== prev.environmentName) {
-          next.llmProvider = undefined;
-        }
 
         if (field === "displayName") {
           const autoGenerated = slugifyMonitorName(String(rawValue ?? ""));
@@ -242,22 +195,38 @@ export function MonitorFormWizard({
     [setFieldError, validateField],
   );
 
-  const handleLLMProviderChange = useCallback(
-    (provider: CreateMonitorFormValues["llmProvider"]) => {
-      setFormData((prev) => ({ ...prev, llmProvider: provider }));
-      if (provider) {
-        setLLMProviderError("");
+  const handleAlertBelowChange = useCallback(
+    (displayName: string, text: string) => {
+      const next = {
+        ...formData,
+        alertBelow: withAlertRule(
+          formData.evaluators,
+          formData.alertBelow,
+          displayName,
+          text,
+        ),
+      };
+      setFormData(next);
+      setFieldError("alertBelow", validateField("alertBelow", next.alertBelow, next));
+      // A missing channel shown since a submit clears once no rule is left.
+      if (errors.alertChannels) {
+        setFieldError(
+          "alertChannels",
+          validateField("alertChannels", next.alertChannels, next),
+        );
       }
     },
-    [],
+    [errors.alertChannels, formData, setFieldError, validateField],
   );
 
-  const handleHasLLMJudgeChange = useCallback((next: boolean) => {
-    setHasLLMJudge(next);
-    if (!next) {
-      setLLMProviderError("");
-    }
-  }, []);
+  const handleAlertChannelsChange = useCallback(
+    (alertChannels: string[]) => {
+      const next = { ...formData, alertChannels };
+      setFormData(next);
+      setFieldError("alertChannels", validateField("alertChannels", alertChannels, next));
+    },
+    [formData, setFieldError, validateField],
+  );
 
   const handleSubmit = useCallback(() => {
     if (missingParamsMessage) {
@@ -265,41 +234,18 @@ export function MonitorFormWizard({
       return;
     }
 
-    if (hasLLMJudge && !formData.llmProvider) {
-      setLLMProviderError(
-        "LLM provider is required when using LLM-judge evaluators",
-      );
-      setPage(2);
-      return;
-    }
-
     if (!guardSubmit(formData)) {
-      setPage(1);
+      setPage(failsOnlyOnPage2(formData) ? 2 : 1);
       return;
     }
 
-    let alert: MonitorAlertChoice;
-    if (alertsEnabled && !alertUnavailable) {
-      alert = enabled ? alertSettings : null;
-      if (alert && hasAlertSettingsErrors(validateAlertSettings(alert, formData.evaluators))) {
-        setAlertSubmitted(true);
-        setPage(2);
-        return;
-      }
-    }
-
-    onSubmit(formData, allowNavigation, alert);
+    onSubmit(formData, allowNavigation);
   }, [
     formData,
-    hasLLMJudge,
     missingParamsMessage,
     onSubmit,
     guardSubmit,
     allowNavigation,
-    alertsEnabled,
-    alertUnavailable,
-    enabled,
-    alertSettings,
   ]);
 
   // In edit mode (isTypeEditable=false) traceStart/traceEnd errors don't block
@@ -318,7 +264,6 @@ export function MonitorFormWizard({
   const canAdvance =
     formData.displayName.trim().length >= 3 &&
     formData.name.trim().length >= 3 &&
-    !!formData.environmentName?.trim() &&
     !page1HasErrors;
   const scheduleReady =
     formData.type === "future" ||
@@ -369,7 +314,6 @@ export function MonitorFormWizard({
             errors={errors}
             onFieldChange={handleFieldChange}
             isTypeEditable={isTypeEditable}
-            environments={environments}
           />
         )}
 
@@ -378,23 +322,17 @@ export function MonitorFormWizard({
             selectedEvaluators={formData.evaluators}
             onToggleEvaluator={handleToggleEvaluator}
             onSaveEvaluatorConfig={handleSaveEvaluatorConfig}
-            llmProvider={formData.llmProvider}
-            onLLMProviderChange={handleLLMProviderChange}
-            onHasLLMJudgeChange={handleHasLLMJudgeChange}
             error={errors.evaluators}
-            llmProviderError={llmProviderError}
-            environmentName={formData.environmentName}
           />
         )}
-        {page === 2 && alertsEnabled && (
-          <MonitorAlertFormSection
-            enabled={enabled}
-            onEnabledChange={setEnabled}
-            settings={alertSettings}
-            onSettingsChange={setAlertSettings}
+        {page === 2 && eventsEnabled && (
+          <MonitorAlertSettings
             evaluators={formData.evaluators}
-            showErrors={alertSubmitted}
-            unavailable={alertUnavailable}
+            alertBelow={formData.alertBelow}
+            alertChannels={formData.alertChannels}
+            onAlertBelowChange={handleAlertBelowChange}
+            onAlertChannelsChange={handleAlertChannelsChange}
+            channelsError={errors.alertChannels}
           />
         )}
         <Stack direction="row" gap={2}>

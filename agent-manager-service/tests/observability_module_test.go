@@ -662,7 +662,7 @@ func claimsOf(t *testing.T, token string) map[string]any {
 // verifiesAt reports whether the keys URL's key set verifies token as a span key.
 func verifiesAt(t *testing.T, signer *query.Signer, token string) bool {
 	t.Helper()
-	set, err := signer.KeySet()
+	set, err := signer.KeySet(context.Background())
 	require.NoError(t, err)
 	var keys struct {
 		Keys []struct{ Kid, X, Y string } `json:"keys"`
@@ -695,7 +695,7 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	w.withAgents(t)
 	_, on = coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
 	assert.True(t, on, "no span key capability with the module on")
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 
 	route := "/api/v1/observability/agents/" + obsAgent + "/span-key?project=" + obsProject
@@ -804,7 +804,7 @@ func TestObservabilitySpanKeyOverMCP(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
 	w.withAgents(t)
-	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"), newObsPlane(t).db)
 	require.NoError(t, err)
 	srv := httptest.NewServer(w.handler(withoutHandle(moduleAuth(w.a.id, w.a.handle))))
 	t.Cleanup(srv.Close)

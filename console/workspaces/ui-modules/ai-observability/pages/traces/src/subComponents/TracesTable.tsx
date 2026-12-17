@@ -30,8 +30,9 @@ import {
 } from "@wso2/oxygen-ui";
 import { FadeIn } from "@agent-management-platform/views";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
-import {
+import type {
   TraceOverview,
+  TraceScoreSummary,
 } from "@agent-management-platform/types";
 import {
   ArrowDown,
@@ -60,6 +61,8 @@ interface TracesTableProps {
   onConversationSelect?: (conversationId: string) => void;
   sortOrder?: "asc" | "desc";
   onSortOrderChange?: (sortOrder: "asc" | "desc") => void;
+  // Shows each trace's mean score; the list must have been read with scores.
+  showScores?: boolean;
 }
 
 // How far below the visible area the end of the list is when the next page starts loading.
@@ -123,7 +126,31 @@ const COLUMNS: {
   { field: "duration", headerName: "Duration", width: 6, align: "right" },
   { field: "tokens", headerName: "Tokens", width: 6, align: "right" },
   { field: "spans", headerName: "Spans", width: 5, align: "right" },
+  { field: "scores", headerName: "Score", width: 6, align: "right" },
 ];
+
+/** A trace's mean score, with each evaluator's mean in the tooltip. */
+function ScoreCell({ scores }: { scores?: TraceScoreSummary }) {
+  if (!scores || scores.count === 0) {
+    return (
+      <Typography variant="caption" component="span" color="text.secondary">
+        -
+      </Typography>
+    );
+  }
+  const percent = (mean: number | null) =>
+    mean === null ? "skipped" : `${(mean * 100).toFixed(0)}%`;
+  const title = scores.evaluators
+    .map((e) => `${e.evaluatorName}: ${percent(e.mean)}`)
+    .join("\n");
+  return (
+    <Tooltip title={<span style={{ whiteSpace: "pre-line" }}>{title}</span>}>
+      <Typography variant="caption" component="span">
+        {percent(scores.mean)}
+      </Typography>
+    </Tooltip>
+  );
+}
 
 // Line-style sort arrow matching the console's other icons; MUI rotates it for asc.
 function SortArrow({ className }: { className?: string }) {
@@ -237,8 +264,13 @@ export function TracesTable({
   onConversationSelect,
   sortOrder = "desc",
   onSortOrderChange,
+  showScores = false,
 }: TracesTableProps) {
-  const columns = COLUMNS.filter((c) => !c.optional || visibleColumns.includes(c.optional));
+  const columns = COLUMNS.filter(
+    (c) =>
+      (!c.optional || visibleColumns.includes(c.optional)) &&
+      (c.field !== "scores" || showScores),
+  );
   const showTraceId = visibleColumns.includes("traceId");
   const showConversation = visibleColumns.includes("conversation");
   const showInput = visibleColumns.includes("input");
@@ -479,6 +511,11 @@ export function TracesTable({
                       {trace.spanCount}
                     </Typography>
                   </ListingTable.Cell>
+                  {showScores && (
+                    <ListingTable.Cell align="right">
+                      <ScoreCell scores={trace.scores} />
+                    </ListingTable.Cell>
+                  )}
                 </ListingTable.Row>
               ))}
               {showMoreRow && (

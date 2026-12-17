@@ -4381,10 +4381,11 @@ paths:
       summary: Make a gateway key
       description: |
         Makes a gateway key: a signed pass the gateway sends with its spans, set as
-        `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. Only its public key is
-        kept, in the gateway keys file the collector checks spans with; the key never runs out and
-        is returned only in this response. A gateway may have more than one, so it can move to a
-        new key before the old one is cancelled.
+        `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. The observability module
+        signs it, through the observability data plane, which keeps only its public key and serves
+        it to the collector; the key never runs out and is returned only in this response. A
+        gateway may have more than one, so it can move to a new key before the old one is
+        cancelled. 501 names the observability module while it is off.
       operationId: makeGatewaySpanKey
       responses:
         "501":
@@ -4419,6 +4420,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Too many keys are waiting for the organization; try again
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: The observability data plane didn't answer in time; check that observability-query is running and try again
+          headers:
+            Retry-After:
+              description: Seconds to wait before trying again
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /gateways/{gatewayID}/span-keys/{keyID}:
     parameters:
@@ -4440,7 +4463,11 @@ paths:
       tags:
         - Gateway Span Keys
       summary: Cancel a gateway key
-      description: Cancels a gateway key. Its public key leaves the gateway keys file, and the collector refuses spans sent with it from then on.
+      description: >-
+        Cancels a gateway key. The cancel waits in amp-api until the observability data plane takes
+        it over its connection, also while the data plane is away; the data plane then stops serving
+        the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names
+        the observability module while it is off.
       operationId: cancelGatewaySpanKey
       responses:
         "501":
@@ -12521,12 +12548,13 @@ paths:
     get:
       x-amp-module: observability
       tags: [setup]
-      summary: Where agents send traces, and where traces are read
+      summary: Where agents and gateways send traces, and where traces are read
       description: |
         The OTLP/HTTP endpoint agents send their spans to, with their agent key as
-        `Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-        observability-query, where traces are read with a sign-in token (`query-url`). Any
-        signed-in user of the organization may read it.
+        `Authorization: Bearer` (the module's `otlp-endpoint` setting), the URL of
+        observability-query, where traces are read with a sign-in token (`query-url`), and,
+        when set, the OTLP/gRPC address AI gateways send their spans to with their gateway
+        key (`gateway-otlp-endpoint`). Any signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
         "501":
@@ -13853,7 +13881,7 @@ components:
     ModuleDisabled:
       description: >-
         The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs
-        ai-gateway); `module` names it.
+        ai-gateway, gateway keys need observability); `module` names it.
       content:
         application/json:
           schema:
@@ -17192,6 +17220,7 @@ components:
       required:
         - id
         - createdAt
+        - sentOverConnection
       properties:
         id:
           type: string
@@ -17202,6 +17231,9 @@ components:
           format: date-time
           description: When the key was made
           example: "2026-12-09T10:30:00Z"
+        sentOverConnection:
+          type: boolean
+          description: True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
     GatewaySpanKeyListResponse:
       type: object
       required:
@@ -20157,6 +20189,15 @@ components:
           format: uri
           description: observability-query's URL, where traces are read with the sign-in token.
           example: http://localhost:9098
+        gatewayOtlpEndpoint:
+          type: string
+          format: uri
+          description: |
+            The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+            `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+            their spans there with their gateway key as `Authorization: Bearer`. Absent when
+            the module's `gateway-otlp-endpoint` setting is unset.
+          example: http://otel-collector:4319
     ObservabilityErrorResponse:
       type: object
       required: [error, message]
@@ -20346,6 +20387,16 @@ components:
           type: object
           additionalProperties: true
           description: The evaluator's settings.
+        alertBelow:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          description: |
+            The evaluator's alert rule: a run whose mean score for this evaluator is under it sends
+            an alert to the monitor's alertChannels. Above 0 and at most 1; left out for no rule.
+          example: 0.9
     CreateMonitorRequest:
       type: object
       required: [name, displayName, type, evaluators]
@@ -20390,6 +20441,17 @@ components:
           type: number
           format: double
           description: The share of traces scored, above 0 and at most 1; 1 when left out.
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: |
+            The organization's notification channels, by handle, that the monitor's alerts go to.
+            Each must be available to the monitor's project. Needed when an evaluator has
+            alertBelow; none when left out.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
     UpdateMonitorRequest:
       type: object
       properties:
@@ -20419,9 +20481,17 @@ components:
         samplingRate:
           type: number
           format: double
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: Replaces the monitor's notification channels; an empty list removes them.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
     MonitorResponse:
       type: object
-      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, samplingRate, status, createdAt]
+      required: [id, name, displayName, description, type, projectName, agentName, agentId, evaluators, alertChannels, samplingRate, status, createdAt]
       properties:
         id:
           type: string
@@ -20446,6 +20516,12 @@ components:
           maxItems: 50
           items:
             $ref: "#/components/schemas/MonitorEvaluator"
+        alertChannels:
+          type: array
+          maxItems: 20
+          description: The notification channels, by handle, that the monitor's alerts go to.
+          items:
+            type: string
         intervalMinutes:
           type: integer
           description: A future monitor's interval.
@@ -20506,7 +20582,7 @@ components:
         scores:
           type: array
           maxItems: 50
-          description: The run's totals for each evaluator.
+          description: Each evaluator's totals; empty for a user who may not read scores and traces.
           items:
             $ref: "#/components/schemas/EvaluatorScoreSummary"
     EvaluatorScoreSummary:

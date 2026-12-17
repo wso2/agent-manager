@@ -15,8 +15,9 @@
 // under the License.
 
 // Package clickhouse is a store.TraceStore over the span table the OTel
-// collector's clickhouse exporter writes, read through ClickHouse's HTTP
-// interface. Every query filters on the table's org_id column.
+// collector's clickhouse exporter writes, and a store.ScoreStore over the
+// score table beside it, through ClickHouse's HTTP interface. Every query
+// filters on the tables' org_id column.
 package clickhouse
 
 import (
@@ -56,7 +57,7 @@ type Config struct {
 	Password string
 }
 
-// Store reads, and deletes, spans of one organization at a time.
+// Store reads and deletes spans, and writes, reads and deletes scores, of one organization at a time.
 type Store struct {
 	c *client
 }
@@ -105,21 +106,21 @@ var (
 // windowFilter narrows to [from, to]. A zero bound, or one no stored span is
 // outside of, is open; empty reports a window no stored span can be in.
 func windowFilter(from, to time.Time, params map[string]string) (where string, empty bool) {
-	return timeFilter(from, to, "from", "to", params)
+	return timeFilter("Timestamp", from, to, "from", "to", params)
 }
 
-// timeFilter is windowFilter with the bounds bound as fromKey and toKey.
-func timeFilter(from, to time.Time, fromKey, toKey string, params map[string]string) (where string, empty bool) {
+// timeFilter is windowFilter on column, with the bounds bound as fromKey and toKey.
+func timeFilter(column string, from, to time.Time, fromKey, toKey string, params map[string]string) (where string, empty bool) {
 	if (!from.IsZero() && from.After(maxStored)) || (!to.IsZero() && to.Before(minStored)) {
 		return "", true
 	}
 	if !from.IsZero() && from.After(minStored) {
 		params[fromKey] = strconv.FormatInt(from.UnixNano(), 10)
-		where += " AND Timestamp >= fromUnixTimestamp64Nano({" + fromKey + ":Int64})"
+		where += " AND " + column + " >= fromUnixTimestamp64Nano({" + fromKey + ":Int64})"
 	}
 	if !to.IsZero() && to.Before(maxStored) {
 		params[toKey] = strconv.FormatInt(to.UnixNano(), 10)
-		where += " AND Timestamp <= fromUnixTimestamp64Nano({" + toKey + ":Int64})"
+		where += " AND " + column + " <= fromUnixTimestamp64Nano({" + toKey + ":Int64})"
 	}
 	return where, false
 }
@@ -184,9 +185,9 @@ const cursorTag = "ch1"
 // QueryTraces lists the Scope's traces whose root span starts in the window
 // and that pass the filters, with each trace's root span, span count and
 // overview, one page at a time. Each is summarised from its spans within
-// store.TraceBounds of the window. The filters and the total run in one
-// GROUP BY; the page starts after the cursor, and its overview is read for its
-// traces alone.
+// store.TraceBounds of the window. The filters, the score filter's subquery
+// on the score table and the total run in one GROUP BY; the page starts after
+// the cursor, and its overview is read for its traces alone.
 func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQuery) (*store.TracePage, error) {
 	if err := sc.Validate(); err != nil {
 		return nil, err
@@ -211,7 +212,8 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	}
 	scope := scopeFilter(sc, params)
 	window, empty := windowFilter(q.StartTime, q.EndTime, params)
-	if empty {
+	// A score filter with no monitor keeps no trace.
+	if empty || (q.Filters.Score != nil && len(q.Filters.Score.Monitors) == 0) {
 		out := &store.TracePage{Traces: []store.Trace{}}
 		if q.Cursor == "" {
 			zero := 0
@@ -221,9 +223,9 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	}
 	// Widening a window that is not empty never empties it.
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
-	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
+	spread, _ := timeFilter("Timestamp", traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scope + spread + " AND TraceId IN (SELECT TraceId FROM " + Table + " WHERE " + scope +
-		" AND ParentSpanId = ''" + window + ")"
+		" AND ParentSpanId = ''" + window + ")" + scoreFilter(q.Filters.Score, scope, traceFrom, traceTo, params)
 	columns, having := traceFilters(q.Filters, params)
 	havingClause := ""
 	if len(having) > 0 {
@@ -320,7 +322,7 @@ func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQ
 		"root_ids":  "[" + strings.Join(roots, ",") + "]",
 	}
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
-	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
+	spread, _ := timeFilter("Timestamp", traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scopeFilter(sc, params) + spread + " AND TraceId IN {trace_ids:Array(String)}"
 	var columns []string
 	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns, nameColumns} {

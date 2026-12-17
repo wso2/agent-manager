@@ -21,10 +21,12 @@ import {
   formatTraceWindow,
   MONITOR_TIME_RANGE_OPTIONS,
   PageLayout,
+  StateNotice,
   TimeRangeSelector,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
 import {
+  Alert,
   Button,
   Chip,
   CircularProgress,
@@ -38,6 +40,7 @@ import {
   useTheme,
 } from "@wso2/oxygen-ui";
 import {
+  Lock,
   ChevronDown,
   Clock,
   GitCompare,
@@ -56,6 +59,7 @@ import {
   absoluteRouteMap,
   relativeRouteMap,
   type EvaluationLevel,
+  type MonitorReadParams,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import AgentPerformanceCard, {
@@ -65,17 +69,23 @@ import EvaluationSummaryCard, {
   type LevelSummary,
 } from "./subComponents/EvaluationSummaryCard";
 import RunSummaryCard from "./subComponents/RunSummaryCard";
+import AlertRulesCard from "./subComponents/AlertRulesCard";
+import { formatNextRun } from "./utils/monitorFormUtils";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
+  isQueryUnreachable,
   useGetMonitor,
   useGroupedScores,
+  useListMonitorRuns,
+  useEventsEnabled,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import MonitorRunList from "./subComponents/MonitorRunList";
-import { MonitorAlertButton } from "./subComponents/MonitorAlertButton";
+import { PlaneUnavailableNotice } from "./subComponents/PlaneUnavailableNotice";
+import { useScoreAccess } from "./hooks/useScoreAccess";
 import {
   computeAverageScore,
   computeLevelSummaries,
@@ -96,7 +106,6 @@ export const ViewMonitorComponent: React.FC = () => {
     useState<HTMLElement | null>(null);
   const { data: compareCandidates } = useListMonitors(
     { orgName: orgId ?? "", projName: projectId ?? "", agentName: agentId ?? "" },
-    { environmentName: envId },
   );
   const otherMonitors = useMemo(
     () => (compareCandidates?.monitors ?? []).filter((m) => m.name !== monitorId),
@@ -171,6 +180,7 @@ export const ViewMonitorComponent: React.FC = () => {
     }),
     [monitorId, orgId, projectId, agentId],
   );
+  const canReadScores = useScoreAccess();
 
   const {
     data: monitorData,
@@ -178,6 +188,17 @@ export const ViewMonitorComponent: React.FC = () => {
     isLoading: isMonitorLoading,
     isRefetching: isMonitorRefetching,
   } = useGetMonitor(commonParams);
+
+  // Runs and scores are read by the IDs the monitor carries.
+  const readParams = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: monitorData?.agentId,
+      monitorId: monitorData?.id,
+    }),
+    [orgId, projectId, monitorData?.agentId, monitorData?.id],
+  );
 
   const isPastMonitor = monitorData?.type === "past";
 
@@ -201,10 +222,24 @@ export const ViewMonitorComponent: React.FC = () => {
 
   const {
     data: scoresMain,
+    error: scoresError,
     refetch: refetchMain,
     isLoading: isScoresMainLoading,
     isRefetching: isScoresMainRefetching,
-  } = useMonitorScores(commonParams, scoreQueryParams);
+  } = useMonitorScores(readParams, scoreQueryParams, { enabled: canReadScores });
+
+  // Same query as the run summary's, so it adds no request.
+  const { error: runsError } = useListMonitorRuns(readParams, { limit: 3 });
+  const planeAway = isQueryUnreachable(scoresError) || isQueryUnreachable(runsError);
+
+  // The last ended run, as Agent Manager holds it.
+  const latestFailure =
+    monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
+
+  // Alert rules come from Agent Manager, so they show while observability-query is away.
+  const eventsEnabled = useEventsEnabled();
+  const hasAlertRules =
+    monitorData?.evaluators?.some((e) => e.alertBelow !== undefined) ?? false;
 
   const isLoading = isMonitorLoading || isScoresMainLoading;
   const isRefetching = isMonitorRefetching || isScoresMainRefetching;
@@ -329,9 +364,9 @@ export const ViewMonitorComponent: React.FC = () => {
     isLoading: isAgentGroupedLoading,
     refetch: refetchAgentGrouped,
   } = useGroupedScores(
-    commonParams,
+    readParams,
     { level: "agent", ...scoreQueryParams },
-    { enabled: hasAgentLevel },
+    { enabled: canReadScores && hasAgentLevel },
   );
 
   const {
@@ -339,35 +374,34 @@ export const ViewMonitorComponent: React.FC = () => {
     isLoading: isLlmGroupedLoading,
     refetch: refetchLlmGrouped,
   } = useGroupedScores(
-    commonParams,
+    readParams,
     { level: "llm", ...scoreQueryParams },
-    { enabled: hasLlmLevel },
+    { enabled: canReadScores && hasLlmLevel },
   );
 
+  // refetch() runs even a disabled query, so a score query is asked again only while enabled.
   const handleRefresh = useCallback(() => {
     void refetchMonitor();
-    void refetchMain();
-    void refetchAgentGrouped();
-    void refetchLlmGrouped();
+    if (canReadScores) void refetchMain();
+    if (canReadScores && hasAgentLevel) void refetchAgentGrouped();
+    if (canReadScores && hasLlmLevel) void refetchLlmGrouped();
     void queryClient.invalidateQueries({ queryKey: ["monitor-runs"] });
     void queryClient.invalidateQueries({
       queryKey: ["monitor-scores-timeseries-batch"],
     });
-  }, [refetchMonitor, refetchMain, refetchAgentGrouped, refetchLlmGrouped, queryClient]);
+  }, [
+    refetchMonitor,
+    refetchMain,
+    refetchAgentGrouped,
+    refetchLlmGrouped,
+    queryClient,
+    canReadScores,
+    hasAgentLevel,
+    hasLlmLevel,
+  ]);
 
   const isFutureMonitor = monitorData?.type === "future";
   const hasNoData = evaluators.length === 0 && !monitorData?.latestRun;
-
-  const nextRunLabel = useMemo(() => {
-    if (!monitorData?.nextRunTime) return null;
-    const next = new Date(monitorData.nextRunTime);
-    return next.toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }, [monitorData?.nextRunTime]);
 
   return (
     <Routes>
@@ -395,7 +429,7 @@ export const ViewMonitorComponent: React.FC = () => {
               },
             )}
           >
-            <MonitorRunList />
+            <MonitorRunList monitor={readParams} monitorPath={commonParams} />
           </PageLayout>
         }
       />
@@ -418,6 +452,11 @@ export const ViewMonitorComponent: React.FC = () => {
                   {isPastMonitor && (
                     <Typography variant="body2" color="text.secondary">
                       Based on latest run
+                    </Typography>
+                  )}
+                  {monitorData.nextRunTime && (
+                    <Typography variant="body2" color="text.secondary">
+                      Next run {formatNextRun(monitorData.nextRunTime)}
                     </Typography>
                   )}
                 </Stack>
@@ -456,60 +495,73 @@ export const ViewMonitorComponent: React.FC = () => {
                     onCustomRangeApply={handleCustomRangeApply}
                   />
                 )}
-                <MonitorAlertButton
-                  orgName={orgId}
-                  projName={projectId}
-                  agentName={agentId}
-                  monitorName={monitorId}
-                  monitorDisplayName={monitorData?.displayName}
-                  evaluators={monitorData?.evaluators ?? []}
-                />
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<GitCompare size={16} />}
-                  endIcon={<ChevronDown size={14} />}
-                  onClick={handleOpenCompareMenu}
-                >
-                  Compare
-                </Button>
-                <Menu
-                  anchorEl={compareAnchorEl}
-                  open={!!compareAnchorEl}
-                  onClose={handleCloseCompareMenu}
-                >
-                  {otherMonitors.length === 0 ? (
-                    <MenuItem disabled>
-                      No other monitors in this environment
-                    </MenuItem>
-                  ) : (
-                    otherMonitors.map((m) => (
-                      <MenuItem
-                        key={m.name}
-                        onClick={() => handleCompareWith(m.name)}
-                      >
-                        {m.displayName ?? m.name}
-                      </MenuItem>
-                    ))
-                  )}
-                </Menu>
-                <IconButton
-                  size="small"
-                  onClick={handleRefresh}
-                  aria-label="Refresh"
-                  disabled={isRefetching}
-                >
-                  {isRefetching ? (
-                    <CircularProgress size={16} />
-                  ) : (
-                    <RefreshCcw size={16} />
-                  )}
-                </IconButton>
+                {canReadScores && (
+                  <>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<GitCompare size={16} />}
+                      endIcon={<ChevronDown size={14} />}
+                      onClick={handleOpenCompareMenu}
+                    >
+                      Compare
+                    </Button>
+                    <Menu
+                      anchorEl={compareAnchorEl}
+                      open={!!compareAnchorEl}
+                      onClose={handleCloseCompareMenu}
+                    >
+                      {otherMonitors.length === 0 ? (
+                        <MenuItem disabled>
+                          No other monitors for this agent
+                        </MenuItem>
+                      ) : (
+                        otherMonitors.map((m) => (
+                          <MenuItem
+                            key={m.name}
+                            onClick={() => handleCompareWith(m.name)}
+                          >
+                            {m.displayName ?? m.name}
+                          </MenuItem>
+                        ))
+                      )}
+                    </Menu>
+                  </>
+                )}
+                {/* While observability-query is away, the notice's Try again refreshes. */}
+                {!planeAway && (
+                  <IconButton
+                    size="small"
+                    onClick={handleRefresh}
+                    aria-label="Refresh"
+                    disabled={isRefetching}
+                  >
+                    {isRefetching ? (
+                      <CircularProgress size={16} />
+                    ) : (
+                      <RefreshCcw size={16} />
+                    )}
+                  </IconButton>
+                )}
               </Stack>
             }
           >
             <Stack spacing={3}>
-              {isLoading ? (
+              {latestFailure && (
+                <Alert severity="error">The latest run failed: {latestFailure}</Alert>
+              )}
+              {planeAway ? (
+                <PlaneUnavailableNotice onRetry={handleRefresh} />
+              ) : !canReadScores ? (
+                <>
+                  <StateNotice
+                    icon={Lock}
+                    title="Scores are hidden"
+                    description="Seeing this monitor's scores needs the permissions to read scores and traces."
+                  />
+                  <RunSummaryCard monitor={readParams} />
+                </>
+              ) : isLoading ? (
                 <>
                   <Grid container spacing={3}>
                     <Grid size={{ xs: 12, md: 6 }}>
@@ -550,12 +602,8 @@ export const ViewMonitorComponent: React.FC = () => {
                     maxWidth={480}
                   >
                     {isFutureMonitor
-                      ? `This monitor will automatically start evaluating incoming traces.${
-                          nextRunLabel
-                            ? ` The first run is scheduled for ${nextRunLabel}.`
-                            : " The first run will begin shortly."
-                        }`
-                      : "Run this monitor to see evaluation results, performance trends, and score breakdowns."}
+                      ? "This monitor will automatically start evaluating incoming traces. The first run will begin shortly."
+                      : "Evaluation results, performance trends and score breakdowns show here when its first run ends."}
                   </Typography>
                   <IconButton
                     size="small"
@@ -586,14 +634,14 @@ export const ViewMonitorComponent: React.FC = () => {
                           levels={levelSummaries}
                           averageScore={averageScore}
                         />
-                        <RunSummaryCard />
+                        <RunSummaryCard monitor={readParams} />
                       </Stack>
                     </Grid>
                   </Grid>
                   <PerformanceByEvaluatorCard
+                    monitor={readParams}
                     evaluators={evaluatorInfoList}
                     timeRange={timeRange}
-                    environmentId={monitorData?.environmentName}
                     traceStart={
                       isPastMonitor
                         ? monitorData?.traceStart
@@ -632,6 +680,14 @@ export const ViewMonitorComponent: React.FC = () => {
                     </Grid>
                   )}
                 </>
+              )}
+              {eventsEnabled && hasAlertRules && monitorData && (
+                <AlertRulesCard
+                  evaluators={monitorData.evaluators}
+                  channels={monitorData.alertChannels ?? []}
+                  latestRun={monitorData.latestRun}
+                  showMeans={canReadScores}
+                />
               )}
             </Stack>
           </PageLayout>
