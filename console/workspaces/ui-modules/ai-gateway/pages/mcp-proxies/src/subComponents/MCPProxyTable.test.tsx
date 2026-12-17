@@ -17,7 +17,7 @@
  */
 
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 
@@ -64,6 +64,8 @@ const proxy = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const Location = () => <div>{`at ${useLocation().pathname}`}</div>;
+
 const renderTable = (path = "/org/acme/mcp-proxies") =>
   render(
     <ThemeProvider theme={createTheme()}>
@@ -74,7 +76,8 @@ const renderTable = (path = "/org/acme/mcp-proxies") =>
         <Routes>
           <Route path="/org/:orgId/mcp-proxies" element={<MCPProxyTable />} />
           <Route path="/org/:orgId/project/:projectId/mcp-proxies" element={<MCPProxyTable />} />
-          <Route path="/org/:orgId/mcp-proxies/view/:proxyId" element={<div>proxy opened</div>} />
+          <Route path="/org/:orgId/mcp-proxies/view/:proxyId" element={<><div>proxy opened</div><Location /></>} />
+          <Route path="*" element={<Location />} />
         </Routes>
       </MemoryRouter>
     </ThemeProvider>,
@@ -171,6 +174,17 @@ describe("MCPProxyTable across projects", () => {
     fireEvent.change(screen.getByPlaceholderText("Search MCP proxies"), { target: { value: "web shop" } });
     expect(screen.getByText("cart")).toBeInTheDocument();
     expect(screen.queryByText("shared")).not.toBeInTheDocument();
+  });
+
+  it("opens each proxy where it lives, whichever page lists it", () => {
+    const { unmount } = renderTable();
+    fireEvent.click(screen.getByText("cart"));
+    expect(screen.getByText("at /org/acme/project/web/mcp-proxies/view/cart")).toBeInTheDocument();
+    unmount();
+
+    renderTable("/org/acme/project/web/mcp-proxies");
+    fireEvent.click(screen.getByText("shared"));
+    expect(screen.getByText("at /org/acme/mcp-proxies/view/shared")).toBeInTheDocument();
   });
 
   it("warns that deleting an organization proxy from a project affects every project", () => {

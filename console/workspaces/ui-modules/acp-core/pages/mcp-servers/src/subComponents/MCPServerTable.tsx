@@ -107,7 +107,8 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
               key={server.id}
               hover
               clickable
-              onClick={() => navigate(mcpServerPaths(orgId, projectId).view(server.id))}
+              // Opens where the server lives, whichever page lists it.
+              onClick={() => navigate(mcpServerPaths(orgId, server.projectName).view(server.id))}
               sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
             >
               <ResourceTable.Cell>

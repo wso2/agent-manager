@@ -130,4 +130,17 @@ describe("MCPServerTable", () => {
     fireEvent.click(screen.getByText("Weather"));
     expect(screen.getByText(/at \/org\/acme\/mcp-servers\/view\/weather/)).toBeInTheDocument();
   });
+
+  it("opens a project's server in its project from the organization's list", () => {
+    hoisted.list.data = { servers: [{ ...server("cart", "Cart"), projectName: "web" }], total: 1 };
+    renderTable();
+    fireEvent.click(screen.getByText("Cart"));
+    expect(screen.getByText("at /org/acme/project/web/mcp-servers/view/cart")).toBeInTheDocument();
+  });
+
+  it("opens an organization server at organization level from a project's list", () => {
+    renderInProject();
+    fireEvent.click(screen.getByText("Weather"));
+    expect(screen.getByText("at /org/acme/mcp-servers/view/weather")).toBeInTheDocument();
+  });
 });

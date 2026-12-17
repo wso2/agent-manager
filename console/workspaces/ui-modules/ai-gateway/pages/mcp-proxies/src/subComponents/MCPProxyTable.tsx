@@ -151,7 +151,8 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                 sx={proxyId && canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
                 onClick={() => {
                   if (!proxyId) return;
-                  navigate(mcpProxyPaths(orgId, projectId).view(proxyId));
+                  // Opens where the proxy lives, whichever page lists it.
+                  navigate(mcpProxyPaths(orgId, proxy.projectName).view(proxyId));
                 }}
               >
                 <ResourceTable.Cell>
