@@ -46,7 +46,7 @@ const (
 	KindAgentDeleted = "agent.deleted"
 	// KindHealthReport, from the plane, is its view of the trace store; its body is a Report.
 	KindHealthReport = "health.report"
-	// KindKeySign, from amp-api, asks for a span key to be signed; its body is a KeySign.
+	// KindKeySign, from amp-api, asks for a span key or a gateway key to be signed; its body is a KeySign.
 	KindKeySign = "key.sign"
 	// KindKeySigned, from the plane, answers a key.sign; its body is a KeySigned.
 	KindKeySigned = "key.signed"
@@ -54,6 +54,8 @@ const (
 	KindNamesLookup = "names.lookup"
 	// KindNamesFound, from amp-api, answers a names.lookup on the same connection; its body is a NamesFound.
 	KindNamesFound = "names.found"
+	// KindKeyCancel, from amp-api, cancels gateway keys; its body is a KeyCancel.
+	KindKeyCancel = "key.cancel"
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )

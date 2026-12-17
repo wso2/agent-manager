@@ -134,16 +134,17 @@ sub("modhost", 870, 404, 432, 356,
 reg("modhost", 870, 404, 432, 356)
 MODS = (
     ("mod_gw", 476, "<b>ai-gateway</b> · on by default<br/>"
-     "gateways, LLM and MCP proxies, A2A, agent API keys and identities, gateway keys for spans; keeps each LLM provider's "
+     "gateways, LLM and MCP proxies, A2A, agent API keys and identities, the list of gateway keys for spans; keeps each LLM provider's "
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
-     "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
+     "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1, "
+     "observability.gateway-keys/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
      "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
      "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
-     "tells agents where to send spans and read traces; asks observability-query for span keys and "
-     "tells it of deleted agents over its WebSocket<br/>"
-     "<i>provides observability.span-keys/v1 · never opens the trace store</i>"),
+     "tells agents where to send spans and read traces; asks observability-query over its "
+     "WebSocket to sign or cancel keys and delete agents' spans<br/>"
+     "<i>provides observability.{span,gateway}-keys/v1 · never opens the trace store</i>"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 76
@@ -181,14 +182,14 @@ text("obs_sub", 1400, 620, 580, 18,
 sub("o_query", 1400, 650, 280, 120,
     "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
-    "signs agents' span keys and serves their public key at /keys; "
-    "keeps one WebSocket open to amp-api's internal port: told which keys to sign and whose spans to delete, reports the store's health",
+    "signs span and gateway keys and serves their public keys at /keys; "
+    "keeps a WebSocket to amp-api's internal port: told which keys to sign or cancel and whose spans to delete, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
     "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-query's keys URL, "
     "then writes the spans<br/><br/>"
-    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the keys file the ai-gateway module writes",
+    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the same keys URL",
     ORANGE, "#FFFFFF")
 reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",

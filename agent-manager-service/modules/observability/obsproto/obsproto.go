@@ -51,7 +51,7 @@ const PathKeys = "/keys"
 // MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
 const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
 
-// The AI Gateway module's gateway keys, which the collector's port 4319
+// The gateway keys observability-query signs, which the collector's port 4319
 // accepts: each names its gateway and organization.
 const (
 	// GatewayKeyIssuer is a gateway key's issuer.

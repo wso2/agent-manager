@@ -75,6 +75,18 @@ func (s *GatewayEventsService) BroadcastGatewayTokenRevoked(gatewayID, tokenPref
 	return s.broadcastEvent(gatewayID, websocket.TokenRevokedEvent, "revoke", tokenPrefix, map[string]string{})
 }
 
+// PublishTracingChanged tells the amp-api holding the gateway's WebSocket to
+// send it where its spans go again, with a new key; in tx when it isn't nil.
+// The event carries no key.
+func (s *GatewayEventsService) PublishTracingChanged(ctx context.Context, tx *gorm.DB, gatewayID string) error {
+	write := func(evt eventhub.Event) error { return s.hub.PublishEvent(ctx, gatewayID, evt) }
+	if tx != nil {
+		write = func(evt eventhub.Event) error { return s.hub.PublishEventTx(ctx, tx, gatewayID, evt) }
+	}
+	// Its own entity ID: catch-up keeps only the newest of these, and no other event.
+	return s.publish(gatewayID, websocket.TracingChangedEvent, "UPDATE", "tracing:"+gatewayID, map[string]string{}, write)
+}
+
 // API key events use a unique ID per event — they are not deduplicated on replay
 // because the gateway bulk-syncs API keys on reconnect via the catalog endpoint.
 func (s *GatewayEventsService) BroadcastAPIKeyCreatedEvent(gatewayID string, event *gwmodels.APIKeyCreatedEvent) error {

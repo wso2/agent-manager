@@ -72,6 +72,10 @@ check "modules: observability" test "$(modules -f "$chart/ci/observability-value
 check "modules: ai-hub" test "$(modules --set modules.ai-hub.enabled=true)" = ai-gateway,ai-hub
 check "modules: none" test "$(modules --set modules.ai-gateway.enabled=false)" = none
 refuses "observability needs its URLs" modules.observability --set modules.observability.enabled=true
+obs="$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml")"
+check "observability: the gateways' collector address" grep -q 'gateway-otlp-endpoint: http://otel-collector.observability:4319' <<<"$obs"
+none "observability: no gateways' collector address unless set" "$(helm template amp "$chart" -f "$chart/ci/observability-values.yaml" \
+	--set modules.observability.gatewayOtlpUrl=)" gateway-otlp-endpoint
 
 # --- the bundled gateway left out ------------------------------------------
 off="$(helm template amp "$chart" --set gateway.enabled=false)"

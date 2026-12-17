@@ -21,11 +21,12 @@
 #     1000, and kept when its step runs again;
 #   - observability-query alone mounts its signing folder, observability-init
 #     included, 0700, with its signing key 0600, both owned by 1000; the
-#     collector mounts no keys
-#     file, and reads observability-query's keys URL, which serves one public
-#     key and no private part;
+#     collector mounts no keys file, and reads observability-query's keys
+#     URL, which serves its signing key first, only ES256 keys, and no
+#     private part;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
-#     folder, both owned by 1000, and gateway-runtime can read it;
+#     folder, both owned by 1000, and gateway-runtime can read it; the key
+#     names the gateway key issuer, and the keys URL serves its public key;
 #   - observability-query skips the check of amp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
@@ -52,8 +53,8 @@
 #     span key route answers 501, the keys URL serves no key, so the
 #     collector, restarted to drop the keys it keeps for 5 minutes, refuses
 #     the span key, and reads answer 503; all work again once it is back on;
-#   - no store password, credential, span key or user token, and no private
-#     key, is in any container's logs.
+#   - no store password, credential, span key, gateway key or user token, and
+#     no private key, is in any container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
 # amp-api, and restores its signing keys at the end): an unknown kid makes no
 # one fetch amp-api's keys sooner; while amp-api is down spans are accepted,
@@ -515,16 +516,21 @@ if [ "$KUBERNETES" = no ]; then
   check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
   check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
   # With the bundled gateway, amp-api writes its key for itself and its group
-  # alone, which gateway-runtime joins.
+  # alone, which gateway-runtime joins. observability-query signed the key and
+  # serves its public key at the keys URL under the key's kid.
   GATEWAY_C=$(container gateway-runtime)
   if [ -n "$GATEWAY_C" ]; then
     check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
     check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
     check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
+    in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+    check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+    GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
+    check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
   else
-    skip span-key-folder "no gateway-runtime"
-    skip span-key-file "no gateway-runtime"
-    skip gateway-runtime-reads-span-key "no gateway-runtime"
+    for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+      skip "$c" "no gateway-runtime"
+    done
   fi
 
   # --- The schema step ------------------------------------------------------------------
@@ -541,8 +547,10 @@ else
 fi
 
 # --- The keys URL ------------------------------------------------------------------
-# observability-query serves one public key and no private part.
-check keys-url-one-key "1 EC ES256" "$(keys_url | jq -r '"\(.keys | length) \(.keys[0].kty) \(.keys[0].alg)"')"
+# observability-query serves its signing key first, then gateway keys' public
+# keys, all ES256, and no private part.
+check keys-url-signing-key-first "EC ES256" "$(keys_url | jq -r '"\(.keys[0].kty) \(.keys[0].alg)"')"
+check keys-url-only-es256-keys yes "$(keys_url | jq -r 'if all(.keys[]; .kty == "EC" and .alg == "ES256" and (.kid // "") != "") then "yes" else "no" end')"
 check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
 
 # --- The agent ---------------------------------------------------------------------
@@ -551,6 +559,11 @@ if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token
 check setup 200 "$(api "$API/api/v1/observability/setup")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
+if [ "$KUBERNETES" = no ]; then
+  check setup-gateway-otlp-endpoint http://otel-collector:4319 "$(jq -r '.gatewayOtlpEndpoint' "$BODY")"
+else
+  skip setup-gateway-otlp-endpoint "the chart's collector takes no AI Gateway spans"
+fi
 check project-create 202 "$(api -X POST "$API/api/v1/projects" \
   -d "{\"apiVersion\":\"ai-control-plane.choreolabs.com/v1\",\"kind\":\"Project\",\"metadata\":{\"name\":\"$P\"},\"spec\":{\"displayName\":\"Smoke $P\"}}")"
 check agent-create 202 "$(api -X POST "$API/api/v1/agents" \
@@ -857,8 +870,9 @@ else
 fi
 
 # --- No secret in any log -------------------------------------------------------------
-# The store's passwords, observability-query's credential, and every agent key
-# and user token, looked for as fixed strings in every container's logs.
+# The store's passwords, observability-query's credential, every agent key
+# and user token, and the bundled gateway's key, looked for as fixed strings
+# in every container's logs.
 # Adds name to leaks when the logs COMMAND prints hold a secret, and to unread
 # when it fails; the logs are read in full before the search. COMMAND...
 logs_have_secret() {
@@ -883,6 +897,7 @@ check secrets-store-passwords yes "$(yes_no test "$(nonblank "$DIR/passwords")" 
 check secrets-credential 1 "$(nonblank "$DIR/credential")"
 check secrets-tokens yes "$(yes_no test "$(nonblank "$DIR/tokens")" -gt 0)"
 cat "$DIR/passwords" "$DIR/credential" "$DIR/tokens" | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
+[ ! -s "$DIR/gateway.jwt" ] || cat "$DIR/gateway.jwt" >> "$DIR/secrets"
 leaks="" unread=""
 if [ "$KUBERNETES" = no ]; then
   if containers=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT"); then

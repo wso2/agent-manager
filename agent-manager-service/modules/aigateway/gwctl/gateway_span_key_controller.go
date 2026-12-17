@@ -18,11 +18,13 @@ package gwctl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
@@ -36,8 +38,6 @@ type GatewaySpanKeyController interface {
 	MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request)
 	ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request)
 	CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request)
-	// SyncAfter runs h, then rewrites the gateway keys file.
-	SyncAfter(h http.HandlerFunc) http.HandlerFunc
 }
 
 // GatewaySpanKeyService is what the controller needs of the gateway key service.
@@ -45,7 +45,6 @@ type GatewaySpanKeyService interface {
 	Make(ctx context.Context, orgID, gatewayID string) (gwspankey.Made, error)
 	List(ctx context.Context, orgID, gatewayID string) ([]gwspankey.Key, error)
 	Cancel(ctx context.Context, orgID, gatewayID, keyID string) error
-	Sync(ctx context.Context) error
 }
 
 type gatewaySpanKeyController struct {
@@ -95,7 +94,8 @@ func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r 
 	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
 }
 
-// CancelGatewaySpanKey cancels a gateway key: the collector refuses its spans from then on.
+// CancelGatewaySpanKey cancels a gateway key: once the observability data plane takes the cancel, the collector
+// refuses its spans.
 func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -112,15 +112,8 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// SyncAfter runs h, then rewrites the gateway keys file, so a deleted gateway's keys go at once.
-func (c *gatewaySpanKeyController) SyncAfter(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		h(w, r)
-		if err := c.keys.Sync(r.Context()); err != nil {
-			logger.GetLogger(r.Context()).Error("Failed to rewrite the gateway keys file", "error", err)
-		}
-	}
-}
+// observabilityModule is the module that signs and cancels gateway keys.
+const observabilityModule = "observability"
 
 // writeSpanKeyError maps a gateway key error to its status.
 func writeSpanKeyError(w http.ResponseWriter, err error, msg string) {
@@ -129,6 +122,22 @@ func writeSpanKeyError(w http.ResponseWriter, err error, msg string) {
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Gateway not found")
 	case errors.Is(err, gwspankey.ErrKeyNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Gateway key not found")
+	case errors.Is(err, gwspankey.ErrObservabilityOff):
+		// As the core answers for an operation whose module is off, naming the module gateway keys need.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"code":    "module_disabled",
+			"module":  observabilityModule,
+			"message": "The observability module is not on in this deployment: it makes and cancels gateway keys.",
+		})
+	case errors.Is(err, spankeyv1.ErrNoAnswer):
+		w.Header().Set("Retry-After", "5")
+		httpx.WriteErrorResponse(w, http.StatusServiceUnavailable,
+			"The observability data plane didn't answer; check that observability-query is running and try again")
+	case errors.Is(err, spankeyv1.ErrBusy):
+		w.Header().Set("Retry-After", "5")
+		httpx.WriteErrorResponse(w, http.StatusTooManyRequests, "Too many keys are waiting for this organization; try again")
 	default:
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, msg)
 	}

@@ -21,7 +21,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -356,24 +355,28 @@ func TestCollectorConfig(t *testing.T) {
 		"processors": []any{"resource/drop-identity", "attributes/drop-identity", "resource/agent-key-identity", "filter/no-identity", "batch"},
 		"exporters":  []any{"store"},
 	}, dig(t, c, "service", "pipelines", "traces"))
-	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
+	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 }
 
+// TestCollectorGatewayIntake: port 4319 takes gateway keys alone, checked
+// against the same keys URL as agent keys with an exact issuer and audience,
+// so neither port takes the other's keys, and keeps only the gateway's top
+// span with its allowed attributes.
 func TestCollectorGatewayIntake(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
-	cfg.GatewayKeysFile = GatewayKeysFile
 	require.NoError(t, Write(cfg, dir))
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
 	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 
-	// Gateway keys come only from the gateways' keys file, with an exact
-	// issuer and audience, so an agent key is refused there.
 	assert.Equal(t, []any{map[string]any{
-		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "public_keys_file": GatewayKeysFile,
+		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": cfg.KeysURL,
 	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
+	assert.Equal(t, []any{map[string]any{"issuer_url": obsproto.AgentKeyIssuer, "jwks_url": cfg.KeysURL, "ignore_audience": true}},
+		dig(t, c, "extensions", "oidc", "providers"))
 	assert.NotEqual(t, obsproto.AgentKeyIssuer, obsproto.GatewayKeyIssuer)
+	assert.Equal(t, map[string]any{"authenticator": "oidc"}, dig(t, c, "receivers", "otlp", "protocols", "http", "auth"))
 
 	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)
 	require.Len(t, protocols, 1, "only OTLP over gRPC")
@@ -410,24 +413,6 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	}, dig(t, c, "service", "pipelines", "traces/gateway"))
 	// Only the gateway pipeline sets the mark.
 	assert.NotContains(t, fmt.Sprint(dig(t, c, "service", "pipelines", "traces")), "gateway")
-}
-
-// TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile: without the
-// file there is no port 4319 and nothing reads gateway keys.
-func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, Write(testConfig(nil), dir))
-	conf := readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))
-	var c map[string]any
-	require.NoError(t, yaml.Unmarshal([]byte(conf), &c))
-	assert.NotContains(t, dig(t, c, "extensions"), "oidc/gateway")
-	assert.Equal(t, []string{"otlp"}, slices.Sorted(maps.Keys(dig(t, c, "receivers").(map[string]any))))
-	assert.Equal(t, []string{"traces"}, slices.Sorted(maps.Keys(dig(t, c, "service", "pipelines").(map[string]any))))
-	for _, p := range []string{"resource/gateway-identity", "filter/gateway-no-org", "filter/gateway-top-span", "transform/gateway-allow-list"} {
-		assert.NotContains(t, dig(t, c, "processors"), p)
-	}
-	assert.NotContains(t, conf, "4319")
-	assert.NotContains(t, conf, GatewayKeysFile)
 }
 
 // TestNoCollectorConfigWithoutAnExporter: with no exporter there is no

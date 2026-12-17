@@ -17,7 +17,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 `amp.yaml` configures Agent Manager's server and its modules. In the Compose stack (`deployments/compose`) the other files each configure one thing:
 
 - **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
-- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` of the observability module are in `amp.yaml`.
 - **ThunderID**: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration.
 - **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
@@ -267,8 +267,7 @@ modules:
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
-| `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none. |
-| `span_keys_file` | `MODULE_AI_GATEWAY_SPAN_KEYS_FILE` |  | Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none. |
+| `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key, which the observability module signs, is written as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none, as does the observability module being off. |
 | `default_gateway_secret_delivery` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` | `reference` | The gateway fetches credentials into its encrypted secret store by default. Setting inline embeds plaintext credentials in artifacts. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
@@ -335,3 +334,4 @@ modules:
 |---|---|---|---|
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the console's Configure instrumentation drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |
+| `gateway-otlp-endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). amp-api sends it, with a gateway key, to each gateway controller that accepts it. Unset, the setup leaves it out and gateways keep their own settings. |
