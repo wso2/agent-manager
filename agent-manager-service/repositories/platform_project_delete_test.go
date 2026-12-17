@@ -40,7 +40,7 @@ func TestDeleteProjectRemovesItsEventSettings(t *testing.T) {
 	projectID := dbtest.Project(t, gdb, ou, "events")
 	events := NewEventRepository(gdb, testSecrets(t))
 	destination := &models.EventDestination{
-		OUID: ou, Name: "hook", Kind: models.DestinationKindWebhook,
+		OUID: ou, Handle: "hook", Name: "hook", Kind: models.DestinationKindWebhook,
 		Config:       json.RawMessage(`{"url":"https://hooks.example.com"}`),
 		Availability: models.DestinationAvailableProjects, Projects: []string{"events"},
 	}

@@ -52,14 +52,8 @@ func (h *LLMProviderHandler) AddLLMProviderToCatalog(ctx context.Context, ouID s
 	return h.providerSvc.UpdateCatalogStatus(ctx, provider.UUID.String(), ouID, true)
 }
 
-func (h *LLMProviderHandler) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
+func (h *LLMProviderHandler) ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.PolicyCatalogResponse, error) {
 	return h.providerSvc.ListAvailableLLMPolicies(ctx, ouID, providerID)
-}
-
-// ListDeployableLLMGuardrails is the catalog a provider's guardrails are checked
-// against before saving: its gateways', or the org's when it is on none.
-func (h *LLMProviderHandler) ListDeployableLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error) {
-	return h.providerSvc.ListDeployableLLMPolicies(ctx, ouID, providerID)
 }
 
 // UpdateLLMProviderGuardrails sets the provider's guardrails to change(its

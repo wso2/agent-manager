@@ -48,7 +48,7 @@ func TestModuleNotifier_ResolvesChannelsInTheCallersTransaction(t *testing.T) {
 	ou := uuid.NewString()
 	repo := repositories.NewEventRepository(gdb, repositories.NewSecretStore(vaulttest.Local(t)))
 	require.NoError(t, repo.CreateDestination(ctx, &models.EventDestination{
-		OUID: ou, Name: "finance-slack", Kind: models.DestinationKindNotify,
+		OUID: ou, Handle: "finance-slack", Name: "finance-slack", Kind: models.DestinationKindNotify,
 		Config:       json.RawMessage(`{"service":"slack"}`),
 		Availability: models.DestinationAvailableOrg, Projects: []string{},
 	}))

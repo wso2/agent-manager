@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { ExternalIssuerConnectNotice } from "../../ExternalIssuerConnectNotice";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, useNavigate } from "react-router-dom";
 import {
@@ -42,10 +43,12 @@ import {
   DrawerHeader,
   DrawerWrapper,
   TextInput,
+  StateNotice,
 } from "@agent-management-platform/views";
 import { absoluteRouteMap, INPUT_LIMITS } from "@agent-management-platform/types";
 import {
   useCreateAgentMCPConfig,
+  extractServerErrorMessage,
   useGetAgent,
   useListAgentMCPConfigs,
   useListMCPProxies,
@@ -332,17 +335,20 @@ export function AddMCPToolConfigPanel({
       <DrawerContent>
         <Stack spacing={3}>
           {createConfig.isError ? (
-            <Alert
-              severity="error"
-              icon={<AlertTriangle size={18} />}
-              onClose={createConfig.reset}
-            >
-              {String(
-                createConfig.error instanceof Error
-                  ? createConfig.error.message
-                  : "Failed to create MCP configuration. Please try again.",
-              )}
-            </Alert>
+            <StateNotice
+              icon={AlertTriangle}
+              tone="error"
+              title="Could not connect MCP"
+              description={
+                extractServerErrorMessage(createConfig.error) ??
+                "Check the MCP issuer configuration and try again."
+              }
+              actions={
+                <Button variant="outlined" onClick={createConfig.reset}>
+                  Review configuration
+                </Button>
+              }
+            />
           ) : null}
 
           {!selectedProxyId ? (
@@ -450,6 +456,13 @@ export function AddMCPToolConfigPanel({
                 </Form.CardButton>
               </Form.Section>
 
+              {agent?.identity?.source === "trusted_idp" && selectedProxyId && (
+                <ExternalIssuerConnectNotice
+                  orgName={orgId}
+                  proxyId={selectedProxyId}
+                  issuer={agent.identity.issuer}
+                />
+              )}
               <ConfigNameSection
                 value={configName}
                 onChange={setConfigName}

@@ -2082,6 +2082,60 @@ func (e OAuth2KeyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for PolicyCatalogItemSource.
+const (
+	PolicyCatalogItemSourceCustom PolicyCatalogItemSource = "custom"
+	PolicyCatalogItemSourceHub    PolicyCatalogItemSource = "hub"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogItemSource enum.
+func (e PolicyCatalogItemSource) Valid() bool {
+	switch e {
+	case PolicyCatalogItemSourceCustom:
+		return true
+	case PolicyCatalogItemSourceHub:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicyCatalogItemStatus.
+const (
+	Installed    PolicyCatalogItemStatus = "installed"
+	NotInstalled PolicyCatalogItemStatus = "not_installed"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogItemStatus enum.
+func (e PolicyCatalogItemStatus) Valid() bool {
+	switch e {
+	case Installed:
+		return true
+	case NotInstalled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PolicyCatalogResponseAvailabilityScope.
+const (
+	Deployed   PolicyCatalogResponseAvailabilityScope = "deployed"
+	OrgManaged PolicyCatalogResponseAvailabilityScope = "org_managed"
+)
+
+// Valid indicates whether the value is a known member of the PolicyCatalogResponseAvailabilityScope enum.
+func (e PolicyCatalogResponseAvailabilityScope) Valid() bool {
+	switch e {
+	case Deployed:
+		return true
+	case OrgManaged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -2402,22 +2456,22 @@ func (e ShadowScanResultsResponseStatus) Valid() bool {
 
 // Defines values for SubscriptionPlanConditionType.
 const (
-	Custom        SubscriptionPlanConditionType = "custom"
-	RequestCount  SubscriptionPlanConditionType = "request-count"
-	TokenCount    SubscriptionPlanConditionType = "token-count"
-	ToolCallCount SubscriptionPlanConditionType = "tool-call-count"
+	SubscriptionPlanConditionTypeCustom        SubscriptionPlanConditionType = "custom"
+	SubscriptionPlanConditionTypeRequestCount  SubscriptionPlanConditionType = "request-count"
+	SubscriptionPlanConditionTypeTokenCount    SubscriptionPlanConditionType = "token-count"
+	SubscriptionPlanConditionTypeToolCallCount SubscriptionPlanConditionType = "tool-call-count"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanConditionType enum.
 func (e SubscriptionPlanConditionType) Valid() bool {
 	switch e {
-	case Custom:
+	case SubscriptionPlanConditionTypeCustom:
 		return true
-	case RequestCount:
+	case SubscriptionPlanConditionTypeRequestCount:
 		return true
-	case TokenCount:
+	case SubscriptionPlanConditionTypeTokenCount:
 		return true
-	case ToolCallCount:
+	case SubscriptionPlanConditionTypeToolCallCount:
 		return true
 	default:
 		return false
@@ -4064,7 +4118,7 @@ type BudgetUsageListResponse struct {
 
 // BudgetWarnings Warnings the control plane sends to the named notification channels. Control plane only; not sent to gateways.
 type BudgetWarnings struct {
-	// Channels Names of notification channels (event destinations, unique in the organization) available to the budget
+	// Channels Handles of notification channels (event destinations, unique in the organization) available to the budget
 	Channels []string `json:"channels"`
 
 	// Thresholds Whole percentages of the amount, 1-1000; each once per usage per period
@@ -4967,6 +5021,9 @@ type EventDestinationRequest struct {
 	Config      map[string]interface{} `json:"config"`
 	Description *string                `json:"description,omitempty"`
 
+	// Handle Names the destination for good, unique in the organization. Made from the name when left out on create. On update it may be left out or sent as stored; another value is refused.
+	Handle *string `json:"handle,omitempty"`
+
 	// Kind webhook or notify. Cannot change on update.
 	Kind string `json:"kind"`
 
@@ -4994,6 +5051,9 @@ type EventDestinationResponse struct {
 	CreatedAt           time.Time `json:"createdAt"`
 	CreatedBy           string    `json:"createdBy"`
 	Description         string    `json:"description"`
+
+	// Handle Names the destination for good; modules that name channels, such as budgets, use it.
+	Handle string `json:"handle"`
 
 	// Health healthy: the latest delivery succeeded. failing: deliveries failed,
 	// or are being retried, since the latest success. idle: nothing was
@@ -5034,6 +5094,7 @@ type EventDestinationSecretResponse struct {
 
 // EventDestinationSummary A destination as subscriptions below the organization see it, without its settings.
 type EventDestinationSummary struct {
+	Handle  string                        `json:"handle"`
 	Health  EventDestinationSummaryHealth `json:"health"`
 	Id      string                        `json:"id"`
 	Kind    string                        `json:"kind"`
@@ -5575,6 +5636,24 @@ type HealthStatusResponse struct {
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
 
+// IdentityProviderAgentID Whether agents take their identity from this identity provider, and which claims name an agent
+// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+// identity provider's `issuer` and exactly these claims, each with a value. The identity
+// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+// Only one identity provider of an organization can have it enabled: enabling another is refused
+// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+// `enabled` cannot change.
+type IdentityProviderAgentID struct {
+	// Claims Names of the claims that identify an agent in this identity provider's tokens, for example
+	// `oid` and `tid` for Microsoft Entra ID. Required when `enabled`, and left out otherwise.
+	// Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups,
+	// permissions) cannot be used, and a claim can appear once.
+	Claims *[]string `json:"claims,omitempty"`
+
+	// Enabled Whether agents take their identity from this identity provider.
+	Enabled bool `json:"enabled"`
+}
+
 // IdentityProviderConfiguration An identity server product the platform can register applications on.
 type IdentityProviderConfiguration struct {
 	DisplayName string `json:"displayName"`
@@ -5727,6 +5806,15 @@ type IdentityProviderProvisioningAuthMethod string
 // `provision` identity provider has its applications created in the identity server, and only
 // their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
 type IdentityProviderSpec struct {
+	// AgentId Whether agents take their identity from this identity provider, and which claims name an agent
+	// in its tokens. When `enabled`, an agent's identity (`identity` on an agent) must carry this
+	// identity provider's `issuer` and exactly these claims, each with a value. The identity
+	// provider needs an `issuer` to be enabled. Left out, it is not used for agent identity.
+	// Only one identity provider of an organization can have it enabled: enabling another is refused
+	// with 409, naming the one that has it. While agents use this issuer, `issuer`, `claims` and
+	// `enabled` cannot change.
+	AgentId *IdentityProviderAgentID `json:"agentId,omitempty"`
+
 	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
 	// never calls it.
 	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
@@ -5951,33 +6039,6 @@ type LLMPolicy struct {
 	// Name Policy name
 	Name  string          `json:"name"`
 	Paths []LLMPolicyPath `json:"paths"`
-
-	// Version Policy version
-	Version string `json:"version"`
-}
-
-// LLMPolicyAvailabilityResponse defines model for LLMPolicyAvailabilityResponse.
-type LLMPolicyAvailabilityResponse struct {
-	Count int32                 `json:"count"`
-	List  []LLMPolicyDefinition `json:"list"`
-}
-
-// LLMPolicyDefinition defines model for LLMPolicyDefinition.
-type LLMPolicyDefinition struct {
-	// Description Policy description
-	Description *string `json:"description,omitempty"`
-
-	// DisplayName Human-readable policy name
-	DisplayName *string `json:"displayName,omitempty"`
-
-	// Name Policy name
-	Name string `json:"name"`
-
-	// Parameters JSON-Schema describing the user-configurable parameters
-	Parameters *map[string]interface{} `json:"parameters,omitempty"`
-
-	// SystemParameters JSON-Schema describing operator-level (gateway config) parameters
-	SystemParameters *map[string]interface{} `json:"systemParameters,omitempty"`
 
 	// Version Policy version
 	Version string `json:"version"`
@@ -6352,21 +6413,6 @@ type MCPPolicy struct {
 
 	// Params Policy-specific parameters
 	Params *map[string]interface{} `json:"params,omitempty"`
-
-	// Version Policy version
-	Version string `json:"version"`
-}
-
-// MCPPolicyAvailabilityResponse defines model for MCPPolicyAvailabilityResponse.
-type MCPPolicyAvailabilityResponse struct {
-	Count int32                    `json:"count"`
-	List  []MCPPolicyAvailableItem `json:"list"`
-}
-
-// MCPPolicyAvailableItem defines model for MCPPolicyAvailableItem.
-type MCPPolicyAvailableItem struct {
-	// Name Policy name
-	Name string `json:"name"`
 
 	// Version Policy version
 	Version string `json:"version"`
@@ -7188,6 +7234,71 @@ type PaginationInfo struct {
 	// Offset Number of items skipped
 	Offset int `json:"offset"`
 }
+
+// PolicyCatalogGatewayRef defines model for PolicyCatalogGatewayRef.
+type PolicyCatalogGatewayRef struct {
+	// Id Gateway ID
+	Id string `json:"id"`
+
+	// Name Gateway name
+	Name string `json:"name"`
+}
+
+// PolicyCatalogItem defines model for PolicyCatalogItem.
+type PolicyCatalogItem struct {
+	// Categories Policy categories
+	Categories []string `json:"categories"`
+
+	// Description Policy description
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Human-readable policy name
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// MissingOn Checked gateways that do not have the policy installed
+	MissingOn *[]PolicyCatalogGatewayRef `json:"missingOn,omitempty"`
+
+	// Name Policy name
+	Name string `json:"name"`
+
+	// Parameters JSON-Schema describing the user-configurable parameters
+	Parameters *map[string]interface{} `json:"parameters,omitempty"`
+
+	// Source Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+	Source PolicyCatalogItemSource `json:"source"`
+
+	// Status Whether the policy is installed on every checked gateway.
+	Status PolicyCatalogItemStatus `json:"status"`
+
+	// SystemParameters JSON-Schema describing operator-level (gateway config) parameters
+	SystemParameters *map[string]interface{} `json:"systemParameters,omitempty"`
+
+	// Version Policy version
+	Version string `json:"version"`
+}
+
+// PolicyCatalogItemSource Where the definition comes from. "hub" is published in the policy hub; "custom" is an organization-managed policy reported by a gateway.
+type PolicyCatalogItemSource string
+
+// PolicyCatalogItemStatus Whether the policy is installed on every checked gateway.
+type PolicyCatalogItemStatus string
+
+// PolicyCatalogResponse defines model for PolicyCatalogResponse.
+type PolicyCatalogResponse struct {
+	// AvailabilityKnown False when none of the checked gateways has reported its policies yet, so installed/not_installed is not known
+	AvailabilityKnown bool `json:"availabilityKnown"`
+
+	// AvailabilityScope Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+	AvailabilityScope PolicyCatalogResponseAvailabilityScope `json:"availabilityScope"`
+	Count             int32                                  `json:"count"`
+
+	// HubAvailable Whether the policy hub was reachable (or cached) when the catalog was built
+	HubAvailable bool                `json:"hubAvailable"`
+	List         []PolicyCatalogItem `json:"list"`
+}
+
+// PolicyCatalogResponseAvailabilityScope Which gateways availability was checked against. "deployed" is the gateways the resource is deployed to; "org_managed" is the organization's active managed gateways.
+type PolicyCatalogResponseAvailabilityScope string
 
 // PortalErrorResponse defines model for PortalErrorResponse.
 type PortalErrorResponse struct {
@@ -9518,6 +9629,18 @@ type ListMCPProxiesParams struct {
 
 	// Offset Number of results to skip
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListAvailableMCPPoliciesParams defines parameters for ListAvailableMCPPolicies.
+type ListAvailableMCPPoliciesParams struct {
+	// ProxyId MCP proxy handle (same identifier as /mcp-proxies/{proxyId}). When set, scope the result to the gateways this MCP proxy is deployed to, instead of every active managed gateway in the organization.
+	ProxyId *string `form:"proxyId,omitempty" json:"proxyId,omitempty"`
+
+	// EndpointId Endpoint handle (the endpoint's id in the MCP proxy document); with proxyId, availability is checked only against the gateways this endpoint is deployed to, since policies are saved per endpoint.
+	EndpointId *string `form:"endpointId,omitempty" json:"endpointId,omitempty"`
+
+	// EnvironmentUuid Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
+	EnvironmentUuid *openapi_types.UUID `form:"environmentUuid,omitempty" json:"environmentUuid,omitempty"`
 }
 
 // ListMCPServersParams defines parameters for ListMCPServers.

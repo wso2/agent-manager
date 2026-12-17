@@ -45,7 +45,7 @@ func TestMultiOrg_ModuleNotifierResolvesChannelNamesInTheNotificationsOrg(t *tes
 	repo := repositories.NewEventRepository(gdb, nil)
 	add := func(org, name string) uuid.UUID {
 		d := &models.EventDestination{
-			ID: uuid.New(), OUID: org, Name: name, Kind: models.DestinationKindWebhook,
+			ID: uuid.New(), OUID: org, Handle: name, Name: name, Kind: models.DestinationKindWebhook,
 			Config: json.RawMessage(`{"url":"https://hooks.example.com"}`), Availability: models.DestinationAvailableOrg,
 			Projects: []string{},
 		}
@@ -91,7 +91,7 @@ func TestMultiOrg_ModuleNotifierResolvesChannelNamesInTheNotificationsOrg(t *tes
 	// Unusable reports per org.
 	u, err := n.Unusable(ctx, a, "", []string{"finance", "only-b"})
 	require.NoError(t, err)
-	assert.Equal(t, []notifyv1.Unusable{{Name: "only-b", Missing: true}}, u)
+	assert.Equal(t, []notifyv1.Unusable{{Handle: "only-b", Missing: true}}, u)
 
 	// The dispatcher loads a direct event's destinations by the event's org: B's destination
 	// id on an event of A resolves to nothing.

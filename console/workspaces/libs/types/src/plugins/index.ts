@@ -421,6 +421,8 @@ export const PLUGIN_MOUNT_POINTS = {
    * `width: "half"` panels pair up. Props: AgentOverviewPanelProps.
    */
   agentOverviewEnvironment: "agent-overview-environment",
+  /** Agent identity access contributions. No props; use route-scoped agent hooks. */
+  agentIdentityAccess: "agent-identity-access",
   /**
    * Buttons in the headers of an externally hosted agent's overview (the agent map's and
    * the first-run checklist's), in `order`: an action a module offers on the agent, such

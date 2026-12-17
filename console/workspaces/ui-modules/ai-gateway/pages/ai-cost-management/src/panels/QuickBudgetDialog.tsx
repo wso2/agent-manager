@@ -60,6 +60,7 @@ import {
 import {
   Channels,
   NO_DRAFT,
+  type ChannelOption,
   type ChipDraft,
   Segmented,
   Thresholds,
@@ -161,9 +162,9 @@ export function QuickBudgetDialog({
     ],
     [budgets.data, refusedHandles],
   );
-  const channelOptions = (destinations.data?.destinations ?? []).map(
-    (d) => d.name,
-  );
+  const channelOptions: ChannelOption[] = (
+    destinations.data?.destinations ?? []
+  ).map((d) => ({ handle: d.handle, name: d.name }));
 
   const save = () => {
     setSubmitted(true);

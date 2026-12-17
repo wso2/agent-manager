@@ -56,6 +56,8 @@ type CreateAgentInput struct {
 	// Identity, when set, is the identity the agent carries from a trusted
 	// identity provider, validated and canonical.
 	Identity *models.AgentIdentity
+	// IdentityGuard, when set, checks Identity in the write's transaction once the issuer is locked.
+	IdentityGuard IdentityGuard
 }
 
 // AgentDeleteTarget identifies the exact agent and version approved for deletion.
@@ -74,6 +76,8 @@ type UpdateAgentInput struct {
 	// removes it). When false the stored identity is left untouched.
 	SetIdentity bool
 	Identity    *models.AgentIdentity
+	// IdentityGuard, when set, checks Identity in the write's transaction once the issuer is locked.
+	IdentityGuard IdentityGuard
 }
 
 // PlatformRepository stores organizations, projects, the per-org default
@@ -418,6 +422,11 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 			if err := lockIdentityIssuer(tx, org.ID, in.Identity.Issuer); err != nil {
 				return err
 			}
+			if in.IdentityGuard != nil {
+				if err := in.IdentityGuard(tx, org.ID, in.Identity); err != nil {
+					return err
+				}
+			}
 		}
 		inserted, err := dbx.InsertIfAbsent(tx, &a, "Labels")
 		if err != nil {
@@ -485,6 +494,11 @@ func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectNa
 			// Keep the issuer lock before the agent lock, as in agent creation.
 			if err := lockIdentityIssuer(tx, a.OrgID, in.Identity.Issuer); err != nil {
 				return err
+			}
+			if in.IdentityGuard != nil {
+				if err := in.IdentityGuard(tx, a.OrgID, in.Identity); err != nil {
+					return err
+				}
 			}
 		}
 		if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", a.OrgID, a.ID); err != nil {

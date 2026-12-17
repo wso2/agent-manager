@@ -83,11 +83,22 @@ func checkIdentityConflict(tx *gorm.DB, orgID, agentID uuid.UUID, identity *mode
 	return nil
 }
 
-// refuseAMPCredentials prevents trusted_idp identities coexisting with live
-// Thunder bindings. Binding Upsert locks the same agent row and checks the source.
+// refuseAMPCredentials prevents trusted_idp identities coexisting with live Thunder bindings. Binding Upsert
+// locks the same agent row and checks the source. Registering an agent writes a pending binding per
+// environment before any identity can be set, so a binding no provisioning attempt has reached (pending, never
+// claimed, no error, no Thunder ids) is released here, in the same transaction. Any binding an attempt may have
+// reached stays, even failed or without ids: Thunder may hold an agent created for it, and the binding is the
+// only record that lets a retry adopt it or a delete remove it. Those bindings refuse.
 func refuseAMPCredentials(tx *gorm.DB, orgID, agentID uuid.UUID) error {
 	if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", orgID, agentID); err != nil {
 		return fmt.Errorf("failed to lock the agent: %w", err)
+	}
+	untouched := "org_id = ? AND agent_id = ? AND status = ? AND attempt_count = 0 AND claimed_until IS NULL " +
+		"AND (last_error IS NULL OR last_error = '') " +
+		"AND (thunder_agent_id IS NULL OR thunder_agent_id = '') AND (thunder_client_id IS NULL OR thunder_client_id = '')"
+	if err := tx.Where(untouched, orgID, agentID, models.AgentThunderStatusPending).
+		Delete(&models.AgentThunderClient{}).Error; err != nil {
+		return fmt.Errorf("failed to release the agent's unprovisioned control plane identities: %w", err)
 	}
 	var n int64
 	if err := tx.Model(&models.AgentThunderClient{}).Where("org_id = ? AND agent_id = ?", orgID, agentID).

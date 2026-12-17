@@ -21,7 +21,7 @@ var _ MappedNullable = &BudgetWarnings{}
 type BudgetWarnings struct {
 	// Whole percentages of the amount, 1-1000; each once per usage per period
 	Thresholds []int32 `json:"thresholds"`
-	// Names of notification channels (event destinations, unique in the organization) available to the budget
+	// Handles of notification channels (event destinations, unique in the organization) available to the budget
 	Channels []string `json:"channels"`
 }
 

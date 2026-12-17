@@ -29,7 +29,7 @@ type = "sqlite"
 [controller.storage.sqlite]
 path = "./data/gateway.db"
 [controller.policies]
-definitions_path = "./default-policies"
+definitions_path = {{q GATEWAY_POLICY_DEFINITIONS_PATH}}
 build_manifest_path = "./build-manifest.yaml"
 [controller.llm]
 template_definitions_path = "./default-llm-provider-templates"

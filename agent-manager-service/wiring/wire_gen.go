@@ -9,6 +9,9 @@ package wiring
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"time"
+
 	"github.com/google/wire"
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
@@ -26,12 +29,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/notify"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
 	"gorm.io/gorm"
-	"log/slog"
-	"time"
-)
 
-import (
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp"
+
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"
 )
 
@@ -66,8 +66,9 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	if err != nil {
 		return nil, err
 	}
-	agentManagerService := services.NewAgentManagerService(db, platformRepository, agentTokenManagerService, agentThunderProvisioning, identityClient, logger)
 	secretStore := repositories.NewSecretStore(vaults)
+	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
+	agentManagerService := services.NewAgentManagerService(db, platformRepository, agentTokenManagerService, agentThunderProvisioning, identityClient, identityProviderRepository, logger)
 	eventRepository := repositories.NewEventRepository(db, secretStore)
 	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, platformRepository, logger)
 	agentController := controllers.NewAgentController(agentManagerService, eventSubscriptionService)
@@ -77,7 +78,6 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	prober := thundersvc.NewProber()
 	environmentService := services.NewEnvironmentService(logger, platformRepository, prober)
 	environmentController := controllers.NewEnvironmentController(environmentService)
-	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
 	identityProviderService := services.NewIdentityProviderService(identityProviderRepository, configConfig, logger)
 	identityProviderController := controllers.NewIdentityProviderController(identityProviderService)
 	settingsController := controllers.NewSettingsController(identityProviderService)
@@ -211,8 +211,9 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	envThunderResolver := ProvideEnvThunderResolver(readSystemClientFunc, readThunderURLFunc)
 	secretManagementClient := ProvideTestSecretManagementClient(testClients)
 	agentThunderProvisioningService := services.NewAgentThunderProvisioningService(agentThunderClientRepository, envThunderResolver, secretManagementClient, logger)
-	agentManagerService := services.NewAgentManagerService(db, platformRepository, agentTokenManagerService, agentThunderProvisioningService, identityClient, logger)
 	secretStore := repositories.NewSecretStore(vaults)
+	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
+	agentManagerService := services.NewAgentManagerService(db, platformRepository, agentTokenManagerService, agentThunderProvisioningService, identityClient, identityProviderRepository, logger)
 	eventRepository := repositories.NewEventRepository(db, secretStore)
 	eventSubscriptionService := services.NewEventSubscriptionService(eventRepository, platformRepository, logger)
 	agentController := controllers.NewAgentController(agentManagerService, eventSubscriptionService)
@@ -222,7 +223,6 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	prober := thundersvc.NewProber()
 	environmentService := services.NewEnvironmentService(logger, platformRepository, prober)
 	environmentController := controllers.NewEnvironmentController(environmentService)
-	identityProviderRepository := repositories.NewIdentityProviderRepository(db, secretStore)
 	identityProviderService := services.NewIdentityProviderService(identityProviderRepository, configConfig, logger)
 	identityProviderController := controllers.NewIdentityProviderController(identityProviderService)
 	settingsController := controllers.NewSettingsController(identityProviderService)

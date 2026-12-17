@@ -28,7 +28,7 @@ import type {
   ListLLMProviderConsumersPathParams,
   LLMDeploymentListResponse,
   LLMDeploymentResponse,
-  LLMPolicyAvailabilityResponse,
+  PolicyCatalogResponse,
   LLMProviderConsumerListResponse,
   LLMProviderGatewayConfig,
   LLMProviderGatewayConfigPathParams,
@@ -107,7 +107,7 @@ export async function listAvailableLLMPolicies(
   _params: ListAvailableLLMPoliciesPathParams,
   query?: { providerId?: string },
   getToken?: () => Promise<string>,
-): Promise<LLMPolicyAvailabilityResponse> {
+): Promise<PolicyCatalogResponse> {
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {};
