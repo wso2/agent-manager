@@ -206,7 +206,8 @@ func rerunMessage(t *testing.T, orgID, monitorID, runID string) obsproto.Message
 }
 
 // TestRerunMakesANewRunOverTheSameWindow: a run.rerun message adds a pending run with the first run's window and
-// evaluators, even after the monitor's evaluators changed, and the run routes list it before the first.
+// evaluators, even after the monitor's evaluators changed, and only one when it is sent again; the run routes list it
+// before the first.
 func TestRerunMakesANewRunOverTheSameWindow(t *testing.T) { eachDB(t, rerunMakesANewRun) }
 
 func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
@@ -226,9 +227,11 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)
 	paths := runPaths(mon, first)
 
-	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), rerunMessage(t, orgOne, mon.ID, first)))
+	msg := rerunMessage(t, orgOne, mon.ID, first)
+	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), msg))
+	require.NoError(t, Reruns(db, slog.New(slog.DiscardHandler))(context.Background(), msg), "the message sent again")
 	runs := runsOf(t, db, mon.ID)
-	require.Len(t, runs, 2)
+	require.Len(t, runs, 2, "a message sent again makes no second run")
 	orig, again := runs[0], runs[1]
 	require.Equal(t, first, orig.ID)
 	require.Equal(t, runPending, again.State)

@@ -246,6 +246,7 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 var (
 	errRunNotFound = errors.New("run not found")
 	errWindowTaken = errors.New("a later run covers this run's window")
+	errRerunMade   = errors.New("the rerun was made before")
 )
 
 // Reruns handles run.rerun: a new pending run over the named run's window with its evaluators. A message that names
@@ -263,11 +264,23 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 			log.WarnContext(ctx, "observability-query: dropped a run.rerun message that names no organization, monitor and run", "message", msg.ID)
 			return nil
 		}
+		// The message's ID is the new run's, so a message sent again after a restart makes no second run.
+		id := msg.ID
+		if !isUUID(id) {
+			id = uuid.NewString()
+		}
 		var run runRow
 		err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			// Locked for addPendingRun.
 			if err := lockMonitor(tx, rr.OrgID, rr.MonitorID); err != nil {
 				return err
+			}
+			var made int64
+			if err := tx.Model(&runRow{}).Where("id = ?", id).Count(&made).Error; err != nil {
+				return err
+			}
+			if made > 0 {
+				return errRerunMade
 			}
 			var orig runRow
 			err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", rr.OrgID, rr.MonitorID, rr.RunID).Take(&orig).Error
@@ -292,7 +305,7 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 				}
 			}
 			run = runRow{
-				ID: uuid.NewString(), OrgID: rr.OrgID, MonitorID: rr.MonitorID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
+				ID: id, OrgID: rr.OrgID, MonitorID: rr.MonitorID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
 				Evaluators: orig.Evaluators, CreatedAt: dbx.Now(),
 			}
 			return addPendingRun(tx, run)
@@ -302,6 +315,9 @@ func Reruns(db *gorm.DB, log *slog.Logger) Handler {
 			return nil
 		}
 		switch {
+		case errors.Is(err, errRerunMade):
+			log.InfoContext(ctx, "observability-query: a run asked for again was made before", "org", rr.OrgID, "monitor", rr.MonitorID, "run", id)
+			return nil
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return skipped("the plane has no such monitor")
 		case errors.Is(err, errRunNotFound):
