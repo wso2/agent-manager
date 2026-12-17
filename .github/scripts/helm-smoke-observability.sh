@@ -30,7 +30,9 @@
 # upgrade on the data plane's chart, which must run the schema Job again and
 # keep the Secrets its init Job wrote, and smokes again.
 #
-# Usage: helm-smoke-observability.sh   (run from the repo root)
+# Usage: helm-smoke-observability.sh [<amp chart> [<observability chart>]]
+# (run from the repo root). The charts default to deployments/helm/amp and
+# deployments/helm/amp-observability; the release passes its packaged ones.
 #
 # Settings: CLUSTER (k3d cluster, amp-obs-smoke; created unless it exists,
 # deleted afterwards unless KEEP_CLUSTER=1), IMPORT_IMAGES (local images to
@@ -43,7 +45,9 @@ AMP_NS=amp
 AMP_RELEASE=amp
 OBS_NS=observability
 OBS_RELEASE=amp-observability
-OBS_CHART=deployments/helm/amp-observability
+AMP_CHART="${1:-deployments/helm/amp}"
+OBS_CHART="${2:-deployments/helm/amp-observability}"
+OBS_VALUES=deployments/helm/amp-observability/ci/default-values.yaml
 API_PORT="${API_PORT:-9000}"
 OTLP_PORT="${OTLP_PORT:-4318}"
 QUERY_PORT="${QUERY_PORT:-9098}"
@@ -81,11 +85,13 @@ kubectl config use-context "k3d-$CLUSTER" >/dev/null
 for image in ${IMPORT_IMAGES:-}; do
     k3d image import -c "$CLUSTER" "$image"
 done
-helm dependency build deployments/helm/amp >/dev/null
+if [ -d "$AMP_CHART" ]; then
+    helm dependency build "$AMP_CHART" >/dev/null
+fi
 
 # The module's URLs follow the port-forwards' local ends, which the smoke
 # checks the module's setup against.
-amp_args=(upgrade --install "$AMP_RELEASE" deployments/helm/amp -n "$AMP_NS" --create-namespace
+amp_args=(upgrade --install "$AMP_RELEASE" "$AMP_CHART" -n "$AMP_NS" --create-namespace
     -f deployments/helm/amp/ci/default-values.yaml
     --set "publicUrl=http://localhost:$API_PORT"
     --set internalTls.existingSecret=amp-int --set gateway.controlPlane.caSecret=amp-ca
@@ -95,7 +101,7 @@ amp_args=(upgrade --install "$AMP_RELEASE" deployments/helm/amp -n "$AMP_NS" --c
     --set "modules.observability.gatewayOtlpUrl=$GATEWAY_OTLP"
     --wait --timeout 10m)
 obs_args=(upgrade --install "$OBS_RELEASE" "$OBS_CHART" -n "$OBS_NS" --create-namespace
-    -f "$OBS_CHART/ci/default-values.yaml" --wait --timeout 10m)
+    -f "$OBS_VALUES" --wait --timeout 10m)
 
 dump() {
     local ns pod
