@@ -47,6 +47,7 @@ import { getMCPServer, mcpServerFromDocument } from "../../acp-core/apis/mcp-ser
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { readAllPages } from "../../shared/pagination";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
+import { POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
 
 /** The code the API answers deleting an imported proxy that its gateway still runs. */
 const ARTIFACT_DEPLOYED = "ARTIFACT_DEPLOYED";
@@ -100,7 +101,11 @@ export function useCreateMCPProxy() {
  * The proxy, each endpoint carrying (read only) the upstream, capabilities and MCP versions of
  * the MCP server it fronts.
  */
-export function useGetMCPProxy(params: GetMCPProxyPathParams) {
+export function useGetMCPProxy(
+  params: GetMCPProxyPathParams,
+  /** Re-read the proxy while a gateway is still deploying it. */
+  options?: { watchPlacement?: boolean },
+) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
@@ -121,6 +126,13 @@ export function useGetMCPProxy(params: GetMCPProxyPathParams) {
       }
     },
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
+    refetchInterval: (q) =>
+      options?.watchPlacement &&
+      q.state.data?.endpoints?.some((endpoint) =>
+        endpoint.placements?.some((p) => transitionRefetchInterval(p) !== false),
+      )
+        ? POLL_INTERVAL
+        : false,
   });
 }
 

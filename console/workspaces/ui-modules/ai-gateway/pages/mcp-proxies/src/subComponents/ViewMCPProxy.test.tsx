@@ -41,7 +41,6 @@ const hoisted = vi.hoisted(() => ({
   gateways: { data: { gateways: [] as unknown[] } },
   update: { mutateAsync: vi.fn(), isPending: false },
   pushSnackBar: vi.fn(),
-  copyToClipboard: vi.fn(),
   securityProps: [] as Record<string, unknown>[],
   aihub: false,
 }));
@@ -62,14 +61,10 @@ vi.mock("@agent-management-platform/views", async (orig) => ({
   useIsUIModuleInstalled: (name: string) =>
     name === "ai-hub" ? hoisted.aihub : false,
 }));
-vi.mock("@agent-management-platform/shared-component", async (orig) => ({
-  ...(await orig<Record<string, unknown>>()),
-  copyToClipboard: hoisted.copyToClipboard,
-}));
 
 type TabProps = {
   config?: { id?: string; name?: string };
-  envChips?: { label: string; status?: string }[];
+  envChips?: { label: string; status?: string; url?: string }[];
   onUpdate?: (fields: unknown) => Promise<unknown>;
   onDirtyChange?: (dirty: boolean) => void;
   isOnSelfHostedGateway?: boolean;
@@ -83,7 +78,7 @@ vi.mock("./MCPProxyOverviewTab", () => ({
   MCPProxyOverviewTab: ({ config, envChips }: TabProps) => (
     <div>
       overview of {config?.id}:{" "}
-      {envChips?.map((chip) => `${chip.label} ${chip.status ?? ""}`).join(", ")}
+      {envChips?.map((chip) => [chip.label, chip.status, chip.url].filter(Boolean).join(" ")).join(", ")}
     </div>
   ),
 }));
@@ -91,6 +86,13 @@ vi.mock("./MCPProxyConnectionTab", () => ({
   MCPProxyConnectionTab: (props: TabProps) => (
     <button onClick={() => void props.onUpdate?.({ resilience: { timeout: "5s" } })}>
       save connection{lock(props)}
+    </button>
+  ),
+}));
+vi.mock("./MCPProxyDeploymentTab", () => ({
+  MCPProxyDeploymentTab: (props: TabProps) => (
+    <button onClick={() => void props.onUpdate?.({ gateways: ["self"] })}>
+      save deployment{lock(props)}
     </button>
   ),
 }));
@@ -222,6 +224,8 @@ beforeEach(() => {
         {
           uuid: "gw-self",
           name: "self",
+          displayName: "Self-hosted GW",
+          vhost: "gw.example.com",
           hosting: "SELF_HOSTED",
           environments: [],
         },
@@ -233,7 +237,6 @@ beforeEach(() => {
     isPending: false,
   };
   hoisted.pushSnackBar.mockReset();
-  hoisted.copyToClipboard.mockReset().mockResolvedValue(true);
   hoisted.securityProps = [];
 });
 
@@ -247,18 +250,17 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(screen.getByText("not allowed")).toBeInTheDocument();
-    expect(screen.queryByText("Context")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
   it("shows nothing but the skeleton while loading", () => {
     hoisted.proxy = { data: undefined, isLoading: true, error: null };
     renderPage();
 
-    expect(screen.queryByText("Context")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
 
-  it("explains how to add an endpoint when there are none", () => {
+  it("says so when the proxy has no endpoints", () => {
     hoisted.proxy = {
       data: { ...proxy, endpoints: [], context: undefined },
       isLoading: false,
@@ -269,9 +271,6 @@ describe("ViewMCPProxy", () => {
     expect(
       screen.getByText(/This MCP proxy has no endpoints configured/),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Copy Context" }),
-    ).not.toBeInTheDocument();
   });
 
   it("shows the proxy details and the first endpoint's overview", async () => {
@@ -279,11 +278,13 @@ describe("ViewMCPProxy", () => {
 
     expect(screen.getByText("GitHub")).toBeInTheDocument();
     expect(screen.getByText("Repository tools")).toBeInTheDocument();
-    expect(screen.getByText("/default/github")).toBeInTheDocument();
-    expect(await screen.findByText("2025-06-18")).toBeInTheDocument();
+    expect(await screen.findByText("MCP 2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(
-      screen.getByText(/overview of primary: self Deployed, new Failed/),
+      screen.getByText(
+        "overview of primary: Self-hosted GW Deployed " +
+          "https://gw.example.com/default/github/mcp, new Failed",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(
       "endpoint=primary",
@@ -344,6 +345,18 @@ describe("ViewMCPProxy", () => {
     expect(call.body.endpoints[1]).toEqual(proxy.endpoints[1]);
   });
 
+  it("deploys by saving the whole proxy with the endpoint's new gateways", async () => {
+    renderPage("?tab=deployment");
+
+    fireEvent.click(await screen.findByRole("button", { name: "save deployment" }));
+
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    const { body } = hoisted.update.mutateAsync.mock.calls[0][0];
+    expect(body).toMatchObject({ id: "github", mcpServer: "github", version: "1.0.0" });
+    expect(body.endpoints[0]).toEqual({ ...proxy.endpoints[0], gateways: ["self"] });
+    expect(body.endpoints[1]).toEqual(proxy.endpoints[1]);
+  });
+
   it("gives the security tab the other endpoints' tools and the gateway hosting", async () => {
     renderPage("?tab=security");
 
@@ -400,34 +413,6 @@ describe("ViewMCPProxy", () => {
     expect(
       screen.queryByRole("button", { name: "Edit MCP proxy" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("copies the context and confirms it", async () => {
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Context" }));
-
-    expect(hoisted.copyToClipboard).toHaveBeenCalledWith("/default/github");
-    await waitFor(() =>
-      expect(hoisted.pushSnackBar).toHaveBeenCalledWith({
-        message: "Context copied to clipboard",
-        type: "success",
-      }),
-    );
-  });
-
-  it("reports a failed copy", async () => {
-    hoisted.copyToClipboard.mockResolvedValue(false);
-    renderPage();
-
-    fireEvent.click(screen.getByRole("button", { name: "Copy Context" }));
-
-    await waitFor(() =>
-      expect(hoisted.pushSnackBar).toHaveBeenCalledWith({
-        message: "Failed to copy Context",
-        type: "error",
-      }),
-    );
   });
 
   it("has the Subscription Plans tab without the AI Hub: plans are the core's", () => {

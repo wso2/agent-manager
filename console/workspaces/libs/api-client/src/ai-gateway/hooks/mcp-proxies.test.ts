@@ -57,6 +57,7 @@ vi.mock("../apis/mcp-proxy-scopes", async (importOriginal) => ({
 import * as proxiesApi from "../apis/mcp-proxies";
 import * as scopesApi from "../apis/mcp-proxy-scopes";
 import * as serversApi from "../../acp-core/apis/mcp-servers";
+import { POLL_INTERVAL } from "../../shared/utils";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import { describeMutationHooks, describeQueryHooks } from "../../test-utils/hook-cases";
 import { renderHook as renderPlainHook, type RenderedHook } from "../../test-utils/render-hook";
@@ -224,6 +225,31 @@ describe("useGetMCPProxy", () => {
     ]);
     expect(cached?.mcpServerUnreadable).toBe(true);
     expect(cached?.endpoints?.[0]).toEqual({ id: "default", gateways: ["gw"], placements: [] });
+  });
+});
+
+describe("useGetMCPProxy polling", () => {
+  afterEach(() => {
+    cleanupHooks();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["re-reads while a gateway is deploying", "DEPLOYING", true, true],
+    ["stops once it settled", "DEPLOYED", true, false],
+    ["never re-reads unless asked to", "DEPLOYING", false, false],
+  ])("%s", async (_, status, watchPlacement, polls) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    m.getMCPProxy.mockReset().mockResolvedValue({
+      ...doc,
+      spec: { ...doc.spec, upstream: { url: "https://mcp.example" }, gateways: ["gw"] },
+      status: { gateways: [{ gatewayId: "u", gatewayName: "gw", status }] },
+    } as never);
+    await renderHook(() => useGetMCPProxy(proxy, { watchPlacement }));
+    await flush();
+    const before = m.getMCPProxy.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL + 100));
+    expect(m.getMCPProxy.mock.calls.length > before).toBe(polls);
   });
 });
 

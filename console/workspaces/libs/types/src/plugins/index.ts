@@ -30,6 +30,7 @@
 import type { ComponentType } from "react";
 import type { LLMProviderTemplateResponse } from "../api/llm-providers";
 import type { MCPProxy } from "../api/mcp-proxies";
+import type { MCPServer } from "../api/mcp-servers";
 import type { IconType } from "../page-metadata";
 
 /** Version of this contract. The shell rejects manifests built for another one. */
@@ -368,6 +369,8 @@ export const PLUGIN_PAGE_TABS = {
   mcpProxy: "mcp-proxy",
   /** An LLM provider template's page in Settings. Props: LLMProviderTemplateTabProps. */
   llmProviderTemplate: "llm-provider-template",
+  /** An MCP server's page. Props: MCPServerTabProps. */
+  mcpServer: "mcp-server",
 } as const;
 
 /** What an LLM provider template's contributed tabs receive. */
@@ -376,6 +379,12 @@ export interface LLMProviderTemplateTabProps {
   template: LLMProviderTemplateResponse;
   /** Why the template can't be changed (a built-in, or one a module manages); unset when it can. */
   lockReason?: string;
+}
+
+/** What an MCP server's contributed tabs receive. */
+export interface MCPServerTabProps {
+  orgName: string;
+  server: MCPServer;
 }
 
 /** What an organization MCP proxy's contributed tabs receive. */

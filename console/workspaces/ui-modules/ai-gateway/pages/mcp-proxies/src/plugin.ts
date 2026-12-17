@@ -25,6 +25,7 @@ import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
+  PLUGIN_PAGE_TABS,
   type PluginManifest,
 } from "@agent-management-platform/types";
 import { Waypoints } from "@wso2/oxygen-ui-icons-react";
@@ -35,7 +36,7 @@ const orgNav = absoluteRouteMap.children.org.children;
 /** MCP proxies are shown to users who can read them. */
 const useMCPProxiesRead = () => useFeatureManagement().hasAccess("mcp_proxy_read");
 
-/** Offering to create a proxy needs write access, and read to check which names are taken. */
+/** Offering to create a proxy needs write access, and read to see it afterwards. */
 const useMCPProxiesReadWrite = () => {
   const { hasAccess } = useFeatureManagement();
   return hasAccess("mcp_proxy_read") && hasAccess("mcp_proxy_write");
@@ -71,6 +72,15 @@ export const mcpProxiesPlugin: PluginManifest = {
       useActivation: useMCPProxiesReadWrite,
       load: () =>
         import("./index").then((m) => ({ default: m.RouteThroughGatewayPanel as ComponentType })),
+    },
+    {
+      type: "page-tab",
+      id: "proxy",
+      page: PLUGIN_PAGE_TABS.mcpServer,
+      label: "Proxy deployment",
+      useActivation: useMCPProxiesRead,
+      load: () =>
+        import("./index").then((m) => ({ default: m.MCPServerProxyTab as ComponentType })),
     },
     {
       type: "nav-item",

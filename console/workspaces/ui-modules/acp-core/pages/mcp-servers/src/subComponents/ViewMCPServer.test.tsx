@@ -22,10 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   server: { data: undefined as unknown, isLoading: false, error: null as unknown },
   update: { mutateAsync: vi.fn(), isPending: false },
-  remove: { mutate: vi.fn() },
   fetchInfo: { mutateAsync: vi.fn(), isPending: false },
-  runtimeConfig: { data: { modules: ["ai-gateway"] } as { modules?: string[] } },
-  proxies: [] as { id: string; mcpServer: string }[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -33,17 +30,16 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useGetMCPServer: () => hoisted.server,
   useUpdateMCPServer: () => hoisted.update,
-  useDeleteMCPServer: () => hoisted.remove,
   useFetchMCPServerInfo: () => hoisted.fetchInfo,
-  useRuntimeConfig: () => hoisted.runtimeConfig,
-  useListAllMCPProxies: () => ({ data: { list: hoisted.proxies }, isLoading: false }),
 }));
 
+import { PLUGIN_PAGE_TABS } from "@agent-management-platform/types";
+import { PageTabsProvider, type PageTabOption } from "@agent-management-platform/views";
 import { renderWithProviders } from "../__test__/renderWithProviders";
 import { ViewMCPServer } from "./ViewMCPServer";
 
-const renderPage = (access: Record<string, boolean> = {}) =>
-  renderWithProviders(<ViewMCPServer />, {
+const renderPage = (access: Record<string, boolean> = {}, tabs: PageTabOption[] = []) =>
+  renderWithProviders(<PageTabsProvider value={tabs}><ViewMCPServer /></PageTabsProvider>, {
     path: "/org/acme/mcp-servers/view/orders",
     route: "/org/:orgId/mcp-servers/view/:mcpServerId",
     access,
@@ -68,10 +64,8 @@ const managed = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  hoisted.proxies = [];
   hoisted.server = { data: server, isLoading: false, error: null };
   hoisted.update.mutateAsync.mockResolvedValue(server);
-  hoisted.runtimeConfig = { data: { modules: ["ai-gateway"] } };
 });
 
 describe("ViewMCPServer", () => {
@@ -80,6 +74,10 @@ describe("ViewMCPServer", () => {
     expect(screen.getByText("Orders")).toBeInTheDocument();
     expect(screen.getByText("v1.0.0")).toBeInTheDocument();
     expect(screen.getByText("lookup_order")).toBeInTheDocument();
+    const url = screen.getByLabelText("MCP URL");
+    expect(url).toHaveValue("https://mcp.example.com/mcp");
+    expect(url).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Copy MCP URL" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /deploy/i })).not.toBeInTheDocument();
   });
 
@@ -156,7 +154,7 @@ describe("ViewMCPServer", () => {
       ...hoisted.server,
       data: { ...server, upstream: { ...server.upstream, url: "https://moved.example.com/mcp" } },
     };
-    view.rerenderWith(<ViewMCPServer />);
+    view.rerenderWith(<PageTabsProvider value={[]}><ViewMCPServer /></PageTabsProvider>);
     expect(screen.getByLabelText("MCP server URL")).toHaveValue("https://moved.example.com/mcp");
     expect(screen.queryByText(/unsaved change/)).not.toBeInTheDocument();
   });
@@ -165,56 +163,64 @@ describe("ViewMCPServer", () => {
     hoisted.server = { ...hoisted.server, data: { ...server, managed } };
     renderPage();
     expect(screen.getByText("Gateway import")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete MCP server" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
     expect(screen.getByLabelText("MCP server URL")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Refetch/ })).not.toBeInTheDocument();
   });
 
-  it("opens the MCP proxy create page with this server preselected", () => {
-    renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Create MCP proxy" }));
-    expect(
-      screen.getByText("at /org/acme/mcp-proxies/add?mcpServer=orders"),
-    ).toBeInTheDocument();
+  describe("with a tab from another module", () => {
+    const tab: PageTabOption = {
+      type: "page-tab",
+      key: "mcp-proxies:proxy",
+      pluginId: "mcp-proxies",
+      id: "proxy",
+      page: PLUGIN_PAGE_TABS.mcpServer,
+      label: "Proxy",
+    };
+    const openTab = (extra: Partial<PageTabOption>) => {
+      renderPage({}, [{ ...tab, ...extra }]);
+      fireEvent.click(screen.getByRole("tab", { name: "Proxy" }));
+    };
+
+    it("shows it for this server, and keeps unsaved edits while it is open", () => {
+      const Component = ({ orgName, server: s }: Record<string, unknown>) => (
+        <div>{`proxy of ${orgName}/${(s as { id: string }).id}`}</div>
+      );
+      renderPage({}, [{ ...tab, Component }]);
+      fireEvent.click(screen.getByRole("tab", { name: "Backend connection" }));
+      fireEvent.change(screen.getByLabelText("Authentication header"), {
+        target: { value: "Authorization" },
+      });
+      fireEvent.click(screen.getByRole("tab", { name: "Proxy" }));
+      expect(screen.getByText("proxy of acme/orders")).toBeInTheDocument();
+      expect(screen.getByText("1 unsaved change")).toBeInTheDocument();
+    });
+
+    it("says what to turn on while the module is off", () => {
+      openTab({ requires: { type: "config-module", module: "AI Gateway" } });
+      expect(screen.getByText("Proxy requires the AI Gateway module")).toBeInTheDocument();
+    });
   });
 
-  it("opens the server's proxy instead of offering to create one", () => {
-    hoisted.proxies = [
-      { id: "orders-proxy", mcpServer: "orders" },
-      { id: "other-proxy", mcpServer: "other" },
-    ];
+  it("leaves the proxy to its tab, with no proxy action in the header", () => {
     renderPage();
-    expect(screen.queryByRole("button", { name: "Create MCP proxy" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View MCP proxy" }));
-    expect(screen.getByText("at /org/acme/mcp-proxies/view/orders-proxy")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /MCP prox/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Proxy" })).not.toBeInTheDocument();
   });
 
-  it("opens the proxies list when the server has several proxies", () => {
-    hoisted.proxies = [
-      { id: "orders-a", mcpServer: "orders" },
-      { id: "orders-b", mcpServer: "orders" },
-    ];
+  it("leaves deleting to the servers list", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "View MCP proxies" }));
-    expect(screen.getByText("at /org/acme/mcp-proxies")).toBeInTheDocument();
-  });
-
-  it("offers no proxy creation while the AI Gateway module is off", () => {
-    hoisted.runtimeConfig = { data: { modules: [] } };
-    renderPage();
-    expect(screen.queryByRole("button", { name: "Create MCP proxy" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete MCP server" })).not.toBeInTheDocument();
   });
 
   it("opens the edit page from the header", () => {
     renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit MCP server" }));
     expect(screen.getByText("at /org/acme/mcp-servers/view/orders/edit")).toBeInTheDocument();
   });
 
-  it("offers no editing or deleting to users without access", () => {
+  it("offers no editing to users without access", () => {
     renderPage({ mcp_server_update: false, mcp_server_write: false });
-    expect(screen.queryByRole("button", { name: "Edit details" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete MCP server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit MCP server" })).not.toBeInTheDocument();
   });
 });

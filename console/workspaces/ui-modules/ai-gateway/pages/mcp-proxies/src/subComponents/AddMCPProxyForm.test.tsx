@@ -34,7 +34,6 @@ const hoisted = vi.hoisted(() => ({
       total: 1,
     },
   },
-  environments: { data: [] as unknown[] },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
   pushSnackBar: vi.fn(),
   serverById: {} as Record<string, unknown>,
@@ -43,7 +42,6 @@ const hoisted = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useCreateMCPProxy: () => hoisted.create,
-  useListEnvironments: () => hoisted.environments,
   useListMCPServers: () => hoisted.servers,
   useGetMCPServer: (params: { mcpServerId?: string }) => ({
     data: hoisted.serverById[params.mcpServerId ?? ""],
@@ -61,6 +59,11 @@ vi.mock("@agent-management-platform/views", async (orig) => ({
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
+}));
+
+vi.mock("./proxyName", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  randomNameSuffix: () => "abcde",
 }));
 
 import { AddMCPProxyForm } from "./AddMCPProxyForm";
@@ -90,12 +93,14 @@ const chooseServer = (name: string) => {
   fireEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name }));
 };
 
-const addEndpoint = async () => {
-  fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-  const addButton = await screen.findByRole("button", { name: "Add endpoint" });
-  await waitFor(() => expect(addButton).toBeEnabled(), { timeout: 8000 });
-  fireEvent.click(addButton);
-};
+const gateway = (name: string, displayName: string, overrides = {}) => ({
+  uuid: `uuid-${name}`,
+  name,
+  displayName,
+  gatewayType: "EGRESS",
+  environments: [{ id: "env-dev", name: "dev" }],
+  ...overrides,
+});
 
 beforeEach(() => {
   onCancel.mockReset();
@@ -109,19 +114,10 @@ beforeEach(() => {
   };
   hoisted.create.mutateAsync.mockReset().mockResolvedValue({});
   hoisted.pushSnackBar.mockReset();
-  hoisted.environments = {
-    data: [{ id: "env-dev", name: "dev", displayName: "Development" }],
-  };
   hoisted.gateways = {
     data: {
       gateways: [
-        {
-          uuid: "gw-dev",
-          name: "dev-gw",
-          displayName: "Dev Gateway",
-          gatewayType: "EGRESS",
-          environments: [{ id: "env-dev", name: "dev" }],
-        },
+        gateway("dev-gw", "Dev Gateway"),
       ],
     },
     isLoading: false,
@@ -130,11 +126,8 @@ beforeEach(() => {
 });
 
 describe("AddMCPProxyForm", () => {
-  it("keeps Create disabled until an endpoint is added and checks the version", () => {
+  it("checks the version", () => {
     renderForm();
-
-    expect(screen.getByText("No endpoints added yet.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText("Version"), {
       target: { value: "v-one" },
@@ -180,19 +173,19 @@ describe("AddMCPProxyForm", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("creates a proxy that fronts the chosen MCP server", async () => {
+  it("creates a proxy for the chosen MCP server on the only gateway, with no endpoint to add", async () => {
     renderForm();
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
 
     chooseServer("GitHub Server");
     // The proxy fields are seeded from the server, and its handle is the server's.
-    expect(screen.getByLabelText("Name")).toHaveValue("GitHub Server");
+    expect(screen.getByLabelText("Name")).toHaveValue("GitHub Server-proxy-abcde");
     expect(screen.getByLabelText("Handle")).toHaveValue("github");
     expect(screen.queryByRole("button", { name: "Edit handle" })).not.toBeInTheDocument();
 
-    await addEndpoint();
-    // No URL, credential or tools on an endpoint: they are the server's.
-    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add endpoint" })).not.toBeInTheDocument();
+    expect(screen.getByText("Dev Gateway")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Dev Gateway" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Description (optional)"), {
       target: { value: "  Code tools  " },
@@ -204,17 +197,14 @@ describe("AddMCPProxyForm", () => {
       params: { orgName: "acme" },
       body: {
         id: "github",
-        name: "GitHub Server",
+        name: "GitHub Server-proxy-abcde",
         version: "1.0.0",
         description: "Code tools",
-        context: "/default/github-server",
+        context: "/default/github-server-proxy-abcde",
         mcpServer: "github",
         endpoints: [
           {
             id: "endpoint-1",
-            name: undefined,
-            resilience: undefined,
-            policies: undefined,
             security: {
               enabled: true,
               apiKey: { enabled: true, key: "X-API-Key", in: "header" },
@@ -227,13 +217,28 @@ describe("AddMCPProxyForm", () => {
     expect(await screen.findByTestId("location")).toHaveTextContent("/org/acme/mcp-proxies");
   });
 
-  it("keeps Create disabled until a server is chosen", async () => {
+  it("keeps Create disabled until a server is chosen", () => {
     renderForm();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Docs" } });
-    await addEndpoint();
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
     chooseServer("GitHub Server");
     expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+  });
+
+  it("regenerates the name for another server, but keeps one the user typed", () => {
+    hoisted.servers.data.servers.push({
+      id: "docs", name: "Docs", upstream: { url: "https://docs.example.com/mcp" },
+    });
+    renderForm();
+    chooseServer("GitHub Server");
+    chooseServer("Docs");
+    expect(screen.getByLabelText("Name")).toHaveValue("Docs-proxy-abcde");
+    expect(screen.getByLabelText("Handle")).toHaveValue("docs");
+    expect(screen.getByLabelText("Context (optional)")).toHaveValue("/default/docs-proxy-abcde");
+
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
+    chooseServer("GitHub Server");
+    expect(screen.getByLabelText("Name")).toHaveValue("Mine");
   });
 
   it("says when no MCP server is registered", () => {
@@ -242,21 +247,27 @@ describe("AddMCPProxyForm", () => {
     expect(screen.getByText(/No MCP servers are registered yet/)).toBeInTheDocument();
   });
 
-  it("removes an added endpoint", async () => {
-    renderForm();
-    await addEndpoint();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Remove endpoint" }));
-
-    expect(screen.getByText("No endpoints added yet.")).toBeInTheDocument();
+  it("deploys to the gateway picked among several", async () => {
+    hoisted.gateways.data.gateways = [gateway("dev-gw", "Dev Gateway"), gateway("eu-gw", "EU Gateway")];
+    renderForm("?mcpServer=github");
+    // More than one candidate: nothing is picked for the user.
     expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "EU Gateway" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.create.mutateAsync.mock.calls[0][0].body.endpoints[0].gateways).toEqual([
+      "eu-gw",
+    ]);
   });
 
-  it("disables Add endpoint when no environment exists", () => {
-    hoisted.environments = { data: [] };
-    renderForm();
+  it("cannot create without a gateway", () => {
+    hoisted.gateways.data.gateways = [gateway("in-gw", "Ingress", { gatewayType: "INGRESS" })];
+    renderForm("?mcpServer=github");
 
-    expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+    expect(screen.getByText(/No gateway can serve an MCP proxy yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
   });
 });
 
@@ -264,8 +275,8 @@ describe("AddMCPProxyForm preselection", () => {
   it("selects the MCP server named in ?mcpServer= and fills its name and context", async () => {
     renderForm("?mcpServer=github");
     expect(await screen.findByText("GitHub Server")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("GitHub Server")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("/default/github-server")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("GitHub Server-proxy-abcde")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("/default/github-server-proxy-abcde")).toBeInTheDocument();
   });
 
   it("selects a requested server that isn't in the first list page", async () => {
@@ -273,7 +284,7 @@ describe("AddMCPProxyForm preselection", () => {
       "far-away": { id: "far-away", name: "Far Away", upstream: { url: "https://far.example/mcp" } },
     };
     renderForm("?mcpServer=far-away");
-    expect(await screen.findByDisplayValue("Far Away")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Far Away-proxy-abcde")).toBeInTheDocument();
     hoisted.serverById = {};
   });
 
@@ -299,7 +310,7 @@ describe("AddMCPProxyForm preselection", () => {
       </MemoryRouter>,
     );
     expect(screen.getByDisplayValue("Custom")).toBeInTheDocument();
-    expect(screen.queryByDisplayValue("GitHub Server")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("GitHub Server-proxy-abcde")).not.toBeInTheDocument();
   });
 
   it("keeps a server picked by hand before the requested one loads", () => {

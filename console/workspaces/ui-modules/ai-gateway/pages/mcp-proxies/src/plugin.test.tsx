@@ -87,6 +87,25 @@ describe("mcpProxiesPlugin", () => {
     expect(screen.getByText("panel=true")).toBeInTheDocument();
   });
 
+  it("adds the Proxy deployment tab to an MCP server's page for users who can read proxies", async () => {
+    const tab = mcpProxiesPlugin.contributions.find((c) => c.type === "page-tab") as unknown as {
+      page: string;
+      useActivation: () => boolean;
+      load: () => Promise<{ default: unknown }>;
+    };
+    expect(tab.page).toBe("mcp-server");
+    const TabActivation = () => <div>{`tab=${tab.useActivation()}`}</div>;
+    const { unmount } = renderAtOrg(<TabActivation />);
+    expect(screen.getByText("tab=false")).toBeInTheDocument();
+    unmount();
+    hoisted.access = new Set(["mcp_proxy_read"]);
+    renderAtOrg(<TabActivation />);
+    expect(screen.getByText("tab=true")).toBeInTheDocument();
+
+    const { MCPServerProxyTab } = await import("./subComponents/MCPServerProxyTab");
+    await expect(tab.load()).resolves.toEqual({ default: MCPServerProxyTab });
+  });
+
   it("loads the organization page lazily", async () => {
     const route = mcpProxiesPlugin.contributions.find((c) => c.type === "route") as unknown as {
       path: string;

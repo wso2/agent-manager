@@ -23,46 +23,30 @@ import type { MCPServerRegisterExtension } from "@agent-management-platform/type
 
 const hoisted = vi.hoisted(() => ({
   create: { mutateAsync: vi.fn() },
-  proxies: [] as { id: string }[],
-  list: {
-    data: undefined as unknown,
-    isSuccess: true,
-    isError: false,
-    refetch: vi.fn(),
-  },
+  gateways: { data: undefined as unknown, isLoading: false, error: null as unknown },
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useCreateMCPProxy: () => hoisted.create,
-  useListAllMCPProxies: () => hoisted.list,
-  useListEnvironments: () => ({ data: [{ id: "env-dev", name: "dev" }] }),
+  useListGateways: () => hoisted.gateways,
+  isGatewayActive: (g: { status?: string }) => g.status === "ACTIVE",
+}));
+vi.mock("./proxyName", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  randomNameSuffix: () => "abcde",
 }));
 
-// The endpoint editor has its own tests; here it only hands back one endpoint.
-vi.mock("./EndpointsEditorSection", () => ({
-  EndpointsEditorSection: ({
-    onEndpointsChange,
-    disabled,
-  }: {
-    onEndpointsChange: (e: unknown[]) => void;
-    disabled?: boolean;
-  }) => (
-    <>
-      <button disabled={disabled} onClick={() => onEndpointsChange([{ id: "d1", name: "Dev" }])}>
-        Add endpoint
-      </button>
-      <button disabled={disabled} onClick={() => onEndpointsChange([])}>
-        Remove endpoints
-      </button>
-    </>
-  ),
-}));
+import { RouteThroughGatewayPanel } from "./RouteThroughGatewayPanel";
 
-vi.mock("./mcpEndpoints", () => ({
-  draftToEndpoint: (d: { name: string }) => ({ id: d.name.toLowerCase(), name: d.name }),
-}));
-
-import { proxyIdentity, RouteThroughGatewayPanel } from "./RouteThroughGatewayPanel";
+const gateway = (name: string) => ({
+  uuid: `uuid-${name}`,
+  name,
+  displayName: name.toUpperCase(),
+  gatewayType: "EGRESS",
+  environments: [{ id: "env-dev", name: "dev" }],
+});
+const theSwitch = () => screen.getByRole("switch", { name: "Route through AI Gateway" });
+const pickGateway = () => fireEvent.click(screen.getByRole("checkbox", { name: "GW-A" }));
 
 const renderPanel = () => {
   const onChange = vi.fn<(ext: MCPServerRegisterExtension | null) => void>();
@@ -77,168 +61,87 @@ const renderPanel = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  hoisted.proxies = [];
-  hoisted.list = {
-    data: { list: hoisted.proxies },
-    isSuccess: true,
-    isError: false,
-    refetch: vi.fn().mockResolvedValue({ data: undefined }),
+  hoisted.gateways = {
+    data: { gateways: [gateway("gw-a"), gateway("gw-b")] },
+    isLoading: false,
+    error: null,
   };
   hoisted.create.mutateAsync.mockResolvedValue({});
 });
 
-describe("proxyIdentity", () => {
-  it("keeps the server's name when its handle is free", () => {
-    expect(proxyIdentity("GitHub MCP", new Set())).toEqual({ name: "GitHub MCP", id: "github-mcp" });
-  });
-
-  it("generates a new name when the handle is taken", () => {
-    expect(proxyIdentity("GitHub", new Set(["github"]))).toEqual({
-      name: "GitHub Proxy",
-      id: "github-proxy",
-    });
-    expect(proxyIdentity("GitHub", new Set(["github", "github-proxy"]))).toEqual({
-      name: "GitHub Proxy 2",
-      id: "github-proxy-2",
-    });
-  });
-
-  it("never leaves a double hyphen where a long handle is shortened", () => {
-    const base = `${"a".repeat(93)}-${"b".repeat(6)}`;
-    const { id } = proxyIdentity(`${"a".repeat(93)} ${"b".repeat(6)}`, new Set([base]));
-    expect(id).toBe(`${"a".repeat(93)}-proxy`);
-    expect(id).not.toContain("--");
-  });
-});
-
 describe("RouteThroughGatewayPanel", () => {
-  it("adds nothing until the switch is on, and is ready once an endpoint is added", () => {
+  it("is on by default and ready once a gateway is picked", () => {
     const onChange = renderPanel();
-    expect(onChange).toHaveBeenLastCalledWith(null);
-    expect(screen.queryByText("Environments and gateways")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    expect(screen.getByText("Environments and gateways")).toBeInTheDocument();
+    expect(theSwitch()).toBeChecked();
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    pickGateway();
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true }));
   });
 
-  it("creates a proxy for the registered server, renamed when the name is taken", async () => {
-    hoisted.list = { ...hoisted.list, data: { list: [{ id: "orders" }] } };
+  it("adds nothing when switched off", () => {
     const onChange = renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    fireEvent.click(theSwitch());
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText("Gateways")).not.toBeInTheDocument();
+  });
 
-    const ext = onChange.mock.lastCall?.[0];
-    await ext?.afterRegister({ id: "orders", name: "Orders", version: "v1.2.0" });
+  it("is ready right away when there is only one gateway", () => {
+    hoisted.gateways.data = { gateways: [gateway("gw-a")] };
+    const onChange = renderPanel();
+    expect(screen.getByRole("alert")).toHaveTextContent("will be deployed to GW-A");
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true }));
+  });
+
+  it("creates the proxy under a generated name it never shows", async () => {
+    const onChange = renderPanel();
+    pickGateway();
+    expect(screen.queryByText(/proxy name/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/orders/i)).not.toBeInTheDocument();
+
+    await onChange.mock.lastCall?.[0]?.afterRegister({
+      id: "orders",
+      name: "Orders",
+      version: "v1.2.0",
+    });
     expect(hoisted.create.mutateAsync).toHaveBeenCalledWith({
       params: { orgName: "acme" },
       body: {
-        id: "orders-proxy",
-        name: "Orders Proxy",
+        id: "orders",
+        name: "Orders-proxy-abcde",
         version: "1.2.0",
-        context: "/default/orders-proxy",
+        context: "/default/orders-proxy-abcde",
         mcpServer: "orders",
-        endpoints: [{ id: "dev", name: "Dev" }],
+        endpoints: [expect.objectContaining({ id: "endpoint-1", gateways: ["gw-a"] })],
       },
     });
   });
 
-  it("renames the proxy inline and creates it under the new name and handle", async () => {
+  it.each([
+    ["there is no gateway", { data: { gateways: [] }, error: null }, /No gateway can serve/],
+    ["the gateways cannot be read", { data: undefined, error: new Error("no") }, /Couldn't load/],
+  ])("lets the server register without a proxy when %s", (_, state, message) => {
+    hoisted.gateways = { ...state, isLoading: false };
     const onChange = renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    expect(screen.getByText("Orders")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Edit MCP proxy name" }));
-    const input = screen.getByRole("textbox", { name: "MCP proxy name" });
-    fireEvent.change(input, { target: { value: "  " } });
-    expect(screen.getByRole("button", { name: "Save MCP proxy name" })).toBeDisabled();
-    fireEvent.change(input, { target: { value: "Orders Gateway" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    // Not ready while the name is still being edited.
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }));
-    fireEvent.click(screen.getByRole("button", { name: "Save MCP proxy name" }));
-    expect(screen.getByText("Orders Gateway")).toBeInTheDocument();
-    expect(screen.getByText("orders-gateway")).toBeInTheDocument();
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true }));
-
-    await onChange.mock.lastCall?.[0]?.afterRegister({ id: "orders", name: "Orders" });
-    expect(hoisted.create.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({
-          id: "orders-gateway",
-          name: "Orders Gateway",
-          context: "/default/orders-gateway",
-        }),
-      }),
-    );
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(theSwitch()).not.toBeChecked();
+    expect(theSwitch()).toBeDisabled();
+    expect(screen.getByText(message)).toBeInTheDocument();
   });
 
-  it("cancels a rename with Escape", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit MCP proxy name" }));
-    const input = screen.getByRole("textbox", { name: "MCP proxy name" });
-    fireEvent.change(input, { target: { value: "Other" } });
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.getByText("Orders")).toBeInTheDocument();
+  it("waits for the gateways to load", () => {
+    hoisted.gateways = { data: undefined, isLoading: true, error: null };
+    expect(renderPanel()).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }));
   });
 
-  it("isn't ready until existing proxies are checked, and offers a retry when that fails", () => {
-    hoisted.list = { data: undefined, isSuccess: false, isError: false, refetch: vi.fn() };
+  it("locks its fields while registering", () => {
     const onChange = renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    expect(screen.getByText("Checking existing MCP proxies…")).toBeInTheDocument();
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }));
-
-    hoisted.list = { ...hoisted.list, isError: true };
-    onChange.setBusy(false);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(hoisted.list.refetch).toHaveBeenCalled();
-    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ready: false }));
-  });
-
-  it("locks its fields while registering and sends the configuration it was ready with", async () => {
-    const onChange = renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    const accepted = onChange.mock.lastCall?.[0];
-    expect(accepted?.ready).toBe(true);
-
     onChange.setBusy(true);
-    expect(screen.getByRole("switch", { name: "Route through AI Gateway" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Edit MCP proxy name" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Remove endpoints" })).toBeDisabled();
-
-    await accepted?.afterRegister({ id: "orders", name: "Orders" });
-    expect(hoisted.create.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.objectContaining({ endpoints: [{ id: "dev", name: "Dev" }] }),
-      }),
-    );
-  });
-
-  it("checks the latest proxy names when it creates the proxy", async () => {
-    const onChange = renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
-    // Someone took "orders" after the page loaded its list.
-    hoisted.list.refetch.mockResolvedValue({ data: { list: [{ id: "orders" }] } });
-    await onChange.mock.lastCall?.[0]?.afterRegister({ id: "orders", name: "Orders" });
-    expect(hoisted.list.refetch).toHaveBeenCalled();
-    expect(hoisted.create.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({ body: expect.objectContaining({ id: "orders-proxy" }) }),
-    );
-  });
-
-  it("names the lookup spinner", () => {
-    hoisted.list = { ...hoisted.list, isSuccess: false };
-    renderPanel();
-    fireEvent.click(screen.getByRole("switch", { name: "Route through AI Gateway" }));
-    expect(screen.getByRole("progressbar", { name: "Checking existing MCP proxies" }))
-      .toBeInTheDocument();
+    expect(theSwitch()).toBeDisabled();
+    pickGateway();
+    const card = screen.getByRole("checkbox", { name: "GW-A" });
+    expect(card).toHaveAttribute("aria-disabled", "true");
+    expect(card).not.toBeChecked();
   });
 });

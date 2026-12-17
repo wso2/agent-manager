@@ -20,7 +20,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateMCPProxy,
-  useListEnvironments,
   useGetMCPServer,
   useListMCPServers,
 } from "@agent-management-platform/api-client";
@@ -47,9 +46,10 @@ import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { TextInput, useFormValidation } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { z } from "zod";
-import { type EndpointDraft } from "./EndpointFormFields";
-import { EndpointsEditorSection } from "./EndpointsEditorSection";
-import { draftToEndpoint } from "./mcpEndpoints";
+import { GatewayPicker } from "./GatewayPicker";
+import { newProxyEndpoint } from "./mcpEndpoints";
+import { generatedProxyName, randomNameSuffix } from "./proxyName";
+import { useEgressGateways } from "./useEgressGateways";
 
 const DEFAULT_PROXY_VERSION = "1.0.0";
 // Matches the service's handle length limit (agent-manager-service/services/mcp_proxy_service.go).
@@ -78,9 +78,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const navigate = useNavigate();
   const { orgId } = useParams<{ orgId: string }>();
   const createMCPProxy = useCreateMCPProxy();
-  const { data: environments = [] } = useListEnvironments({
-    orgName: orgId ?? "",
-  });
+  const egress = useEgressGateways(orgId ?? "");
   // The proxy fronts a registered MCP server (a core resource), which gives it its upstream,
   // credential and tools.
   const { data: serversData } = useListMCPServers({ orgName: orgId ?? "" }, { limit: 100 });
@@ -99,6 +97,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   }, [serversData, requestedServer]);
   const [mcpServer, setMcpServer] = useState("");
 
+  const [nameSuffix] = useState(randomNameSuffix);
   const [proxyName, setProxyName] = useState("");
   const [proxyVersion, setProxyVersion] = useState(DEFAULT_PROXY_VERSION);
   const [proxyDescription, setProxyDescription] = useState("");
@@ -106,9 +105,9 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const [handle, setHandle] = useState("");
   const [handleEdited, setHandleEdited] = useState(false);
   const [isHandleEditable, setIsHandleEditable] = useState(false);
-  const [endpoints, setEndpoints] = useState<EndpointDraft[]>([]);
-  const [addOpen, setAddOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Null until the user picks; the default is not their change.
+  const [pickedGateways, setPickedGateways] = useState<string[] | null>(null);
+  const gateways = pickedGateways ?? egress.defaultSelection;
 
   const { errors, validateField, validateForm, setFieldError } =
     useFormValidation<AddMCPProxyFormValues>(addMCPProxySchema);
@@ -132,7 +131,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     proxyContext !== baseline.context ||
     handle !== baseline.handle ||
     mcpServer !== baseline.server ||
-    endpoints.length > 0;
+    pickedGateways !== null;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
   const handleVersionChange = useCallback(
@@ -162,26 +161,26 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     setHandle(toHandle(value));
   }, []);
 
-  // Convenience: seed the proxy name/context/handle from the chosen server when the user
-  // hasn't typed them yet. They remain fully editable.
+  // Generates the proxy name/context from the chosen server, again when the server changes,
+  // unless the user typed their own. They remain editable; the handle is the server's.
   // Set once preselection ran, or once the user picked a server themselves.
   const preselected = useRef(false);
   const handleServerChange = useCallback(
     (serverHandle: string) => {
       preselected.current = true;
       setMcpServer(serverHandle);
-      // A server's proxy is named after the server: the API refuses any other handle.
+      const server = servers.find((s) => s.id === serverHandle);
+      const previous = servers.find((s) => s.id === mcpServer);
+      const isGenerated =
+        !proxyName || proxyName === generatedProxyName(previous?.name ?? "", nameSuffix);
+      if (isGenerated && server) {
+        handleNameChange(generatedProxyName(server.name, nameSuffix));
+      }
+      // The API refuses any handle but the server's. Set last: the name change derives one.
       setHandle(serverHandle);
       setIsHandleEditable(false);
-      const server = servers.find((s) => s.id === serverHandle);
-      if (!proxyName && server) {
-        setProxyName(server.name);
-        if (!proxyContext) {
-          setProxyContext(`/default/${toHandle(server.name)}`);
-        }
-      }
     },
-    [proxyContext, proxyName, servers],
+    [handleNameChange, mcpServer, nameSuffix, proxyName, servers],
   );
 
   useEffect(() => {
@@ -191,29 +190,29 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     preselected.current = true;
     // Fill only what the user hasn't typed yet; their own edits stay dirty.
     const fill = { ...baseline, server: server.id };
+    const generated = generatedProxyName(server.name, nameSuffix);
     setMcpServer(server.id);
     if (!proxyName) {
-      fill.name = server.name;
-      setProxyName(server.name);
+      fill.name = generated;
+      setProxyName(generated);
     }
     fill.handle = server.id;
     setHandle(server.id);
     if (!proxyContext) {
-      fill.context = `/default/${toHandle(server.name)}`;
+      fill.context = `/default/${toHandle(proxyName || generated)}`;
       setProxyContext(fill.context);
     }
     setBaseline(fill);
-  }, [baseline, preselectedServer, proxyContext, proxyName, servers]);
+  }, [baseline, nameSuffix, preselectedServer, proxyContext, proxyName, servers]);
 
   const handleCreate = useCallback(async () => {
-    if (!orgId || !mcpServer || endpoints.length === 0) return;
+    if (!orgId || !mcpServer || gateways.length === 0) return;
     if (!validateForm({ version: proxyVersion })) return;
 
     const name = proxyName.trim();
 
-    // The MCP server gives the proxy its upstream and tools; each endpoint carries its
-    // gateway settings and is bound to one or more environments. The org-level proxy is a
-    // grouping and deploys nothing itself.
+    // The MCP server gives the proxy its upstream and tools; its one endpoint names the
+    // gateways to deploy to.
     const body: MCPProxy = {
       id: mcpServer || toHandle(handle || name),
       name,
@@ -221,12 +220,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
       description: proxyDescription.trim() || undefined,
       context: proxyContext.trim() || undefined,
       mcpServer,
-      endpoints: (() => {
-        const usedHandles = new Set<string>();
-        return endpoints.map((endpoint, index) =>
-          draftToEndpoint(endpoint, index, undefined, usedHandles),
-        );
-      })(),
+      endpoints: [newProxyEndpoint(gateways)],
     };
 
     const created = await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
@@ -243,7 +237,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   }, [
     allowNavigation,
     createMCPProxy,
-    endpoints,
+    gateways,
     navigate,
     orgId,
     proxyContext,
@@ -262,7 +256,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     !errors.version &&
     !handleLengthError &&
     Boolean(mcpServer) &&
-    endpoints.length > 0 &&
+    gateways.length > 0 &&
     !isCreating;
 
   return (
@@ -391,47 +385,39 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
         </Grid>
 
         <Stack spacing={2}>
-          <Typography variant="subtitle1">Endpoints</Typography>
+          <Typography variant="subtitle1">Gateways</Typography>
           <Typography variant="body2" color="text.secondary">
-            {environments.length > 1
-              ? "Add an endpoint and assign it to one or more environments: where the gateway serves the MCP server. Environments without an endpoint are simply left unconfigured."
-              : "Add an endpoint: where the gateway serves the MCP server."}
+            {egress.gateways.length > 1 && "Pick where the proxy is deployed. "}
+            You can change this later on its Deployment tab.
           </Typography>
-
-          <EndpointsEditorSection
-            orgId={orgId ?? ""}
-            environments={environments}
-            endpoints={endpoints}
-            onEndpointsChange={setEndpoints}
-            addOpen={addOpen}
-            onAddOpenChange={setAddOpen}
-            editingId={editingId}
-            onEditingIdChange={setEditingId}
-            emptyStateText="No endpoints added yet."
-            maxEndpoints={1}
+          <GatewayPicker
+            gateways={egress.gateways}
+            isLoading={egress.isLoading}
+            error={egress.error}
+            value={gateways}
+            onChange={setPickedGateways}
+            disabled={isCreating}
           />
         </Stack>
       </Form.Stack>
 
-      {addOpen || editingId !== null ? null : (
-        <Stack direction="row" spacing={1}>
-          <Button variant="outlined" onClick={() => allowNavigation(onCancel)}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            disabled={!canCreate}
-            onClick={handleCreate}
-            startIcon={
-              isCreating ? (
-                <CircularProgress size={16} color="inherit" />
-              ) : undefined
-            }
-          >
-            {isCreating ? "Creating" : "Create"}
-          </Button>
-        </Stack>
-      )}
+      <Stack direction="row" spacing={1}>
+        <Button variant="outlined" onClick={() => allowNavigation(onCancel)}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          disabled={!canCreate}
+          onClick={handleCreate}
+          startIcon={
+            isCreating ? (
+              <CircularProgress size={16} color="inherit" />
+            ) : undefined
+          }
+        >
+          {isCreating ? "Creating" : "Create"}
+        </Button>
+      </Stack>
     </Stack>
   );
 }

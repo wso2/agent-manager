@@ -53,18 +53,15 @@ import {
   DialogTitle,
   Divider,
   FormControl,
-  Grid,
-  IconButton,
   MenuItem,
   Select,
   Skeleton,
   Stack,
   Tab,
   Tabs,
-  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, Copy, Edit, Lock } from "@wso2/oxygen-ui-icons-react";
+import { AlertTriangle, Edit, Lock, Plug } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   useNavigate,
@@ -80,23 +77,25 @@ import {
   CreatedMetadata,
   LockedPageTab,
   PageLayout,
+  PageMetaItem,
   usePageTabs,
 } from "@agent-management-platform/views";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 import { MCPProxyConnectionTab } from "./MCPProxyConnectionTab";
+import { MCPProxyDeploymentTab } from "./MCPProxyDeploymentTab";
 import { MCPProxyOverviewTab } from "./MCPProxyOverviewTab";
 import { MCPProxyPoliciesTab } from "./MCPProxyPoliciesTab";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 import { MCPProxySecurityTab } from "./MCPProxySecurityTab";
 import { MCPProxySubscriptionPlansTab } from "./MCPProxySubscriptionPlansTab";
-import { getCapabilityId, placementStatusLabel } from "./mcpEndpoints";
-import { useCopyWithFeedback } from "./useCopyWithFeedback";
+import { getCapabilityId, mcpProxyUrl, placementStatusLabel } from "./mcpEndpoints";
 
 // slug is a URL-safe stand-in for each tab, so the selected tab (and
 // environment, below) are shareable/deep-linkable and survive a page reload
 // instead of resetting to Overview/first-environment.
 const BASE_TABS = [
   { label: "Overview", slug: "overview" },
+  { label: "Deployment", slug: "deployment" },
   { label: "Connection", slug: "connection" },
   { label: "Manage Tools", slug: "manage-tools" },
   { label: "Security", slug: "security" },
@@ -115,15 +114,17 @@ export function ViewMCPProxy() {
 
   // Plans are the core's, so the Subscription Plans tab needs only this (the AI Gateway's) module.
   const tabDefs = TABS;
+  const tabSlug = searchParams.get("tab");
   const {
     data: proxy,
     isLoading,
     error,
     refetch: refetchProxy,
-  } = useGetMCPProxy({
-    orgName: orgId,
-    proxyId: routeProxyId,
-  });
+  } = useGetMCPProxy(
+    { orgName: orgId, proxyId: routeProxyId },
+    // Only where the state is shown: elsewhere a re-read could reset a form being edited.
+    { watchPlacement: !tabSlug || tabSlug === "overview" || tabSlug === "deployment" },
+  );
 
   // Tabs other modules add (e.g. Publish), after the proxy's own; only on an
   // organization MCP proxy.
@@ -140,7 +141,6 @@ export function ViewMCPProxy() {
     [tabDefs, moduleTabs],
   );
 
-  const tabSlug = searchParams.get("tab");
   const tabIndex = tabSlug
     ? Math.max(0, allTabs.findIndex((tab) => tab.slug === tabSlug))
     : 0;
@@ -282,8 +282,6 @@ export function ViewMCPProxy() {
     [allTabs, guardUnsaved, setSearchParams],
   );
 
-  const handleCopy = useCopyWithFeedback();
-
   const { data: environments = [] } = useListEnvironments({
     orgName: orgId ?? "",
   });
@@ -364,18 +362,27 @@ export function ViewMCPProxy() {
       ? selectedEndpoint.environments[0].environmentUuid
       : undefined;
 
+  const { data: gatewaysData } = useListGateways({ orgName: orgId ?? "" });
+
   // One chip per gateway the selected endpoint is placed on, with the state the server
-  // reports there (Deploying, Deployed, Failed, ...). Read straight from the document's
-  // status, so it needs no gateway list and shows a failed deploy as failed.
-  const selectedEnvChips = useMemo(
-    () =>
-      (selectedEndpoint?.placements ?? []).map((placement) => ({
+  // reports there (Deploying, Deployed, Failed, ...) and, once deployed, the proxy's URL. The
+  // state comes from the document's status, so a failed deploy shows as failed; the gateway
+  // list only adds the gateways' names and addresses.
+  const selectedEnvChips = useMemo(() => {
+    const byHandle = new Map((gatewaysData?.gateways ?? []).map((gw) => [gw.name, gw]));
+    return (selectedEndpoint?.placements ?? []).map((placement) => {
+      const gateway = byHandle.get(placement.gatewayName ?? "");
+      return {
         id: placement.gatewayId,
-        label: placement.gatewayName || placement.gatewayId,
+        label: gateway?.displayName || placement.gatewayName || placement.gatewayId,
         status: placementStatusLabel(placement.status),
-      })),
-    [selectedEndpoint],
-  );
+        url:
+          proxy && placement.status === "DEPLOYED"
+            ? mcpProxyUrl(proxy, gateway?.vhost ?? placement.vhost)
+            : undefined,
+      };
+    });
+  }, [selectedEndpoint, gatewaysData, proxy]);
 
   // The environments the selected endpoint is reachable from — used by the Security
   // tab's Create Scope panel to offer roles. Every gateway serves the organization's
@@ -387,7 +394,6 @@ export function ViewMCPProxy() {
     return deployed ? uniqueEnvironments(environments) : [];
   }, [selectedEndpoint, environments]);
 
-  const { data: gatewaysData } = useListGateways({ orgName: orgId ?? "" });
   const isOnSelfHostedGateway = useMemo(() => {
     // The endpoint names gateways by handle (metadata.name).
     const selfHostedHandles = new Set(
@@ -400,7 +406,7 @@ export function ViewMCPProxy() {
   // selected endpoint's flat config and PUTs the whole proxy with that one endpoint
   // replaced.
   const updateSelectedEndpointConfig = useCallback(
-    async (fields: Partial<MCPEndpointConfig>) => {
+    async (fields: Partial<MCPEndpointConfig & Pick<MCPProxyEndpoint, "gateways">>) => {
       if (!orgId || !proxy?.id || !selectedEndpointId) {
         throw new Error("MCP proxy or endpoint is not loaded.");
       }
@@ -509,7 +515,14 @@ export function ViewMCPProxy() {
           ) : undefined
         }
         meta={
-          <CreatedMetadata createdAt={proxy?.createdAt} />
+          <>
+            <CreatedMetadata createdAt={proxy?.createdAt} />
+            {selectedEndpointSpecVersions.length > 0 && (
+              <PageMetaItem icon={<Plug size={12} />} label="MCP versions">
+                MCP {selectedEndpointSpecVersions.join(", ")}
+              </PageMetaItem>
+            )}
+          </>
         }
         actions={
           proxy && canWrite ? (
@@ -582,66 +595,6 @@ export function ViewMCPProxy() {
               </Stack>
             )}
 
-            <Grid container spacing={2}>
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-                  <Stack spacing={0.5}>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      sx={{ fontWeight: 500 }}
-                    >
-                      Context
-                    </Typography>
-                    <Stack direction="row" alignItems="center" spacing={0.5}>
-                      <Typography
-                        variant="body2"
-                        sx={{
-                          fontFamily: "monospace",
-                          wordBreak: "break-all",
-                        }}
-                      >
-                        {proxy.context || "—"}
-                      </Typography>
-                      {proxy.context && (
-                        <Tooltip title="Copy Context">
-                          <IconButton
-                            size="small"
-                            aria-label="Copy Context"
-                            onClick={() =>
-                              handleCopy(proxy.context as string, "Context")
-                            }
-                          >
-                            <Copy size={14} />
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                    </Stack>
-                  </Stack>
-                </Card>
-              </Grid>
-
-              <Grid size={{ xs: 12, sm: 6 }}>
-                <Card variant="outlined" sx={{ p: 2, height: "100%" }}>
-                  <Stack spacing={0.5}>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      sx={{ fontWeight: 500 }}
-                    >
-                      MCP Spec Versions
-                    </Typography>
-                    <Typography
-                      variant="body2"
-                      sx={{ fontFamily: "monospace" }}
-                    >
-                      {selectedEndpointSpecVersions.join(", ") || "—"}
-                    </Typography>
-                  </Stack>
-                </Card>
-              </Grid>
-            </Grid>
-
             {hasEndpoints ? (
               <Card variant="outlined">
                 <Stack
@@ -661,7 +614,7 @@ export function ViewMCPProxy() {
                     ))}
                   </Tabs>
                   {/* The endpoint picker applies to the server's own tabs only. */}
-                  {!moduleTab && (
+                  {!moduleTab && endpoints.length > 1 && (
                     <Typography
                       variant="caption"
                       color="text.secondary"
@@ -686,6 +639,18 @@ export function ViewMCPProxy() {
                       config={selectedConfig}
                       envChips={selectedEnvChips}
                       isLoading={isTabContentLoading}
+                    />
+                  )}
+                  {activeTabSlug === "deployment" && (
+                    <MCPProxyDeploymentTab
+                      orgName={orgId}
+                      proxy={proxy}
+                      endpoint={selectedEndpoint}
+                      endpoints={endpoints}
+                      isLoading={isTabContentLoading}
+                      onUpdate={updateSelectedEndpointConfig}
+                      isUpdating={updateMCPProxy.isPending}
+                      managed={proxy?.managed}
                     />
                   )}
                   {activeTabSlug === "connection" && (
@@ -774,8 +739,7 @@ export function ViewMCPProxy() {
             ) : (
               <Card variant="outlined" sx={{ p: 3 }}>
                 <Alert severity="info">
-                  This MCP proxy has no endpoints configured. Use &quot;Edit MCP
-                  Server&quot; above to add one.
+                  This MCP proxy has no endpoints configured, so there is nothing to deploy.
                 </Alert>
               </Card>
             )}
