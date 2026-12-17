@@ -193,6 +193,11 @@ export const TracesComponent: React.FC = () => {
         : undefined,
     [canReadScores, monitorList],
   );
+  // Scores name their monitor only by ID.
+  const monitorNames = useMemo(
+    () => new Map((monitorList?.monitors ?? []).map((m) => [m.id, m.displayName || m.name])),
+    [monitorList],
+  );
   // With no monitor, nothing scores the agent's traces: the trace drawer says so, and
   // links to adding one for those who may.
   const canWriteMonitors = useFeatureAccess("monitor_write");
@@ -544,6 +549,7 @@ export const TracesComponent: React.FC = () => {
                 endTime={resolvedTimeRange.endTime}
                 includeScores={canReadScores}
                 overview={selectedTraceOverview}
+                monitorNames={monitorNames}
                 hasNoMonitors={hasNoMonitors}
                 createMonitorPath={createMonitorPath}
               />

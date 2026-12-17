@@ -20,8 +20,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { MemoryRouter } from "react-router-dom";
-import type { ScoreValue } from "@agent-management-platform/types";
 import { TraceSummary, TraceTitleMeta } from "./TraceSummary";
+import type { MonitorScore } from "./TraceScores";
 
 const wrap = (node: React.ReactNode) =>
   render(
@@ -30,11 +30,12 @@ const wrap = (node: React.ReactNode) =>
     </MemoryRouter>,
   );
 
-const score = (evaluatorName: string, value: number): ScoreValue => ({
+const score = (evaluatorName: string, value: number): MonitorScore => ({
   evaluatorName,
   level: "trace",
   score: value,
   runId: "r-1",
+  monitor: "Quality",
   createdAt: "2026-12-16T10:00:00Z",
 });
 

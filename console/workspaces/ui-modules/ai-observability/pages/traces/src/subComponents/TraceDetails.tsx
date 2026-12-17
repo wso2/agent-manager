@@ -33,7 +33,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
 import { fadeInSx } from "./spanTree/motion";
 import { SpanTreeTable } from "./spanTree/SpanTreeTable";
-import { spanScoreSummaries, spanScoreValues, traceScoreValues } from "./TraceScores";
+import { ScoreCards, spanScoreSummaries, spanScoreValues, traceScoreValues } from "./TraceScores";
 import { TraceSummary } from "./TraceSummary";
 
 /** A centred spinner filling the space it stands in for (UX_GUIDELINES.md §3). */
@@ -121,6 +121,8 @@ interface TraceDetailsProps {
   includeScores?: boolean;
   /** The trace's row in the list, for what the trace has as a whole. */
   overview?: TraceOverview;
+  /** The agent's monitors' names by ID; a score whose monitor isn't here shows the ID. */
+  monitorNames?: ReadonlyMap<string, string>;
   /** The agent has no monitor, so nothing scores its traces. */
   hasNoMonitors?: boolean;
   /** Where a monitor is added; omit when the viewer may not add one. */
@@ -136,6 +138,7 @@ export function TraceDetails({
   endTime,
   includeScores = false,
   overview,
+  monitorNames,
   hasNoMonitors = false,
   createMonitorPath,
 }: TraceDetailsProps) {
@@ -213,12 +216,13 @@ export function TraceDetails({
     [includeScores, traceDetails?.scores],
   );
   const traceScores = useMemo(
-    () => (includeScores ? traceScoreValues(traceDetails?.scores) : []),
-    [includeScores, traceDetails?.scores],
+    () => (includeScores ? traceScoreValues(traceDetails?.scores, monitorNames) : []),
+    [includeScores, traceDetails?.scores, monitorNames],
   );
   const selectedSpanScores = useMemo(
-    () => (includeScores ? spanScoreValues(traceDetails?.scores, selectedSpanId) : []),
-    [includeScores, traceDetails?.scores, selectedSpanId],
+    () =>
+      includeScores ? spanScoreValues(traceDetails?.scores, selectedSpanId, monitorNames) : [],
+    [includeScores, traceDetails?.scores, selectedSpanId, monitorNames],
   );
 
   const displaySelectedSpan = useMemo(() => {
@@ -329,6 +333,13 @@ export function TraceDetails({
                 ...crossFade(detailsOpen),
               }}
             >
+              {/* Scores come with the trace, so they show even while the span's details
+                load or when they fail; SpanDetailsPanel shows them itself after that. */}
+              {(showSpanDetailLoading || isSpanDetailError) && selectedSpanScores.length > 0 && (
+                <Box sx={{ flexShrink: 0, px: 2.5, pt: 2 }}>
+                  <ScoreCards label="Span scores" values={selectedSpanScores} />
+                </Box>
+              )}
               {showSpanDetailLoading ? (
                 <Loading label="Loading span" />
               ) : isSpanDetailError ? (

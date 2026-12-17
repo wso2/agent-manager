@@ -30,17 +30,17 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { ClipboardCheck, Copy, Plus } from "@wso2/oxygen-ui-icons-react";
-import type { ScoreValue, TraceOverview } from "@agent-management-platform/types";
+import type { TraceOverview } from "@agent-management-platform/types";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
 import { formatStartTime } from "../traceTime";
 import { formatSpanDuration } from "./spanTree/spanTree";
-import { ScoreCards } from "./TraceScores";
+import { ScoreCards, type MonitorScore } from "./TraceScores";
 
 interface TraceSummaryProps {
   /** The trace's row in the list, which carries what the trace has as a whole. */
   overview?: TraceOverview;
   /** The trace's own scores; empty when it has none or the viewer may not read them. */
-  scores: ScoreValue[];
+  scores: MonitorScore[];
   /** The agent has no monitor, so nothing scores its traces. */
   hasNoMonitors?: boolean;
   /** Where a monitor is added; omit when the viewer may not add one. */

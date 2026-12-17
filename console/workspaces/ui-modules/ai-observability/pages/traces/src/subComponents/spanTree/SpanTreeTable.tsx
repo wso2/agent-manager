@@ -84,6 +84,8 @@ const INDENT_PX = 20;
 const TOGGLE_PX = 28;
 // The name cell's left padding, which the guide lines are placed from.
 const CELL_PAD_PX = 16;
+// What a span's name keeps however many columns show; past it the table scrolls sideways.
+const NAME_MIN_PX = 96;
 // The gap between the expand button (or its empty slot) and the kind icon.
 const ICON_GAP_PX = 8;
 // The chevron's inset inside the expand button.
@@ -976,12 +978,13 @@ export function SpanTreeTable({
                         <SpanKindBadge kind={span.ampAttributes?.kind} iconOnly />
                         {/* Zero width with grow: a long name takes the room left and ends in
                             "…" instead of widening the table past its card; the failure
-                            mark stays right after the name. */}
+                            mark stays right after the name. The minimum keeps names
+                            readable when score columns take the room. */}
                         <Stack
                           direction="row"
                           spacing={0.75}
                           alignItems="center"
-                          sx={{ flex: "1 1 auto", width: 0, minWidth: 0 }}
+                          sx={{ flex: "1 1 auto", width: 0, minWidth: NAME_MIN_PX }}
                         >
                           <Tooltip title={span.name}>
                             <Typography variant="body2" noWrap sx={{ minWidth: 0 }}>

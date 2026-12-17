@@ -187,6 +187,21 @@ describe("TraceDetails", () => {
     expect(screen.getByText("Latency")).toBeInTheDocument();
   });
 
+  it.each([
+    ["load", { data: undefined, isPending: true, isError: false }, "Loading span"],
+    ["fail to load", { data: undefined, isPending: false, isError: true }, undefined],
+  ])("shows a span's scores while its details %s", (_when, detail, spinner) => {
+    mockScoredTrace();
+    vi.mocked(useSpanDetail).mockReturnValue(
+      detail as unknown as ReturnType<typeof useSpanDetail>,
+    );
+    renderDetails(true);
+    fireEvent.click(treeRow("external_processing.process"));
+    expect(screen.getByRole("list", { name: "Span scores" })).toHaveTextContent("40%Latency");
+    if (spinner) expect(screen.getByLabelText(spinner)).toBeInTheDocument();
+    else expect(screen.getByText(/Failed to load span details/)).toBeInTheDocument();
+  });
+
   it("sums the trace up from its row, leaving its IDs to the drawer's title", () => {
     renderDetails(false, {
       overview: {

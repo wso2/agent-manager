@@ -235,14 +235,14 @@ export interface PluginAgentTabContribution extends PluginContributionBase {
   order?: number;
 }
 
+/** How much of an overview row a panel takes; see PluginPanelContribution.width. */
+export type PanelWidth = "full" | "half" | "main" | "side";
+
 /**
  * A component rendered at a mount point: one of the shell's layout slots
  * (MountPoints) or a page's (PLUGIN_MOUNT_POINTS). The page decides what props
  * the component receives; see each mount point's documentation.
  */
-/** How much of an overview row a panel takes; see PluginPanelContribution.width. */
-export type PanelWidth = "full" | "half" | "main" | "side";
-
 export interface PluginPanelContribution extends PluginContributionBase {
   type: "panel";
   mountPoint: string;

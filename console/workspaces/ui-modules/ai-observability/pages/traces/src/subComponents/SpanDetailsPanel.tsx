@@ -17,7 +17,7 @@
  */
 
 import { Box, Chip, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from "@wso2/oxygen-ui";
-import type { LLMTokenUsage, ScoreValue, Span } from "@agent-management-platform/types";
+import type { LLMTokenUsage, Span } from "@agent-management-platform/types";
 import {
   Brain,
   Check,
@@ -40,7 +40,7 @@ import { getSpanMeta } from "./spanDetails/spanMeta";
 import { extractActionReason } from "./spanDetails/statusMessage";
 import { SpanKindBadge } from "./spanTree/SpanKindBadge";
 import { fadeInSx } from "./spanTree/motion";
-import { ScoreCards } from "./TraceScores";
+import { ScoreCards, type MonitorScore } from "./TraceScores";
 import { TokenUsageCard } from "./TokenUsage";
 import { formatSpanDuration } from "./spanTree/spanTree";
 
@@ -52,7 +52,7 @@ interface SpanDetailsPanelProps {
    */
   tokens?: LLMTokenUsage;
   /** The span's scores, shown under its name and tags. */
-  scores?: ScoreValue[];
+  scores?: MonitorScore[];
   /** Hides the panel, giving its width to the span tree; omit to offer no collapse. */
   onCollapse?: () => void;
 }

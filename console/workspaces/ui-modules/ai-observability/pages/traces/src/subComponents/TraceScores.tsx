@@ -16,31 +16,50 @@
  * under the License.
  */
 
-import { useMemo } from "react";
-import { Box, Card, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { useMemo, useState } from "react";
+import { Box, ButtonBase, Card, Popover, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { getDonutColorForPercent } from "@agent-management-platform/shared-component";
 import type { ScoreValue, TraceScoresResponse } from "@agent-management-platform/types";
 
 export const formatScore = (score: number) => `${(score * 100).toFixed(0)}%`;
 
+/** A score, with the monitor that gave it. */
+export interface MonitorScore extends ScoreValue {
+  /** The monitor's name, or its ID when the name isn't known. */
+  monitor: string;
+}
+
+type MonitorNames = ReadonlyMap<string, string>;
+
 /** The trace's own scores, from every monitor. */
-export function traceScoreValues(scores?: TraceScoresResponse): ScoreValue[] {
-  return (scores?.monitors ?? []).flatMap((m) => m.evaluators);
+export function traceScoreValues(
+  scores?: TraceScoresResponse,
+  monitorNames?: MonitorNames,
+): MonitorScore[] {
+  return (scores?.monitors ?? []).flatMap((m) => {
+    const monitor = monitorNames?.get(m.monitorId) ?? m.monitorId;
+    return m.evaluators.map((v) => ({ ...v, monitor }));
+  });
 }
 
 /** One span's scores, from every monitor. */
 export function spanScoreValues(
   scores: TraceScoresResponse | undefined,
   spanId: string | null | undefined,
-): ScoreValue[] {
+  monitorNames?: MonitorNames,
+): MonitorScore[] {
   if (!spanId) return [];
-  return (scores?.monitors ?? []).flatMap((m) =>
-    m.spans.filter((s) => s.spanId === spanId).flatMap((s) => s.evaluators),
-  );
+  return (scores?.monitors ?? []).flatMap((m) => {
+    const monitor = monitorNames?.get(m.monitorId) ?? m.monitorId;
+    return m.spans
+      .filter((s) => s.spanId === spanId)
+      .flatMap((s) => s.evaluators)
+      .map((v) => ({ ...v, monitor }));
+  });
 }
 
 /**
- * One evaluator's result on a span: its score, averaged if several runs scored it, or
+ * One evaluator's result on a span: its score, averaged if several monitors gave one, or
  * why it was skipped.
  */
 export interface SpanEvaluatorScore {
@@ -112,29 +131,30 @@ export function spanScoreSummaries(scores?: TraceScoresResponse): TraceSpanScore
   return { bySpan, evaluators: [...names].sort((a, b) => a.localeCompare(b)) };
 }
 
-/** One evaluator's result on the trace or a span, over every run that scored it. */
+/** One evaluator's result on the trace or a span, over every monitor that runs it. */
 export interface EvaluatorScore {
   evaluatorName: string;
-  /** The mean of the runs that scored it; undefined when every run skipped it. */
+  /** The mean of the monitors that scored it; undefined when every one skipped it. */
   score?: number;
-  runs: ScoreValue[];
+  /** Each monitor's result: a monitor keeps only its latest, so there is one per monitor. */
+  results: MonitorScore[];
 }
 
 /**
- * One entry per evaluator, however many monitors or runs scored it: the mean of its
- * scores, or skipped. The lowest scores come first, as they are the ones to look at;
- * skipped evaluators last.
+ * One entry per evaluator, however many monitors run it: the mean of its scores, or
+ * skipped. The lowest scores come first, as they are the ones to look at; skipped
+ * evaluators last.
  */
-export function scoresByEvaluator(values: ScoreValue[]): EvaluatorScore[] {
-  const byName = new Map<string, ScoreValue[]>();
+export function scoresByEvaluator(values: MonitorScore[]): EvaluatorScore[] {
+  const byName = new Map<string, MonitorScore[]>();
   for (const v of values) {
     byName.set(v.evaluatorName, [...(byName.get(v.evaluatorName) ?? []), v]);
   }
-  const merged = [...byName].map(([evaluatorName, runs]) => {
-    const scored = runs.filter((r) => r.score !== undefined);
+  const merged = [...byName].map(([evaluatorName, results]) => {
+    const scored = results.filter((r) => r.score !== undefined);
     return {
       evaluatorName,
-      runs,
+      results,
       score: scored.length
         ? scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length
         : undefined,
@@ -147,46 +167,79 @@ export function scoresByEvaluator(values: ScoreValue[]): EvaluatorScore[] {
   );
 }
 
-const runResult = (r: ScoreValue) =>
-  r.score === undefined ? "Skipped" : formatScore(r.score);
-
-/** What a score's tooltip says: its explanation, or each run's when several scored it. */
-function scoreDetail({ runs }: EvaluatorScore): string | undefined {
-  if (runs.length === 1) return runs[0].explanation ?? runs[0].skipReason;
-  return [
-    `Mean of ${runs.length} runs:`,
-    ...runs.map((r) => {
-      const why = r.explanation ?? r.skipReason;
-      return `• ${runResult(r)}${why ? ` — ${why}` : ""}`;
-    }),
-  ].join("\n");
-}
+const scoreResult = (score?: number) => (score === undefined ? "Skipped" : formatScore(score));
 
 /** The colour of a score's number: good, middling or poor; none when skipped. */
 const scoreColor = (score?: number) =>
   score === undefined ? "text.secondary" : `${getDonutColorForPercent(score * 100)}.main`;
 
+/** Each monitor's result for an evaluator, with its explanation as plain text. */
+function ScoreResults({ value }: { value: EvaluatorScore }) {
+  const { evaluatorName, results } = value;
+  const scoredCount = results.filter((r) => r.score !== undefined).length;
+  return (
+    <Stack spacing={1.5}>
+      <Box>
+        <Typography variant="subtitle2" sx={{ wordBreak: "break-word" }}>
+          {evaluatorName}
+        </Typography>
+        {scoredCount > 1 && (
+          <Typography variant="caption" color="text.secondary" component="p">
+            {`${scoreResult(value.score)} is the mean of ${scoredCount} monitors' scores.`}
+          </Typography>
+        )}
+      </Box>
+      {results.map((r) => {
+        const why = r.explanation ?? r.skipReason;
+        return (
+          <Box key={`${r.monitor}-${r.runId}`}>
+            <Stack direction="row" spacing={1} alignItems="baseline">
+              <Typography variant="body2" fontWeight={700} color={scoreColor(r.score)}>
+                {scoreResult(r.score)}
+              </Typography>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ minWidth: 0, wordBreak: "break-word" }}
+              >
+                {r.monitor}
+              </Typography>
+            </Stack>
+            {why && (
+              <Typography
+                variant="body2"
+                component="p"
+                sx={{ mt: 0.5, whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+              >
+                {why}
+              </Typography>
+            )}
+          </Box>
+        );
+      })}
+    </Stack>
+  );
+}
+
 /**
  * One evaluator's score as one part of the strip: the score, coloured by how good it
- * is, then the evaluator under it, like a count in the token usage card.
+ * is, then the evaluator under it, like a count in the token usage card. With an
+ * explanation, or more than one monitor, it opens them in a popover, which scrolls: an
+ * explanation can run to paragraphs.
  */
 function ScoreStat({ value }: { value: EvaluatorScore }) {
-  const skipped = value.score === undefined;
-  const result = skipped ? "Skipped" : formatScore(value.score ?? 0);
-  const detail = scoreDetail(value);
-  const runs = value.runs.length;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { evaluatorName, results } = value;
+  const result = scoreResult(value.score);
+  const monitors = results.length;
+  const hasDetail = monitors > 1 || !!(results[0].explanation ?? results[0].skipReason);
   const stat = (
-    <Box
-      tabIndex={detail ? 0 : undefined}
-      aria-label={
-        `${value.evaluatorName}: ${result}` +
-        (runs > 1 ? `, mean of ${runs} runs` : detail ? `. ${detail}` : "")
-      }
-      sx={{ minWidth: 0, maxWidth: 200 }}
-    >
+    <>
       <Typography
         variant="subtitle2"
+        component="span"
         sx={{
+          display: "block",
           lineHeight: 1.25,
           fontWeight: 700,
           fontVariantNumeric: "tabular-nums",
@@ -195,33 +248,77 @@ function ScoreStat({ value }: { value: EvaluatorScore }) {
         }}
       >
         {result}
-        {runs > 1 && (
+        {monitors > 1 && (
           <Typography
             component="span"
             variant="caption"
             color="text.secondary"
             sx={{ ml: 0.5, fontWeight: 400 }}
           >
-            {`· ${runs} runs`}
+            {`· ${monitors} monitors`}
           </Typography>
         )}
       </Typography>
-      <Typography variant="caption" color="text.secondary" noWrap component="p">
-        {value.evaluatorName}
+      <Typography
+        className="evaluator-name"
+        variant="caption"
+        color="text.secondary"
+        noWrap
+        component="span"
+        sx={{ display: "block" }}
+      >
+        {evaluatorName}
       </Typography>
-    </Box>
+    </>
   );
-  return detail ? (
-    <Tooltip title={<span style={{ whiteSpace: "pre-wrap" }}>{detail}</span>}>{stat}</Tooltip>
-  ) : (
-    stat
+  if (!hasDetail) return <Box sx={{ minWidth: 0, maxWidth: 200 }}>{stat}</Box>;
+  return (
+    <>
+      <Tooltip title="Show details">
+        <ButtonBase
+          onClick={(e) => setAnchor(e.currentTarget)}
+          aria-haspopup="dialog"
+          aria-expanded={!!anchor}
+          aria-label={
+            `${evaluatorName}: ${result}` + (monitors > 1 ? `, from ${monitors} monitors` : "")
+          }
+          sx={{
+            display: "block",
+            textAlign: "left",
+            minWidth: 0,
+            maxWidth: 200,
+            borderRadius: 0.5,
+            "&:hover .evaluator-name, &:focus-visible .evaluator-name": { textDecoration: "underline" },
+          }}
+        >
+          {stat}
+        </ButtonBase>
+      </Tooltip>
+      <Popover
+        open={!!anchor}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+        slotProps={{
+          paper: {
+            sx: { p: 2, width: 400, maxHeight: "min(480px, 60vh)", overflowY: "auto" },
+            role: "dialog",
+            "aria-label": `${evaluatorName} score details`,
+            // Focusable, so the arrow keys scroll it.
+            tabIndex: 0,
+          },
+        }}
+      >
+        <ScoreResults value={value} />
+      </Popover>
+    </>
   );
 }
 
 interface ScoreCardsProps {
   /** Names the list, as "Trace scores" or "Span scores". */
   label: string;
-  values: ScoreValue[];
+  values: MonitorScore[];
   /**
    * grid wraps the scores onto more lines and scrolls down past two; row keeps them in
    * one line that scrolls sideways.
