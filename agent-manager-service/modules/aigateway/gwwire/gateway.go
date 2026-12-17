@@ -23,6 +23,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -48,6 +49,8 @@ type Gateway struct {
 	CatalogController            gwctl.CatalogController
 	AgentConfigurationController gwctl.AgentConfigurationController
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
+	MCPProxyIssuerController     gwctl.MCPProxyIssuerController
+	MCPProxyIssuerRepository     gwrepo.MCPProxyIssuerRepository
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
 	BudgetController             gwctl.BudgetController
