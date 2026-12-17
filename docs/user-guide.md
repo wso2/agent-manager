@@ -288,7 +288,7 @@ spec:
 EOT
 ```
 
-**An MCP server for the organization.** This needs a gateway controller that pushes an MCP server without a project (api-platform#4589), which isn't in a gateway release yet; until then the bundled controller pushes only a project's MCP servers. Without a project annotation, the server is imported for the whole organization: Agent Control Plane creates an MCP server and a proxy in front of it, and both show on the **MCP Servers** and MCP proxy pages. A second gateway in another environment that creates the same server adds an environment to the proxy.
+**An MCP server for the organization.** This needs a gateway controller that pushes an MCP server without a project (api-platform#4589), which isn't in a gateway release yet; until then the bundled controller pushes only a project's MCP servers. Without a project annotation or `project-id` label, the server is imported for the whole organization: Agent Control Plane creates an MCP server and a proxy in front of it, and both show on the **MCP Servers** and MCP proxy pages. A second gateway in another environment that creates the same server adds an environment to the proxy.
 
 ```bash
 gw -X POST $GWM/mcp-proxies --data-binary @- <<'EOT'
