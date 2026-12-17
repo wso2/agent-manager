@@ -46,10 +46,11 @@ import {
 import { isCancelledScan } from "./ScanProgress";
 import { RunScanButton } from "./RunScanButton";
 import { scanFindingsPath } from "./ScansTab";
+import { type ShadowWriteAccess } from "../useShadowAccess";
 
 interface OverviewPanelProps {
   orgName: string | undefined;
-  canManage: boolean;
+  access: ShadowWriteAccess;
   onConnect: () => void;
   onOpenScans: () => void;
   onOpenPlatforms: () => void;
@@ -211,7 +212,7 @@ function PlatformBreakdown({
 /** The unmanaged agents found, by platform, and the latest scan. */
 export function OverviewPanel({
   orgName,
-  canManage,
+  access,
   onConnect,
   onOpenScans,
   onOpenPlatforms,
@@ -238,7 +239,7 @@ export function OverviewPanel({
         "that lists your agents on the Inventory tab of Sources.",
       done: connected,
       // With no connector, the empty state above already has Add source.
-      action: canManage && connected ? (
+      action: access.canCreate && connected ? (
         <Button size="small" variant="outlined" onClick={onConnect}>
           Add source
         </Button>
@@ -260,7 +261,7 @@ export function OverviewPanel({
         "Scan your AI platform connectors. Source code repositories are scanned by a command " +
         "you run, and inventory files are read when you upload them.",
       done: scanned,
-      action: canManage && connected ? <RunScanButton orgName={orgName} /> : undefined,
+      action: access.canCreate && connected ? <RunScanButton orgName={orgName} /> : undefined,
     },
     {
       title: "Onboard the unmanaged agents",
@@ -292,7 +293,7 @@ export function OverviewPanel({
           title="Add a source to start"
           description="Shadow AI Discovery finds agents that run outside Agent Manager."
           actions={
-            canManage ? (
+            access.canCreate ? (
               <Button variant="contained" onClick={onConnect}>
                 Add source
               </Button>

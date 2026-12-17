@@ -46,6 +46,7 @@ import { absoluteRouteMap, type ShadowScanResponse } from "@agent-management-pla
 import { ScanStatusChip } from "../shadowUi";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
 import { finishedCount, isCancelledScan } from "./ScanProgress";
+import { type ShadowWriteAccess } from "../useShadowAccess";
 
 /** The path of a scan's page: its progress and its agents. */
 export function scanFindingsPath(orgName: string, scanId: string): string {
@@ -112,11 +113,11 @@ function scannedLabel(s: ShadowScanResponse): string {
  */
 export function ScansTab({
   orgName,
-  canManage,
+  access,
   actionsSlot,
 }: {
   orgName: string | undefined;
-  canManage: boolean;
+  access: ShadowWriteAccess;
   /** Where the tab's actions go (the page's tab row); without it they sit above the table. */
   actionsSlot?: HTMLElement | null;
 }) {
@@ -162,7 +163,7 @@ export function ScansTab({
 
   // Clear scans is quiet (its dialog carries the warning). It sits in the page's tab
   // row when the page gives a slot for it, else above the table.
-  const actions = canManage ? (
+  const actions = access.canDelete ? (
     <Stack direction="row" spacing={1} alignItems="center" justifyContent="flex-end">
       <Button
         variant="text"
@@ -246,7 +247,7 @@ export function ScansTab({
                     justifyContent="flex-end"
                     alignItems="center"
                   >
-                    {canManage && s.status === "pending" && (
+                    {access.canUpdate && s.status === "pending" && (
                       <Tooltip title="Upload results">
                         <IconButton
                           size="small"
@@ -262,7 +263,7 @@ export function ScansTab({
                         </IconButton>
                       </Tooltip>
                     )}
-                    {canManage && isCancellable(s) && (
+                    {access.canUpdate && isCancellable(s) && (
                       <Tooltip title="Cancel scan">
                         <IconButton
                           size="small"
@@ -278,7 +279,7 @@ export function ScansTab({
                         </IconButton>
                       </Tooltip>
                     )}
-                    {canManage && !isCancellable(s) && (
+                    {access.canDelete && !isCancellable(s) && (
                       <Tooltip title="Delete scan">
                         <span>
                           <IconButton

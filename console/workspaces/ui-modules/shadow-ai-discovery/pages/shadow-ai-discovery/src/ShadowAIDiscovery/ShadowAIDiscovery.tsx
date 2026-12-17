@@ -36,7 +36,7 @@ import { ConnectionsTab } from "./subComponents/ConnectionsTab";
 import { OverviewPanel } from "./subComponents/OverviewPanel";
 import { ScanFindings } from "./subComponents/ScanFindings";
 import { ScansTab } from "./subComponents/ScansTab";
-import { useShadowAccess } from "./useShadowAccess";
+import { type ShadowWriteAccess, useShadowAccess } from "./useShadowAccess";
 import { unmanagedAgentsPath } from "./shadowUi";
 
 // The unmanaged agents it finds are listed in the agent registry, not here.
@@ -49,10 +49,10 @@ const PAGE_DESCRIPTION =
 
 function ShadowOverview({
   orgName,
-  canManage,
+  access,
 }: {
   orgName: string | undefined;
-  canManage: boolean;
+  access: ShadowWriteAccess;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -118,7 +118,7 @@ function ShadowOverview({
             {tab === "overview" && (
               <OverviewPanel
                 orgName={orgName}
-                canManage={canManage}
+                access={access}
                 onConnect={newConnection}
                 onOpenScans={() => setTab("scans")}
                 onOpenPlatforms={() => setTab("platforms")}
@@ -127,12 +127,12 @@ function ShadowOverview({
               />
             )}
             {tab === "scans" && (
-              <ScansTab orgName={orgName} canManage={canManage} actionsSlot={tabActions} />
+              <ScansTab orgName={orgName} access={access} actionsSlot={tabActions} />
             )}
             {tab === "platforms" && (
               <ConnectionsTab
                 orgName={orgName}
-                canManage={canManage}
+                access={access}
                 onAdd={newConnection}
                 onEdit={(c) =>
                   navigate(editConnectionPath(orgName ?? "", c.id), {
@@ -178,24 +178,24 @@ export function ShadowAIDiscovery() {
   }
   return (
     <Routes>
-      <Route index element={<ShadowOverview orgName={orgId} canManage={access.canManage} />} />
+      <Route index element={<ShadowOverview orgName={orgId} access={access} />} />
       <Route
         path="scans/:scanId"
         element={
-          <ScanFindings orgName={orgId} listPath={listPath} canManage={access.canManage} />
+          <ScanFindings orgName={orgId} listPath={listPath} access={access} />
         }
       />
-      {access.canManage && (
-        <>
-          <Route
-            path="platforms/new"
-            element={<ConnectionEditor orgName={orgId} listPath={listPath} />}
-          />
-          <Route
-            path="platforms/:connectionId/edit"
-            element={<ConnectionEditor orgName={orgId} listPath={listPath} />}
-          />
-        </>
+      {access.canCreate && (
+        <Route
+          path="platforms/new"
+          element={<ConnectionEditor orgName={orgId} listPath={listPath} />}
+        />
+      )}
+      {access.canUpdate && (
+        <Route
+          path="platforms/:connectionId/edit"
+          element={<ConnectionEditor orgName={orgId} listPath={listPath} />}
+        />
       )}
     </Routes>
   );

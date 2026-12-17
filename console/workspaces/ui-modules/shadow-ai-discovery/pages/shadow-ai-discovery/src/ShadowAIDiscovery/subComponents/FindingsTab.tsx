@@ -54,6 +54,7 @@ import {
   providerLabel,
   SOURCE_HOSTS,
 } from "../shadowUi";
+import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "../useShadowAccess";
 
 /** The rows per page of the agents; the server returns at most 100. */
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100];
@@ -69,8 +70,8 @@ interface FindingsTabProps {
   emptyText?: { title: string; description: string };
   /** Shown in the empty state when there is nothing to scan yet. */
   emptyAction?: React.ReactNode;
-  /** Shows the delete actions: one per agent, and Delete all (not for a scan's agents). */
-  canManage?: boolean;
+  /** Delete shows the delete actions: one per agent, and Delete all (not for a scan's agents). */
+  access?: ShadowWriteAccess;
 }
 
 /** What makes two rows look alike: same platform, type, name and scope. */
@@ -96,7 +97,7 @@ export function FindingsTab({
   onProviderChange,
   emptyText,
   emptyAction,
-  canManage = false,
+  access = NO_WRITE_ACCESS,
 }: FindingsTabProps) {
   const [search, setSearch] = useState("");
   const [ownProvider, setOwnProvider] = useState("");
@@ -140,7 +141,7 @@ export function FindingsTab({
     for (const f of findings) seen.set(lookalikeKey(f), (seen.get(lookalikeKey(f)) ?? 0) + 1);
     return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
   }, [findings]);
-  const canDelete = canManage && !scanId;
+  const canDelete = access.canDelete && !scanId;
   const remove = useDeleteShadowFinding();
   const removeAll = useDeleteShadowFindings();
   const { addConfirmation } = useConfirmationDialog();

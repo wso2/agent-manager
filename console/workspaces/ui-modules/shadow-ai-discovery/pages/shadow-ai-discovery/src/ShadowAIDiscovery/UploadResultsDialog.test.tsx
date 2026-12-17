@@ -107,6 +107,10 @@ import {
   UploadResultsDialog,
 } from "./subComponents/UploadResultsDialog";
 import { ScansTab } from "./subComponents/ScansTab";
+import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "./useShadowAccess";
+
+/** Every write permission; NO_WRITE_ACCESS is none. */
+const ALL_WRITE: ShadowWriteAccess = { canCreate: true, canUpdate: true, canDelete: true };
 
 type UploadOptions = { onSuccess: () => void; onError: (e: unknown) => void };
 
@@ -296,10 +300,10 @@ describe("UploadResultsDialog", () => {
 });
 
 describe("ScansTab waiting scans", () => {
-  const renderTab = (canManage = true) =>
+  const renderTab = (canWrite = true) =>
     render(
       <MemoryRouter>
-        <ScansTab orgName="acme" canManage={canManage} />
+        <ScansTab orgName="acme" access={canWrite ? ALL_WRITE : NO_WRITE_ACCESS} />
       </MemoryRouter>,
     );
 

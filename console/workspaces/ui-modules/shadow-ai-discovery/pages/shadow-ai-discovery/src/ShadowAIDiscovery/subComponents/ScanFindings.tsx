@@ -31,20 +31,21 @@ import { FindingsTab } from "./FindingsTab";
 import { isCancellable, useConfirmDeleteScan } from "./ScansTab";
 import { finishedCount, ScanProgressCard } from "./ScanProgress";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
+import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "../useShadowAccess";
 
 /** One scan (scans/:scanId): its progress per connector, kept after it ends, and its agents. */
 export function ScanFindings({
   orgName,
   listPath,
-  canManage = false,
+  access = NO_WRITE_ACCESS,
 }: {
   orgName: string | undefined;
   listPath: string;
   /**
-   * May upload results to a scan waiting for results, cancel a scan that has not
-   * finished, or delete a finished scan.
+   * Update: upload results to a scan waiting for results, or cancel a scan that
+   * has not finished. Delete: delete a finished scan.
    */
-  canManage?: boolean;
+  access?: ShadowWriteAccess;
 }) {
   const { scanId } = useParams<{ scanId: string }>();
   const navigate = useNavigate();
@@ -88,9 +89,9 @@ export function ScanFindings({
   }
   const s = scan.data;
   const started = formatRelativeTime(s.startedAt ?? s.createdAt);
-  const waiting = canManage && s.status === "pending";
-  const cancellable = canManage && isCancellable(s);
-  const deletable = canManage && !isCancellable(s);
+  const waiting = access.canUpdate && s.status === "pending";
+  const cancellable = access.canUpdate && isCancellable(s);
+  const deletable = access.canDelete && !isCancellable(s);
 
   return (
     <PageLayout

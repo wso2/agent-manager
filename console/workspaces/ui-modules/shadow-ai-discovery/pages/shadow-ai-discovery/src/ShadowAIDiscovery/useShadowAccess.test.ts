@@ -32,19 +32,35 @@ const useAccessWith = (...actions: string[]) => {
 
 describe("useShadowAccess", () => {
   it("lets a reader see the page, read-only", () => {
-    expect(useAccessWith("read")).toEqual({ resolved: true, canRead: true, canManage: false });
+    expect(useAccessWith("read")).toEqual({
+      resolved: true,
+      canRead: true,
+      canCreate: false,
+      canUpdate: false,
+      canDelete: false,
+    });
   });
 
-  it("manages only with the create, update and delete scopes together", () => {
-    expect(useAccessWith("read", "create", "update", "delete").canManage).toBe(true);
-    // One flow often needs more than one: a scan command is created, then its results uploaded.
-    expect(useAccessWith("read", "create").canManage).toBe(false);
-    expect(useAccessWith("read", "create", "update").canManage).toBe(false);
-    expect(useAccessWith("read", "update", "delete").canManage).toBe(false);
+  it("gives each write permission on its own", () => {
+    expect(useAccessWith("read", "create")).toMatchObject({
+      canCreate: true,
+      canUpdate: false,
+      canDelete: false,
+    });
+    expect(useAccessWith("read", "update")).toMatchObject({
+      canCreate: false,
+      canUpdate: true,
+      canDelete: false,
+    });
+    expect(useAccessWith("read", "delete")).toMatchObject({
+      canCreate: false,
+      canUpdate: false,
+      canDelete: true,
+    });
   });
 
-  it("lets a manager read, and shows nothing without any scope", () => {
-    expect(useAccessWith("create", "update", "delete").canRead).toBe(true);
-    expect(useAccessWith()).toEqual({ resolved: true, canRead: false, canManage: false });
+  it("needs read to see the page, since every list needs it", () => {
+    expect(useAccessWith("create", "update", "delete").canRead).toBe(false);
+    expect(useAccessWith().canRead).toBe(false);
   });
 });

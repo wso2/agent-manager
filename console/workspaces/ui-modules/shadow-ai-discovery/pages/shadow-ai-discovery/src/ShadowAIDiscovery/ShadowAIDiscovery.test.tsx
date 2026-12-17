@@ -413,6 +413,10 @@ import {
   inventoryFormatOf,
   inventoryUploadErrorMessage,
 } from "./subComponents/InventoryFilePanel";
+import { NO_WRITE_ACCESS, type ShadowWriteAccess } from "./useShadowAccess";
+
+/** Every write permission; NO_WRITE_ACCESS is none. */
+const ALL_WRITE: ShadowWriteAccess = { canCreate: true, canUpdate: true, canDelete: true };
 
 function ShowLocation() {
   const l = useLocation();
@@ -539,7 +543,7 @@ describe("ShadowAIDiscovery page", () => {
 describe("OverviewPanel", () => {
   const props = {
     orgName: "acme",
-    canManage: true,
+    access: ALL_WRITE,
     onConnect: vi.fn(),
     onOpenScans: vi.fn(),
     onOpenPlatforms: vi.fn(),
@@ -742,14 +746,14 @@ describe("FindingsTab", () => {
     expect(screen.queryByRole("button", { name: "Delete all" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete Support Bot" })).not.toBeInTheDocument();
     unmount();
-    router(<FindingsTab orgName="acme" scanId="s1" canManage />);
+    router(<FindingsTab orgName="acme" scanId="s1" access={ALL_WRITE} />);
     expect(screen.queryByRole("button", { name: "Delete all" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete Support Bot" })).not.toBeInTheDocument();
   });
 
   it("deletes one agent after confirming, without opening it", () => {
     hoisted.findings = [finding()];
-    router(<FindingsTab orgName="acme" canManage />);
+    router(<FindingsTab orgName="acme" access={ALL_WRITE} />);
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     // The delete column has no title; each row keeps its delete button.
     expect(headers).toEqual(["Agent", "Source", "Connector", "Last seen", "Status", ""]);
@@ -767,7 +771,7 @@ describe("FindingsTab", () => {
 
   it("deletes every agent after confirming, whatever the filters show", () => {
     hoisted.findings = [finding()];
-    router(<FindingsTab orgName="acme" canManage />);
+    router(<FindingsTab orgName="acme" access={ALL_WRITE} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete all" }));
     const opts = hoisted.addConfirmation.mock.calls[0][0];
     expect(opts.title).toBe("Delete all unmanaged agents?");
@@ -782,7 +786,7 @@ describe("FindingsTab", () => {
 
   it("disables Delete all when there is no agent", () => {
     hoisted.findings = [];
-    router(<FindingsTab orgName="acme" canManage />);
+    router(<FindingsTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.getByRole("button", { name: "Delete all" })).toBeDisabled();
   });
 
@@ -948,7 +952,7 @@ describe("RunScanButton", () => {
 
 describe("ConnectionsTab (Platforms)", () => {
   const renderTab = (path?: string) =>
-    router(<ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />, path);
+    router(<ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />, path);
   const subTabs = () =>
     within(screen.getByRole("tablist", { name: "Source types" }))
       .getAllByRole("tab")
@@ -1073,7 +1077,7 @@ describe("ConnectionsTab (Platforms)", () => {
         initialEntries={["/org/acme/shadow-ai-discovery?tab=platforms"]}
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
-        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
     const { rerender } = render(tree());
@@ -1105,7 +1109,7 @@ describe("ConnectionsTab (Platforms)", () => {
     hoisted.connections = [connection()];
     const onAdd = vi.fn();
     const { unmount } = router(
-      <ConnectionsTab orgName="acme" canManage onAdd={onAdd} onEdit={vi.fn()} />,
+      <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={onAdd} onEdit={vi.fn()} />,
     );
     expect(subTabs()).toEqual(["AI platforms (1)", "Source code (0)", "Inventory"]);
     fireEvent.click(screen.getByRole("tab", { name: "Source code (0)" }));
@@ -1128,7 +1132,7 @@ describe("ConnectionsTab (Platforms)", () => {
     unmount();
     // Without the manage permission, the empty state offers nothing to add.
     router(
-      <ConnectionsTab orgName="acme" canManage={false} onAdd={vi.fn()} onEdit={vi.fn()} />,
+      <ConnectionsTab orgName="acme" access={NO_WRITE_ACCESS} onAdd={vi.fn()} onEdit={vi.fn()} />,
       "/org/acme/shadow-ai-discovery?type=code",
     );
     expect(screen.getByText("No source code repositories added")).toBeInTheDocument();
@@ -1240,7 +1244,7 @@ describe("ConnectionsTab (Platforms)", () => {
     );
     const ui = () => (
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
     const { rerender } = render(ui());
@@ -1335,7 +1339,7 @@ describe("ConnectionsTab (Platforms)", () => {
     hoisted.summary = summary("succeeded");
     const ui = () => (
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
     const { rerender } = render(ui());
@@ -1436,7 +1440,7 @@ describe("ConnectionsTab (Platforms)", () => {
       latestScan: scan({ status: "running" }),
     };
     const { unmount } = router(
-      <ConnectionsTab orgName="acme" canManage={false} onAdd={vi.fn()} onEdit={vi.fn()} />,
+      <ConnectionsTab orgName="acme" access={NO_WRITE_ACCESS} onAdd={vi.fn()} onEdit={vi.fn()} />,
     );
     expect(screen.queryByRole("button", { name: "Cancel scan" })).not.toBeInTheDocument();
     unmount();
@@ -1468,7 +1472,7 @@ describe("ConnectionsTab (Platforms)", () => {
     });
     const ui = () => (
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
     hoisted.summary = summary(runningScan());
@@ -1504,7 +1508,7 @@ describe("ScopedKeysChip", () => {
 describe("ScansTab", () => {
   it("lists scans with the platforms scanned and the agents found", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toEqual(["Started", "Status", "Connectors scanned", "Agents found", ""]);
     expect(screen.queryByText(/History read|days of history/)).not.toBeInTheDocument();
@@ -1532,13 +1536,13 @@ describe("ScansTab", () => {
         ],
       }),
     ];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.getByText("HR inventory (file upload)")).toBeInTheDocument();
   });
 
   it("opens the scan's page when its row is clicked, with no drawer", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     fireEvent.click(screen.getAllByRole("row")[1]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent(
@@ -1548,11 +1552,11 @@ describe("ScansTab", () => {
 
   it("has no Upload results or View unmanaged agents above the table, nor Clear scans to view", () => {
     hoisted.scans = [scan()];
-    const { unmount } = router(<ScansTab orgName="acme" canManage />);
+    const { unmount } = router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.queryByRole("button", { name: "Upload results" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "View unmanaged agents" })).not.toBeInTheDocument();
     unmount();
-    router(<ScansTab orgName="acme" canManage={false} />);
+    router(<ScansTab orgName="acme" access={NO_WRITE_ACCESS} />);
     expect(screen.queryByRole("button", { name: "Clear scans" })).not.toBeInTheDocument();
   });
 
@@ -1560,7 +1564,7 @@ describe("ScansTab", () => {
     hoisted.scans = [scan()];
     const slot = document.createElement("div");
     document.body.appendChild(slot);
-    router(<ScansTab orgName="acme" canManage actionsSlot={slot} />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} actionsSlot={slot} />);
     const inSlot = within(slot);
     expect(inSlot.getByRole("button", { name: "Clear scans" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Clear scans" })).toHaveLength(1);
@@ -1570,7 +1574,7 @@ describe("ScansTab", () => {
 
   it("clears the finished scans after saying the agents are kept", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     fireEvent.click(screen.getByRole("button", { name: "Clear scans" }));
     const opts = hoisted.addConfirmation.mock.calls[0][0];
     expect(opts.title).toBe("Clear all scans?");
@@ -1582,7 +1586,7 @@ describe("ScansTab", () => {
   it("says scans not finished are kept when clearing, whatever the page shows", () => {
     // Only a page is loaded: Clear scans counts every scan, and the server keeps active ones.
     hoisted.scans = [scan({ id: "s2", status: "pending" })];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     fireEvent.click(screen.getByRole("button", { name: "Clear scans" }));
     expect(hoisted.addConfirmation.mock.calls[0][0].description).toContain(
       "Scans that are queued, running or waiting for results are kept.",
@@ -1590,13 +1594,13 @@ describe("ScansTab", () => {
   });
 
   it("disables Clear scans when there is no scan", () => {
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.getByRole("button", { name: "Clear scans" })).toBeDisabled();
   });
 
   it("deletes a finished scan from its row after confirming, without opening it", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     fireEvent.click(screen.getByRole("button", { name: "Delete the scan started 2 days ago" }));
     expect(screen.getByTestId("location")).not.toHaveTextContent("/scans/");
     const opts = hoisted.addConfirmation.mock.calls[0][0];
@@ -1619,21 +1623,21 @@ describe("ScansTab", () => {
       scan(),
       cancelledScan(),
     ];
-    const { unmount } = router(<ScansTab orgName="acme" canManage />);
+    const { unmount } = router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     const rows = screen.getAllByRole("row").slice(1);
     const canDelete = rows.map(
       (r) => !!within(r).queryByRole("button", { name: /Delete the scan started/ }),
     );
     expect(canDelete).toEqual([false, false, false, true, true]);
     unmount();
-    router(<ScansTab orgName="acme" canManage={false} />);
+    router(<ScansTab orgName="acme" access={NO_WRITE_ACCESS} />);
     expect(screen.queryByRole("button", { name: /Delete the scan started/ })).toBeNull();
   });
 
   it("pages the scans on the server, back to the first page when rows per page change", () => {
     hoisted.scans = [scan()];
     hoisted.scansTotal = 45;
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(lastScanQuery()).toEqual({ limit: 20, offset: 0 });
     expect(screen.getByText("1–20 of 45")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
@@ -1648,7 +1652,7 @@ describe("ScansTab", () => {
     hoisted.scansTotal = 21;
     const ui = () => (
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <ScansTab orgName="acme" canManage />
+        <ScansTab orgName="acme" access={ALL_WRITE} />
       </MemoryRouter>
     );
     const { rerender } = render(ui());
@@ -1664,19 +1668,19 @@ describe("ScansTab", () => {
   it("does not say there are no scans while an emptied page gives way to the one before", () => {
     hoisted.scans = [];
     hoisted.scansTotal = 21;
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.queryByText("No scans yet")).not.toBeInTheDocument();
   });
 
   it("shows no pager when every scan fits on the smallest page", () => {
     hoisted.scans = [scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     expect(screen.queryByRole("button", { name: "Go to next page" })).not.toBeInTheDocument();
   });
 
   it("shows a running scan's progress and cancels it from its row", () => {
     hoisted.scans = [runningScan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     const row = screen.getAllByRole("row")[1];
     expect(within(row).getByText("Running")).toBeInTheDocument();
     expect(within(row).getByText("1 of 3 connectors done")).toBeInTheDocument();
@@ -1694,7 +1698,7 @@ describe("ScansTab", () => {
 
   it("offers Cancel for a queued scan's row, and none for a finished one", () => {
     hoisted.scans = [scan({ id: "s2", status: "queued", results: [] }), scan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     const [queued, finished] = screen.getAllByRole("row").slice(1);
     expect(within(finished).queryByRole("button", { name: /Cancel the scan/ })).toBeNull();
     fireEvent.click(within(queued).getByRole("button", { name: /Cancel the scan started/ }));
@@ -1704,7 +1708,7 @@ describe("ScansTab", () => {
 
   it("shows a cancelled scan as Cancelled", () => {
     hoisted.scans = [cancelledScan()];
-    router(<ScansTab orgName="acme" canManage />);
+    router(<ScansTab orgName="acme" access={ALL_WRITE} />);
     const row = screen.getAllByRole("row")[1];
     expect(within(row).getByText("Cancelled")).toBeInTheDocument();
     expect(within(row).queryByText("Failed")).not.toBeInTheDocument();
@@ -1868,7 +1872,7 @@ describe("ScanStatusChip", () => {
 });
 
 describe("ScanFindings (scan page)", () => {
-  const scanPage = (canManage = true) =>
+  const scanPage = (canWrite = true) =>
     router(
       <Routes>
         <Route
@@ -1877,7 +1881,7 @@ describe("ScanFindings (scan page)", () => {
             <ScanFindings
               orgName="acme"
               listPath="/org/acme/shadow-ai-discovery"
-              canManage={canManage}
+              access={canWrite ? ALL_WRITE : NO_WRITE_ACCESS}
             />
           }
         />
@@ -1917,7 +1921,7 @@ describe("ScanFindings (scan page)", () => {
         <Routes>
           <Route
             path="/org/:orgId/shadow-ai-discovery/scans/:scanId"
-            element={<ScanFindings orgName="acme" listPath="/x" canManage />}
+            element={<ScanFindings orgName="acme" listPath="/x" access={ALL_WRITE} />}
           />
         </Routes>
       </MemoryRouter>
@@ -2685,12 +2689,17 @@ describe("ConnectionEditor (source code repositories)", () => {
 
 describe("Inventory tab (Bring your own inventory)", () => {
   const INVENTORY = "/org/acme/shadow-ai-discovery?tab=platforms&type=inventory";
-  const tab = (canManage = true) => (
-    <ConnectionsTab orgName="acme" canManage={canManage} onAdd={vi.fn()} onEdit={vi.fn()} />
+  const tab = (canWrite = true) => (
+    <ConnectionsTab
+      orgName="acme"
+      access={canWrite ? ALL_WRITE : NO_WRITE_ACCESS}
+      onAdd={vi.fn()}
+      onEdit={vi.fn()}
+    />
   );
-  const openTab = (canManage = true) => {
+  const openTab = (canWrite = true) => {
     hoisted.providers = [inventorySpec()];
-    return router(tab(canManage), INVENTORY);
+    return router(tab(canWrite), INVENTORY);
   };
   const choose = (file: File) =>
     fireEvent.change(screen.getByTestId("inventory-file-input"), { target: { files: [file] } });
@@ -2886,7 +2895,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
 
   it("forgets the source it created when the org changes", () => {
     const view = router(
-      <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />,
+      <ConnectionsTab orgName="acme" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />,
       INVENTORY,
     );
     choose(jsonFile());
@@ -2906,7 +2915,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
         initialEntries={[INVENTORY]}
         future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
-        <ConnectionsTab orgName="other" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+        <ConnectionsTab orgName="other" access={ALL_WRITE} onAdd={vi.fn()} onEdit={vi.fn()} />
         <ShowLocation />
       </MemoryRouter>,
     );
@@ -3023,9 +3032,7 @@ describe("Inventory tab (Bring your own inventory)", () => {
     ];
     openTab(false);
     expect(
-      screen.getByText(
-        "You need permission to manage Shadow AI Discovery to upload an inventory file.",
-      ),
+      screen.getByText("You don't have permission to upload an inventory file."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("inventory-file-input")).not.toBeInTheDocument();
@@ -3264,5 +3271,76 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("Each button needs its own permission", () => {
+  const only = (key: keyof ShadowWriteAccess): ShadowWriteAccess => ({
+    ...NO_WRITE_ACCESS,
+    [key]: true,
+  });
+  const sourcesTab = (access: ShadowWriteAccess, path?: string) =>
+    router(<ConnectionsTab orgName="acme" access={access} onAdd={vi.fn()} onEdit={vi.fn()} />, path);
+  const shown = (name: string) => !!screen.queryByRole("button", { name });
+
+  it("shows an AI platform's actions by the permission of the route each calls", () => {
+    hoisted.connections = [connection()];
+    const actions = () =>
+      ["Add source", "Scan OpenAI prod", "Test OpenAI prod", "Edit OpenAI prod", "Delete OpenAI prod"].map(shown);
+    const { unmount } = sourcesTab(only("canCreate"));
+    expect(actions()).toEqual([true, true, false, false, false]);
+    unmount();
+    const second = sourcesTab(only("canUpdate"));
+    expect(actions()).toEqual([false, false, true, true, false]);
+    second.unmount();
+    sourcesTab(only("canDelete"));
+    expect(actions()).toEqual([false, false, false, false, true]);
+  });
+
+  it("shows Generate command with create, and Edit and Delete with their own", () => {
+    hoisted.connections = [connection({ id: "c2", name: "Repos", provider: "github" })];
+    const actions = () =>
+      ["Generate command for Repos", "Edit Repos", "Delete Repos"].map(shown);
+    const path = "/org/acme/shadow-ai-discovery?type=code";
+    const { unmount } = sourcesTab(only("canCreate"), path);
+    expect(actions()).toEqual([true, false, false]);
+    unmount();
+    const second = sourcesTab(only("canUpdate"), path);
+    expect(actions()).toEqual([false, true, false]);
+    second.unmount();
+    sourcesTab(only("canDelete"), path);
+    expect(actions()).toEqual([false, false, true]);
+  });
+
+  it("uploads to a new inventory source only with create too", () => {
+    hoisted.connections = [];
+    const path = "/org/acme/shadow-ai-discovery?type=inventory";
+    const { unmount } = sourcesTab(only("canUpdate"), path);
+    expect(screen.getByText("You don't have permission to upload an inventory file.")).toBeInTheDocument();
+    unmount();
+    // With a source to upload to, update is enough.
+    hoisted.connections = [connection({ id: "c3", name: "Your inventory", provider: "custom" })];
+    sourcesTab(only("canUpdate"), path);
+    expect(screen.queryByText("You don't have permission to upload an inventory file.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument();
+  });
+
+  it("shows Upload results and Cancel with update, and Clear scans and Delete with delete", () => {
+    hoisted.scans = [
+      scan({ id: "s1", status: "pending" }),
+      scan({ id: "s2", status: "succeeded" }),
+    ];
+    const count = (name: RegExp) => screen.queryAllByRole("button", { name }).length;
+    const actions = () => [
+      count(/^Upload results of/),
+      count(/^Cancel the scan/),
+      count(/^Delete the scan/),
+      count(/^Clear scans$/),
+    ];
+    const { unmount } = router(<ScansTab orgName="acme" access={only("canUpdate")} />);
+    expect(actions()).toEqual([1, 1, 0, 0]);
+    unmount();
+    router(<ScansTab orgName="acme" access={only("canDelete")} />);
+    expect(actions()).toEqual([0, 0, 1, 1]);
   });
 });

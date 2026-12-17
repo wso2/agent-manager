@@ -35,6 +35,7 @@ import {
   inventoryUploadErrorMessage,
   useInventoryFile,
 } from "./InventoryFilePanel";
+import { type ShadowWriteAccess } from "../useShadowAccess";
 
 /** The name of the inventory source the first upload creates. */
 export const INVENTORY_SOURCE_NAME = "Your inventory";
@@ -86,13 +87,14 @@ function inventorySourceErrorMessage(e: unknown): string {
  */
 export function InventoryTab({
   orgName,
-  canManage,
+  access,
   sources,
   connections,
   fields,
 }: {
   orgName: string | undefined;
-  canManage: boolean;
+  /** Update uploads a file; the first upload also needs create, for its source. */
+  access: ShadowWriteAccess;
   /** The org's Bring your own inventory sources. */
   sources: ShadowConnectionResponse[];
   /** Every source of the org: a new inventory source needs a name none of them has. */
@@ -181,6 +183,9 @@ export function InventoryTab({
     );
   };
 
+  // An upload goes to the inventory source (update). With none yet, it adds one first (create).
+  const canUpload = access.canUpdate && (target || createdId ? true : access.canCreate);
+
   const again = () => {
     state.reset();
     setResult(null);
@@ -199,7 +204,7 @@ export function InventoryTab({
           </Typography>
         )}
       </Stack>
-      {canManage ? (
+      {canUpload ? (
         <Stack spacing={1.5}>
           <InventoryFilePanel
             orgName={orgName}
@@ -223,7 +228,7 @@ export function InventoryTab({
         </Stack>
       ) : (
         <Alert severity="info">
-          You need permission to manage Shadow AI Discovery to upload an inventory file.
+          You don&apos;t have permission to upload an inventory file.
         </Alert>
       )}
     </Stack>

@@ -89,6 +89,7 @@ import { RunScanButton } from "./RunScanButton";
 import { scanFindingsPath } from "./ScansTab";
 import { isCancelledScan, progressLine } from "./ScanProgress";
 import { useConfirmCancelScan } from "./UploadResultsDialog";
+import { type ShadowWriteAccess } from "../useShadowAccess";
 
 /** The rows per page of each table. The connectors are all loaded, so paging is in the browser. */
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
@@ -302,7 +303,7 @@ function ScanProgressNotice({
 
 interface ConnectionsTabProps {
   orgName: string | undefined;
-  canManage: boolean;
+  access: ShadowWriteAccess;
   onAdd: () => void;
   onEdit: (c: ShadowConnectionResponse) => void;
 }
@@ -315,7 +316,9 @@ interface ConnectionsTabProps {
  * platforms and repositories sub-tabs count the sources the search matches. The sub-tabs
  * are shown even with no source, so the Inventory upload is always one click away.
  */
-export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: ConnectionsTabProps) {
+export function ConnectionsTab({ orgName, access, onAdd, onEdit }: ConnectionsTabProps) {
+  // A row's actions column shows when the caller may do any of them.
+  const anyWrite = access.canCreate || access.canUpdate || access.canDelete;
   const [search, setSearch] = useState("");
   const [commandFor, setCommandFor] = useState<ShadowConnectionResponse | null>(null);
   const [testResult, setTestResult] = useState<{
@@ -411,7 +414,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     (filtered.length > 0 || noSources) &&
     all[type].length === 0;
 
-  const addButton = canManage ? (
+  const addButton = access.canCreate ? (
     <Button variant="outlined" startIcon={<Plus size={16} />} onClick={onAdd}>
       Add source
     </Button>
@@ -427,7 +430,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
     hostPage.reset();
   };
   // Run scan sits with the connectors a scan calls: the AI platforms only.
-  const runScan = canManage ? <RunScanButton orgName={orgName} /> : undefined;
+  const runScan = access.canCreate ? <RunScanButton orgName={orgName} /> : undefined;
 
   const handleDelete = (c: ShadowConnectionResponse) =>
     addConfirmation({
@@ -520,67 +523,75 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                 </Typography>
               </ListingTable.Cell>
               <ListingTable.Cell align="right">
-                {canManage && (
+                {anyWrite && (
                   <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                    <Tooltip
-                      title={
-                        scanning.has(c.id)
-                          ? "Scanning this connector"
-                          : scanRunning
-                            ? "Another scan is running. Wait for it to finish."
-                            : "Scan this connector"
-                      }
-                    >
-                      <span>
+                    {access.canCreate && (
+                      <Tooltip
+                        title={
+                          scanning.has(c.id)
+                            ? "Scanning this connector"
+                            : scanRunning
+                              ? "Another scan is running. Wait for it to finish."
+                              : "Scan this connector"
+                        }
+                      >
+                        <span>
+                          <IconButton
+                            size="small"
+                            aria-label={`Scan ${c.name}`}
+                            disabled={scanRunning || scan.isPending}
+                            onClick={() => {
+                              setStarting([c.id]);
+                              scan.mutate(
+                                { connectionIds: [c.id] },
+                                {
+                                  onSuccess: (started) => setWatchedScan(started),
+                                  onSettled: () => setStarting(null),
+                                },
+                              );
+                            }}
+                          >
+                            <Radar size={18} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    )}
+                    {access.canUpdate && (
+                      <Tooltip title="Test connector">
+                        <span>
+                          <IconButton
+                            size="small"
+                            aria-label={`Test ${c.name}`}
+                            disabled={test.isPending}
+                            onClick={() => handleTest(c)}
+                          >
+                            <PlugZap size={18} />
+                          </IconButton>
+                        </span>
+                      </Tooltip>
+                    )}
+                    {access.canUpdate && (
+                      <Tooltip title="Edit">
                         <IconButton
                           size="small"
-                          aria-label={`Scan ${c.name}`}
-                          disabled={scanRunning || scan.isPending}
-                          onClick={() => {
-                            setStarting([c.id]);
-                            scan.mutate(
-                              { connectionIds: [c.id] },
-                              {
-                                onSuccess: (started) => setWatchedScan(started),
-                                onSettled: () => setStarting(null),
-                              },
-                            );
-                          }}
+                          aria-label={`Edit ${c.name}`}
+                          onClick={() => onEdit(c)}
                         >
-                          <Radar size={18} />
+                          <Pencil size={18} />
                         </IconButton>
-                      </span>
-                    </Tooltip>
-                    <Tooltip title="Test connector">
-                      <span>
+                      </Tooltip>
+                    )}
+                    {access.canDelete && (
+                      <Tooltip title="Delete">
                         <IconButton
                           size="small"
-                          aria-label={`Test ${c.name}`}
-                          disabled={test.isPending}
-                          onClick={() => handleTest(c)}
+                          aria-label={`Delete ${c.name}`}
+                          onClick={() => handleDelete(c)}
                         >
-                          <PlugZap size={18} />
+                          <Trash2 size={18} />
                         </IconButton>
-                      </span>
-                    </Tooltip>
-                    <Tooltip title="Edit">
-                      <IconButton
-                        size="small"
-                        aria-label={`Edit ${c.name}`}
-                        onClick={() => onEdit(c)}
-                      >
-                        <Pencil size={18} />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton
-                        size="small"
-                        aria-label={`Delete ${c.name}`}
-                        onClick={() => handleDelete(c)}
-                      >
-                        <Trash2 size={18} />
-                      </IconButton>
-                    </Tooltip>
+                      </Tooltip>
+                    )}
                   </Stack>
                 )}
               </ListingTable.Cell>
@@ -659,7 +670,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                     state: returnToState(location),
                   })
                 }
-                onCancel={canManage && scanRunning ? () => confirmCancel(showScan) : undefined}
+                onCancel={
+                  access.canUpdate && scanRunning ? () => confirmCancel(showScan) : undefined
+                }
                 onDismiss={() => setWatchedScan(null)}
               />
             )
@@ -751,35 +764,41 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                         </Typography>
                       </ListingTable.Cell>
                       <ListingTable.Cell align="right">
-                        {canManage && (
+                        {anyWrite && (
                           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                            <Tooltip title="Generate command">
-                              <IconButton
-                                size="small"
-                                aria-label={`Generate command for ${c.name}`}
-                                onClick={() => setCommandFor(c)}
-                              >
-                                <SquareTerminal size={18} />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Edit">
-                              <IconButton
-                                size="small"
-                                aria-label={`Edit ${c.name}`}
-                                onClick={() => onEdit(c)}
-                              >
-                                <Pencil size={18} />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Delete">
-                              <IconButton
-                                size="small"
-                                aria-label={`Delete ${c.name}`}
-                                onClick={() => handleDelete(c)}
-                              >
-                                <Trash2 size={18} />
-                              </IconButton>
-                            </Tooltip>
+                            {access.canCreate && (
+                              <Tooltip title="Generate command">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Generate command for ${c.name}`}
+                                  onClick={() => setCommandFor(c)}
+                                >
+                                  <SquareTerminal size={18} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {access.canUpdate && (
+                              <Tooltip title="Edit">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Edit ${c.name}`}
+                                  onClick={() => onEdit(c)}
+                                >
+                                  <Pencil size={18} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                            {access.canDelete && (
+                              <Tooltip title="Delete">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Delete ${c.name}`}
+                                  onClick={() => handleDelete(c)}
+                                >
+                                  <Trash2 size={18} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
                           </Stack>
                         )}
                       </ListingTable.Cell>
@@ -795,7 +814,7 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
               // A new org starts afresh: no file, result or source created for the last one.
               key={orgName}
               orgName={orgName}
-              canManage={canManage}
+              access={access}
               sources={all.inventory}
               connections={connections}
               fields={
