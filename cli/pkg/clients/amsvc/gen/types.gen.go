@@ -3433,6 +3433,12 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent when
+	// the module's `gateway-otlp-endpoint` setting is unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
+
 	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
 	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`
@@ -4997,6 +5003,9 @@ type GatewaySpanKeyInfo struct {
 
 	// Id Gateway key ID
 	Id string `json:"id"`
+
+	// SentOverConnection True for a key amp-api made and sent over the gateway's connection; false for a key made with this API or for the registered gateway's key file
+	SentOverConnection bool `json:"sentOverConnection"`
 }
 
 // GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
@@ -7073,6 +7082,9 @@ type ResourceStatus struct {
 	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
 
+	// Managed Present when a module manages the resource. On an LLM or MCP proxy it means the proxy was created on a gateway: only the description is editable, and a module proxy can be deleted once the gateway no longer runs it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
@@ -9127,6 +9139,14 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 		delete(object, "gateways")
 	}
 
+	if raw, found := object["managed"]; found {
+		err = json.Unmarshal(raw, &a.Managed)
+		if err != nil {
+			return fmt.Errorf("error reading 'managed': %w", err)
+		}
+		delete(object, "managed")
+	}
+
 	if raw, found := object["updateTimestamp"]; found {
 		err = json.Unmarshal(raw, &a.UpdateTimestamp)
 		if err != nil {
@@ -9180,6 +9200,13 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 		object["gateways"], err = json.Marshal(a.Gateways)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.Managed != nil {
+		object["managed"], err = json.Marshal(a.Managed)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'managed': %w", err)
 		}
 	}
 

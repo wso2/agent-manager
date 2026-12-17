@@ -31,6 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
 	ws "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -40,6 +41,21 @@ type WebSocketController interface {
 	Connect(w http.ResponseWriter, r *http.Request)
 	// Close stops the background cleanup goroutine. Safe to call multiple times.
 	Close()
+	// UseTracing sets what sends controllers that accept it where to send
+	// their spans. Call it before connections arrive.
+	UseTracing(t TracingPusher)
+}
+
+// AcceptEventsHeader lists, on a controller's connect, the optional event
+// types it handles, comma-separated. A controller that lists none is sent
+// none of them.
+const AcceptEventsHeader = "accept-events"
+
+// TracingPusher sends a connected gateway where to send its spans.
+type TracingPusher interface {
+	Connected(conn *ws.Connection, orgID string)
+	Changed(conn *ws.Connection)
+	Disconnected(conn *ws.Connection)
 }
 
 type websocketController struct {
@@ -48,6 +64,7 @@ type websocketController struct {
 	gatewayService *gwsvc.PlatformGatewayService
 	ackHandler     *gwsvc.DeploymentAckHandler
 	upgrader       websocket.Upgrader
+	tracing        TracingPusher
 
 	// Rate limiting: track connection attempts per gateway ID
 	rateLimitMu    sync.RWMutex
@@ -96,6 +113,26 @@ func NewWebSocketController(
 	go ctrl.cleanupRateLimitMap()
 
 	return ctrl
+}
+
+// UseTracing sets the tracing pusher, which is also told of each tracing
+// change the manager receives.
+func (c *websocketController) UseTracing(t TracingPusher) {
+	c.tracing = t
+	c.manager.UseTracing(t.Changed)
+}
+
+// acceptsEvent reports whether the connect request lists eventType in its
+// AcceptEventsHeader.
+func acceptsEvent(r *http.Request, eventType string) bool {
+	for _, v := range r.Header.Values(AcceptEventsHeader) {
+		for _, t := range strings.Split(v, ",") {
+			if strings.TrimSpace(t) == eventType {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Close stops the background cleanup goroutine. Safe to call multiple times.
@@ -240,6 +277,13 @@ func (c *websocketController) Connect(w http.ResponseWriter, r *http.Request) {
 		log.Error("Failed to update gateway active status to true",
 			"gatewayID", gatewayID, "gatewayName", gatewayName,
 			"ouID", ouID, "error", err)
+	}
+
+	// Only a controller that says it handles it is sent where to send its
+	// spans: a released one logs the events it doesn't know, key and all.
+	if c.tracing != nil && acceptsEvent(r, gwtracing.EventType) {
+		c.tracing.Connected(connection, ouID)
+		defer c.tracing.Disconnected(connection)
 	}
 
 	// Start reading messages (blocks until connection closes)

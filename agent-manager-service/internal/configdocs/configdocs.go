@@ -49,7 +49,7 @@ const whatGoesWhere = `
 ` + "`amp.yaml`" + ` configures Agent Manager's server and its modules. In the Compose stack (` + "`deployments/compose`" + `) the other files each configure one thing:
 
 - **` + "`.env`" + `** (optional): what Compose runs. ` + "`COMPOSE_PROFILES`" + ` names the optional modules (` + "`observability`" + `, ` + "`ai-hub`" + `), which both starts their containers and turns them on; the AI Gateway is always on. ` + "`BUNDLED_GATEWAY=0`" + ` and ` + "`BUNDLED_CLICKHOUSE=0`" + ` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
-- **` + "`observability.yaml`" + `**: the observability data plane (collector, query service, trace store), read by ` + "`observability-init`" + `. Only ` + "`otlp-endpoint`" + ` and ` + "`query-url`" + ` of the observability module are in ` + "`amp.yaml`" + `.
+- **` + "`observability.yaml`" + `**: the observability data plane (collector, query service, trace store), read by ` + "`observability-init`" + `. Only ` + "`otlp-endpoint`" + `, ` + "`query-url`" + ` and ` + "`gateway-otlp-endpoint`" + ` of the observability module are in ` + "`amp.yaml`" + `.
 - **ThunderID**: the ` + "`thunder`" + ` and ` + "`thunder-setup`" + ` services' environment (` + "`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`" + `), which ` + "`thunder/entrypoint.sh`" + ` renders into its configuration.
 - **The bundled gateway**: the ` + "`gateway-config`" + ` service's environment (` + "`GATEWAY_*`" + `), which ` + "`gateway/render.sh`" + ` renders into its ` + "`config.toml`" + ` from ` + "`gateway/config.toml.tmpl`" + `.
 

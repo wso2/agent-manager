@@ -39,7 +39,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpprobev1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -50,6 +52,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 )
 
@@ -148,6 +151,21 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
+	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
+	if gw.SpanKeys != nil {
+		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
+		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
+		// connects and when that key is cancelled; a cancel made on any replica reaches the one holding the connection.
+		if gw.EventHub != nil {
+			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
+		}
+		if gw.WebSocketController != nil {
+			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
+		}
+	}
+	if gw.MCPProbe != nil {
+		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+	}
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
@@ -237,7 +255,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
-		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
+		{"gateway keys", gw.SpanKeys.Start, gw.SpanKeys.Stop},
 	}
 	if gw.BudgetWarnings != nil {
 		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.

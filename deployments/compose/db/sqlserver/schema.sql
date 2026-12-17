@@ -1280,13 +1280,11 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     gateway_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
-    public_key NVARCHAR(4000) COLLATE Latin1_General_100_BIN2 NOT NULL,
     created_at DATETIMEOFFSET(6) NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
-    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_gateway_gateway_span_keys_1 CHECK (LEN(CONCAT(CAST(public_key AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2000)
+    sent BIT NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -1690,7 +1688,7 @@ CREATE TABLE schema_migrations (
     CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'core', N'001_baseline', N'b5dbb21e1ed9688a754d357cef7e1fcc7b13137c74d896febf0ab7b35e5969a1', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'66d6b4dd3ab188e819cc6b96c11daa2d40fa8df98083f3c03cbe793abd581bb2', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'f6ce0cfcfde5f695b080afc63e6ee8a809dee64bd70526cb7d3a122cc10bd7aa', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'73d16c8d65a46f7c7a881da56ce47e0857b9fd2c01bfec82dbe6aece955e186b', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'004d539986d47e143b9c797aac22f93c114ab1cf0507bb0cb0c5ee04175509c9', SYSUTCDATETIME());
 

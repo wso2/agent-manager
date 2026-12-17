@@ -233,7 +233,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		log.Warn("observability-query: no cleaner login; deleted agents' spans and scores stay, and their deletes wait in amp-api until one is set")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.AgentDeletes(settings, deleter))
-	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	query.NewKeySigner(channel, signer, log).Register()
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)

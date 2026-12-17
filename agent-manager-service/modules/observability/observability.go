@@ -94,7 +94,7 @@ var workloads = []modkit.WorkloadSpec{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
 		Scopes:      []string{obsproto.ScopeChannel},
 		Protocols:   []string{obsproto.Protocol},
-		Description: "Serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys agents ask amp-api for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
+		Description: "Serves traces, deletes a deleted agent's spans and scores, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, over the one WebSocket it opens to amp-api, and serves the public keys the collector checks them with; schedules, keeps and serves monitor runs from its copy of the evaluation settings, in a database of its own, and keeps their scores beside the spans; the only holder of the store's reader, cleaner and scorer logins and of the signing key",
 	},
 }
 
@@ -138,6 +138,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, copy: settings, log: rt.Logger()}.agentDeleted)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
+	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(gatewayKeys{keyRequests: keys, endpoint: setup.GatewayOTLPEndpoint}))
 	return nil
 }
 

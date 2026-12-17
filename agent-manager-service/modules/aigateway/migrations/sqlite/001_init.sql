@@ -606,12 +606,12 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,
     gateway_id TEXT NOT NULL,
-    public_key TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL,
+    sent INTEGER NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
-    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+    CONSTRAINT ck_mod_ai_gateway_gateway_span_keys_1 CHECK (sent IN (0, 1))
 );
-CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);
 
 CREATE TABLE mod_ai_gateway_imported_artifacts (
     artifact_id TEXT NOT NULL,
