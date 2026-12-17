@@ -41,6 +41,7 @@ import  {
   type MonitorScoresQueryParams,
   type MonitorScoresResponse,
   type MonitorScoresTimeSeriesQueryParams,
+  type RerunMonitorPathParams,
   type StartMonitorPathParams,
   type StopMonitorPathParams,
   type BatchTimeSeriesResponse,
@@ -207,12 +208,11 @@ export function useGetMonitorRun(params: MonitorRunReadParams) {
 }
 
 export function useRerunMonitor() {
+  const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
-  const readerFor = useMonitorReaders();
-  return useApiMutation<MonitorRunResponse, unknown, MonitorRunReadParams>({
+  return useApiMutation<void, unknown, RerunMonitorPathParams>({
     action: { verb: 'rerun', target: 'monitor' },
-    mutationFn: (params) =>
-      rerunMonitor(params.monitorId ?? "", params.runId ?? "", readerFor(params)),
+    mutationFn: (params) => rerunMonitor(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["monitor-runs"] });
     },

@@ -133,6 +133,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	h.on(obsproto.KindKeySigned, keys.signed)
 	alerts := monitorAlerts{core: rt.Core, notify: notifierOf(rt)}
 	h.on(obsproto.KindRunReport, lastRuns{db: rt.DB, log: rt.Logger(), alerts: alerts}.report)
+	h.on(obsproto.KindNamesLookup, newNames(rt.Core(), rt.Logger()).lookup)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, copy: settings, log: rt.Logger()}.agentDeleted)

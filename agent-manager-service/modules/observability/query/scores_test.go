@@ -555,7 +555,7 @@ func TestScoreReadsNeedThePermission(t *testing.T) {
 	m := monitorWith(t, db)
 	s.addTraces(m)
 	runID := s.run(t, m, nil)
-	tracesOnly := tokenWith(t, s.core, m.OrgID, obsproto.UserTracesScope, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
+	tracesOnly := tokenWith(t, s.core, m.OrgID, obsproto.UserTracesScope, obsproto.UserMonitorReadScope)
 	scoresOnly := tokenWith(t, s.core, m.OrgID, obsproto.UserScoresScope, obsproto.UserMonitorReadScope)
 	stranger := tokenWith(t, s.core, uuid.NewString(), obsproto.UserTracesScope, obsproto.UserScoresScope, obsproto.UserMonitorReadScope)
 	for name, target := range s.scoreTargets(m, runID) {

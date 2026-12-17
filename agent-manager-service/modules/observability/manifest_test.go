@@ -40,13 +40,11 @@ func TestUserScoresScope(t *testing.T) {
 	}
 }
 
-// TestUserMonitorScopes: the scopes observability-query asks of a user token
-// on its run routes are the module's permissions to read and to run monitors.
-func TestUserMonitorScopes(t *testing.T) {
-	for permission, scope := range map[string]string{MonitorRead: obsproto.UserMonitorReadScope, MonitorExecute: obsproto.UserMonitorExecuteScope} {
-		if got := rbac.Permission(permission).Scope(); got != scope {
-			t.Errorf("a user token carries %q, observability-query asks for %q", got, scope)
-		}
+// TestUserMonitorScope: the scope observability-query asks of a user token
+// on its run routes is the module's permission to read monitors.
+func TestUserMonitorScope(t *testing.T) {
+	if got := rbac.Permission(MonitorRead).Scope(); got != obsproto.UserMonitorReadScope {
+		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserMonitorReadScope)
 	}
 }
 

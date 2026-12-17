@@ -54,6 +54,7 @@ type Server struct {
 	module  moduleState
 	signer  *Signer
 	runs    *gorm.DB
+	mcp     *mcpSetup
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -83,6 +84,9 @@ func (s *Server) ServeRuns(db *gorm.DB) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.observabilityQueryRoutes(mux)
+	if s.mcp != nil {
+		s.mcpRoutes(mux, s.logged(mux))
+	}
 	return s.logged(s.cors(mux))
 }
 
@@ -110,7 +114,7 @@ func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	}
 }
 
-// The permissions the trace and score routes ask of a user token.
+// The permissions the trace and score routes, and the MCP server, ask of a user token.
 var (
 	readTraces = permission{obsproto.UserTracesScope, "read traces"}
 	readScores = permission{obsproto.UserScoresScope, "read scores"}
@@ -154,12 +158,6 @@ type scopeKey struct{}
 // grantKey carries what a request's verified token grants.
 type grantKey struct{}
 
-// userFrom is the user of the request's verified token.
-func userFrom(ctx context.Context) string {
-	g, _ := ctx.Value(grantKey{}).(tokenGrant)
-	return g.User
-}
-
 // mayReadScores reports whether the request's token may read scores.
 func mayReadScores(ctx context.Context) bool {
 	g, _ := ctx.Value(grantKey{}).(tokenGrant)
@@ -173,33 +171,14 @@ func scopeFrom(ctx context.Context) store.Scope {
 }
 
 // authorized runs h with the scope of the request: the organization of its
-// user token, and the project and agent it names. It answers 503 while the
-// module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one without every permission the route needs, and 400 when
-// the project or agent is missing.
+// user token, and the project and agent it names. It refuses a request
+// signIn refuses, as refuse says, and answers 400 when the project or agent
+// is missing.
 func (s *Server) authorized(needs []permission, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if s.module != nil && s.module.Off() {
-			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
-			return
-		}
-		g, err := s.users.grant(bearer(r), s.now())
-		if err == nil {
-			if i := slices.IndexFunc(needs, func(p permission) bool { return !g.has(p.scope) }); i >= 0 {
-				forbidden(w, needs[i])
-				return
-			}
-		}
-		switch {
-		case errors.Is(err, errPermission):
-			forbidden(w, needs[0])
-			return
-		case errors.Is(err, errNoKeys):
-			writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
-			return
-		case err != nil:
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			writeError(w, http.StatusUnauthorized, "a valid user token is required")
+		g, missing, err := s.signIn(r, needs)
+		if err != nil {
+			refuse(w, err, missing, "")
 			return
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
@@ -220,10 +199,43 @@ func (s *Server) authorized(needs []permission, h http.HandlerFunc) http.Handler
 	}
 }
 
-// forbidden answers 403 to a good token without the permission needs.
-func forbidden(w http.ResponseWriter, needs permission) {
-	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-	writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
+// errOff is any request while the module is off.
+var errOff = errors.New("the observability module is off")
+
+// signIn is what the request's user token grants, when it grants every
+// permission of needs. It fails with errOff while the module is off, as grant
+// fails, and with errPermission when a permission is missing; missing is the
+// one its refusal names.
+func (s *Server) signIn(r *http.Request, needs []permission) (g tokenGrant, missing permission, err error) {
+	if s.module != nil && s.module.Off() {
+		return tokenGrant{}, needs[0], errOff
+	}
+	if g, err = s.users.grant(bearer(r), s.now()); err != nil {
+		return tokenGrant{}, needs[0], err
+	}
+	if i := slices.IndexFunc(needs, func(p permission) bool { return !g.has(p.scope) }); i >= 0 {
+		return tokenGrant{}, needs[i], errPermission
+	}
+	return g, permission{}, nil
+}
+
+// refuse answers a request signIn refused with err: 503 while the module is
+// off or there are no keys to check a token with, 401 without a valid token,
+// and 403 to one without the permission needs. challenge is added to the
+// WWW-Authenticate header.
+func refuse(w http.ResponseWriter, err error, needs permission, challenge string) {
+	switch {
+	case errors.Is(err, errOff):
+		writeError(w, http.StatusServiceUnavailable, "the observability module is off")
+	case errors.Is(err, errPermission):
+		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`+challenge)
+		writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
+	case errors.Is(err, errNoKeys):
+		writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
+	default:
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`+challenge)
+		writeError(w, http.StatusUnauthorized, "a valid user token is required")
+	}
 }
 
 // idPattern is a project's or agent's ID.

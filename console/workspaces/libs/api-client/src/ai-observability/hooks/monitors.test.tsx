@@ -173,14 +173,14 @@ describe("monitor and run hooks", () => {
     expect(api.getMonitorRun).not.toHaveBeenCalled();
   });
 
-  it("rerun a run in observability-query", async () => {
-    api.rerunMonitor.mockResolvedValue({ id: "r-2", status: "pending" });
+  it("rerun a run through amp-api with the user's token", async () => {
+    api.rerunMonitor.mockResolvedValue(undefined);
     const r = await renderHook(() => useRerunMonitor());
     rendered = r;
     await act(async () => {
-      await r.result.current.mutateAsync({ ...READ, runId: "r-1" });
+      await r.result.current.mutateAsync({ ...MONITOR, runId: "r-1" });
     });
-    expect(api.rerunMonitor).toHaveBeenCalledWith("m-1", "r-1", reader);
+    expect(api.rerunMonitor).toHaveBeenCalledWith({ ...MONITOR, runId: "r-1" }, ui.getToken);
   });
 
   it("ask for no time series while no evaluator is named", async () => {

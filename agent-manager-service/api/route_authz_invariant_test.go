@@ -112,8 +112,12 @@ var unguardedRouteAllowlist = map[routeKey]string{
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-query's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +
 		"each is wrapped in Runners.withToken, which refuses a request without the runner token.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:    "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
-	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}:   "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:  "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}: "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
+	{"mcpRoutes", "Handle", "mcpPath"}: "observability-query's MCP server, in the amp-observability binary, never linked into amp: " +
+		"it is wrapped in Server.mcpSignIn, the trace routes' own token and permission check, and each tool runs a trace route through Server.authorized.",
+	{"mcpRoutes", "Handle", "metadataPath"}: "observability-query's protected-resource metadata (RFC 9728), outside amp: it names only the public sign-in server " +
+		"and scopes, as amp-api's own metadata does.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +

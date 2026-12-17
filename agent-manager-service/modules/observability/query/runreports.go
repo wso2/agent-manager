@@ -46,12 +46,12 @@ const (
 type RunReports struct {
 	db *gorm.DB
 	// send sends amp-api a message it confirms with the same ID.
-	send func(id, kind string, body any) error
+	send func(ctx context.Context, id, kind string, body any) error
 	log  *slog.Logger
 }
 
 // NewRunReports reports the ended runs in db with send, the channel's SendForConfirm.
-func NewRunReports(db *gorm.DB, send func(id, kind string, body any) error, log *slog.Logger) *RunReports {
+func NewRunReports(db *gorm.DB, send func(ctx context.Context, id, kind string, body any) error, log *slog.Logger) *RunReports {
 	return &RunReports{db: db, send: send, log: log}
 }
 
@@ -93,7 +93,7 @@ func (r *RunReports) Send(ctx context.Context) error {
 	}
 	var failed error
 	for _, run := range runs {
-		err := r.send(run.ID, obsproto.KindRunReport, run.report(byRun[run.ID], next[run.MonitorID]))
+		err := r.send(ctx, run.ID, obsproto.KindRunReport, run.report(byRun[run.ID], next[run.MonitorID]))
 		if errors.Is(err, errNotConnected) {
 			return err
 		}

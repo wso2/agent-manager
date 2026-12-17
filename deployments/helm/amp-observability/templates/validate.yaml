@@ -1,0 +1,2 @@
+{{- /* Renders nothing: refuses values that can't start, before anything installs. */ -}}
+{{- include "obs.validate" . -}}

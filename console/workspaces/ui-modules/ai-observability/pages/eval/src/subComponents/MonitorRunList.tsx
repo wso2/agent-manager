@@ -47,6 +47,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   type EvaluatorScoreSummary,
+  type MonitorPathParams,
   type MonitorReadParams,
   type MonitorRunResponse,
 } from "@agent-management-platform/types";
@@ -145,9 +146,11 @@ const partitionEvaluators = (evaluators?: MonitorRunResponse["evaluators"]) => {
 interface MonitorRunListProps {
   /** The monitor, by the IDs its runs are read with. */
   monitor: MonitorReadParams;
+  /** The monitor by name, as Agent Manager reruns its runs. */
+  monitorPath: MonitorPathParams;
 }
 
-export default function MonitorRunList({ monitor }: MonitorRunListProps) {
+export default function MonitorRunList({ monitor, monitorPath }: MonitorRunListProps) {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [drawerFullscreen, setDrawerFullscreen] = useState(false);
@@ -433,7 +436,7 @@ export default function MonitorRunList({ monitor }: MonitorRunListProps) {
                             run.status === "pending"
                           }
                           onClick={() =>
-                            rerunMonitor({ ...monitor, runId: run.id })
+                            rerunMonitor({ ...monitorPath, runId: run.id })
                           }
                         >
                           <Repeat size={16} />

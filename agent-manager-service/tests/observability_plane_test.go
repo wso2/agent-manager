@@ -86,6 +86,7 @@ func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	c.Handle(obsproto.KindAgentDeleted, settings.AgentDeleted)
 	p.reports = query.NewRunReports(p.db, c.SendForConfirm, log)
 	c.Handle(obsproto.KindConfirm, p.reports.Confirmed)
+	c.Handle(obsproto.KindRunRerun, query.Reruns(p.db, log))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -346,7 +347,8 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 
 // TestObservabilityRunReportWaitsForAmpAPI: a run that ends while the plane has no channel to amp-api is reported
 // once the channel is back, and once only: the monitor then shows it as its last run. The plane serves the
-// monitor's runs to the organization's own sign-in token, and a rerun makes a new run over the same window.
+// monitor's runs to the organization's own sign-in token, and a rerun asked of amp-api makes a new run over the same
+// window.
 func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
@@ -423,8 +425,11 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	assert.Equal(t, []any{run, "failed", "Active"}, []any{last.ID, last.Status, list.Monitors[0].Status})
 	assert.Contains(t, last.ErrorMessage, "no runner started the run")
 	assert.False(t, last.TraceEnd.IsZero(), "the report holds the run's window")
+	var planeNext []time.Time
+	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", made.ID).Pluck("next_run_at", &planeNext).Error)
+	require.Len(t, planeNext, 1)
 	if next := list.Monitors[0].NextRunTime; assert.NotNil(t, next) {
-		assert.True(t, next.Equal(last.TraceEnd.Add(time.Hour)), "the next run the report carried, one interval after the window: %s", next)
+		assert.True(t, next.Equal(planeNext[0]), "the next run the report carried, the plane's: %s, want %s", next, planeNext[0])
 	}
 
 	// The plane serves the monitor's runs to its organization's sign-in token.
@@ -443,12 +448,13 @@ func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
 	assert.Contains(t, string(raw), run)
 	code, raw = w.call(t, srv, http.MethodGet, runsPath(w.a, ""), nil, "Authorization", theirs)
 	assert.Equal(t, http.StatusNotFound, code, "another organization's token: "+string(raw))
-	code, raw = w.call(t, srv, http.MethodPost, runsPath(w.a, "/"+run+"/rerun"), nil, "Authorization", theirs)
-	assert.Equal(t, http.StatusNotFound, code, string(raw))
-	code, raw = w.call(t, srv, http.MethodPost, runsPath(w.a, "/"+run+"/rerun"), nil, "Authorization", mine)
-	require.Equal(t, http.StatusCreated, code, string(raw))
+	rerun := evalMonitor("/runs/" + run + "/rerun")
+	code, raw = w.call(t, w.as(w.b, evaluationScopes...), http.MethodPost, rerun, nil)
+	assert.Equal(t, http.StatusNotFound, code, "another organization's monitor: "+string(raw))
+	code, raw = w.call(t, a, http.MethodPost, rerun, nil)
+	require.Equal(t, http.StatusAccepted, code, string(raw))
+	eventually(t, "the rerun made by the plane", func() bool { return len(p.planeRuns(t, made.ID)) == 2 })
 	runs = p.planeRuns(t, made.ID)
-	require.Len(t, runs, 2, "the rerun")
 	assert.Equal(t, []any{"pending", runs[0]["trace_start"], runs[0]["trace_end"]}, []any{runs[1]["state"], runs[1]["trace_start"], runs[1]["trace_end"]})
 
 	// The rerun ends too: its report replaces the first as the monitor's last run.

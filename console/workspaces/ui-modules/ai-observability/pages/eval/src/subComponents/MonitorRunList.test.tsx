@@ -51,6 +51,8 @@ import MonitorRunList from "./MonitorRunList";
 
 // The monitor as its runs are read: by the IDs Agent Manager's monitor carries.
 const MONITOR = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
+// The same monitor by name, as Agent Manager reruns its runs.
+const MONITOR_PATH = { orgName: "default", projName: "shop", agentName: "bot", monitorName: "tone" };
 const rerun = vi.fn();
 const refetch = vi.fn();
 const mocked = <T,>(value: unknown) => value as T;
@@ -102,7 +104,7 @@ const renderList = (search = "", monitor: MonitorReadParams = MONITOR) =>
         <Routes>
           <Route
             path="/org/:orgId/project/:projectId/agents/:agentId/monitors/:monitorId"
-            element={<MonitorRunList monitor={monitor} />}
+            element={<MonitorRunList monitor={monitor} monitorPath={MONITOR_PATH} />}
           />
         </Routes>
       </MemoryRouter>
@@ -127,11 +129,11 @@ describe("MonitorRunList", () => {
     expect(screen.getByRole("button", { name: "Refresh monitor runs" })).toBeDisabled();
   });
 
-  it("reruns a run", () => {
+  it("reruns a run through Agent Manager, by the monitor's name", () => {
     setUp();
     renderList();
     fireEvent.click(screen.getByRole("button", { name: "Re-run this evaluation" }));
-    expect(rerun).toHaveBeenCalledWith({ ...MONITOR, runId: "r-1" });
+    expect(rerun).toHaveBeenCalledWith({ ...MONITOR_PATH, runId: "r-1" });
   });
 
   it("offers no rerun without the execute permission", () => {

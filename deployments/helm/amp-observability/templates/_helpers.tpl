@@ -1,0 +1,237 @@
+{{- define "obs.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+The release's base name: the release name when it already holds the chart's
+name, else <release>-amp-observability, or fullnameOverride. At most 40
+characters, so the longest name built on it (the bundled ClickHouse's volume,
+data-<name>-clickhouse-0) fits Kubernetes' 63: a longer one is cut to 34 and
+ends in a hash of the whole name.
+*/}}
+{{- define "obs.fullname" -}}
+{{- $name := .Values.fullnameOverride -}}
+{{- if not $name -}}
+{{- $chart := include "obs.name" . -}}
+{{- $name = ternary .Release.Name (printf "%s-%s" .Release.Name $chart) (contains $chart .Release.Name) -}}
+{{- end -}}
+{{- if gt (len $name) 40 -}}
+{{- printf "%s-%s" ($name | trunc 34 | trimSuffix "-") (sha256sum $name | trunc 5) -}}
+{{- else -}}
+{{- $name | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "obs.labels" -}}
+app.kubernetes.io/name: {{ include "obs.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/part-of: {{ .Chart.Name }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- end -}}
+
+{{/* One component's selector labels. Usage: include "obs.selectorLabels" (list . "query") */}}
+{{- define "obs.selectorLabels" -}}
+{{- $root := index . 0 -}}
+app.kubernetes.io/name: {{ include "obs.name" $root }}
+app.kubernetes.io/instance: {{ $root.Release.Name }}
+app.kubernetes.io/component: {{ index . 1 }}
+{{- end -}}
+
+{{/* An image reference from a repository and tag value. */}}
+{{- define "obs.image" -}}
+{{- printf "%s:%s" .repository (toString .tag) -}}
+{{- end -}}
+
+{{/* The Secrets the init Job writes: each reader's files, and the signing and encryption keys. */}}
+{{- define "obs.secretNames" -}}
+{{- $f := include "obs.fullname" . -}}
+query: {{ $f }}-query-files
+migrate: {{ $f }}-migrate-files
+store: {{ $f }}-store-files
+collector: {{ $f }}-collector-files
+signing: {{ $f }}-signing-key
+{{- end -}}
+
+{{/*
+The observability.yaml keys the chart sets: what only it knows, as Compose's
+files set them on observability-init.
+*/}}
+{{- define "obs.chartSettings" -}}
+{{- $f := include "obs.fullname" . -}}
+{{- $host := trimSuffix "/" (trimPrefix "https://" (toString .Values.agentManager.internalUrl)) -}}
+{{- $s := dict
+  "query.channel-url" (printf "wss://%s/api/internal/v1/ws/observability/connect" $host)
+  "query.credential-file" "/amp/credential/credential"
+  "query.core-insecure-skip-verify" (ternary "true" "false" (eq (toString .Values.agentManager.insecureSkipVerify) "true"))
+  "collector.keys-url" (printf "http://%s-query:%d/keys" $f (int .Values.query.service.port))
+-}}
+{{- if .Values.clickhouse.bundled -}}
+{{- $_ := set $s "clickhouse.url" (printf "http://%s-clickhouse:8123" $f) -}}
+{{- end -}}
+{{- with .Values.query.database.url -}}
+{{- $_ := set $s "query.database-url" . -}}
+{{- $_ := set $s "query.database-user" $.Values.query.database.user -}}
+{{- end -}}
+{{- toYaml $s -}}
+{{- end -}}
+
+{{/* observability.yaml: config's keys that are set, and the chart's. */}}
+{{- define "obs.settings" -}}
+{{- $s := include "obs.chartSettings" . | fromYaml -}}
+{{- range $k, $v := .Values.config -}}
+{{- if ne (toString $v) "" -}}
+{{- if not (kindIs "invalid" $v) -}}
+{{- $_ := set $s $k $v -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $s -}}
+{{- end -}}
+
+{{/* A pod's security context: one user and group, which owns its volumes. */}}
+{{- define "obs.podSecurity" -}}
+runAsUser: {{ . }}
+runAsGroup: {{ . }}
+runAsNonRoot: true
+fsGroup: {{ . }}
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+
+{{/* A container's security context: no privileges, a read-only root. */}}
+{{- define "obs.restricted" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
+{{- end -}}
+
+{{/* A pod's pull secrets and placement. */}}
+{{- define "obs.podPlacement" -}}
+{{- with .Values.imagePullSecrets }}
+imagePullSecrets:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.nodeSelector }}
+nodeSelector:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.tolerations }}
+tolerations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with .Values.affinity }}
+affinity:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{/* A pod's annotations: the settings' checksum, which restarts it on a change, and podAnnotations. */}}
+{{- define "obs.podAnnotations" -}}
+checksum/settings: {{ include "obs.settings" . | sha256sum }}
+{{- with .Values.podAnnotations }}
+{{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Refuses values that would install a data plane that can't start, naming the
+value to set.
+*/}}
+{{- define "obs.validate" -}}
+{{- $am := .Values.agentManager -}}
+{{- $url := toString $am.internalUrl -}}
+{{- if not $url -}}
+{{- fail "agentManager.internalUrl is required: Agent Manager's internal server as observability-query reaches it, https://<host>:<port> (https://amp.amp.svc:9243 for the amp chart's release amp in namespace amp)." -}}
+{{- end -}}
+{{- $port := int (regexReplaceAll `^.*:([0-9]{1,5})/?$` $url "${1}") -}}
+{{- if or (not (regexMatch `^https://[^/:@?#\s]+:[0-9]{1,5}/?$` $url)) (lt $port 1) (gt $port 65535) -}}
+{{- fail (printf "agentManager.internalUrl must be https://<host>:<port> with no path and a port from 1 to 65535, for example https://amp.amp.svc:9243; got %q." $url) -}}
+{{- end -}}
+{{- if not $am.credential.existingSecret -}}
+{{- fail "agentManager.credential.existingSecret is required: a Secret in this namespace with observability-query's workload credential, from `amp module credential observability observability-query` (README.md)." -}}
+{{- end -}}
+{{- if and $am.caSecret (eq (toString $am.insecureSkipVerify) "true") -}}
+{{- fail "agentManager.caSecret and agentManager.insecureSkipVerify are both set: set one." -}}
+{{- end -}}
+{{- range $k, $v := .Values.config -}}
+{{- if or (kindIs "map" $v) (kindIs "slice" $v) -}}
+{{- fail (printf "config.%s is not a single value: each config key is one name with dots, such as query.keys-url, so escape the dots with --set ('config.query\\.keys-url=...')." $k) -}}
+{{- end -}}
+{{- if hasSuffix "password" $k -}}
+{{- fail (printf "config.%s is a password, and no password goes in config: the bundled ClickHouse's are made at install, and your own ClickHouse's are read from clickhouse.existingSecret." $k) -}}
+{{- end -}}
+{{- end -}}
+{{- $owned := dict
+  "query.channel-url" "set agentManager.internalUrl"
+  "query.credential-file" "set agentManager.credential"
+  "query.core-insecure-skip-verify" "set agentManager.insecureSkipVerify"
+  "query.signing-key-file" "the init Job writes the signing key into its own Secret"
+  "query.encryption-key-file" "the init Job writes the encryption key beside the signing key"
+  "query.database-url" "set query.database.url"
+  "query.database-user" "set query.database.user"
+  "query.database-file" "the chart keeps the SQLite file on its PersistentVolumeClaim"
+  "query.listen" "observability-query listens on its container's port 8080"
+  "collector.keys-url" "the collector reads observability-query's Service"
+  "collector.gateway-keys-file" "this chart's collector takes no AI Gateway spans"
+  "query.file-owner" "Secrets carry no file owner"
+  "migrate.file-owner" "Secrets carry no file owner"
+  "store.file-owner" "Secrets carry no file owner"
+  "collector.file-owner" "Secrets carry no file owner"
+-}}
+{{- range $k, $v := .Values.config -}}
+{{- if and (hasKey $owned $k) (ne (toString $v) "") (not (kindIs "invalid" $v)) -}}
+{{- fail (printf "config.%s is set by the chart: %s." $k (get $owned $k)) -}}
+{{- end -}}
+{{- end -}}
+{{- $db := .Values.query.database -}}
+{{- if and (gt (int .Values.query.replicas) 1) (not $db.url) -}}
+{{- fail (printf "query.replicas is %d, but query.database.url is unset: SQLite takes one observability-query, and several copies share one PostgreSQL database (README.md)." (int .Values.query.replicas)) -}}
+{{- end -}}
+{{- if and $db.url (or (not $db.user) (not $db.existingSecret)) -}}
+{{- fail "query.database.url is set, so query.database.user and query.database.existingSecret are required: the PostgreSQL login, and a Secret in this namespace with its password under the key password." -}}
+{{- end -}}
+{{- $set := include "obs.settings" . | fromYaml -}}
+{{- $ch := .Values.clickhouse -}}
+{{- if $ch.bundled -}}
+{{- if index .Values.config "clickhouse.url" -}}
+{{- fail "config.clickhouse.url is set, but clickhouse.bundled is true: the bundled ClickHouse's URL is the chart's. For your own ClickHouse, set clickhouse.bundled=false." -}}
+{{- end -}}
+{{- if $ch.existingSecret -}}
+{{- fail "clickhouse.existingSecret is set, but clickhouse.bundled is true: the init Job generates the bundled ClickHouse's passwords. For your own ClickHouse, set clickhouse.bundled=false." -}}
+{{- end -}}
+{{- else -}}
+{{- if not (get $set "clickhouse.url") -}}
+{{- fail "config.clickhouse.url is required with clickhouse.bundled=false: your ClickHouse's HTTP(S) URL, https://clickhouse.example.com:8443." -}}
+{{- end -}}
+{{- if not $ch.existingSecret -}}
+{{- fail "clickhouse.existingSecret is required with clickhouse.bundled=false: a Secret with your ClickHouse logins' passwords, under migrator-password, reader-password, cleaner-password and writer-password (README.md)." -}}
+{{- end -}}
+{{- end -}}
+{{- /* The keys that check users' tokens, as serve checks them. */ -}}
+{{- $issuers := list -}}
+{{- range splitList "," (toString (get $set "query.key-manager-issuer" | default "amp-file-auth")) -}}
+{{- if trim . -}}{{- $issuers = append $issuers (trim .) -}}{{- end -}}
+{{- end -}}
+{{- $providers := 0 -}}
+{{- range $issuers -}}
+{{- if regexMatch `(?i)^https?://[^/\s]+` . -}}{{- $providers = add1 $providers -}}{{- end -}}
+{{- end -}}
+{{- if get $set "query.key-manager-jwks-url" -}}
+{{- if has "amp-file-auth" $issuers -}}
+{{- fail "config.query.key-manager-jwks-url is set: set config.query.key-manager-issuer to the identity provider's issuer too." -}}
+{{- end -}}
+{{- else if and (eq $providers 0) (not (or (get $set "query.keys-url") (get $set "query.core-host"))) -}}
+{{- fail "config.query.keys-url is required with file sign-in: Agent Manager's public keys, which check users' tokens, at <public URL>/auth/external/jwks.json, or http://amp.amp.svc:8080/auth/external/jwks.json with both in one cluster. With an identity provider, set config.query.key-manager-issuer to its issuer URL instead." -}}
+{{- else if and (gt $providers 0) (gt (len $issuers) 1) -}}
+{{- fail "config.query.key-manager-issuer names an identity provider and other issuers: set config.query.key-manager-jwks-url to the keys address they share." -}}
+{{- end -}}
+{{- range $c := list "query" "collector" -}}
+{{- $ing := (index $.Values $c).ingress -}}
+{{- if and $ing.enabled (not $ing.host) -}}
+{{- fail (printf "%s.ingress.host is required with %s.ingress.enabled." $c $c) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
