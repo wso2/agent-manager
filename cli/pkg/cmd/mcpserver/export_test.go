@@ -30,7 +30,7 @@ func serverRoutes() map[string]stubResp {
 				"auth": map[string]any{"type": "bearer", "header": "Authorization", "value": "***REDACTED***"}},
 			"tools": []any{map[string]any{"name": "search"}}},
 		"status": map[string]any{"createdBy": "admin"},
-	}}}
+	}}, "GET /mcp-proxies/github-server": {404, map[string]any{"code": "MCP_PROXY_NOT_FOUND", "message": "x"}}}
 }
 
 func TestExportCmd_PrintsDocumentAndListsPlaceholders(t *testing.T) {

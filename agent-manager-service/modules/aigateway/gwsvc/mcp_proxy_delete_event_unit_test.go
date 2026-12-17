@@ -60,7 +60,8 @@ func TestMCPProxyDeletePublishesInItsTransaction(t *testing.T) {
 			coreAPI: &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) {
 				return []*modkit.Environment{}, nil
 			}},
-			logger: discardLogger(),
+			logger:  discardLogger(),
+			secrets: gwtest.NewSecrets(),
 			tx: func(_ context.Context, fn func(*gorm.DB) error) error {
 				txErr = fn(deleteTx)
 				return txErr

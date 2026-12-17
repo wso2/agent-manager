@@ -72,7 +72,9 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 	gw := gwtest.GatewayIn(t, db.GetDB(), org, gwmodels.GatewayRoleEgress, env)
 
 	suffix := uuid.NewString()[:8]
-	server, proxy, portal := "pub-server-"+suffix, "pub-proxy-"+suffix, "pub-portal-"+suffix
+	// A server's proxy is named after it.
+	server, portal := "pub-server-"+suffix, "pub-portal-"+suffix
+	proxy := server
 	require.NoError(t, aihub.NewPortalRepository(db.GetDB()).Create(ctx, &aihub.Portal{
 		OrgID: org, Handle: portal, DisplayName: portal, URL: "https://" + portal + ".example.com",
 		Status: aihub.PortalStatusActive,
@@ -90,7 +92,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		"metadata": map[string]any{"name": proxy},
 		"spec": map[string]any{
 			"displayName": "Proxy", "version": "v1.0", "context": "/" + proxy, "mcpServer": server,
-			"endpoints": []map[string]any{{"id": "primary", "gateways": []string{gw.Name}}},
+			"gateways": []string{gw.Name},
 		},
 	}, http.StatusCreated)
 
@@ -130,6 +132,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 		return n
 	}
 	require.EqualValues(t, 1, listings())
-	call(http.MethodDelete, "/mcp-proxies/"+proxy, nil, http.StatusNoContent)
+	// The proxy goes with its server, from the server's delete event.
+	call(http.MethodDelete, "/mcp-servers/"+server, nil, http.StatusNoContent)
 	assert.Eventually(t, func() bool { return listings() == 0 }, 15*time.Second, 100*time.Millisecond)
 }

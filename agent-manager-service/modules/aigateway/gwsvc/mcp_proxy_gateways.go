@@ -185,7 +185,7 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 			// spec.endpoints[].gateways reads back as handles, the form a document writes.
 			endpointDTO.Gateways = append(endpointDTO.Gateways, gateway.Name)
 			gateways = append(gateways, gateway.Name)
-			placement = append(placement, mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status, endpointDTO.ID))
+			placement = append(placement, mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status))
 		}
 	}
 	dto.Placement, dto.Gateways = placement, gateways
@@ -193,10 +193,9 @@ func (s *MCPProxyService) reportMCPPlacement(ctx context.Context, orgUUID string
 }
 
 // mcpPlacementOf is one placed binding as status.gateways reports it.
-func mcpPlacementOf(row gwmodels.DeploymentStatusRecord, gateway *gwmodels.Gateway, status gwmodels.DeploymentStatus, endpoint string) gwmodels.MCPGatewayPlacement {
+func mcpPlacementOf(row gwmodels.DeploymentStatusRecord, gateway *gwmodels.Gateway, status gwmodels.DeploymentStatus) gwmodels.MCPGatewayPlacement {
 	updatedAt := row.UpdatedAt
 	return gwmodels.MCPGatewayPlacement{
-		Endpoint: endpoint,
 		DeploymentSummary: gwmodels.DeploymentSummary{
 			GatewayID:   row.GatewayUUID,
 			GatewayName: gateway.Name,
@@ -216,11 +215,7 @@ func (s *MCPProxyService) listMCPPlacement(
 	if s.deploymentRepo == nil || s.gatewayRepo == nil {
 		return out, nil
 	}
-	type binding struct {
-		proxy    uuid.UUID
-		endpoint string
-	}
-	bindingOf := map[uuid.UUID]binding{}
+	bindingOf := map[uuid.UUID]uuid.UUID{}
 	artifacts := []uuid.UUID{}
 	for _, proxy := range proxies {
 		out[proxy.UUID] = []gwmodels.MCPGatewayPlacement{}
@@ -229,7 +224,7 @@ func (s *MCPProxyService) listMCPPlacement(
 				if ee.ArtifactUUID == uuid.Nil {
 					continue
 				}
-				bindingOf[ee.ArtifactUUID] = binding{proxy: proxy.UUID, endpoint: proxy.Endpoints[i].Handle}
+				bindingOf[ee.ArtifactUUID] = proxy.UUID
 				artifacts = append(artifacts, ee.ArtifactUUID)
 			}
 		}
@@ -255,13 +250,13 @@ func (s *MCPProxyService) listMCPPlacement(
 		rowsByArtifact[row.ArtifactUUID] = append(rowsByArtifact[row.ArtifactUUID], row)
 	}
 	for _, artifactUUID := range artifacts {
-		at := bindingOf[artifactUUID]
+		proxyUUID := bindingOf[artifactUUID]
 		for _, placed := range deployedRows(rowsByArtifact[artifactUUID]) {
 			gateway, ok := byGateway[placed.GatewayUUID]
 			if !ok {
 				continue
 			}
-			out[at.proxy] = append(out[at.proxy], mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status, at.endpoint))
+			out[proxyUUID] = append(out[proxyUUID], mcpPlacementOf(placed, gateway, gwmodels.UserStatusOf(placed).Status))
 		}
 	}
 	return out, nil

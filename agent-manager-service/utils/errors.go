@@ -48,6 +48,7 @@ var (
 	ErrLLMProviderExists        = errors.New("an LLM provider with this handle already exists")
 	ErrMCPServerNotFound        = errors.New("MCP server not found")
 	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
+	ErrMCPServerProjectFixed    = errors.New("an MCP server's project-id annotation cannot change")
 	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
 	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
 	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")

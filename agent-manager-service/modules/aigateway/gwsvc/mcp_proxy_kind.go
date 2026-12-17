@@ -66,7 +66,7 @@ func newMCPArtifact(
 		proxyHandle: mcpSourceHandle(proxy),
 		scopes:      scopes,
 		source:      proxy, environment: ee.EnvironmentUUID, issuers: nil,
-		projectScoped: proxy.ProjectUUID != nil,
+		projectScoped: proxy.PublishedFromAgent(),
 	}
 }
 

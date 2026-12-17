@@ -185,6 +185,8 @@ type fakeProxies struct {
 	onRedeploy func() error
 	// identifierErr is returned by MCPResourceServerIdentifier when set.
 	identifierErr error
+	// readOnly is returned by RequireIssuersEditable when set: the proxy is a gateway's import.
+	readOnly error
 }
 
 func (f *fakeProxies) RedeployMCPProxy(context.Context, *gwmodels.MCPProxy, string) error {
@@ -200,6 +202,10 @@ func (f *fakeProxies) MCPResourceServerIdentifier(context.Context, string, uuid.
 		return "", f.identifierErr
 	}
 	return "https://gw.example.com/ledger/mcp", nil
+}
+
+func (f *fakeProxies) RequireIssuersEditable(context.Context, string, *gwmodels.MCPProxy) error {
+	return f.readOnly
 }
 
 type issuerFixture struct {
@@ -329,10 +335,17 @@ func TestIssuerCreateRefusals(t *testing.T) {
 	_, err = f.svc.Create(ctx, testOrg, "ghost", gwmodels.MCPProxyIssuerInput{Issuer: testIssuer})
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
 
-	f.proxy.ProjectUUID = new(string)
+	// A proxy published from a project's agent is read and delete only.
+	f.proxy.Configuration.Source = &gwmodels.MCPProxySource{ComponentName: "agent", EndpointName: "mcp"}
 	_, err = f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: testIssuer})
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
-	f.proxy.ProjectUUID = nil
+	f.proxy.Configuration.Source = nil
+
+	// So is a project proxy a gateway created: the gateway owns its settings.
+	f.proxies.readOnly = gwerr.ErrMCPProxyProjectOwned
+	_, err = f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: testIssuer})
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
+	f.proxies.readOnly = nil
 
 	_, err = f.svc.Create(ctx, testOrg, "ledger", gwmodels.MCPProxyIssuerInput{Issuer: "https://idp.example.com/" + strings.Repeat("a", 512)})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput, "an issuer longer than its column is refused")

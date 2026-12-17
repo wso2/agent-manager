@@ -39,6 +39,7 @@ import (
 // Paths of the upstream credential of each kind of row.
 func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
 func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
+func MCPProxy(id uuid.UUID) string { return "mcp-proxies/" + id.String() + "/upstream-auth" }
 
 // MCPEndpoint is the path of an MCP proxy endpoint's upstream credential. The path names the endpoint by its
 // handle, hashed because handles are free text, so it survives a rewrite of the endpoint's row.

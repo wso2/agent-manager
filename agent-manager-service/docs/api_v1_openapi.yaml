@@ -996,10 +996,19 @@ paths:
         category: Projects
         description: A project was deleted.
       summary: Delete a project
+      description: >-
+        Deletes a project. A project that still has agents, MCP servers or MCP proxies is refused with 409;
+        delete them first.
       operationId: deleteProject
       responses:
         "204":
           description: Project deleted successfully
+        "409":
+          description: The project still has agents, MCP servers or MCP proxies; the message names what
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Project not found
           content:
@@ -6529,7 +6538,12 @@ paths:
       tags:
         - MCP Proxies
       summary: Create an MCP proxy
-      description: Creates an MCP proxy and optionally deploys its endpoints to the environments they declare.
+      description: >-
+        Creates an MCP proxy that fronts an MCP server (spec.mcpServer) or a public URL (spec.upstream),
+        and places it on the gateways in spec.gateways. The project-id annotation makes it a project proxy;
+        an unknown project is refused with 404 PROJECT_NOT_FOUND. A URL proxy's tools, prompts and resources
+        are fetched from the URL before anything is stored; a URL that is not publicly reachable, or that
+        does not answer as an MCP server, is refused with 400.
       operationId: createMCPProxy
       requestBody:
         required: true
@@ -6559,7 +6573,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "MCP proxy already exists, or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to; nothing is stored"
+          description: "MCP proxy already exists, the MCP server already has a proxy, or CONTEXT_IN_USE: its served path equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to; nothing is stored"
           content:
             application/json:
               schema:
@@ -6581,19 +6595,28 @@ paths:
 
 
         Each item is an McpProxy document, populated for list use: every required field
-        is present, but heavy optional blocks - spec.endpoints above all - are omitted.
-        A list item is a valid document, not necessarily a complete one; read the item
-        itself for the full spec.
+        is present, but heavy optional blocks - spec.gateways, the gateway settings and a URL
+        proxy's tools - are omitted. A list item is a valid document, not necessarily a complete one;
+        read the item itself for the full spec. Each project proxy carries its project-id annotation.
+        Items are oldest first.
       operationId: listMCPProxies
       parameters:
         - name: project
           in: query
           description: >-
-            Also include this project's proxies, read only. Without it only org-level proxies are
-            returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker passes the
-            agent's project.
+            Also include this project's proxies. Without it, and without allProjects, only org-level
+            proxies are returned. Unknown project returns 404 PROJECT_NOT_FOUND. The agent Tools picker
+            passes the agent's project.
           schema:
             type: string
+        - name: allProjects
+          in: query
+          description: >-
+            Return the org-level proxies and those of every project. Sending it with project is refused
+            with 400.
+          schema:
+            type: boolean
+            default: false
         - name: limit
           in: query
           description: Maximum number of results to return
@@ -6660,8 +6683,8 @@ paths:
         - MCP Proxies
       summary: Get MCP proxy details
       description: >-
-        Retrieve detailed information about an MCP proxy. Also returns a project's proxy, which can be
-        read or deleted but not changed, with spec.projectName set and no endpoints.
+        Retrieve detailed information about an MCP proxy, org-level or of a project; a project proxy
+        carries its project-id annotation.
       operationId: getMCPProxy
       responses:
         "501":
@@ -6708,9 +6731,14 @@ paths:
         - MCP Proxies
       summary: Update MCP proxy
       description: >-
-        Updates an MCP proxy and redeploys dependent MCP mapping artifacts. metadata.name must
-        name the proxy in the path. The spec replaces the stored one, so it must carry every
-        field to keep, including spec.mcpServer and at least one endpoint.
+        Updates an MCP proxy and redeploys it where it is placed. metadata.name must name the proxy
+        in the path. The spec replaces the stored one, so it must carry every field to keep, apart from
+        spec.gateways (absent keeps the placement; an empty list undeploys), spec.subscriptionPlans (absent
+        keeps the offered plans; an empty list offers none) and spec.upstream.auth.value (absent keeps the
+        stored credential). The source kind, the MCP server and the project annotation can't change (400). A
+        URL proxy whose upstream.url changes fetches its tools again, and refuses to send the stored
+        credential to a different origin: a new URL on another scheme, host or port needs a new
+        credential or auth type none.
       operationId: updateMCPProxy
       requestBody:
         required: true
@@ -6752,7 +6780,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: "PROJECT_OWNED. The proxy belongs to a project, and a project's MCP proxy cannot be changed, only read or deleted; or CONTEXT_IN_USE: its context equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
+          description: "PROJECT_OWNED. The proxy was published from a project's agent, and such a proxy cannot be changed, only read or deleted; or CONTEXT_IN_USE: its served path equals, contains or sits under another artifact's context on the same vhost of a gateway it deploys to, and nothing is stored"
           content:
             application/json:
               schema:
@@ -6776,9 +6804,12 @@ paths:
       summary: Delete MCP proxy
       description: >-
         Deletes an MCP proxy if no agent mappings still reference it, undeploying it from its
-        gateways. A project proxy is deleted the same way once the agent whose MCP endpoint it
-        exposes is gone, whether or not its project still exists; its project cannot be deleted
-        while it has one.
+        gateways. A proxy that fronts an MCP server, is named after it and has one endpoint is deleted
+        with its server and can't be deleted on its own (409 MCP_SERVER_OWNED). Every other proxy of a
+        server is deleted on its own: one created before that rule (named differently from its server,
+        or with more than one endpoint, whatever its name), one whose server is gone, and one a gateway
+        created. A proxy published from a project's agent is deleted once that agent is gone,
+        whether or not its project still exists. A project can't be deleted while it has MCP proxies.
       operationId: deleteMCPProxy
       responses:
         "501":
@@ -6804,7 +6835,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: MCP proxy has agent mappings, it is a project proxy whose agent still exists, or it was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
+          description: MCP proxy has agent mappings, fronts an MCP server it is named after with one endpoint (MCP_SERVER_OWNED; delete the server instead; a proxy with more than one endpoint, one whose server is gone and one a gateway created are not refused for this), was published from an agent that still exists, or was created on a gateway that still runs it (code ARTIFACT_DEPLOYED)
           content:
             application/json:
               schema:
@@ -7049,6 +7080,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The issuer is already configured on the proxy, the proxy belongs to a project, agents that use the platform identity are connected to the proxy, or an agent connected while saving (retry)
           content:
@@ -7136,6 +7173,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: The proxy belongs to a project
           content:
@@ -7164,6 +7207,12 @@ paths:
           description: Issuer removed
         "404":
           description: MCP proxy or issuer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: A gateway created the MCP proxy and still manages it, so its issuers are read-only here until it is detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -9722,9 +9771,26 @@ paths:
       tags:
         - MCP Servers
       summary: List all MCP servers
-      description: Retrieve a paginated list of the organization's MCP servers, oldest first. Credentials are redacted.
+      description: >-
+        Retrieve a paginated list of MCP servers, oldest first. Credentials are redacted. Each project
+        server carries its project-id annotation.
       operationId: listMCPServers
       parameters:
+        - name: project
+          in: query
+          description: >-
+            Also include this project's servers. Without it, and without allProjects, only org-level
+            servers are returned. Unknown project returns 404 PROJECT_NOT_FOUND.
+          schema:
+            type: string
+        - name: allProjects
+          in: query
+          description: >-
+            Return the org-level servers and those of every project. Sending it with project is refused
+            with 400.
+          schema:
+            type: boolean
+            default: false
         - name: limit
           in: query
           description: Maximum number of results to return
@@ -9761,6 +9827,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Project not found (PROJECT_NOT_FOUND)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -9777,9 +9849,10 @@ paths:
         - MCP Servers
       summary: Register an MCP server
       description: >-
-        Register an MCP server; metadata.name is its handle. The credential (spec.upstream.auth.value) is stored as a
-        secret and never returned. The tools, prompts and resources are what fetch-server-info discovered, as the
-        caller chose to keep them.
+        Register an MCP server; metadata.name is its handle, unique in the organization across projects. The
+        project-id annotation makes it a project server; an unknown project is refused with 404 PROJECT_NOT_FOUND.
+        The credential (spec.upstream.auth.value) is stored as a secret and never returned. The tools, prompts and
+        resources are what fetch-server-info discovered, as the caller chose to keep them.
       operationId: createMCPServer
       requestBody:
         required: true
@@ -9920,7 +9993,7 @@ paths:
         - MCP Servers
       summary: Update an MCP server
       description: >-
-        Replace an MCP server's spec; its handle cannot change. The credential is kept when the document leaves
+        Replace an MCP server's spec; its handle and its project annotation cannot change (400). The credential is kept when the document leaves
         auth.value out or sends back the redacted value, replaced when it sends a new one, and removed with the auth
         block. Modules that use the server are told of the change.
       operationId: updateMCPServer
@@ -9977,8 +10050,9 @@ paths:
         - MCP Servers
       summary: Delete an MCP server
       description: >-
-        Delete an MCP server and its credential. A module that still uses the server refuses the delete with a 409
-        naming what uses it, whether the module is on or off.
+        Delete an MCP server and its credential, and with it the MCP proxy that fronts it. A module that still uses
+        the server refuses the delete with a 409 naming what uses it, whether the module is on or off; an agent
+        that uses the server's proxy is such a use.
       operationId: deleteMCPServer
       responses:
         "204":
@@ -17931,11 +18005,14 @@ components:
     McpProxySpec:
       type: object
       description: >-
-        Desired state of an MCP proxy. It fronts a core MCP server (mcpServer), which gives it
-        its upstream, the upstream's credential, its tools, prompts and resources and its MCP
-        specification versions. displayName, version, context and vhost are shared metadata;
-        the gateway settings live on each endpoint, and the proxy itself deploys nothing to any
-        gateway.
+        Desired state of an MCP proxy. It fronts either a core MCP server (mcpServer), which gives it its
+        upstream, the upstream's credential, its tools, prompts and resources and its MCP specification
+        versions, or a public URL (upstream), whose tools, prompts and resources are fetched from it when
+        the proxy is created and whenever upstream.url changes. Exactly one of mcpServer and upstream is set;
+        both, or neither, is refused with 400. The gateway settings (resilience, policies, security) apply
+        on every gateway the proxy is placed on. A proxy with the
+        `ai-control-plane.choreolabs.com/project-id` annotation lives in that project, and one without it
+        in the organization; the project can't change after create.
       required:
         - displayName
         - version
@@ -17943,13 +18020,13 @@ components:
         subscriptionPlans:
           type: array
           description: |
-            Handles of the subscription plans the MCP proxy offers, for every endpoint. Each added plan must be an
+            Handles of the subscription plans the MCP proxy offers. Each added plan must be an
             active plan of the organization that isn't deprecated. A plan the proxy already offers stays after it is
             deactivated or deprecated while the list is sent back unchanged; a deprecated one must be removed before
             the list can change otherwise. On
             update, leaving it out keeps the offered plans and an empty list offers none. Needs the ai-hub module.
             A plan is enforced only where subscription-validation v2 (and subscription-tool-ratelimit for tool-call
-            limits) are attached to the endpoint; once they are, calls without an active subscription get 403.
+            limits) are attached to the proxy; once they are, calls without an active subscription get 403.
             Omitted from list rows.
           items:
             type: string
@@ -17968,7 +18045,10 @@ components:
           example: v1.0
         context:
           type: string
-          description: MCP proxy context path
+          description: >-
+            MCP proxy context path. A project proxy's context is relative to its project: the gateway serves
+            it at /<project handle><context>. Two proxies served at the same path on one gateway are refused
+            with 409 CONTEXT_IN_USE.
           example: /mcp
         vhost:
           type: string
@@ -17976,37 +18056,84 @@ components:
         mcpServer:
           type: string
           description: >-
-            Handle (metadata.name) of the core MCP server the proxy fronts. Required on create and
-            update; an unknown server is refused with 400. A change to the server redeploys the proxy
-            wherever it is placed, and the server can't be deleted while a proxy fronts it. Absent for
-            a project-owned proxy, whose upstream is its source component's.
+            Handle (metadata.name) of the core MCP server the proxy fronts, not its UUID. An unknown
+            server is refused with 400. A server has at most one proxy, named after it: on create,
+            metadata.name must equal this handle, and a second proxy of the server is refused with 409. A
+            proxy created before that rule keeps its own name. The proxy lives where
+            its server does: a project proxy needs a server of the same project, and an org proxy an org
+            server. It can't change after create. A change to the server redeploys the proxy wherever it is
+            placed; deleting the server deletes the proxy. The proxy can't be deleted on its own while it
+            is named after its server and has one endpoint; a proxy named differently from its server or with
+            more than one endpoint (created before these rules), one whose server is gone and one a gateway
+            created can.
           example: github
+        upstream:
+          $ref: "#/components/schemas/McpServerUpstream"
         inCatalog:
           type: boolean
           description: Whether the MCP proxy is available in the catalog
           example: true
-        endpoints:
+        resilience:
+          $ref: "#/components/schemas/Resilience"
+        policies:
           type: array
-          minItems: 1
-          description: >-
-            Deployable endpoint definitions of the MCP proxy. Each endpoint lists the
-            gateways it is deployed to; a gateway carries at most one endpoint of a proxy.
-            Where each endpoint is deployed, and its state there, is reported in
-            status.gateways. Omitted from list rows, and absent for a project-owned proxy.
           items:
-            $ref: "#/components/schemas/MCPProxyEndpoint"
-        projectName:
-          type: string
+            $ref: "#/components/schemas/MCPPolicy"
+        security:
+          $ref: "#/components/schemas/SecurityConfig"
+        gateways:
+          type: array
           description: >-
-            Set for a project-owned proxy, which these routes serve read only; absent for
-            an org-level one.
+            Handles (metadata.name) of the egress gateways the proxy is placed on; a read returns handles too,
+            and a UUID is refused. Absent on a PUT leaves the placement alone; an empty list undeploys it
+            everywhere. An unknown gateway, one listed twice, an ingress-only gateway, or two gateways of one
+            environment, is refused with 400 before anything is written. Placement in an environment is
+            fixed once deployed: to move the proxy to another gateway of the same environment, PUT it without
+            that environment's gateway, then with the new one. Where the proxy is placed, and its state
+            there, is reported in status.gateways. Omitted from list rows.
+          items:
+            type: string
+            pattern: '^[a-z0-9-]+$'
+            minLength: 3
+            maxLength: 64
+            example: prod-egress
+        mcpSpecVersions:
+          type: array
           readOnly: true
+          description: >-
+            MCP specification versions the upstream of a URL proxy reported, when the proxy last fetched
+            them. Absent for a proxy that fronts an MCP server, whose versions are the server's.
+          items:
+            type: string
+        tools:
+          type: array
+          readOnly: true
+          description: >-
+            The tools of a URL proxy's upstream, as its tools/list returned them. Absent for a proxy that
+            fronts an MCP server, whose tools are the server's.
+          items:
+            type: object
+            additionalProperties: true
+        prompts:
+          type: array
+          readOnly: true
+          description: The prompts of a URL proxy's upstream, as its prompts/list returned them.
+          items:
+            type: object
+            additionalProperties: true
+        resources:
+          type: array
+          readOnly: true
+          description: The resources of a URL proxy's upstream, as its resources/list returned them.
+          items:
+            type: object
+            additionalProperties: true
     McpProxyDocument:
       type: object
       description: >-
         An MCP proxy as a document; metadata.name is its handle, spec.displayName its
-        label. Each endpoint is placed on the gateways in its spec.endpoints[].gateways, and
-        status.gateways reports each placement with the endpoint it carries.
+        label. The proxy is placed on the gateways in spec.gateways, and status.gateways reports
+        each placement.
       required:
         - apiVersion
         - kind
@@ -18043,48 +18170,6 @@ components:
             $ref: "#/components/schemas/McpProxyDocument"
         pagination:
           $ref: "#/components/schemas/Pagination"
-    MCPProxyEndpoint:
-      type: object
-      description: >-
-        One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies,
-        security) the proxy's MCP server is served with on the gateways it lists. Within a proxy
-        an endpoint's id is unique and a gateway carries at most one endpoint.
-      required:
-        - id
-      properties:
-        id:
-          type: string
-          description: Endpoint handle, unique within the parent proxy
-          example: primary
-        name:
-          type: string
-          description: Human-readable endpoint name
-        resilience:
-          $ref: "#/components/schemas/Resilience"
-        policies:
-          type: array
-          items:
-            $ref: "#/components/schemas/MCPPolicy"
-        security:
-          $ref: "#/components/schemas/SecurityConfig"
-        gateways:
-          type: array
-          description: >-
-            Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read
-            returns handles too, and a UUID is refused. A create needs at least
-            one. A PUT replaces the list: a gateway left out is undeployed, and an empty list
-            keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed
-            twice, one listed under two endpoints, or two gateways of one environment is refused
-            with 400 before anything is written. Placement is fixed once deployed: to move an
-            endpoint to another gateway of the same environment, PUT it with an empty list, then
-            with the new gateway. The deployment state on each gateway is reported in
-            status.gateways.
-          items:
-            type: string
-            pattern: '^[a-z0-9-]+$'
-            minLength: 3
-            maxLength: 64
-            example: prod-egress
     MCPPolicy:
       type: object
       required:

@@ -18,6 +18,7 @@ package gwconv_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
@@ -34,30 +36,26 @@ import (
 
 func ptr(s string) *string { return &s }
 
+// mcpProxy is the proxy of the MCP server "github-mcp", named after it.
 func mcpProxy() *gwmodels.MCPProxyDTO {
 	created := time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC)
 	updated := created.Add(time.Hour)
 	return &gwmodels.MCPProxyDTO{
-		ID:          "github-mcp",
-		Name:        "GitHub MCP",
-		Version:     "v1.0",
-		Description: ptr("GitHub MCP server proxy"),
-		Context:     ptr("/github"),
-		Vhost:       ptr("api.example.com"),
-		McpServer:   ptr("github"),
-		InCatalog:   true,
-		CreatedBy:   ptr("chamila"),
-		CreatedAt:   &created,
-		UpdatedAt:   &updated,
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
-			ID:       "primary",
-			Name:     "Primary",
-			Policies: &[]gwmodels.MCPPolicy{{Name: "log-message", Version: "v1"}},
-			Gateways: []string{"22222222-2222-2222-2222-222222222222"},
-		}},
+		ID:                "github-mcp",
+		Name:              "GitHub MCP",
+		Version:           "v1.0",
+		Description:       ptr("GitHub MCP server proxy"),
+		Context:           ptr("/github"),
+		Vhost:             ptr("api.example.com"),
+		McpServer:         ptr("github-mcp"),
+		InCatalog:         true,
+		CreatedBy:         ptr("chamila"),
+		CreatedAt:         &created,
+		UpdatedAt:         &updated,
+		Policies:          &[]gwmodels.MCPPolicy{{Name: "log-message", Version: "v1"}},
+		Gateways:          []string{"22222222-2222-2222-2222-222222222222"},
 		SubscriptionPlans: &[]string{"gold"},
 		Placement: []gwmodels.MCPGatewayPlacement{{
-			Endpoint: "primary",
 			DeploymentSummary: gwmodels.DeploymentSummary{
 				GatewayID:   uuid.MustParse("22222222-2222-2222-2222-222222222222"),
 				GatewayName: "egress-gw",
@@ -109,32 +107,43 @@ func TestMCPProxyDocumentMetadata(t *testing.T) {
 	assert.Equal(t, time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC), *doc.Metadata.CreationTimestamp)
 	require.NotNil(t, doc.Status.UpdateTimestamp)
 	assert.Equal(t, time.Date(2026, 1, 15, 11, 30, 0, 0, time.UTC), *doc.Status.UpdateTimestamp)
+	assert.Nil(t, doc.Metadata.Annotations, "an organization-level proxy has no project annotation")
 }
 
-// Every spec key the document declares must arrive, or the bridge dropped one silently.
+// Every spec key the document declares must arrive, or the bridge dropped one silently. The bridge does not check
+// what the service does, so this proxy has both sources and the read-only lists.
 func TestMCPProxyDocumentCarriesEverySpecKey(t *testing.T) {
-	doc, err := gwconv.MCPProxyDocument(mcpProxy())
+	proxy := mcpProxy()
+	proxy.Upstream = &gwmodels.MCPProxyUpstream{
+		URL:  "https://mcp.example.com/mcp",
+		Auth: &gwmodels.MCPProxyUpstreamAuth{Type: "api-key", Header: ptr("X-API-Key"), Value: ptr("secret")},
+	}
+	proxy.Resilience = &gwmodels.Resilience{}
+	proxy.Security = &gwmodels.SecurityConfig{}
+	proxy.McpSpecVersions = []string{"2025-06-18"}
+	proxy.Tools = json.RawMessage(`[{"name":"search"}]`)
+	proxy.Prompts = json.RawMessage(`[{"name":"summarize"}]`)
+	proxy.Resources = json.RawMessage(`[{"uri":"file:///readme"}]`)
+	doc, err := gwconv.MCPProxyDocument(proxy)
 	require.NoError(t, err)
 
 	raw, err := json.Marshal(doc.Spec)
 	require.NoError(t, err)
 	var got map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(raw, &got))
-
-	// projectName is absent on an org-level proxy, which this one is.
 	for _, key := range specKeysOf(apiv1.McpProxySpec{}) {
-		if key == "projectName" {
-			continue
-		}
 		assert.Contains(t, got, key, "the bridge dropped spec.%s", key)
 	}
-	require.Len(t, doc.Spec.Endpoints[0].Policies, 1)
-	assert.Equal(t, "log-message", doc.Spec.Endpoints[0].Policies[0].Name, "the nested endpoint survived the bridge")
-	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, doc.Spec.Endpoints[0].Gateways,
-		"an endpoint lists the gateways it is placed on")
+	require.Len(t, doc.Spec.Policies, 1)
+	assert.Equal(t, "log-message", doc.Spec.Policies[0].Name)
+	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, doc.Spec.Gateways)
+	require.NotNil(t, doc.Spec.Upstream.Auth)
+	assert.Nil(t, doc.Spec.Upstream.Auth.Value, "a read never returns the credential")
+	assert.NotContains(t, string(raw), "secret")
+	assert.NotContains(t, string(raw), `"endpoints"`, "a proxy has one endpoint, which is the proxy")
 }
 
-// Where each endpoint runs is observed state: status.gateways, one entry per gateway, naming the endpoint.
+// Where the proxy runs is observed state: status.gateways, one entry per gateway.
 func TestMCPProxyDocumentReportsPlacementInStatus(t *testing.T) {
 	doc, err := gwconv.MCPProxyDocument(mcpProxy())
 	require.NoError(t, err)
@@ -145,8 +154,6 @@ func TestMCPProxyDocumentReportsPlacementInStatus(t *testing.T) {
 	assert.Equal(t, "22222222-2222-2222-2222-222222222222", placed.GatewayId)
 	assert.Equal(t, "egress-gw", placed.GatewayName)
 	assert.Equal(t, "DEPLOYED", placed.Status)
-	require.NotNil(t, placed.Endpoint)
-	assert.Equal(t, "primary", *placed.Endpoint)
 	require.NotNil(t, placed.Vhost)
 	assert.Equal(t, "gw.example.com", *placed.Vhost)
 
@@ -168,33 +175,71 @@ func TestMCPProxyDocumentReportsNoPlacementAsAnEmptyList(t *testing.T) {
 	assert.Empty(t, doc.Status.Gateways)
 }
 
-// Endpoints name gateways; an environment in the request is refused rather than silently honoured.
-func TestMCPProxyFromDocumentRefusesEnvironments(t *testing.T) {
-	_, _, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
-		map[string]any{
-			"displayName": "GitHub MCP", "version": "v1.0",
-			"endpoints": []any{map[string]any{
-				"id":           "primary",
-				"environments": []any{map[string]any{"environmentUuid": "11111111-1111-1111-1111-111111111111"}},
-			}},
-		}))
-	require.ErrorIs(t, err, gwconv.ErrDocument)
-	assert.ErrorContains(t, err, "spec.endpoints[].gateways")
+// A project proxy carries its project as the project-id annotation, and reads it back from there.
+func TestMCPProxyDocumentCarriesTheProject(t *testing.T) {
+	proxy := mcpProxy()
+	proxy.ProjectName = ptr("shop")
+
+	doc, err := gwconv.MCPProxyDocument(proxy)
+	require.NoError(t, err)
+	require.NotNil(t, doc.Metadata.Annotations)
+	assert.Equal(t, "shop", (*doc.Metadata.Annotations)[modkit.AnnotationProjectID])
+
+	body, err := json.Marshal(doc)
+	require.NoError(t, err)
+	_, back, err := gwconv.MCPProxyFromDocument(body)
+	require.NoError(t, err)
+	require.NotNil(t, back.ProjectName)
+	assert.Equal(t, "shop", *back.ProjectName)
 }
 
-func TestMCPProxyFromDocumentTakesEndpointGateways(t *testing.T) {
-	_, req, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
+func TestMCPProxyFromDocumentRefusesAnUnknownAnnotation(t *testing.T) {
+	raw, err := json.Marshal(map[string]any{
+		"apiVersion": gwconv.GroupVersion, "kind": "McpProxy",
+		"metadata": map[string]any{"name": "github-mcp", "annotations": map[string]any{"example.com/other": "x"}},
+		"spec":     map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": "github-mcp"},
+	})
+	require.NoError(t, err)
+	_, _, err = gwconv.MCPProxyFromDocument(raw)
+	require.ErrorIs(t, err, gwconv.ErrDocument)
+}
+
+// A proxy fronts an MCP server or a URL, never both and never neither.
+func TestMCPProxyFromDocumentNeedsExactlyOneSource(t *testing.T) {
+	upstream := map[string]any{"url": "https://mcp.example.com/mcp"}
+	for name, spec := range map[string]map[string]any{
+		"neither":      {"displayName": "GitHub MCP", "version": "v1.0"},
+		"both":         {"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": "github-mcp", "upstream": upstream},
+		"blank server": {"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": " "},
+		"no url":       {"displayName": "GitHub MCP", "version": "v1.0", "upstream": map[string]any{"url": " "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp", spec))
+			require.ErrorIs(t, err, gwconv.ErrDocument)
+		})
+	}
+}
+
+// A URL proxy's upstream and credential arrive; the read-only lists a client sends back are dropped.
+func TestMCPProxyFromDocumentTakesAnUpstream(t *testing.T) {
+	_, req, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "weather",
 		map[string]any{
-			"displayName": "GitHub MCP", "version": "v1.0",
-			"endpoints": []any{map[string]any{
-				"id":       "primary",
-				"gateways": []any{"22222222-2222-2222-2222-222222222222"},
-			}},
+			"displayName": "Weather", "version": "v1.0",
+			"upstream": map[string]any{
+				"url":  "https://mcp.example.com/mcp",
+				"auth": map[string]any{"type": "api-key", "header": "X-API-Key", "value": "secret"},
+			},
+			"tools":    []any{map[string]any{"name": "forecast"}},
+			"gateways": []any{"22222222-2222-2222-2222-222222222222"},
 		}))
 	require.NoError(t, err)
-	require.Len(t, req.Endpoints, 1)
-	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, req.Endpoints[0].Gateways)
-	assert.Nil(t, req.Endpoints[0].Environments, "the service derives the environment from the gateway")
+	require.NotNil(t, req.Upstream)
+	assert.Equal(t, "https://mcp.example.com/mcp", req.Upstream.URL)
+	require.NotNil(t, req.Upstream.Auth)
+	assert.Equal(t, "secret", *req.Upstream.Auth.Value)
+	assert.Nil(t, req.Tools, "tools are what the service fetched, not what a client sends")
+	assert.Equal(t, []string{"22222222-2222-2222-2222-222222222222"}, req.Gateways)
+	assert.Nil(t, req.ProjectName)
 }
 
 // specKeysOf lists a generated spec type's JSON keys.
@@ -218,17 +263,6 @@ func TestMCPProxyDocumentNeedsAHandle(t *testing.T) {
 	proxy.ID = ""
 	_, err = gwconv.MCPProxyDocument(proxy)
 	require.ErrorContains(t, err, "cannot name the document")
-}
-
-// A project-owned proxy is read only here; the document says so on spec.projectName.
-func TestMCPProxyDocumentCarriesTheOwningProject(t *testing.T) {
-	proxy := mcpProxy()
-	proxy.ProjectName = ptr("shop")
-
-	doc, err := gwconv.MCPProxyDocument(proxy)
-	require.NoError(t, err)
-	require.NotNil(t, doc.Spec.ProjectName)
-	assert.Equal(t, "shop", *doc.Spec.ProjectName)
 }
 
 func TestMCPProxyListEnvelope(t *testing.T) {
@@ -257,7 +291,7 @@ func TestMCPProxyListEnvelope(t *testing.T) {
 	assert.Equal(t, "github-mcp", row.Metadata.Name)
 	assert.Equal(t, "GitHub MCP", row.Spec.DisplayName, "a list row carries the required label")
 	assert.Equal(t, "v1.0", row.Spec.Version, "a list row carries the required version")
-	assert.Nil(t, row.Spec.Endpoints, "a list row leaves the heavy block out")
+	assert.Nil(t, row.Spec.Tools, "a list row leaves the heavy block out")
 }
 
 func TestMCPProxyListEmptyIsAnArray(t *testing.T) {
@@ -278,7 +312,7 @@ func TestMCPProxyListNeedsAHandlePerRow(t *testing.T) {
 
 func TestMCPProxyFromDocumentMapsTheRename(t *testing.T) {
 	body := mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp", map[string]any{
-		"displayName": "GitHub MCP", "version": "v1.0", "context": "/github",
+		"displayName": "GitHub MCP", "version": "v1.0", "context": "/github", "mcpServer": "github-mcp",
 	})
 
 	doc, req, err := gwconv.MCPProxyFromDocument(body)
@@ -291,7 +325,7 @@ func TestMCPProxyFromDocumentMapsTheRename(t *testing.T) {
 }
 
 func TestMCPProxyFromDocumentChecksApiVersionAndKind(t *testing.T) {
-	spec := map[string]any{"displayName": "GitHub MCP", "version": "v1.0"}
+	spec := map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": "github-mcp"}
 	tests := []struct {
 		name       string
 		apiVersion string
@@ -329,20 +363,20 @@ func TestMCPProxyFromDocumentChecksRequiredFields(t *testing.T) {
 	assert.ErrorContains(t, err, "spec.displayName is required")
 }
 
-// An absent endpoints key leaves the stored endpoints alone; a declared empty one is a change the
-// service sees. Collapsing the two would silently undeploy every binding.
-func TestMCPProxyFromDocumentKeepsEndpointsOmittedApartFromEmpty(t *testing.T) {
-	spec := map[string]any{"displayName": "GitHub MCP", "version": "v1.0"}
+// An absent gateways key leaves the placement alone; a declared empty one undeploys. Collapsing the two would
+// silently take the proxy off every gateway.
+func TestMCPProxyFromDocumentKeepsGatewaysOmittedApartFromEmpty(t *testing.T) {
+	spec := map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": "github-mcp"}
 
 	_, omitted, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp", spec))
 	require.NoError(t, err)
-	assert.Nil(t, omitted.Endpoints, "an absent key stays absent")
+	assert.Nil(t, omitted.Gateways, "an absent key stays absent")
 
-	spec["endpoints"] = []any{}
+	spec["gateways"] = []any{}
 	_, declared, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp", spec))
 	require.NoError(t, err)
-	require.NotNil(t, declared.Endpoints, "a declared empty list is not an absent one")
-	assert.Empty(t, declared.Endpoints)
+	require.NotNil(t, declared.Gateways, "a declared empty list is not an absent one")
+	assert.Empty(t, declared.Gateways)
 }
 
 // A flat body rendered as a document and read back must be the same body.
@@ -364,7 +398,8 @@ func TestMCPProxyRoundTripThroughTheDocument(t *testing.T) {
 	assert.Equal(t, proxy.Vhost, back.Vhost)
 	assert.Equal(t, proxy.McpServer, back.McpServer)
 	assert.Equal(t, proxy.InCatalog, back.InCatalog)
-	assert.Equal(t, proxy.Endpoints, back.Endpoints)
+	assert.Equal(t, proxy.Policies, back.Policies)
+	assert.Equal(t, proxy.Gateways, back.Gateways)
 }
 
 // A body that is not JSON at all is not a document the server can name a field in; the handler
@@ -380,11 +415,12 @@ func TestMCPProxyListNeedsAPage(t *testing.T) {
 	require.ErrorContains(t, err, "no MCP proxy page")
 }
 
-// A spec key the document ignores but the body types differently is refused as a document error.
+// A spec key of the wrong type is refused before the service sees it.
 func TestMCPProxyFromDocumentRejectsASpecTheBodyCannotTake(t *testing.T) {
 	_, _, err := gwconv.MCPProxyFromDocument(mcpProxyDocJSON(t, gwconv.GroupVersion, "McpProxy", "github-mcp",
-		map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "gateways": "not-a-list"}))
-	require.ErrorIs(t, err, gwconv.ErrDocument)
+		map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "mcpServer": "github-mcp", "gateways": "not-a-list"}))
+	require.Error(t, err)
+	assert.True(t, errors.Is(err, gwconv.ErrDocument) || errors.Is(err, gwconv.ErrMalformedBody), "%v", err)
 }
 
 func TestMCPProxyDocumentReportsManaged(t *testing.T) {

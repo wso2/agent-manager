@@ -81,7 +81,8 @@ func (module) Manifest() modkit.Manifest {
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventLLMProviderTemplateCreated, modkit.EventLLMProviderTemplateUpdated,
-			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventSubscriptionPlanDeleted,
+			modkit.EventLLMProviderTemplateDeleted, modkit.EventMCPServerUpdated, modkit.EventMCPServerDeleted,
+			modkit.EventSubscriptionPlanDeleted,
 			subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
@@ -166,6 +167,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	if gw.MCPProbe != nil {
 		gw.MCPProbe.Use(func() (mcpprobev1.Prober, bool) { return modkit.Lookup(rt, mcpprobev1.ID) })
+		if gw.MCPProxyService != nil {
+			gw.MCPProxyService.UseProbe(gw.MCPProbe)
+		}
 	}
 	// An organization that moved to another observability plane has its old gateway keys dropped and its gateways
 	// sent the new plane's address, with a key that plane signed.

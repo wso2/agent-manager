@@ -19,6 +19,7 @@
 package gwctl_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
@@ -130,6 +132,10 @@ func agCreateServer(t *testing.T, a *routeAPI, handle string, tools ...string) {
 // agMCPProxyBody is an MCP proxy document fronting the MCP server with its handle, with one endpoint placed on
 // gateways.
 func agMCPProxyBody(handle string, gateways ...string) map[string]any {
+	// No gateway named is a declared empty list, which undeploys; leaving the key out would keep the placement.
+	if gateways == nil {
+		gateways = []string{}
+	}
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "McpProxy",
@@ -137,7 +143,7 @@ func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 		"spec": map[string]any{
 			"displayName": "MCP " + handle, "version": "v1.0", "context": "/" + handle,
 			"description": "proxy " + handle, "mcpServer": handle,
-			"endpoints": []any{map[string]any{"id": "primary", "gateways": gateways}},
+			"gateways": gateways,
 		},
 	}
 }
@@ -170,4 +176,14 @@ func agReason(t *testing.T, rec *httptest.ResponseRecorder) string {
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), "body: %s", rec.Body.String())
 	return body.Reason
+}
+
+// agDeleteServerAndProxy deletes the MCP server and then its proxy, as the mcp_server.deleted handler does.
+func agDeleteServerAndProxy(t *testing.T, a *routeAPI, handle string) {
+	t.Helper()
+	server := expect(t, a.do(http.MethodGet, "/mcp-servers/"+handle, nil), http.StatusOK)
+	serverID := server["metadata"].(map[string]any)["uid"].(string)
+	rec := a.do(http.MethodDelete, "/mcp-servers/"+handle, nil)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	require.NoError(t, aigateway.Current().MCPProxyService.DeleteServerProxies(context.Background(), a.org, serverID))
 }

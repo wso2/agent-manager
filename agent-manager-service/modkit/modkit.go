@@ -533,6 +533,8 @@ type MCPServer struct {
 	DisplayName string   `json:"displayName"`
 	Description string   `json:"description,omitempty"`
 	Upstream    Upstream `json:"upstream"`
+	// ProjectID is the project the server lives in; empty for an organization-level server.
+	ProjectID string `json:"projectId,omitempty"`
 	// SpecVersions are the MCP specification versions the server supports.
 	SpecVersions []string `json:"specVersions,omitempty"`
 	// Tools, Prompts and Resources are the server's lists, as its tools/list,

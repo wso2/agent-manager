@@ -64,6 +64,8 @@ type MCPProxyRepository interface {
 	DeleteTx(ctx context.Context, tx *gorm.DB, proxyID uuid.UUID, orgUUID string) error
 	Count(ctx context.Context, orgUUID string) (int, error)
 	Exists(ctx context.Context, handle, orgUUID string) (bool, error)
+	// ExistsForServer reports whether a proxy fronts the core MCP server with the id.
+	ExistsForServer(ctx context.Context, orgUUID, serverID string) (bool, error)
 }
 
 // MCPProxyListFilter narrows List. The zero value lists organization-level proxies
@@ -431,4 +433,12 @@ func MCPServerOfArtifact(ctx context.Context, db *gorm.DB, orgUUID string, artif
 		return "", err
 	}
 	return *ids[0], nil
+}
+
+// ExistsForServer reports whether a proxy of the organization fronts the MCP server.
+func (r *MCPProxyRepo) ExistsForServer(ctx context.Context, orgUUID, serverID string) (bool, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Model(&gwmodels.MCPProxy{}).
+		Where("org_id = ? AND mcp_server_id = ?", orgUUID, serverID).Count(&n).Error
+	return n > 0, err
 }
